@@ -1,3 +1,4 @@
+// 2026-11-04(수) [화면설계서 SCR-003 구현]로 7단계 타일 · 요약 · 최근 활동 · 지금 할 일 화면 추가
 import type { CSSProperties } from 'react';
 import type { ProgressSnapshot, StageInfo, StageState } from '../../data/types';
 import { I_ALERT, I_ARROW, I_CHECK, I_CLOCK, I_SPIN, STAGE_DEFS, STAGE_ICON, STAGE_IDLE_CAPTION } from './stages';

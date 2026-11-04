@@ -1,3 +1,4 @@
+// 2026-11-04(수) [화면설계서 CMN-005 구현]로 기본 · 라이트 · 다크 모드 제공자 추가
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 export type ThemeMode = 'base' | 'light' | 'dark';

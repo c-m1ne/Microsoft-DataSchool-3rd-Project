@@ -1,3 +1,4 @@
+// 2026-11-04(수) [역할 · 모드 · 데이터 유무별 화면 비교]로 테스트 하네스 추가
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -8,6 +9,7 @@ import { ToastProvider } from '../../src/components/Toast';
 import { RegistrationPage } from '../../src/pages/registration/RegistrationPage';
 import { BronzePage } from '../../src/pages/bronze/BronzePage';
 import { SubmittedPage } from '../../src/pages/submitted/SubmittedPage';
+import { ProfilingPage } from '../../src/pages/profiling/ProfilingPage';
 import { ProgressPage } from '../../src/pages/progress/ProgressPage';
 import { ROUTES } from '../../src/routes';
 import { SessionProvider } from '../../src/session/SessionContext';
@@ -16,6 +18,7 @@ import { ThemeProvider } from '../../src/theme/ThemeContext';
 import '../../src/styles/base.css';
 import '../../src/styles/global.css';
 import { dqReviewWaiting } from '../fixtures/progress';
+import { profilingFixture } from '../fixtures/profiling';
 import { bronzeFixture } from '../fixtures/bronze';
 import { membersFixture } from '../fixtures/members';
 
@@ -36,6 +39,7 @@ const provider: DataProvider = {
     return { submittedAt };
   },
   confirmBronze: async () => ({ reviewedAt: '08:10' }),
+  getProfiling: async () => (q.get('prof') ? profilingFixture(q.get('prof') as string) : null),
   getSelectableMembers: async () => (q.get('members') === '1' ? membersFixture : []),
 };
 
@@ -45,12 +49,13 @@ createRoot(document.getElementById('root')!).render(
       <DataProviderRoot provider={provider}>
         <SessionProvider initial={{ role, displayName: '개발용 계정' }}>
           <ToastProvider>
-          <MemoryRouter initialEntries={[{ reg: ROUTES.dataRegistration, bronze: ROUTES.bronze, submitted: ROUTES.submitted }[q.get('page') ?? ''] ?? ROUTES.progress]}>
+          <MemoryRouter initialEntries={[{ reg: ROUTES.dataRegistration, bronze: ROUTES.bronze, submitted: ROUTES.submitted, prof: ROUTES.profiling }[q.get('page') ?? ''] ?? ROUTES.progress]}>
             <Routes>
               <Route element={<AppShell />}>
                 <Route path={ROUTES.progress} element={<ProgressPage />} />
                 <Route path={ROUTES.dataRegistration} element={<RegistrationPage />} />
                 <Route path={ROUTES.bronze} element={<BronzePage />} />
+                <Route path={ROUTES.profiling} element={<ProfilingPage />} />
                 <Route path={ROUTES.submitted} element={<SubmittedPage />} />
               </Route>
             </Routes>

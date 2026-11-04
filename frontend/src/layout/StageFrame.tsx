@@ -1,3 +1,4 @@
+// 2026-11-04(수) [단계 화면마다 같은 단계 내비와 제목줄]로 단계 화면 공통 틀 추가
 import type { ReactNode } from 'react';
 
 export interface StageStep {

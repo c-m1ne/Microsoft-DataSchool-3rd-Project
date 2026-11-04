@@ -1,3 +1,4 @@
+// 2026-11-04(수) [화면이 받을 데이터 형태를 데이터 · AI 팀과 맞출 필요]로 데이터 계약 타입 추가
 /** 7단계 파이프라인의 한 단계 상태 (화면설계서 p.10 단계 상태) */
 export type StageState = 'done' | 'now' | 'run' | 'err' | 'next';
 
@@ -45,6 +46,7 @@ export interface ProgressSnapshot {
   allDone?: { summary: string; requesterNotifiedAt?: string };
 }
 
+// 2026-11-04(수) [SCR-004 회원사 선택 구현]으로 회원사 · 팀 타입 추가
 /** 데이터 등록에서 고를 수 있는 회원사 · 팀 (회원사 관리에서 "활성"이고 팀이 있는 곳만) */
 export interface MemberTeam {
   id: string;
@@ -53,6 +55,7 @@ export interface MemberTeam {
   industry: string;
 }
 
+// 2026-11-04(수) [SCR-005 · SCR-012 구현]으로 Bronze 적재 결과 타입 추가
 export interface BronzeTable {
   label: string;
   /** Bronze 테이블 이름 (예: bronze_homepage_complaint) */
@@ -86,4 +89,69 @@ export interface BronzeResult {
   submittedAt?: string;
   /** 관리자가 적재를 확인한 시각 */
   reviewedAt?: string;
+}
+
+// 2026-11-04(수) [SCR-006 처리 중 · 프로파일링 구현]으로 프로파일링 결과 타입 추가
+/** 자동 단계(프로파일링 · DQ 검사) 처리 중 화면용 */
+export interface ProcessingInfo {
+  /** 0~100. 아직 계산 전이면 null (화면에는 "계산 중") */
+  percent: number | null;
+  /** 남은 시간 문구 (예: "약 35분 남음") */
+  etaText: string;
+  summaryText: string;
+  aiText: string;
+  files: Array<{
+    id: string;
+    name: string;
+    kindText: string;
+    profilingPercent: number;
+    dqPercent: number;
+    status: '대기 중' | '프로파일링 중' | 'DQ 검사 중' | '끝';
+    /** 격리 건수와 사유 (끝난 파일만) */
+    quarantineSummary?: string;
+  }>;
+}
+
+export interface ProfilingColumn {
+  name: string;
+  pii: boolean;
+  inferredFormat: string;
+  /** 형식 일치율 0~100, 해당 없으면 null */
+  matchRate: number | null;
+  samples: string[];
+  unique: number;
+  range: string;
+}
+
+export interface ProfilingFile {
+  id: string;
+  label: string;
+  kindText: string;
+  columns: ProfilingColumn[];
+  /** 범주형 컬럼 수 */
+  categoricalCount: number;
+}
+
+export interface DomainDetection {
+  recommended: string;
+  confidence: number;
+  reasons: string[];
+}
+
+export interface AgentWork {
+  label: string;
+  source: string;
+  activity: string;
+  dictionary: string;
+  rules: string[];
+  sensitiveItems: string[];
+}
+
+export interface ProfilingResult {
+  /** 프로파일링 · DQ 검사가 아직 진행 중이면 채워진다 */
+  processing?: ProcessingInfo;
+  files: ProfilingFile[];
+  piiByFile: Array<{ fileName: string; columns: Array<{ name: string; kind: string }> }>;
+  domain?: DomainDetection;
+  agent?: AgentWork;
 }

@@ -1,3 +1,4 @@
+// 2026-11-04(수) [화면설계서 SCR-003과의 화면 비교]로 테스트 전용 진행 현황 데이터 추가
 import type { ProgressSnapshot, StageInfo } from '../../src/data/types';
 
 /**

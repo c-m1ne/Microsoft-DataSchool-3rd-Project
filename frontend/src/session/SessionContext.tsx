@@ -1,3 +1,4 @@
+// 2026-11-04(수) [Entra ID 연결 전 개발용 역할 로그인 필요]로 세션 컨텍스트 추가
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { Role, Session } from './types';
 

@@ -1,3 +1,4 @@
+// 2026-11-04(수) [헤더 · 상태 줄 아이콘 재사용]로 아이콘 모음 추가
 import type { SVGProps } from 'react';
 
 type P = SVGProps<SVGSVGElement> & { size?: number };

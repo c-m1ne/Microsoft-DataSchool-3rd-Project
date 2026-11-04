@@ -1,3 +1,4 @@
+// 2026-11-04(수) [화면설계서 공통 컴포넌트(토스트 · 되돌리기) 구현]로 토스트 제공자 추가
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 interface ToastState {

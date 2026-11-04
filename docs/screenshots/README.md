@@ -30,3 +30,6 @@
 | 2026-11-04_24_scr005-bronze-admin.png | SCR-005 Bronze 적재 · 관리자 확인 (테스트 전용 데이터) | Claude |
 | 2026-11-04_25_scr005-bronze-empty.png | SCR-005 Bronze 적재 · 데이터 없음(현재 실제 상태) | Claude |
 | 2026-11-04_26_scr012-submitted.png | SCR-012 제출 완료 (Teams 알림 버튼은 방식 미정이라 비활성) | Claude |
+| 2026-11-04_27_scr006-profiling-domain.png | SCR-006 프로파일링 · 분야 판별 카드 + 파일 카드 + 컬럼 표 (테스트 전용 데이터) | Claude |
+| 2026-11-04_28_scr006-profiling-running.png | SCR-006 프로파일링 · DQ 검사 처리 중 화면 (테스트 전용 데이터) | Claude |
+| 2026-11-04_29_scr006-profiling-empty.png | SCR-006 프로파일링 · 데이터 없음(현재 실제 상태) | Claude |

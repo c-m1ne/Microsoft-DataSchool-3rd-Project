@@ -1,3 +1,4 @@
+// 2026-11-04(수) [로그인 후 모든 화면의 공통 틀 필요]로 헤더 · 상태 줄 · 본문 틀 추가
 import { useEffect } from 'react';
 import { Navigate, Outlet } from 'react-router-dom';
 import { ROUTES } from '../routes';

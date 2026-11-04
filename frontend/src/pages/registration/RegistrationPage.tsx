@@ -1,3 +1,4 @@
+// 2026-11-04(수) [화면설계서 SCR-004 구현]로 데이터 등록 화면(파일 올리기 · 오류 위치) 추가
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { useToast } from '../../components/Toast';
 import { useDataProvider } from '../../data/DataProviderContext';

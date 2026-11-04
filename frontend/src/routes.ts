@@ -1,3 +1,4 @@
+// 2026-11-04(수) [화면 경로와 역할별 주 메뉴를 한 곳에서 관리할 필요]로 경로 정의 추가
 import type { Role } from './session/types';
 
 export const ROUTES = {
@@ -35,6 +36,7 @@ export function navFor(role: Role): NavItem[] {
   return items;
 }
 
+// 2026-11-04(수) [SCR-003 타일 클릭 이동 구현]으로 단계별 경로 목록 추가
 /** 파이프라인 7단계의 화면 경로 (진행 현황 타일 클릭 이동) */
 export const STAGE_ROUTES = [
   ROUTES.dataRegistration,

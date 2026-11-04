@@ -1,3 +1,4 @@
+// 2026-11-04(수) [화면설계서 CMN-006 구현]로 보안 · 에이전트 · 연결 상태 줄 추가
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useSession } from '../session/SessionContext';
 import { BotIcon, ChevronDownIcon, LockIcon, WifiOffIcon } from './icons';

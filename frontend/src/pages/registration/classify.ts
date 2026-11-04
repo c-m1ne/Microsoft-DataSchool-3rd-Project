@@ -1,3 +1,4 @@
+// 2026-11-04(수) [화면설계서 SCR-004 형식 판별과 MSG-30 구현]로 파일 형식 판별 추가
 export type FileKind = 'table' | 'json' | 'text' | 'archive' | 'error';
 
 export interface UploadFile {

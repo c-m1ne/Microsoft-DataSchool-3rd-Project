@@ -1,3 +1,4 @@
+// 2026-11-04(수) [화면설계서 CMN-001~005 구현]로 상단 헤더(주 메뉴 · 알림 · 모드 · 계정) 추가
 import { useState, type CSSProperties } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { navFor, ROUTES } from '../routes';

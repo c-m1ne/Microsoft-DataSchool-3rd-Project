@@ -1,3 +1,4 @@
+// 2026-11-04(수) [화면설계서 SCR-001 구현]로 랜딩 화면 추가
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../../routes';

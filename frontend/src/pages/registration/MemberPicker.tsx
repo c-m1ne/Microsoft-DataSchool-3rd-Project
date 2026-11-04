@@ -1,3 +1,4 @@
+// 2026-11-04(수) [화면설계서 SCR-004 회원사 검색 선택 구현]로 회원사 선택 컴포넌트 추가
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MemberTeam } from '../../data/types';
 

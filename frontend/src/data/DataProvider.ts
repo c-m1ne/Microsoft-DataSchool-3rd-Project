@@ -1,4 +1,5 @@
-import type { BronzeResult, MemberTeam, ProgressSnapshot } from './types';
+// 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
+import type { BronzeResult, MemberTeam, ProfilingResult, ProgressSnapshot } from './types';
 
 /**
  * 화면이 데이터를 받는 유일한 통로.
@@ -9,10 +10,17 @@ export interface DataProvider {
   readonly kind: 'empty' | 'api';
   /** 진행 현황 (SCR-003). 데이터가 아직 없으면 null */
   getProgress(): Promise<ProgressSnapshot | null>;
+  // 2026-11-04(수) [SCR-004 구현]으로 회원사 선택 목록 조회 추가
   /** 데이터 등록(SCR-004)의 회원사 선택 목록. 없으면 빈 배열 */
   getSelectableMembers(): Promise<MemberTeam[]>;
+  // 2026-11-04(수) [SCR-005 구현]으로 Bronze 결과 · 제출 · 확인 · Teams 알림 함수 자리 추가
   /** Bronze 적재 결과. 아직 적재 전이면 null */
   getBronzeResult(): Promise<BronzeResult | null>;
+  // 2026-11-04(수) [SCR-006 구현]으로 프로파일링 결과 · 에이전트 선택 함수 자리 추가
+  /** 프로파일링 결과. 아직 없으면 null */
+  getProfiling(): Promise<ProfilingResult | null>;
+  /** 분야별 에이전트 선택 (AI 연동 전에는 없다) */
+  chooseAgent?(domain: string): Promise<void>;
   /** 요청사 확인 · 제출 마치기. 연동 전에는 없다 */
   submitBronzeReview?(): Promise<{ submittedAt: string }>;
   /** 관리자 적재 확인 · 다음 단계로. 연동 전에는 없다 */
@@ -26,4 +34,5 @@ export const emptyProvider: DataProvider = {
   getProgress: async () => null,
   getSelectableMembers: async () => [],
   getBronzeResult: async () => null,
+  getProfiling: async () => null,
 };

@@ -1,3 +1,4 @@
+// 2026-11-04(수) [진행 현황 타일의 단계 이름 · 아이콘 정의 공유]로 단계 정의 추가
 import { ICON } from '../landing/landingContent';
 
 export const STAGE_DEFS = [

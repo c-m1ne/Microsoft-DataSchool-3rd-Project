@@ -1,3 +1,4 @@
+// 2026-11-04(수) [여러 화면에서 반복되는 단계 빈 화면]로 공통 빈 화면 컴포넌트 추가
 import type { ReactNode } from 'react';
 
 interface Props {
