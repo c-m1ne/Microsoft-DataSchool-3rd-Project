@@ -1,11 +1,104 @@
+// 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
+import type { BronzeResult, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MemberTeam, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
+
 /**
  * 화면이 데이터를 받는 유일한 통로.
  * 백엔드 · AI 미구현 단계에서는 빈 값을 돌려준다.
  * 연동 시 구현체만 교체한다 (화면 코드는 수정하지 않는다).
  */
 export interface DataProvider {
-  /** 개발계 확인 패널에 원본 그대로 보여줄 수 있도록 모든 응답을 기록한다. */
   readonly kind: 'empty' | 'api';
+  /** 진행 현황 (SCR-003). 데이터가 아직 없으면 null */
+  getProgress(): Promise<ProgressSnapshot | null>;
+  // 2026-11-04(수) [SCR-004 구현]으로 회원사 선택 목록 조회 추가
+  /** 데이터 등록(SCR-004)의 회원사 선택 목록. 없으면 빈 배열 */
+  getSelectableMembers(): Promise<MemberTeam[]>;
+  // 2026-11-04(수) [SCR-005 구현]으로 Bronze 결과 · 제출 · 확인 · Teams 알림 함수 자리 추가
+  /** Bronze 적재 결과. 아직 적재 전이면 null */
+  getBronzeResult(): Promise<BronzeResult | null>;
+  // 2026-11-04(수) [SCR-006 구현]으로 프로파일링 결과 · 에이전트 선택 함수 자리 추가
+  /** 프로파일링 결과. 아직 없으면 null */
+  getProfiling(): Promise<ProfilingResult | null>;
+  /** 분야별 에이전트 선택 (AI 연동 전에는 없다) */
+  chooseAgent?(domain: string): Promise<void>;
+  // 2026-11-04(수) [SCR-007 · POP-006 구현]으로 DQ 검사 결과 · 격리 데이터 조회 · 내려받기 함수 자리 추가
+  /** DQ 검사 결과. 아직 없으면 null */
+  getDqCheck(): Promise<DqCheckResult | null>;
+  /** 격리 데이터 요약 (팝업). 없으면 null */
+  getQuarantineDetail(): Promise<QuarantineDetail | null>;
+  /** 사유별 격리 행 미리보기 */
+  getQuarantineRows(reasonId: string): Promise<QuarantineRow[]>;
+  /** 격리 데이터 내려받기 (비밀번호 · 방식 미정, 연동 전에는 없다) */
+  downloadQuarantine?(format: 'csv' | 'xlsx', maskPii: boolean): Promise<void>;
+  // 2026-11-04(수) [SCR-008 구현]으로 DQ 리뷰 조회 · 결정 · 되돌리기 함수 자리 추가
+  /** DQ 리뷰 대상. 아직 없으면 null */
+  getDqReview(): Promise<DqReviewResult | null>;
+  /** Silver 반영 또는 반려 (연동 전에는 없다) */
+  decideDqReview?(fileIds: string[], decision: 'silver' | 'reject'): Promise<void>;
+  /** 직전 DQ 리뷰 결정 되돌리기 (연동 전에는 없다) */
+  undoDqReview?(fileIds: string[]): Promise<void>;
+  /** 조회자의 권한 요청 (방식 미정, 연동 전에는 없다) */
+  requestApproverRole?(): Promise<void>;
+  // 2026-11-04(수) [SCR-009 · POP-001 구현]으로 AI 매핑 조회 · 결정 · 근거 · 매핑 도우미 함수 자리 추가
+  /** AI 매핑 결과. 아직 없으면 null */
+  getMapping(): Promise<MappingResult | null>;
+  /** 매핑 한 건 승인 · 반려 (연동 전에는 없다) */
+  decideMapping?(targetId: string, decision: 'approve' | 'reject'): Promise<void>;
+  /** 확실한 컬럼 모두 승인 (범위: 이 표 또는 전체, 연동 전에는 없다) */
+  approveSureMappings?(scope: 'table' | 'all', tableId: string): Promise<void>;
+  /** 매핑 근거 (신뢰도 구성 · 값 분포 · 다른 후보) */
+  getMappingEvidence?(targetId: string): Promise<MappingEvidence>;
+  /** 매핑 도우미(RAG)에게 질문 (AI 연동 전에는 없다) */
+  askMappingHelper?(question: string, targetId: string | null): Promise<HelperReply>;
+  // 2026-11-04(수) [SCR-010 · POP-002 · POP-003 · POP-007 · SCR-013 구현]으로 Gold 조회 · 반영 · 내보내기 · 내려받기 · 종료 요약 함수 자리 추가
+  /** Gold 검증 · 반영 상태. 아직 없으면 null */
+  getGold(): Promise<GoldResult | null>;
+  /** Gold에 반영 (되돌릴 수 없다, 연동 전에는 없다) */
+  reflectGold?(): Promise<void>;
+  /** 대상 DB로 내보내기 (연동 전에는 없다) */
+  exportGold?(targetId: string): Promise<void>;
+  /** 회원사 비밀번호로 암호 건 파일 내려받기 (방식 미정, 연동 전에는 없다) */
+  downloadGold?(format: 'csv' | 'xlsx', includeQuarantine: boolean, password: string): Promise<DownloadAttempt>;
+  /** 마이그레이션 종료 요약 (SCR-013). 없으면 null */
+  getFinishedSummary(): Promise<FinishedSummary | null>;
+  // 2026-11-04(수) [SCR-011 구현]으로 결정 이력 조회 함수 추가
+  /** 결정 이력 (최신순). 없으면 빈 배열 */
+  getHistory(): Promise<HistoryEntry[]>;
+  // 2026-11-04(수) [ADM-001 · POP-005 구현]으로 회원사 조회 · 저장 · 보관 · 삭제 · 이력 함수 자리 추가
+  /** 회원사 전체 (보관함 포함) */
+  getCompanies(): Promise<Company[]>;
+  /** 회원사 저장. 새 회원사는 id가 빈 문자열, 비밀번호는 서버에서 해시로 저장한다 (연동 전에는 없다) */
+  saveCompany?(company: Company, newPassword?: string): Promise<Company>;
+  /** 보관 · 복원 (연동 전에는 없다) */
+  setCompanyArchived?(id: string, archived: boolean): Promise<void>;
+  /** 삭제 (되돌릴 수 없다, 연동 전에는 없다) */
+  deleteCompany?(id: string): Promise<void>;
+  /** 회원사의 데이터 · 파일 이력 */
+  getCompanyRuns?(id: string): Promise<CompanyRun[]>;
+  // 2026-11-04(수) [CMN-007 구현]으로 처리 중 작업 진행률 조회 함수 자리 추가 (진행률은 SignalR로 받을 예정)
+  /** 진행 중인 긴 작업. 없으면 null (연동 전에는 없다) */
+  getTaskProgress?(): Promise<TaskProgress | null>;
+  /** 요청사 확인 · 제출 마치기. 연동 전에는 없다 */
+  submitBronzeReview?(): Promise<{ submittedAt: string }>;
+  /** 관리자 적재 확인 · 다음 단계로. 연동 전에는 없다 */
+  confirmBronze?(): Promise<{ reviewedAt: string }>;
+  /** Teams 알림 전송 (방식 미정). 연동 전에는 없다 */
+  sendTeamsNotice?(target: 'admin' | 'requester'): Promise<{ sentAt: string }>;
 }
 
-export const emptyProvider: DataProvider = { kind: 'empty' };
+export const emptyProvider: DataProvider = {
+  kind: 'empty',
+  getProgress: async () => null,
+  getSelectableMembers: async () => [],
+  getBronzeResult: async () => null,
+  getProfiling: async () => null,
+  getDqCheck: async () => null,
+  getDqReview: async () => null,
+  getMapping: async () => null,
+  getGold: async () => null,
+  getHistory: async () => [],
+  getCompanies: async () => [],
+  getFinishedSummary: async () => null,
+  getQuarantineDetail: async () => null,
+  getQuarantineRows: async () => [],
+};

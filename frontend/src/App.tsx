@@ -1,10 +1,67 @@
-import { env } from './config/env';
+// 2026-11-04(수) [화면 이동과 공통 제공자 구성 필요]로 앱 라우팅 · 제공자 묶음 추가
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { AppShell } from './layout/AppShell';
+import { DataProviderRoot } from './data/DataProviderContext';
+import { ToastProvider } from './components/Toast';
+import { RegistrationPage } from './pages/registration/RegistrationPage';
+import { BronzePage } from './pages/bronze/BronzePage';
+import { SubmittedPage } from './pages/submitted/SubmittedPage';
+// 2026-11-04(수) [SCR-007 구현]으로 DQ 검사 화면 · 가림 설정 제공자 연결 추가
+// 2026-11-04(수) [SCR-008 구현]으로 DQ 리뷰 화면 연결 추가
+// 2026-11-04(수) [SCR-009 구현]으로 AI 매핑 화면 연결 추가
+// 2026-11-04(수) [SCR-010 · SCR-013 구현]으로 Gold · 마이그레이션 종료 화면 연결 추가
+// 2026-11-04(수) [SCR-011 구현]으로 결정 이력 화면 연결 추가
+// 2026-11-04(수) [ADM-001 구현]으로 회원사 관리 화면 연결 추가
+// 2026-11-04(수) [CMN-007 구현]으로 처리 중 화면 연결 추가
+import { ProcessingPage } from './pages/processing/ProcessingPage';
+import { MembersPage } from './pages/members/MembersPage';
+import { HistoryPage } from './pages/history/HistoryPage';
+import { GoldPage } from './pages/gold/GoldPage';
+import { FinishedPage } from './pages/finished/FinishedPage';
+import { MappingPage } from './pages/mapping/MappingPage';
+import { DqReviewPage } from './pages/dqreview/DqReviewPage';
+import { DqCheckPage } from './pages/dq/DqCheckPage';
+import { MaskingProvider } from './masking/MaskingContext';
+import { ProfilingPage } from './pages/profiling/ProfilingPage';
+import { ProgressPage } from './pages/progress/ProgressPage';
+import { LandingPage } from './pages/landing/LandingPage';
+import { LoginPage } from './pages/login/LoginPage';
+import { ROUTES } from './routes';
+import { SessionProvider } from './session/SessionContext';
+import { ThemeProvider } from './theme/ThemeContext';
 
 export function App() {
   return (
-    <main style={{ fontFamily: 'sans-serif', padding: 40 }}>
-      <h1>MAPS · Data Migration Workflow</h1>
-      <p>환경: {env.appEnv}</p>
-    </main>
+    <ThemeProvider>
+      <DataProviderRoot>
+      <SessionProvider>
+        <ToastProvider>
+        <MaskingProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path={ROUTES.landing} element={<LandingPage />} />
+            <Route path={ROUTES.login} element={<LoginPage />} />
+            <Route element={<AppShell />}>
+              <Route path={ROUTES.dataRegistration} element={<RegistrationPage />} />
+              <Route path={ROUTES.progress} element={<ProgressPage />} />
+              <Route path={ROUTES.bronze} element={<BronzePage />} />
+              <Route path={ROUTES.submitted} element={<SubmittedPage />} />
+              <Route path={ROUTES.profiling} element={<ProfilingPage />} />
+              <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
+              <Route path={ROUTES.dqReview} element={<DqReviewPage />} />
+              <Route path={ROUTES.aiMapping} element={<MappingPage />} />
+              <Route path={ROUTES.gold} element={<GoldPage />} />
+              <Route path={ROUTES.finished} element={<FinishedPage />} />
+              <Route path={ROUTES.processing} element={<ProcessingPage />} />
+              <Route path={ROUTES.history} element={<HistoryPage />} />
+              <Route path={ROUTES.members} element={<MembersPage />} />
+            </Route>
+          </Routes>
+        </BrowserRouter>
+        </MaskingProvider>
+        </ToastProvider>
+      </SessionProvider>
+      </DataProviderRoot>
+    </ThemeProvider>
   );
 }

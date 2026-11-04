@@ -1,0 +1,219 @@
+// 2026-11-04(수) [화면설계서 SCR-005 구현]로 Bronze 적재 화면(요청사 확인 · 관리자 확인) 추가
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
+import { useToast } from '../../components/Toast';
+import { useDataProvider } from '../../data/DataProviderContext';
+import type { BronzeFile, BronzeResult } from '../../data/types';
+import { StageFrame, type StageStep } from '../../layout/StageFrame';
+import { ROUTES } from '../../routes';
+import { useSession } from '../../session/SessionContext';
+import { ICON } from '../landing/landingContent';
+
+const MAX_COLS = 8;
+const STAGE_TITLES = ['데이터 등록', 'Bronze 적재', '프로파일링', 'DQ 검사', 'DQ 리뷰', 'AI 매핑', 'Gold'];
+
+const FILE_ICON: Record<string, string> = { JSON: ICON.json };
+
+function Check({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 8v4 M12 16h.01" />
+    </svg>
+  );
+}
+
+/** SCR-005 Bronze 적재 (요청사 확인 · 관리자 확인) */
+export function BronzePage() {
+  const provider = useDataProvider();
+  const { session } = useSession();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [result, setResult] = useState<BronzeResult | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    provider.getBronzeResult().then((r) => alive && setResult(r));
+    return () => {
+      alive = false;
+    };
+  }, [provider]);
+
+  const requester = session?.role === 'requester';
+  const viewer = session?.role === 'viewer';
+  const steps: StageStep[] = (requester ? STAGE_TITLES.slice(0, 2) : STAGE_TITLES).map((title, i) => ({
+    title,
+    state: i === 0 ? 'done' : i === 1 ? (result?.reviewedAt ? 'done' : 'now') : 'next',
+  }));
+  const requesterLabels = ['파일 올리기', '적재 결과 확인'];
+  if (requester) {
+    steps[0].title = requesterLabels[0];
+    steps[1].title = requesterLabels[1];
+  }
+
+  const hold = !!result && (requester ? !result.submittedAt : !result.reviewedAt);
+  const canAct = requester ? !!provider.submitBronzeReview : !!provider.confirmBronze && !viewer;
+
+  const act = async () => {
+    if (busy || !result) return;
+    setBusy(true);
+    try {
+      if (requester) {
+        await provider.submitBronzeReview?.();
+        navigate(ROUTES.submitted);
+      } else {
+        await provider.confirmBronze?.();
+        navigate(ROUTES.profiling);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const actLabel = requester ? '확인 · 제출 마치기' : '적재 확인 · 다음 단계로';
+  const actions = result ? (
+    <button
+      type="button"
+      disabled={!hold || !canAct || busy}
+      title={viewer ? '조회 권한으로는 할 수 없어요' : !canAct ? '백엔드 연동 후 사용할 수 있어요' : undefined}
+      onClick={() => {
+        if (viewer) toast.show('조회 권한으로는 할 수 없어요');
+        else void act();
+      }}
+      style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: hold && canAct ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: hold && canAct ? 'pointer' : 'not-allowed', whiteSpace: 'nowrap' }}
+    >
+      {actLabel}
+    </button>
+  ) : null;
+
+  return (
+    <StageFrame
+      steps={steps}
+      current={1}
+      narrow={requester}
+      kicker={requester ? '2단계 · 결과 확인' : '2단계 · 자동 · 확인'}
+      chip={hold ? '지금 할 일' : '완료'}
+      title="Bronze 적재"
+      actions={actions}
+    >
+      {result === undefined ? null : result === null ? (
+        <EmptyStage
+          icon={INBOX_ICON}
+          title={requester ? '아직 등록된 데이터가 없어요' : '아직 받은 데이터가 없어요'}
+          description={
+            requester
+              ? '데이터 등록에서 파일을 올리고 적재를 시작하면, 이 화면에 결과가 표시돼요.'
+              : '요청사가 파일을 올리고 Bronze 적재를 마치면, 이 화면에 결과가 표시돼요.'
+          }
+          actions={
+            requester ? (
+              <button type="button" onClick={() => navigate(ROUTES.dataRegistration)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 22px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
+                데이터 등록으로 가기
+              </button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <BronzeBody result={result} requester={requester} hold={hold} />
+      )}
+    </StageFrame>
+  );
+}
+
+function BronzeBody({ result, requester, hold }: { result: BronzeResult; requester: boolean; hold: boolean }) {
+  const kicker = hold ? '확인이 필요해요' : `확인 완료 · ${result.reviewedAt ?? result.submittedAt ?? ''}`;
+  return (
+    <>
+      <section aria-label="적재 결과" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '24px 28px', marginBottom: 16 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
+          <span style={{ width: 56, height: 56, borderRadius: 28, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+            <svg className="e-draw" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M20 6 9 17l-5-5" />
+            </svg>
+          </span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>{kicker}</div>
+            <div style={{ fontSize: 26, fontWeight: 700, letterSpacing: -0.4, marginTop: 2 }}>
+              원본 {result.originalRows.toLocaleString('ko-KR')}건이 모두 적재됐어요
+            </div>
+            <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 2 }}>
+              파일 {result.fileCount}개 → Bronze 테이블 {result.tableCount}개 · 오류 {result.errorCount}건 · {result.elapsed}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 28, flex: 'none' }}>
+            {[
+              { l: '원본', v: `${result.originalRows.toLocaleString('ko-KR')}건` },
+              { l: 'Bronze 테이블', v: `${result.tableCount}개` },
+              { l: '적재 오류', v: `${result.errorCount}건` },
+            ].map((s) => (
+              <div key={s.l}>
+                <div style={{ fontSize: 12.5, color: 'var(--f6E6E73)' }}>{s.l}</div>
+                <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: -0.4 }}>{s.v}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+        {hold && (
+          <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 18, padding: '12px 16px', borderRadius: 12, background: 'var(--bF5F5F7)', fontSize: 14 }}>
+            <Check />
+            <span>
+              {requester ? '아래 테이블에서 올린 데이터가 맞는지 확인한 뒤 오른쪽 위 ' : '아래 테이블을 확인한 뒤 오른쪽 위 '}
+              <b>{requester ? '[확인 · 제출 마치기]' : '[적재 확인 · 다음 단계로]'}</b>
+              {requester ? '를 누르면 관리자에게 전달돼요.' : '를 누르면 프로파일링부터 진행돼요.'}
+            </span>
+          </div>
+        )}
+      </section>
+
+      <section aria-label="데이터 구조" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '18px 24px 22px', marginBottom: 14 }}>
+        <h2 style={{ margin: '0 0 14px', fontSize: 16, fontWeight: 600 }}>받은 파일 → Bronze 테이블</h2>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {result.files.map((f) => (
+            <FileRow key={f.fileName} file={f} />
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}
+
+function FileRow({ file }: { file: BronzeFile }) {
+  const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 170px minmax(0, 1.35fr)', alignItems: 'center' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 14px', borderRadius: 14, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', minWidth: 0 }}>
+        <span style={{ width: 32, height: 32, borderRadius: 9, background: 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d={FILE_ICON[file.format] ?? ICON.table} />
+          </svg>
+        </span>
+        <span style={{ minWidth: 0, flex: 1 }}>
+          <b style={{ display: 'block', fontSize: 14.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file.label}</b>
+          <span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)', fontFamily: mono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file.fileName}</span>
+        </span>
+        <span style={{ fontSize: 12.5, color: 'var(--f6E6E73)', whiteSpace: 'nowrap' }}>{file.format} · {file.rowCountText}</span>
+      </div>
+      <div aria-hidden="true" style={{ display: 'flex', alignItems: 'center', padding: '0 8px' }}>
+        <span style={{ flex: 1, height: 1.5, background: 'var(--bC7C7CC)' }} />
+        <span style={{ fontSize: 11.5, color: 'var(--f6E6E73)', padding: '2px 8px', border: '1px solid var(--fC7C7CC)', borderRadius: 7, background: 'var(--bFFFFFF)', whiteSpace: 'nowrap' }}>{file.how}</span>
+        <span style={{ flex: 1, height: 1.5, background: 'var(--bC7C7CC)' }} />
+        <svg width="8" height="12" viewBox="0 0 8 12">
+          <path style={{ stroke: 'var(--fAEAEB2)' }} d="M1 1l6 5-6 5" fill="none" strokeWidth={1.6} strokeLinejoin="round" />
+        </svg>
+      </div>
+      <div style={{ display: 'flex', gap: 8, minWidth: 0 }}>
+        {file.tables.map((t) => (
+          <div key={t.name} style={{ flex: 1, minWidth: 0, padding: '10px 14px', borderRadius: 14, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)' }}>
+            <b style={{ display: 'block', fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.label}</b>
+            <span style={{ display: 'block', fontSize: 11.5, color: 'var(--f6E6E73)', fontFamily: mono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</span>
+            <span style={{ display: 'block', fontSize: 11.5, color: 'var(--f6E6E73)' }}>
+              {t.rowCount.toLocaleString('ko-KR')}행 · 컬럼 {t.columns.length}개
+              {t.columns.length > MAX_COLS ? ` (+${t.columns.length - MAX_COLS})` : ''}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

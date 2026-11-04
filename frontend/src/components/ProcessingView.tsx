@@ -1,0 +1,62 @@
+// 2026-11-04(수) [화면설계서 SCR-006 처리 중 화면 구현]로 프로파일링 · DQ 검사 처리 중 화면 추가
+import type { ProcessingInfo } from '../data/types';
+
+/** 프로파일링 · DQ 검사 처리 중 화면 (화면설계서 SCR-006 · 처리 중) */
+export function ProcessingView({ info, onResult, onStartReview }: { info: ProcessingInfo; onResult?: (id: string) => void; onStartReview?: (id: string) => void }) {
+  const pct = info.percent === null ? '계산 중' : `${info.percent}%`;
+  return (
+    <section aria-label="처리 중" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '26px 28px 10px' }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
+        <span style={{ fontSize: 44, fontWeight: 700, letterSpacing: -1.2, lineHeight: 1 }}>{pct}</span>
+        <span style={{ fontSize: 15, color: 'var(--f6E6E73)' }}>{info.etaText}</span>
+      </div>
+      <div aria-hidden="true" style={{ height: 10, borderRadius: 5, background: 'var(--bE8E8ED)', overflow: 'hidden', margin: '16px 0 10px' }}>
+        <span className="e-wbar" style={{ display: 'block', height: '100%', width: info.percent === null ? '0%' : `${info.percent}%`, background: 'var(--b1D1D1F)', transition: 'width .4s ease' }} />
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 13.5, color: 'var(--f6E6E73)', minHeight: 34 }}>
+        <span>{info.summaryText}</span>
+        <span aria-hidden="true">·</span>
+        <span>{info.aiText}</span>
+      </div>
+      <div style={{ marginTop: 14 }}>
+        {info.files.map((f) => (
+          <div key={f.id} style={{ borderTop: '1px solid var(--fF0F0F2)' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1.4fr) 110px 170px', gap: 18, alignItems: 'center', minHeight: 70 }}>
+              <div style={{ minWidth: 0 }}>
+                <span style={{ display: 'block', fontSize: 15, fontWeight: 600 }}>{f.name}</span>
+                <span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.kindText}</span>
+              </div>
+              <div>
+                <div style={{ display: 'flex', gap: 3, height: 6 }}>
+                  {[f.profilingPercent, f.dqPercent].map((w, i) => (
+                    <span key={i} style={{ flex: 1, borderRadius: i ? '0 3px 3px 0' : '3px 0 0 3px', background: 'var(--bE8E8ED)', overflow: 'hidden' }}>
+                      <span className="e-wbar" style={{ display: 'block', height: '100%', width: `${w}%`, background: 'var(--b1D1D1F)', transition: 'width .4s ease' }} />
+                    </span>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--fAEAEB2)', marginTop: 5 }}>
+                  <span>프로파일링</span>
+                  <span>DQ 검사</span>
+                </div>
+              </div>
+              <span style={{ fontSize: 13, fontWeight: 600, color: f.status === '끝' ? 'var(--f1D1D1F)' : 'var(--f6E6E73)' }}>{f.status === '끝' ? '완료' : f.status}</span>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+                {f.status === '끝' && (
+                  <>
+                    <button type="button" onClick={() => onResult?.(f.id)} style={{ font: 'inherit', minHeight: 34, padding: '0 13px', borderRadius: 9, border: 0, background: 'var(--bE8E8ED)', color: 'var(--f1D1D1F)', fontSize: 13, fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap' }}>결과</button>
+                    <button type="button" onClick={() => onStartReview?.(f.id)} style={{ font: 'inherit', minHeight: 34, padding: '0 13px', borderRadius: 9, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', fontSize: 13, fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap' }}>리뷰 시작</button>
+                  </>
+                )}
+              </div>
+            </div>
+            {f.quarantineSummary && (
+              <div style={{ margin: '0 0 14px', padding: '12px 16px', borderRadius: 12, background: 'var(--bF5F5F7)', fontSize: 14 }}>
+                <b style={{ fontWeight: 600 }}>격리 {f.quarantineSummary}</b>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
