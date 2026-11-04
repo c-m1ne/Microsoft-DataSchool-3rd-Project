@@ -5,6 +5,9 @@ export const ROUTES = {
   login: '/login',
   dataRegistration: '/data-registration',
   progress: '/progress',
+  bronze: '/bronze',
+  profiling: '/profiling',
+  dqCheck: '/dq-check',
   dqReview: '/dq-review',
   aiMapping: '/ai-mapping',
   gold: '/gold',
@@ -30,3 +33,14 @@ export function navFor(role: Role): NavItem[] {
   if (role === 'admin') items.push({ label: '회원사 관리', path: ROUTES.members });
   return items;
 }
+
+/** 파이프라인 7단계의 화면 경로 (진행 현황 타일 클릭 이동) */
+export const STAGE_ROUTES = [
+  ROUTES.dataRegistration,
+  ROUTES.bronze,
+  ROUTES.profiling,
+  ROUTES.dqCheck,
+  ROUTES.dqReview,
+  ROUTES.aiMapping,
+  ROUTES.gold,
+] as const;

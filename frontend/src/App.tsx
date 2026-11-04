@@ -1,5 +1,7 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppShell } from './layout/AppShell';
+import { DataProviderRoot } from './data/DataProviderContext';
+import { ProgressPage } from './pages/progress/ProgressPage';
 import { LandingPage } from './pages/landing/LandingPage';
 import { LoginPage } from './pages/login/LoginPage';
 import { ROUTES } from './routes';
@@ -9,6 +11,7 @@ import { ThemeProvider } from './theme/ThemeContext';
 export function App() {
   return (
     <ThemeProvider>
+      <DataProviderRoot>
       <SessionProvider>
         <BrowserRouter>
           <Routes>
@@ -16,7 +19,10 @@ export function App() {
             <Route path={ROUTES.login} element={<LoginPage />} />
             <Route element={<AppShell />}>
               <Route path={ROUTES.dataRegistration} element={null} />
-              <Route path={ROUTES.progress} element={null} />
+              <Route path={ROUTES.progress} element={<ProgressPage />} />
+              <Route path={ROUTES.bronze} element={null} />
+              <Route path={ROUTES.profiling} element={null} />
+              <Route path={ROUTES.dqCheck} element={null} />
               <Route path={ROUTES.dqReview} element={null} />
               <Route path={ROUTES.aiMapping} element={null} />
               <Route path={ROUTES.gold} element={null} />
@@ -26,6 +32,7 @@ export function App() {
           </Routes>
         </BrowserRouter>
       </SessionProvider>
+      </DataProviderRoot>
     </ThemeProvider>
   );
 }

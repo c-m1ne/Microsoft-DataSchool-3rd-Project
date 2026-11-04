@@ -10,8 +10,9 @@ interface SessionValue {
 
 const Ctx = createContext<SessionValue | null>(null);
 
-export function SessionProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
+/** initial은 테스트 하네스에서 로그인된 상태로 시작할 때만 쓴다 */
+export function SessionProvider({ children, initial = null }: { children: ReactNode; initial?: Session | null }) {
+  const [session, setSession] = useState<Session | null>(initial);
   const value = useMemo<SessionValue>(
     () => ({
       session,

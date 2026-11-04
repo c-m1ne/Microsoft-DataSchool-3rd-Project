@@ -21,3 +21,6 @@
 | 2026-11-04_15_scr002-login.png | SCR-002 로그인 · 요청사 / 관리자 로그인 선택 | Claude |
 | 2026-11-04_16_scr002-login-done.png | SCR-002 로그인 · 환영합니다 (이동 연출 후) | Claude |
 | 2026-11-04_17_local-first-run-old-scaffold.png | 로컬(맥) 첫 실행 · 초기 스캐폴딩 화면 (main 브랜치 기준) | 사용자 |
+| 2026-11-04_18_scr003-progress-dq-review-fixture.png | SCR-003 진행 현황 · 테스트 전용 고정 데이터(DQ 리뷰 대기)로 설계서 p.15와 비교 | Claude |
+| 2026-11-04_19_scr003-progress-empty.png | SCR-003 진행 현황 · 데이터 없음(현재 실제 상태) | Claude |
+| 2026-11-04_20_scr003-progress-dark-fixture.png | SCR-003 진행 현황 · 다크 모드 | Claude |

@@ -1,0 +1,46 @@
+/** 7단계 파이프라인의 한 단계 상태 (화면설계서 p.10 단계 상태) */
+export type StageState = 'done' | 'now' | 'run' | 'err' | 'next';
+
+export interface StageInfo {
+  state: StageState;
+  /** 큰 숫자 (예: "7,667"), 값이 없으면 "—" */
+  big: string;
+  unit: string;
+  caption: string;
+  /** 완료 시각 (예: "08:02") */
+  completedAt?: string;
+  /** state가 now일 때 하단에 보이는 문구 (예: "검토 시작") */
+  nowCta?: string;
+  /** 분야별 에이전트 작동 표시 (예: "금융") */
+  agentLabel?: string;
+}
+
+export interface KpiItem {
+  title: string;
+  value: string;
+  /** 막대 길이 (예: "90.7%") */
+  percent: string;
+}
+
+export interface ActivityItem {
+  time: string;
+  message: string;
+}
+
+export interface TodoInfo {
+  title: string;
+  description: string;
+  ctaLabel?: string;
+  /** 바로 가기 대상 단계 번호 (0~6) */
+  targetStage?: number;
+}
+
+export interface ProgressSnapshot {
+  /** 길이 7 */
+  stages: StageInfo[];
+  kpi: KpiItem[];
+  activity: ActivityItem[];
+  todo: TodoInfo;
+  halted?: { title: string; description: string };
+  allDone?: { summary: string; requesterNotifiedAt?: string };
+}
