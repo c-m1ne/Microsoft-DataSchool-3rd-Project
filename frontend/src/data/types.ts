@@ -155,3 +155,51 @@ export interface ProfilingResult {
   domain?: DomainDetection;
   agent?: AgentWork;
 }
+
+// 2026-11-04(수) [SCR-007 · POP-006 구현]으로 DQ 검사 결과 · 격리 데이터 타입 추가
+export interface DqFile {
+  id: string;
+  label: string;
+  total: number;
+  ok: number;
+  quarantined: number;
+}
+
+export interface DqReason {
+  id: string;
+  title: string;
+  /** 규칙 코드 (예: FORMAT_CHECK) */
+  code: string;
+  count: number;
+}
+
+export interface DqCheckResult {
+  total: number;
+  ok: number;
+  quarantined: number;
+  files: DqFile[];
+  reasons: DqReason[];
+  /** 파일 × 규칙 격리 분포. counts는 reasons 순서와 같다 */
+  matrix: Array<{ fileId: string; counts: number[] }>;
+}
+
+export interface QuarantineDetail {
+  company: string;
+  team: string;
+  runId: string;
+  date: string;
+  total: number;
+  reasons: Array<{ id: string; title: string; count: number }>;
+  /** 회원사 보관 정책으로 원천 데이터를 삭제한 회차 */
+  sourceDeleted: boolean;
+  sourceDeletedNote?: string;
+}
+
+export interface QuarantineRow {
+  recordKey: string;
+  fileName: string;
+  customerName: string;
+  phone: string;
+  column: string;
+  value: string;
+}
