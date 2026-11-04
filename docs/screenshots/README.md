@@ -20,3 +20,4 @@
 | 2026-11-04_14_scr001-landing-features.png | SCR-001 랜딩 · 기능 소개 (좌우 교차) | Claude |
 | 2026-11-04_15_scr002-login.png | SCR-002 로그인 · 요청사 / 관리자 로그인 선택 | Claude |
 | 2026-11-04_16_scr002-login-done.png | SCR-002 로그인 · 환영합니다 (이동 연출 후) | Claude |
+| 2026-11-04_17_local-first-run-old-scaffold.png | 로컬(맥) 첫 실행 · 초기 스캐폴딩 화면 (main 브랜치 기준) | 사용자 |
