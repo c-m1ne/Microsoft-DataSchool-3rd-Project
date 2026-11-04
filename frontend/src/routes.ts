@@ -3,6 +3,7 @@ import type { Role } from './session/types';
 export const ROUTES = {
   landing: '/',
   login: '/login',
+  dataRegistration: '/data-registration',
   progress: '/progress',
   dqReview: '/dq-review',
   aiMapping: '/ai-mapping',

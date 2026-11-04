@@ -14,3 +14,9 @@
 | 2026-11-04_08_shell-admin-dark.png | 공통 셸 · 관리자 · 다크 모드 | Claude |
 | 2026-11-04_09_shell-requester.png | 공통 셸 · 요청사 (주 메뉴 · 검색 · 알림 · 에이전트 없음) | Claude |
 | 2026-11-04_10_shell-account-menu.png | 계정 메뉴 (권한 전환 없음, 로그아웃) | Claude |
+| 2026-11-04_11_vscode-empty-window.png | VS Code 최초 실행 화면 (로컬 실행 준비) | 사용자 |
+| 2026-11-04_12_scr001-landing-top.png | SCR-001 랜딩 · 히어로 + 파이프라인 | Claude |
+| 2026-11-04_13_scr001-landing-product-section.png | SCR-001 랜딩 · 제품 화면 + 기능 소개 시작 | Claude |
+| 2026-11-04_14_scr001-landing-features.png | SCR-001 랜딩 · 기능 소개 (좌우 교차) | Claude |
+| 2026-11-04_15_scr002-login.png | SCR-002 로그인 · 요청사 / 관리자 로그인 선택 | Claude |
+| 2026-11-04_16_scr002-login-done.png | SCR-002 로그인 · 환영합니다 (이동 연출 후) | Claude |

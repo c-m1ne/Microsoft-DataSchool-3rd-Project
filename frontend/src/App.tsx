@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppShell } from './layout/AppShell';
-import { DevEntry } from './pages/DevEntry';
+import { LandingPage } from './pages/landing/LandingPage';
+import { LoginPage } from './pages/login/LoginPage';
 import { ROUTES } from './routes';
 import { SessionProvider } from './session/SessionContext';
 import { ThemeProvider } from './theme/ThemeContext';
@@ -11,8 +12,10 @@ export function App() {
       <SessionProvider>
         <BrowserRouter>
           <Routes>
-            <Route path={ROUTES.landing} element={<DevEntry />} />
+            <Route path={ROUTES.landing} element={<LandingPage />} />
+            <Route path={ROUTES.login} element={<LoginPage />} />
             <Route element={<AppShell />}>
+              <Route path={ROUTES.dataRegistration} element={null} />
               <Route path={ROUTES.progress} element={null} />
               <Route path={ROUTES.dqReview} element={null} />
               <Route path={ROUTES.aiMapping} element={null} />
