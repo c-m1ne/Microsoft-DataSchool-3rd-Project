@@ -3,6 +3,8 @@ import { AppShell } from './layout/AppShell';
 import { DataProviderRoot } from './data/DataProviderContext';
 import { ToastProvider } from './components/Toast';
 import { RegistrationPage } from './pages/registration/RegistrationPage';
+import { BronzePage } from './pages/bronze/BronzePage';
+import { SubmittedPage } from './pages/submitted/SubmittedPage';
 import { ProgressPage } from './pages/progress/ProgressPage';
 import { LandingPage } from './pages/landing/LandingPage';
 import { LoginPage } from './pages/login/LoginPage';
@@ -23,7 +25,8 @@ export function App() {
             <Route element={<AppShell />}>
               <Route path={ROUTES.dataRegistration} element={<RegistrationPage />} />
               <Route path={ROUTES.progress} element={<ProgressPage />} />
-              <Route path={ROUTES.bronze} element={null} />
+              <Route path={ROUTES.bronze} element={<BronzePage />} />
+              <Route path={ROUTES.submitted} element={<SubmittedPage />} />
               <Route path={ROUTES.profiling} element={null} />
               <Route path={ROUTES.dqCheck} element={null} />
               <Route path={ROUTES.dqReview} element={null} />

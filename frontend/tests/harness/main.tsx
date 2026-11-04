@@ -6,6 +6,8 @@ import { DataProviderRoot } from '../../src/data/DataProviderContext';
 import { AppShell } from '../../src/layout/AppShell';
 import { ToastProvider } from '../../src/components/Toast';
 import { RegistrationPage } from '../../src/pages/registration/RegistrationPage';
+import { BronzePage } from '../../src/pages/bronze/BronzePage';
+import { SubmittedPage } from '../../src/pages/submitted/SubmittedPage';
 import { ProgressPage } from '../../src/pages/progress/ProgressPage';
 import { ROUTES } from '../../src/routes';
 import { SessionProvider } from '../../src/session/SessionContext';
@@ -14,6 +16,7 @@ import { ThemeProvider } from '../../src/theme/ThemeContext';
 import '../../src/styles/base.css';
 import '../../src/styles/global.css';
 import { dqReviewWaiting } from '../fixtures/progress';
+import { bronzeFixture } from '../fixtures/bronze';
 import { membersFixture } from '../fixtures/members';
 
 /** 화면 비교용 하네스: ?role=admin&theme=dark&data=dq|empty */
@@ -23,9 +26,16 @@ const theme = q.get('theme');
 if (theme === 'light' || theme === 'dark') localStorage.setItem('maps-theme', theme);
 else localStorage.removeItem('maps-theme');
 
+let submittedAt: string | undefined;
 const provider: DataProvider = {
   kind: 'empty',
   getProgress: async () => (q.get('data') === 'dq' ? dqReviewWaiting : null),
+  getBronzeResult: async () => (q.get('bronze') ? { ...bronzeFixture(q.get('bronze') as string), ...(submittedAt ? { submittedAt } : {}) } : null),
+  submitBronzeReview: async () => {
+    submittedAt = '08:07';
+    return { submittedAt };
+  },
+  confirmBronze: async () => ({ reviewedAt: '08:10' }),
   getSelectableMembers: async () => (q.get('members') === '1' ? membersFixture : []),
 };
 
@@ -35,11 +45,13 @@ createRoot(document.getElementById('root')!).render(
       <DataProviderRoot provider={provider}>
         <SessionProvider initial={{ role, displayName: '개발용 계정' }}>
           <ToastProvider>
-          <MemoryRouter initialEntries={[q.get('page') === 'reg' ? ROUTES.dataRegistration : ROUTES.progress]}>
+          <MemoryRouter initialEntries={[{ reg: ROUTES.dataRegistration, bronze: ROUTES.bronze, submitted: ROUTES.submitted }[q.get('page') ?? ''] ?? ROUTES.progress]}>
             <Routes>
               <Route element={<AppShell />}>
                 <Route path={ROUTES.progress} element={<ProgressPage />} />
                 <Route path={ROUTES.dataRegistration} element={<RegistrationPage />} />
+                <Route path={ROUTES.bronze} element={<BronzePage />} />
+                <Route path={ROUTES.submitted} element={<SubmittedPage />} />
               </Route>
             </Routes>
           </MemoryRouter>

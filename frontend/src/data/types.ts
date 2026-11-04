@@ -52,3 +52,38 @@ export interface MemberTeam {
   team: string;
   industry: string;
 }
+
+export interface BronzeTable {
+  label: string;
+  /** Bronze 테이블 이름 (예: bronze_homepage_complaint) */
+  name: string;
+  rowCount: number;
+  columns: string[];
+}
+
+export interface BronzeFile {
+  label: string;
+  fileName: string;
+  /** 적재 방식 (예: "그대로 적재", "JSON 펼치기") */
+  how: string;
+  format: string;
+  rowCountText: string;
+  tables: BronzeTable[];
+}
+
+/** Bronze 적재 결과 (SCR-005, SCR-012) */
+export interface BronzeResult {
+  company: string;
+  team: string;
+  fileCount: number;
+  originalRows: number;
+  tableCount: number;
+  errorCount: number;
+  /** 소요 시간 (예: "4분 12초") */
+  elapsed: string;
+  files: BronzeFile[];
+  /** 요청사가 제출한 시각 */
+  submittedAt?: string;
+  /** 관리자가 적재를 확인한 시각 */
+  reviewedAt?: string;
+}

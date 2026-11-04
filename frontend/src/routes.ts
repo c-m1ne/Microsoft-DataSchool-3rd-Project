@@ -6,6 +6,7 @@ export const ROUTES = {
   dataRegistration: '/data-registration',
   progress: '/progress',
   bronze: '/bronze',
+  submitted: '/submitted',
   profiling: '/profiling',
   dqCheck: '/dq-check',
   dqReview: '/dq-review',

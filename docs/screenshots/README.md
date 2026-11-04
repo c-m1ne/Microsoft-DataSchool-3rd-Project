@@ -26,3 +26,7 @@
 | 2026-11-04_20_scr003-progress-dark-fixture.png | SCR-003 진행 현황 · 다크 모드 | Claude |
 | 2026-11-04_21_scr004-member-search.png | SCR-004 데이터 등록 · 회원사 검색 (테스트 전용 회원사 데이터) | Claude |
 | 2026-11-04_22_scr004-files-error-preview.png | SCR-004 데이터 등록 · 파일 5개 올리기, 오류 3개(JSON 구문 · 음성 · 빈 파일), 오류 위치 미리보기 | Claude |
+| 2026-11-04_23_scr005-bronze-requester.png | SCR-005 Bronze 적재 · 요청사 확인 (테스트 전용 데이터) | Claude |
+| 2026-11-04_24_scr005-bronze-admin.png | SCR-005 Bronze 적재 · 관리자 확인 (테스트 전용 데이터) | Claude |
+| 2026-11-04_25_scr005-bronze-empty.png | SCR-005 Bronze 적재 · 데이터 없음(현재 실제 상태) | Claude |
+| 2026-11-04_26_scr012-submitted.png | SCR-012 제출 완료 (Teams 알림 버튼은 방식 미정이라 비활성) | Claude |
