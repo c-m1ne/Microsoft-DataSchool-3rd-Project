@@ -1,5 +1,7 @@
 // 2026-11-04(수) [화면설계서 CMN-006 구현]로 보안 · 에이전트 · 연결 상태 줄 추가
 import { useEffect, useState, type CSSProperties } from 'react';
+// 2026-11-04(수) [개인정보 가림 해제 버튼을 모든 화면에 둘 필요]로 가림 설정 연결 추가
+import { useMasking } from '../masking/MaskingContext';
 import { useSession } from '../session/SessionContext';
 import { BotIcon, ChevronDownIcon, LockIcon, WifiOffIcon } from './icons';
 
@@ -40,6 +42,7 @@ const btn: CSSProperties = {
 
 export function StatusBar({ info }: { info: StatusInfo }) {
   const { session } = useSession();
+  const { maskPii, setMaskPii } = useMasking();
   const [secOpen, setSecOpen] = useState(false);
   const [net, setNet] = useState<Net>(() => (navigator.onLine ? 'ok' : 'off'));
 
@@ -105,10 +108,18 @@ export function StatusBar({ info }: { info: StatusInfo }) {
             </>
           )}
 
+          {/* 2026-11-04(수) [가림을 켠 동안 모든 화면에서 해제할 수 있어야 해서] 개인정보 가림 해제 버튼 추가 */}
+          {maskPii && (
+            <button type="button" onClick={() => setMaskPii(false)} aria-label="개인정보 가림 해제" style={{ ...btn, marginLeft: 'auto', padding: '0 10px', borderRadius: 8, background: 'var(--bF2F2F4)' }}>
+              <LockIcon size={14} />
+              <b style={{ fontWeight: 600 }}>개인정보 가림 중</b>
+              <span style={{ color: 'var(--f6E6E73)' }}>해제</span>
+            </button>
+          )}
           <span
             role="status"
             aria-label="인터넷 연결 상태"
-            style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 7 }}
+            style={{ marginLeft: maskPii ? 0 : 'auto', display: 'flex', alignItems: 'center', gap: 7 }}
           >
             <span
               style={{

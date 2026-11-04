@@ -12,6 +12,8 @@ import { SubmittedPage } from './pages/submitted/SubmittedPage';
 // 2026-11-04(수) [SCR-010 · SCR-013 구현]으로 Gold · 마이그레이션 종료 화면 연결 추가
 // 2026-11-04(수) [SCR-011 구현]으로 결정 이력 화면 연결 추가
 // 2026-11-04(수) [ADM-001 구현]으로 회원사 관리 화면 연결 추가
+// 2026-11-04(수) [CMN-007 구현]으로 처리 중 화면 연결 추가
+import { ProcessingPage } from './pages/processing/ProcessingPage';
 import { MembersPage } from './pages/members/MembersPage';
 import { HistoryPage } from './pages/history/HistoryPage';
 import { GoldPage } from './pages/gold/GoldPage';
@@ -50,6 +52,7 @@ export function App() {
               <Route path={ROUTES.aiMapping} element={<MappingPage />} />
               <Route path={ROUTES.gold} element={<GoldPage />} />
               <Route path={ROUTES.finished} element={<FinishedPage />} />
+              <Route path={ROUTES.processing} element={<ProcessingPage />} />
               <Route path={ROUTES.history} element={<HistoryPage />} />
               <Route path={ROUTES.members} element={<MembersPage />} />
             </Route>

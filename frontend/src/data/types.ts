@@ -147,6 +147,16 @@ export interface AgentWork {
   sensitiveItems: string[];
 }
 
+// 2026-11-04(수) [POP-004 구현]으로 분야별 에이전트 선택 카드 타입 추가
+export interface AgentOption {
+  id: string;
+  name: string;
+  description: string;
+  ruleCount: number;
+  sensitiveCount: number;
+  recommended: boolean;
+}
+
 export interface ProfilingResult {
   /** 프로파일링 · DQ 검사가 아직 진행 중이면 채워진다 */
   processing?: ProcessingInfo;
@@ -154,6 +164,7 @@ export interface ProfilingResult {
   piiByFile: Array<{ fileName: string; columns: Array<{ name: string; kind: string }> }>;
   domain?: DomainDetection;
   agent?: AgentWork;
+  agentOptions?: AgentOption[];
 }
 
 // 2026-11-04(수) [SCR-007 · POP-006 구현]으로 DQ 검사 결과 · 격리 데이터 타입 추가
@@ -408,4 +419,18 @@ export interface CompanyRun {
   /** 원천 데이터 보관 · 삭제 상태 (예: "보관 중 · 11-19 삭제") */
   sourceState: string;
   files: Array<{ name: string; kind: string; rows: number }>;
+}
+
+// 2026-11-04(수) [CMN-007 구현]으로 3초 넘는 작업의 처리 중 화면 타입 추가
+export interface TaskProgress {
+  /** 작업 대상 (예: "신규 상담 시스템 · Azure Database for PostgreSQL") */
+  subject: string;
+  /** 하는 일 (예: "PostgreSQL로 내보내고 있어요") */
+  title: string;
+  /** 0~99 (끝나기 전까지 최대 99%) */
+  percent: number;
+  etaText: string;
+  items: Array<{ title: string; detail: string; percent: number; status: '대기 중' | '진행 중' | '완료' }>;
+  /** 끝난 뒤 이동할 화면 경로 */
+  doneRoute?: string;
 }

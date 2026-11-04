@@ -5,6 +5,8 @@ import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
 import { ProcessingView } from '../../components/ProcessingView';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { ProfilingColumn, ProfilingFile, ProfilingResult } from '../../data/types';
+// 2026-11-04(수) [POP-004 구현]으로 분야별 에이전트 고르기 팝업 연결 추가
+import { AgentPickerModal } from './AgentPickerModal';
 import { StageFrame } from '../../layout/StageFrame';
 import { stageSteps } from '../../layout/stageSteps';
 import { ROUTES } from '../../routes';
@@ -23,6 +25,7 @@ export function ProfilingPage() {
   const [q, setQ] = useState('');
   const [badOnly, setBadOnly] = useState(false);
   const [sort, setSort] = useState<'orig' | 'rate'>('orig');
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -77,6 +80,7 @@ export function ProfilingPage() {
                   ))}
                 </div>
               </div>
+              <button type="button" onClick={() => setPickerOpen(true)} disabled={!result.agentOptions?.length} style={{ font: 'inherit', fontSize: 14, fontWeight: 500, minHeight: 44, padding: '0 16px', borderRadius: 12, border: 0, background: 'rgba(var(--paper-rgb),.14)', color: 'var(--fFFFFFF)', cursor: 'pointer', opacity: result.agentOptions?.length ? 1 : 0.5 }}>다른 에이전트 고르기</button>
               <button type="button" disabled={!provider.chooseAgent} onClick={() => void provider.chooseAgent?.(result.domain!.recommended)} style={{ font: 'inherit', fontSize: 14, fontWeight: 500, minHeight: 44, padding: '0 18px', borderRadius: 12, border: 0, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: provider.chooseAgent ? 'pointer' : 'not-allowed', opacity: provider.chooseAgent ? 1 : 0.5 }}>
                 {result.domain.recommended} 에이전트로 진행
               </button>
@@ -232,6 +236,9 @@ export function ProfilingPage() {
             </div>
           )}
         </>
+      )}
+      {pickerOpen && result?.agentOptions && (
+        <AgentPickerModal options={result.agentOptions} onClose={() => setPickerOpen(false)} onConfirm={async (id) => { await provider.chooseAgent?.(id); setPickerOpen(false); }} />
       )}
     </StageFrame>
   );

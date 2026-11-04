@@ -45,3 +45,5 @@
 | 2026-11-04_39_scr011-history.png | SCR-011 결정 이력 · 표 보기 (테스트 전용 데이터, 되돌린 결정은 점선) | Claude |
 | 2026-11-04_40_adm001-members-list.png | ADM-001 회원사 관리 · 전체 목록 (테스트 전용 데이터) | Claude |
 | 2026-11-04_41_adm001-members-detail-validation.png | ADM-001 회원사 관리 · 상세 입력 확인(중복 회사명 오류) | Claude |
+| 2026-11-04_42_pop004-agent-picker.png | POP-004 분야별 에이전트 고르기 (프로파일링 위) | Claude |
+| 2026-11-04_43_status-bar-mask-release.png | 상태 줄의 "개인정보 가림 중 · 해제" 버튼 (모든 화면 공통) | Claude |

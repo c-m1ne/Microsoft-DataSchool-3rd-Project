@@ -191,7 +191,8 @@ export function GoldPage() {
               <p style={{ fontSize: 13, color: 'var(--f3A3A3C)', lineHeight: 1.5 }}>Gold {n(gold.reflectedCount ?? 0)}건을 {exportTarget.name}의 <code style={{ fontFamily: mono }}>{gold.tableName}</code> 테이블에 적재합니다. 격리된 {n(gold.quarantinedCount ?? 0)}건은 내보내지 않아요.</p>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 <button type="button" onClick={() => setExportTarget(null)} style={btn(false, true)}>취소</button>
-                <button type="button" onClick={async () => { await provider.exportGold?.(exportTarget.id); setExportTarget(null); navigate(ROUTES.finished); }} style={btn(true, true)}>내보내기</button>
+                <button type="button" onClick={async () => { await provider.exportGold?.(exportTarget.id); setExportTarget(null); // 2026-11-04(수) [CMN-007 연결]로 긴 작업이면 처리 중 화면으로 이동 수정
+                navigate(provider.getTaskProgress ? ROUTES.processing : ROUTES.finished); }} style={btn(true, true)}>내보내기</button>
               </div>
             </Modal>
           )}

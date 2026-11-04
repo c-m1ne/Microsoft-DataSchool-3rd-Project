@@ -46,6 +46,7 @@ export function profilingFixture(kind: string): ProfilingResult {
       },
     };
   }
-  if (kind === 'domain') return { ...base, domain: { recommended: '금융', confidence: 0.89, reasons: ['컬럼 이름: 카드번호, 계좌', '값 패턴: 금액 표기', '출처: 상담 시스템'] } };
+  const options = [['fin', '금융', '계좌 · 거래 · 금융 상품', 4, 3, true], ['edu', '교육', '학적 · 성적 · 수강', 4, 3, false], ['med', '의료', '진료 · 처방 · 환자', 4, 2, false], ['pub', '공공', '민원 · 행정', 3, 2, false], ['gen', '일반', '기타 데이터', 3, 1, false]].map(([id, name, description, ruleCount, sensitiveCount, recommended]) => ({ id: id as string, name: name as string, description: description as string, ruleCount: ruleCount as number, sensitiveCount: sensitiveCount as number, recommended: recommended as boolean }));
+  if (kind === 'domain') return { ...base, agentOptions: options, domain: { recommended: '금융', confidence: 0.89, reasons: ['컬럼 이름: 카드번호, 계좌', '값 패턴: 금액 표기', '출처: 상담 시스템'] } };
   return base;
 }
