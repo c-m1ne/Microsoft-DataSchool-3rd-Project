@@ -342,3 +342,17 @@ export interface FinishedSummary {
   adminNotifiedAt?: string;
   requesterNotifiedAt?: string;
 }
+
+// 2026-11-04(수) [SCR-011 구현]으로 결정 이력 타입 추가
+export interface HistoryEntry {
+  time: string;
+  /** 단계 이름 (데이터 등록 · Bronze 적재 · DQ 리뷰 · AI 매핑 · Gold 등) */
+  stage: string;
+  /** 결정 이름 (예: 일괄 승인, Gold 반영) */
+  action: string;
+  target: string;
+  who: string;
+  note?: string;
+  /** 되돌린 결정 (지워지지 않고 점선으로 표시) */
+  reverted?: boolean;
+}

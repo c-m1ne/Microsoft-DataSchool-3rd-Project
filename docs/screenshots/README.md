@@ -42,3 +42,4 @@
 | 2026-11-04_36_scr010-gold-validation.png | SCR-010 Gold · 검증 보고서 + 규칙 목록 + 데이터 계보 (경고 확인 전 반영 잠금) | Claude |
 | 2026-11-04_37_scr010-gold-reflected-export.png | SCR-010 Gold · 반영 완료 후 대상 DB 내보내기 · 파일 내려받기 | Claude |
 | 2026-11-04_38_scr013-finished.png | SCR-013 마이그레이션 종료 | Claude |
+| 2026-11-04_39_scr011-history.png | SCR-011 결정 이력 · 표 보기 (테스트 전용 데이터, 되돌린 결정은 점선) | Claude |

@@ -1,5 +1,5 @@
 // 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
-import type { BronzeResult, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MemberTeam, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
+import type { BronzeResult, HistoryEntry, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MemberTeam, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
 
 /**
  * 화면이 데이터를 받는 유일한 통로.
@@ -61,6 +61,9 @@ export interface DataProvider {
   downloadGold?(format: 'csv' | 'xlsx', includeQuarantine: boolean, password: string): Promise<DownloadAttempt>;
   /** 마이그레이션 종료 요약 (SCR-013). 없으면 null */
   getFinishedSummary(): Promise<FinishedSummary | null>;
+  // 2026-11-04(수) [SCR-011 구현]으로 결정 이력 조회 함수 추가
+  /** 결정 이력 (최신순). 없으면 빈 배열 */
+  getHistory(): Promise<HistoryEntry[]>;
   /** 요청사 확인 · 제출 마치기. 연동 전에는 없다 */
   submitBronzeReview?(): Promise<{ submittedAt: string }>;
   /** 관리자 적재 확인 · 다음 단계로. 연동 전에는 없다 */
@@ -79,6 +82,7 @@ export const emptyProvider: DataProvider = {
   getDqReview: async () => null,
   getMapping: async () => null,
   getGold: async () => null,
+  getHistory: async () => [],
   getFinishedSummary: async () => null,
   getQuarantineDetail: async () => null,
   getQuarantineRows: async () => [],
