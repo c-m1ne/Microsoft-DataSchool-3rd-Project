@@ -1,0 +1,396 @@
+# 2026-11-04(수) [백엔드 시작 전 화면별 요청 · 응답을 확정할 필요]로 API 목록(OpenAPI) 초안 추가
+openapi: 3.0.3
+info:
+  title: MAPS API (초안 v0.1)
+  version: 0.1.0
+  description: |
+    화면설계서 v0.9의 화면 ID별로 필요한 요청 · 응답을 정리한 초안이다.
+    응답 모양은 프론트 `frontend/src/data/types.ts`의 타입과 같다 (프론트가 이미 이 모양으로 화면을 그린다).
+    - 데이터(Fabric) · AI 구간은 개발 중 모의 구현으로 응답한다 (운영에는 올리지 않는다).
+    - 권한은 요청사 / 관리자 / 조회자 3종. 각 경로의 `x-roles`에 허용 역할을 적는다.
+    - 긴 작업(적재 · 검사 · 내보내기)은 작업 ID를 돌려주고, 진행률은 SignalR(`/hubs/progress`)로 보낸다.
+servers:
+  - url: https://localhost:5001
+    description: 로컬 개발
+tags:
+  - name: 공통
+  - name: 회원사 관리 (ADM-001)
+  - name: 데이터 등록 (SCR-004)
+  - name: Bronze 적재 (SCR-005 · 012)
+  - name: 프로파일링 (SCR-006)
+  - name: DQ 검사 (SCR-007)
+  - name: DQ 리뷰 (SCR-008)
+  - name: AI 매핑 (SCR-009)
+  - name: Gold (SCR-010 · 013)
+  - name: 진행 현황 · 결정 이력 (SCR-003 · 011)
+  - name: 알림 · 작업
+security:
+  - bearerAuth: []
+paths:
+  /api/me:
+    get:
+      tags: [공통]
+      summary: 로그인한 사용자와 역할
+      x-roles: [requester, admin, viewer]
+      responses:
+        '200': { description: 사용자, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }
+  /api/role-requests:
+    post:
+      tags: [공통]
+      summary: 조회자의 권한 요청 (CMN-004)
+      x-roles: [viewer]
+      description: 요청 방식(메일 · Teams)은 미정 (설계서 미결 23번과 별개로 협의).
+      responses: { '202': { description: 접수 } }
+
+  /api/companies:
+    get:
+      tags: [회원사 관리 (ADM-001)]
+      summary: 회원사 전체 목록 (보관함 포함)
+      x-roles: [admin]
+      responses:
+        '200': { description: 목록, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Company' } } } } }
+    post:
+      tags: [회원사 관리 (ADM-001)]
+      summary: 회원사 등록 (내려받기 비밀번호 필수)
+      x-roles: [admin]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CompanySave' } } } }
+      responses:
+        '201': { description: 등록됨, content: { application/json: { schema: { $ref: '#/components/schemas/Company' } } } }
+        '422': { description: 입력 오류 (회사명 중복 · 사업자번호 형식 · 비밀번호 규칙 등) }
+  /api/companies/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [회원사 관리 (ADM-001)]
+      summary: 회원사 상세
+      x-roles: [admin]
+      responses: { '200': { description: 상세, content: { application/json: { schema: { $ref: '#/components/schemas/Company' } } } } }
+    put:
+      tags: [회원사 관리 (ADM-001)]
+      summary: 회원사 저장 (비밀번호는 바꿀 때만 보낸다, 해시로 저장)
+      x-roles: [admin]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CompanySave' } } } }
+      responses: { '200': { description: 저장됨 }, '422': { description: 입력 오류 } }
+    delete:
+      tags: [회원사 관리 (ADM-001)]
+      summary: 회원사 삭제 (POP-005, 되돌릴 수 없음)
+      x-roles: [admin]
+      responses: { '204': { description: 삭제됨 } }
+  /api/companies/{id}/archive:
+    post: { tags: [회원사 관리 (ADM-001)], summary: 보관함으로 이동, x-roles: [admin], parameters: [ { $ref: '#/components/parameters/Id' } ], responses: { '204': { description: 완료 } } }
+  /api/companies/{id}/restore:
+    post: { tags: [회원사 관리 (ADM-001)], summary: 보관함에서 복원, x-roles: [admin], parameters: [ { $ref: '#/components/parameters/Id' } ], responses: { '204': { description: 완료 } } }
+  /api/companies/{id}/runs:
+    get:
+      tags: [회원사 관리 (ADM-001)]
+      summary: 회원사의 데이터 · 파일 이력
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses: { '200': { description: 이력, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/CompanyRun' } } } } } }
+
+  /api/members/selectable:
+    get:
+      tags: [데이터 등록 (SCR-004)]
+      summary: 데이터 등록에서 고를 수 있는 회원사 · 팀 (활성이고 팀이 있는 곳만)
+      x-roles: [requester]
+      responses: { '200': { description: 목록, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/MemberTeam' } } } } } }
+  /api/batches:
+    post:
+      tags: [데이터 등록 (SCR-004)]
+      summary: 배치 만들기 (회원사 › 팀 선택 확정)
+      x-roles: [requester]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [memberTeamId], properties: { memberTeamId: { type: string } } } } } }
+      responses: { '201': { description: 배치, content: { application/json: { schema: { $ref: '#/components/schemas/BatchRef' } } } } }
+  /api/batches/{batchId}/files/sas:
+    post:
+      tags: [데이터 등록 (SCR-004)]
+      summary: 파일별 업로드 SAS URL 발급 (브라우저가 Blob에 직접 올린다)
+      x-roles: [requester]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      description: 허용 형식 CSV · XLSX · JSON · TXT · ZIP. 음성 파일은 거부한다. 용량 한도는 미정.
+      requestBody: { required: true, content: { application/json: { schema: { type: array, items: { type: object, required: [name, size], properties: { name: { type: string }, size: { type: integer } } } } } } }
+      responses:
+        '200': { description: SAS 목록, content: { application/json: { schema: { type: array, items: { type: object, properties: { fileId: { type: string }, uploadUrl: { type: string, format: uri }, expiresAt: { type: string, format: date-time } } } } } } }
+        '422': { description: 지원하지 않는 형식 (MSG-30) }
+  /api/batches/{batchId}/start:
+    post:
+      tags: [데이터 등록 (SCR-004)]
+      summary: 적재 시작 (Bronze 적재만 실행하고 멈춘다)
+      x-roles: [requester]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses: { '202': { description: 작업 접수, content: { application/json: { schema: { $ref: '#/components/schemas/TaskRef' } } } } }
+
+  /api/batches/{batchId}/bronze:
+    get:
+      tags: [Bronze 적재 (SCR-005 · 012)]
+      summary: Bronze 적재 결과 (파일 → 테이블)
+      x-roles: [requester, admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses: { '200': { description: 결과, content: { application/json: { schema: { $ref: '#/components/schemas/BronzeResult' } } } }, '404': { description: 적재 전 } }
+  /api/batches/{batchId}/bronze/tables/{tableId}/rows:
+    get:
+      tags: [Bronze 적재 (SCR-005 · 012)]
+      summary: 적재된 표 미리보기 (50행씩, 가릴 컬럼 처리는 화면에서) — 화면 미구현
+      x-roles: [requester, admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' }, { name: tableId, in: path, required: true, schema: { type: string } }, { name: offset, in: query, schema: { type: integer, default: 0 } }, { name: limit, in: query, schema: { type: integer, default: 50 } } ]
+      responses: { '200': { description: 행 } }
+  /api/batches/{batchId}/bronze/submit:
+    post:
+      tags: [Bronze 적재 (SCR-005 · 012)]
+      summary: 요청사 확인 · 제출 마치기 (관리자에게 전달)
+      x-roles: [requester]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses: { '200': { description: 제출됨, content: { application/json: { schema: { type: object, properties: { submittedAt: { type: string } } } } } } }
+  /api/batches/{batchId}/bronze/confirm:
+    post:
+      tags: [Bronze 적재 (SCR-005 · 012)]
+      summary: 관리자 적재 확인 · 다음 단계로 (프로파일링 · DQ 검사를 이어서 실행)
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses: { '202': { description: 작업 접수, content: { application/json: { schema: { $ref: '#/components/schemas/TaskRef' } } } } }
+
+  /api/batches/{batchId}/profiling:
+    get:
+      tags: [프로파일링 (SCR-006)]
+      summary: 프로파일링 결과 (또는 처리 중 상태)
+      x-roles: [admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses: { '200': { description: 결과, content: { application/json: { schema: { $ref: '#/components/schemas/ProfilingResult' } } } } }
+  /api/batches/{batchId}/agent:
+    post:
+      tags: [프로파일링 (SCR-006)]
+      summary: 분야별 에이전트 선택 (POP-004, 결정 이력에 기록)
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [agentId], properties: { agentId: { type: string } } } } } }
+      responses: { '204': { description: 선택됨 } }
+
+  /api/batches/{batchId}/dq:
+    get:
+      tags: [DQ 검사 (SCR-007)]
+      summary: DQ 검사 결과 (정상 비율 · 파일별 · 사유 · 파일×규칙 분포)
+      x-roles: [admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses: { '200': { description: 결과, content: { application/json: { schema: { $ref: '#/components/schemas/DqCheckResult' } } } } }
+  /api/batches/{batchId}/quarantine:
+    get:
+      tags: [DQ 검사 (SCR-007)]
+      summary: 격리 데이터 요약 (POP-006). 원천을 삭제한 회차는 건수와 사유만
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses: { '200': { description: 요약, content: { application/json: { schema: { $ref: '#/components/schemas/QuarantineDetail' } } } } }
+  /api/batches/{batchId}/quarantine/{reasonId}/rows:
+    get:
+      tags: [DQ 검사 (SCR-007)]
+      summary: 사유별 격리 행 미리보기 (원본 값, 가림은 화면 설정)
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' }, { name: reasonId, in: path, required: true, schema: { type: string } } ]
+      responses: { '200': { description: 행, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/QuarantineRow' } } } } } }
+  /api/batches/{batchId}/quarantine/download:
+    post:
+      tags: [DQ 검사 (SCR-007)]
+      summary: 격리 데이터 CSV · 엑셀 내려받기 (결정 이력에 기록). 암호화 방식 미정
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { format: { type: string, enum: [csv, xlsx] }, maskPii: { type: boolean } } } } } }
+      responses: { '200': { description: 파일 }, '202': { description: 작업 접수 (큰 파일) } }
+
+  /api/batches/{batchId}/dq-review:
+    get:
+      tags: [DQ 리뷰 (SCR-008)]
+      summary: 리뷰 대상 파일 목록
+      x-roles: [admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses: { '200': { description: 목록, content: { application/json: { schema: { $ref: '#/components/schemas/DqReviewResult' } } } } }
+  /api/batches/{batchId}/dq-review/decisions:
+    post:
+      tags: [DQ 리뷰 (SCR-008)]
+      summary: Silver 반영 또는 반려 (일괄 포함)
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [fileIds, decision], properties: { fileIds: { type: array, items: { type: string } }, decision: { type: string, enum: [silver, reject] } } } } } }
+      responses: { '204': { description: 반영됨 } }
+  /api/batches/{batchId}/dq-review/decisions/undo:
+    post:
+      tags: [DQ 리뷰 (SCR-008)]
+      summary: 직전 결정 되돌리기 (이력에는 남는다)
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { fileIds: { type: array, items: { type: string } } } } } } }
+      responses: { '204': { description: 되돌림 } }
+
+  /api/batches/{batchId}/mapping:
+    get:
+      tags: [AI 매핑 (SCR-009)]
+      summary: 표준 테이블별 매핑 추천 (신뢰도 높은 순)
+      x-roles: [admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses: { '200': { description: 결과, content: { application/json: { schema: { $ref: '#/components/schemas/MappingResult' } } } } }
+  /api/batches/{batchId}/mapping/{targetId}/decision:
+    post:
+      tags: [AI 매핑 (SCR-009)]
+      summary: 컬럼 승인 · 반려 (수정 승인 · 다른 컬럼 연결은 화면 미구현)
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' }, { name: targetId, in: path, required: true, schema: { type: string } } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [decision], properties: { decision: { type: string, enum: [approve, reject] } } } } } }
+      responses: { '204': { description: 반영됨 } }
+  /api/batches/{batchId}/mapping/approve-sure:
+    post:
+      tags: [AI 매핑 (SCR-009)]
+      summary: 확실한 컬럼 모두 승인 (이 표 또는 전체, 되돌릴 수 있어야 한다)
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { scope: { type: string, enum: [table, all] }, tableId: { type: string } } } } } }
+      responses: { '204': { description: 반영됨 } }
+  /api/batches/{batchId}/mapping/{targetId}/evidence:
+    get:
+      tags: [AI 매핑 (SCR-009)]
+      summary: 매핑 근거 (POP-001). 신뢰도 구성 · 값 분포 · 다른 후보
+      x-roles: [admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' }, { name: targetId, in: path, required: true, schema: { type: string } } ]
+      responses: { '200': { description: 근거, content: { application/json: { schema: { $ref: '#/components/schemas/MappingEvidence' } } } } }
+  /api/batches/{batchId}/mapping/helper/ask:
+    post:
+      tags: [AI 매핑 (SCR-009)]
+      summary: 매핑 도우미(RAG)에게 질문. 제안만 하고 적용은 별도 결정
+      x-roles: [admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [question], properties: { question: { type: string }, targetId: { type: string, nullable: true } } } } } }
+      responses: { '200': { description: 답변, content: { application/json: { schema: { $ref: '#/components/schemas/HelperReply' } } } } }
+
+  /api/batches/{batchId}/gold:
+    get:
+      tags: [Gold (SCR-010 · 013)]
+      summary: 검증 보고서 · 규칙 · 내보내기 대상 · 반영 상태
+      x-roles: [admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses: { '200': { description: 결과, content: { application/json: { schema: { $ref: '#/components/schemas/GoldResult' } } } } }
+  /api/batches/{batchId}/gold/reflect:
+    post:
+      tags: [Gold (SCR-010 · 013)]
+      summary: Gold에 반영 (POP-002, 되돌릴 수 없음, 경고 확인 필수)
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses: { '202': { description: 작업 접수, content: { application/json: { schema: { $ref: '#/components/schemas/TaskRef' } } } } }
+  /api/batches/{batchId}/gold/export:
+    post:
+      tags: [Gold (SCR-010 · 013)]
+      summary: 대상 DB로 내보내기 (POP-003). 임시 테이블 후 한 번에 반영, 격리 데이터 제외
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [targetId], properties: { targetId: { type: string } } } } } }
+      responses: { '202': { description: 작업 접수, content: { application/json: { schema: { $ref: '#/components/schemas/TaskRef' } } } } }
+  /api/batches/{batchId}/gold/download:
+    post:
+      tags: [Gold (SCR-010 · 013)]
+      summary: 암호 건 파일 내려받기 (POP-007). 회원사 비밀번호 확인, 5회 실패 시 잠금
+      x-roles: [admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [format, password], properties: { format: { type: string, enum: [csv, xlsx] }, includeQuarantine: { type: boolean }, password: { type: string, format: password } } } } } }
+      responses:
+        '200': { description: 성공 또는 실패 정보, content: { application/json: { schema: { $ref: '#/components/schemas/DownloadAttempt' } } } }
+  /api/batches/{batchId}/finished:
+    get:
+      tags: [Gold (SCR-010 · 013)]
+      summary: 마이그레이션 종료 요약 (SCR-013)
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses: { '200': { description: 요약, content: { application/json: { schema: { $ref: '#/components/schemas/FinishedSummary' } } } } }
+
+  /api/batches/{batchId}/progress:
+    get:
+      tags: [진행 현황 · 결정 이력 (SCR-003 · 011)]
+      summary: 7단계 진행 현황 · 요약 · 최근 활동 · 지금 할 일
+      x-roles: [admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses: { '200': { description: 현황, content: { application/json: { schema: { $ref: '#/components/schemas/ProgressSnapshot' } } } } }
+  /api/batches/{batchId}/progress/resume:
+    post:
+      tags: [진행 현황 · 결정 이력 (SCR-003 · 011)]
+      summary: 중단 후 이어서 하기 (이미 확정한 단계는 다시 하지 않는다)
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses: { '202': { description: 작업 접수, content: { application/json: { schema: { $ref: '#/components/schemas/TaskRef' } } } } }
+  /api/batches/{batchId}/history:
+    get:
+      tags: [진행 현황 · 결정 이력 (SCR-003 · 011)]
+      summary: 결정 이력 (최신순). 되돌린 결정도 남는다
+      x-roles: [admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses: { '200': { description: 이력, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/HistoryEntry' } } } } } }
+
+  /api/tasks/{taskId}:
+    get:
+      tags: [알림 · 작업]
+      summary: 긴 작업 진행 (CMN-007). 실시간은 SignalR로도 받는다
+      x-roles: [requester, admin, viewer]
+      parameters: [ { name: taskId, in: path, required: true, schema: { type: string } } ]
+      responses: { '200': { description: 진행, content: { application/json: { schema: { $ref: '#/components/schemas/TaskProgress' } } } } }
+  /api/notifications:
+    get:
+      tags: [알림 · 작업]
+      summary: 헤더 알림 목록 (관리자 · 조회자)
+      x-roles: [admin, viewer]
+      responses: { '200': { description: 목록, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/NotificationItem' } } } } } }
+  /api/notifications/teams:
+    post:
+      tags: [알림 · 작업]
+      summary: Teams 알림 보내기 (제출 완료 · 종료 화면). 방식(웹훅 · Graph API)과 받는 사람은 미정
+      x-roles: [requester, admin]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [target, batchId], properties: { target: { type: string, enum: [admin, requester] }, batchId: { type: string } } } } } }
+      responses: { '200': { description: 보냄, content: { application/json: { schema: { type: object, properties: { sentAt: { type: string } } } } } } }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, description: "개발 중에는 역할 선택용 개발 토큰, 마지막에 Entra ID 토큰으로 교체" }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string } }
+    BatchId: { name: batchId, in: path, required: true, schema: { type: string } }
+  schemas:
+    Me: { type: object, properties: { displayName: { type: string }, role: { type: string, enum: [requester, admin, viewer] } } }
+    TaskRef: { type: object, properties: { taskId: { type: string } } }
+    BatchRef: { type: object, properties: { batchId: { type: string }, runId: { type: string } } }
+    MemberTeam: { type: object, properties: { id: { type: string }, company: { type: string }, team: { type: string }, industry: { type: string } } }
+    CompanyContact: { type: object, properties: { name: { type: string }, role: { type: string }, email: { type: string }, tel: { type: string } } }
+    CompanyTeam: { type: object, properties: { name: { type: string }, owner: { type: string }, description: { type: string } } }
+    Company:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        bizNo: { type: string, example: 123-45-67890 }
+        industry: { type: string }
+        status: { type: string, enum: [활성, 계약 대기, 중지, 종료] }
+        memo: { type: string }
+        archived: { type: boolean }
+        contacts: { type: array, items: { $ref: '#/components/schemas/CompanyContact' } }
+        teams: { type: array, items: { $ref: '#/components/schemas/CompanyTeam' } }
+        contractStart: { type: string, format: date }
+        contractEnd: { type: string, format: date }
+        retention: { type: string, enum: [마이그레이션 직후 삭제, 완료 후 30일, 완료 후 90일, 계약 종료 시] }
+        consent: { type: boolean }
+        updatedAt: { type: string }
+        passwordSetAt: { type: string, nullable: true, description: 비밀번호 원문은 어디에도 내려주지 않는다 }
+        inProgressCount: { type: integer }
+        lastUpload: { type: string, nullable: true }
+    CompanySave:
+      allOf:
+        - { $ref: '#/components/schemas/Company' }
+        - type: object
+          properties: { newPassword: { type: string, format: password, description: "8자 이상, 영문과 숫자 포함" } }
+    CompanyRun: { type: object, properties: { date: { type: string }, team: { type: string }, runId: { type: string }, fileCount: { type: integer }, rows: { type: integer }, quarantined: { type: integer }, status: { type: string }, sourceState: { type: string }, files: { type: array, items: { type: object } } } }
+    BronzeResult: { type: object, description: "frontend types.ts BronzeResult 와 같다", properties: { company: { type: string }, team: { type: string }, fileCount: { type: integer }, originalRows: { type: integer }, tableCount: { type: integer }, errorCount: { type: integer }, elapsed: { type: string }, files: { type: array, items: { type: object } }, submittedAt: { type: string }, reviewedAt: { type: string } } }
+    ProfilingResult: { type: object, description: "types.ts ProfilingResult (processing · files · piiByFile · domain · agent · agentOptions)" }
+    DqCheckResult: { type: object, description: "types.ts DqCheckResult (total · ok · quarantined · files · reasons · matrix)" }
+    QuarantineDetail: { type: object, description: "types.ts QuarantineDetail" }
+    QuarantineRow: { type: object, description: "types.ts QuarantineRow" }
+    DqReviewResult: { type: object, description: "types.ts DqReviewResult" }
+    MappingResult: { type: object, description: "types.ts MappingResult. 신뢰도 가중치 50/30/20 · 기준 0.85는 설정값(미결 11 · 12번)" }
+    MappingEvidence: { type: object, description: "types.ts MappingEvidence" }
+    HelperReply: { type: object, description: "types.ts HelperReply (RAG 답변 · 참고 문서 · 제안 카드)" }
+    GoldResult: { type: object, description: "types.ts GoldResult" }
+    DownloadAttempt: { type: object, properties: { ok: { type: boolean }, noPassword: { type: boolean }, remaining: { type: integer }, locked: { type: boolean } } }
+    FinishedSummary: { type: object, description: "types.ts FinishedSummary" }
+    ProgressSnapshot: { type: object, description: "types.ts ProgressSnapshot" }
+    HistoryEntry: { type: object, description: "types.ts HistoryEntry" }
+    TaskProgress: { type: object, description: "types.ts TaskProgress" }
+    NotificationItem: { type: object, description: "AppHeader NotificationItem (id · title · detail · path)" }
