@@ -229,3 +229,56 @@ export interface DqReviewResult {
   /** 다른 파일이 검사 중일 때 보이는 안내 (예: "검사가 끝난 파일부터 리뷰하고 있어요 · 남은 파일 2개 · 약 35분 남음") */
   waitingText?: string;
 }
+
+// 2026-11-04(수) [SCR-009 · POP-001 구현]으로 AI 매핑 데이터 타입 추가
+export type MappingDecision = 'pending' | 'approved' | 'rejected';
+
+export interface MappingTarget {
+  id: string;
+  koName: string;
+  code: string;
+  /** 바뀌는 방식 · 예시 값 */
+  subtitle: string;
+  confidence: number;
+  /** 연결된 원본 컬럼. 원본에 맞는 컬럼이 없으면 null */
+  sourceColumn: string | null;
+  decision: MappingDecision;
+  /** 사람 확인이 필요한 컬럼(기준 미달) */
+  needsReview: boolean;
+  /** 확인이 필요한 이유 한 줄 */
+  reviewReason?: string;
+}
+
+export interface MappingTable {
+  id: string;
+  name: string;
+  bronzeName: string;
+  standardName: string;
+  sourceColumns: Array<{ name: string; sampleValue: string }>;
+  /** 신뢰도 높은 순으로 정렬해서 준다 */
+  targets: MappingTarget[];
+}
+
+export interface MappingResult {
+  tables: MappingTable[];
+}
+
+export interface MappingEvidence {
+  targetId: string;
+  confidence: number;
+  tableName: string;
+  koName: string;
+  sourceColumn: string;
+  targetCode: string;
+  /** 신뢰도 구성: 값 일치 · 표준 사전 · 이름 유사도 */
+  components: Array<{ label: string; weightPercent: number; score: number; note: string }>;
+  /** 샘플 20행 값 분포 */
+  valueDistribution: Array<{ source: string; count: number; mappedTo: string | null }>;
+  otherCandidates: Array<{ column: string; score: number }>;
+}
+
+export interface HelperReply {
+  text: string;
+  sources: Array<{ title: string; origin: string }>;
+  proposals: Array<{ label: string; kind: 'apply-code' | 'approve' }>;
+}

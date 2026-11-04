@@ -11,6 +11,8 @@ import { BronzePage } from '../../src/pages/bronze/BronzePage';
 import { SubmittedPage } from '../../src/pages/submitted/SubmittedPage';
 // 2026-11-04(수) [SCR-007 비교]로 DQ 검사 화면 · 가림 설정 연결 추가
 // 2026-11-04(수) [SCR-008 비교]로 DQ 리뷰 화면 연결 추가
+// 2026-11-04(수) [SCR-009 비교]로 AI 매핑 화면 연결 추가
+import { MappingPage } from '../../src/pages/mapping/MappingPage';
 import { DqReviewPage } from '../../src/pages/dqreview/DqReviewPage';
 import { DqCheckPage } from '../../src/pages/dq/DqCheckPage';
 import { MaskingProvider } from '../../src/masking/MaskingContext';
@@ -24,6 +26,7 @@ import '../../src/styles/base.css';
 import '../../src/styles/global.css';
 import { dqReviewWaiting } from '../fixtures/progress';
 import { profilingFixture } from '../fixtures/profiling';
+import { mappingFixture, mappingEvidenceFixture } from '../fixtures/mapping';
 import { dqReviewFixture } from '../fixtures/dqreview';
 import { dqFixture } from '../fixtures/dq';
 import { bronzeFixture } from '../fixtures/bronze';
@@ -52,6 +55,9 @@ const provider: DataProvider = {
   getQuarantineRows: async () => dqFixture.rows,
   getDqReview: async () => (q.get('dqr') ? dqReviewFixture : null),
   decideDqReview: async () => undefined,
+  getMapping: async () => (q.get('ai') ? mappingFixture : null),
+  decideMapping: async () => undefined,
+  getMappingEvidence: async () => mappingEvidenceFixture,
   getSelectableMembers: async () => (q.get('members') === '1' ? membersFixture : []),
 };
 
@@ -62,7 +68,7 @@ createRoot(document.getElementById('root')!).render(
         <SessionProvider initial={{ role, displayName: '개발용 계정' }}>
           <ToastProvider>
           <MaskingProvider>
-          <MemoryRouter initialEntries={[{ reg: ROUTES.dataRegistration, bronze: ROUTES.bronze, submitted: ROUTES.submitted, prof: ROUTES.profiling, dq: ROUTES.dqCheck, dqr: ROUTES.dqReview }[q.get('page') ?? ''] ?? ROUTES.progress]}>
+          <MemoryRouter initialEntries={[{ reg: ROUTES.dataRegistration, bronze: ROUTES.bronze, submitted: ROUTES.submitted, prof: ROUTES.profiling, dq: ROUTES.dqCheck, dqr: ROUTES.dqReview, ai: ROUTES.aiMapping }[q.get('page') ?? ''] ?? ROUTES.progress]}>
             <Routes>
               <Route element={<AppShell />}>
                 <Route path={ROUTES.progress} element={<ProgressPage />} />
@@ -71,6 +77,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path={ROUTES.profiling} element={<ProfilingPage />} />
                 <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
                 <Route path={ROUTES.dqReview} element={<DqReviewPage />} />
+                <Route path={ROUTES.aiMapping} element={<MappingPage />} />
                 <Route path={ROUTES.submitted} element={<SubmittedPage />} />
               </Route>
             </Routes>

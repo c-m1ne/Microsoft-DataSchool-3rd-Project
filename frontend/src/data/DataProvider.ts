@@ -1,5 +1,5 @@
 // 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
-import type { BronzeResult, DqCheckResult, DqReviewResult, MemberTeam, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
+import type { BronzeResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MemberTeam, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
 
 /**
  * 화면이 데이터를 받는 유일한 통로.
@@ -39,6 +39,17 @@ export interface DataProvider {
   undoDqReview?(fileIds: string[]): Promise<void>;
   /** 조회자의 권한 요청 (방식 미정, 연동 전에는 없다) */
   requestApproverRole?(): Promise<void>;
+  // 2026-11-04(수) [SCR-009 · POP-001 구현]으로 AI 매핑 조회 · 결정 · 근거 · 매핑 도우미 함수 자리 추가
+  /** AI 매핑 결과. 아직 없으면 null */
+  getMapping(): Promise<MappingResult | null>;
+  /** 매핑 한 건 승인 · 반려 (연동 전에는 없다) */
+  decideMapping?(targetId: string, decision: 'approve' | 'reject'): Promise<void>;
+  /** 확실한 컬럼 모두 승인 (범위: 이 표 또는 전체, 연동 전에는 없다) */
+  approveSureMappings?(scope: 'table' | 'all', tableId: string): Promise<void>;
+  /** 매핑 근거 (신뢰도 구성 · 값 분포 · 다른 후보) */
+  getMappingEvidence?(targetId: string): Promise<MappingEvidence>;
+  /** 매핑 도우미(RAG)에게 질문 (AI 연동 전에는 없다) */
+  askMappingHelper?(question: string, targetId: string | null): Promise<HelperReply>;
   /** 요청사 확인 · 제출 마치기. 연동 전에는 없다 */
   submitBronzeReview?(): Promise<{ submittedAt: string }>;
   /** 관리자 적재 확인 · 다음 단계로. 연동 전에는 없다 */
@@ -55,6 +66,7 @@ export const emptyProvider: DataProvider = {
   getProfiling: async () => null,
   getDqCheck: async () => null,
   getDqReview: async () => null,
+  getMapping: async () => null,
   getQuarantineDetail: async () => null,
   getQuarantineRows: async () => [],
 };
