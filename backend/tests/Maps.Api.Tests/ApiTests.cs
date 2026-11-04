@@ -84,4 +84,28 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
         Assert.Contains("선택사", json);
         Assert.DoesNotContain("팀없는사", json);
     }
+
+    // 2026-11-04(수) [배치 흐름(만들기 → 시작 → 제출 → 확인)과 파일 형식 규칙 확인]을 위해 테스트 추가
+    [Fact] public async Task 배치_흐름과_파일형식()
+    {
+        var co = new { name = "배치사", industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0], teams = new[] { new { name = "팀A", owner = "", description = "" } } };
+        await As("admin").PostAsJsonAsync("/api/companies", co);
+        var teams = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
+        var teamId = teams.EnumerateArray().First(t => t.GetProperty("company").GetString() == "배치사").GetProperty("id").GetString();
+
+        var r = As("requester");
+        var created = await r.PostAsJsonAsync("/api/batches", new { memberTeamId = teamId });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString();
+
+        Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "a.mp3", size = 1 } })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "a.csv", size = 1 } })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await r.PostAsync($"/api/batches/{id}/bronze/submit", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await r.PostAsync($"/api/batches/{id}/start", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await r.PostAsync($"/api/batches/{id}/bronze/submit", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await r.PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
+    }
 }

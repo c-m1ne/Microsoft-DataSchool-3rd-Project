@@ -11,6 +11,11 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
     public DbSet<CompanyTeam> CompanyTeams => Set<CompanyTeam>();
     public DbSet<CompanyPassword> CompanyPasswords => Set<CompanyPassword>();
 
+    // 2026-11-04(수) [배치 · 파일 · 결정 이력 추가]로 테이블 등록
+    public DbSet<Batch> Batches => Set<Batch>();
+    public DbSet<BatchFile> BatchFiles => Set<BatchFile>();
+    public DbSet<Decision> Decisions => Set<Decision>();
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.Entity<Company>(e =>
@@ -23,6 +28,13 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
             e.HasMany(x => x.Teams).WithOne().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Password).WithOne().HasForeignKey<CompanyPassword>(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
         });
+        b.Entity<Batch>(e =>
+        {
+            e.HasIndex(x => x.RunId).IsUnique();
+            e.Property(x => x.RunId).HasMaxLength(30).IsUnicode(false);
+            e.HasMany(x => x.Files).WithOne().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<Decision>().HasIndex(x => x.BatchId);
         b.Entity<CompanyPassword>().HasKey(x => x.CompanyId);
     }
 }

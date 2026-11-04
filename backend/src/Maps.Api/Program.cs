@@ -24,6 +24,7 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(Policies.RequesterOnly, p => p.RequireRole(Roles.Requester));
 
 builder.Services.AddScoped<IFabricGateway, NotConfiguredFabricGateway>();
+builder.Services.AddScoped<IUploadUrlIssuer, NotConfiguredUploadUrlIssuer>();
 builder.Services.AddScoped<IAiMappingService, NotConfiguredAiMappingService>();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])
@@ -41,6 +42,7 @@ app.UseAuthorization();
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 app.MapCompanies();
 app.MapMembers();
+app.MapBatches();
 // 2026-11-04(수) [화면이 로그인 역할을 확인할 필요]로 현재 사용자 조회 추가
 app.MapGet("/api/me", (System.Security.Claims.ClaimsPrincipal u) =>
     Results.Ok(new { name = u.Identity?.Name, role = u.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value }))
