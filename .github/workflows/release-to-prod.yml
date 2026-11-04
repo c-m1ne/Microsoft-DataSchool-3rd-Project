@@ -1,0 +1,58 @@
+name: Release to PROD repo
+
+# DEV 레포에서 릴리스 태그(v*)를 만들면 운영 레포(main)로 스냅샷을 복사한다.
+# 운영 레포는 직접 수정하지 않는다 (이 워크플로만 쓴다).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '릴리스 이름 (예: v0.1.0)'
+        required: true
+
+env:
+  PROD_REPO: choimin0122-png/MICROSOFT-DATA-SCHOOL-PROJECT_3-Production-Environment
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dev
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.PROD_REPO }}
+          token: ${{ secrets.PROD_REPO_TOKEN }}
+          path: prod
+
+      - name: 스냅샷 복사 (운영에 필요한 폴더만)
+        run: |
+          set -euo pipefail
+          cd prod
+          # 운영 레포의 기존 내용을 지우고 DEV의 배포 대상만 다시 채운다 (.git 유지)
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          for d in frontend backend data ai infra; do
+            [ -d ../dev/$d ] && cp -r ../dev/$d ./$d
+          done
+          mkdir -p .github/workflows
+          cp ../dev/release/deploy-prod.yml .github/workflows/deploy-prod.yml
+          cp ../dev/release/PROD-README.md README.md
+          cp ../dev/.gitignore .gitignore
+
+      - name: 커밋 및 푸시
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd prod
+          git config user.name "release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
+          git commit -m "release ${TAG} (from DEV ${GITHUB_SHA::7})"
+          git tag -f "${TAG}"
+          git push origin HEAD:main
+          git push origin -f "${TAG}"
