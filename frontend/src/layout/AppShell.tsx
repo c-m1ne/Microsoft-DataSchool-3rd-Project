@@ -1,0 +1,44 @@
+import { useEffect } from 'react';
+import { Navigate, Outlet } from 'react-router-dom';
+import { ROUTES } from '../routes';
+import { useSession } from '../session/SessionContext';
+import { useTheme } from '../theme/ThemeContext';
+import { AppHeader, type NotificationItem } from './AppHeader';
+import { StatusBar, type StatusInfo } from './StatusBar';
+
+const NO_NOTIFICATIONS: NotificationItem[] = [];
+const NO_STATUS: StatusInfo = {};
+
+/** 로그인 후 모든 화면의 틀: 상단 헤더 + 상태 줄 + 본문 */
+export function AppShell() {
+  const { session } = useSession();
+  const { applyTo } = useTheme();
+
+  useEffect(() => {
+    applyTo(!!session);
+    return () => applyTo(false);
+  }, [session, applyTo]);
+
+  if (!session) return <Navigate to={ROUTES.landing} replace />;
+
+  return (
+    // 2026-11-04(수) 목업 앱 루트와 같은 글꼴 · 숫자 폭 · 스무딩을 적용
+    <div
+      style={{
+        fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif",
+        fontVariantNumeric: 'tabular-nums',
+        WebkitFontSmoothing: 'antialiased',
+        color: 'var(--f1D1D1F)',
+        background: 'var(--bF5F5F7)',
+        minHeight: '100vh',
+        fontSize: 15,
+        lineHeight: 1.45,
+        position: 'relative',
+      }}
+    >
+      <AppHeader notifications={NO_NOTIFICATIONS} />
+      <StatusBar info={NO_STATUS} />
+      <Outlet />
+    </div>
+  );
+}

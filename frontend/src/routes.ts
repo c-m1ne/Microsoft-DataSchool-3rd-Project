@@ -1,0 +1,31 @@
+import type { Role } from './session/types';
+
+export const ROUTES = {
+  landing: '/',
+  login: '/login',
+  progress: '/progress',
+  dqReview: '/dq-review',
+  aiMapping: '/ai-mapping',
+  gold: '/gold',
+  history: '/history',
+  members: '/members',
+} as const;
+
+export interface NavItem {
+  label: string;
+  path: string;
+}
+
+/** 주 메뉴 (요청사는 메뉴 없음, 회원사 관리는 관리자만) — 화면설계서 v0.9 p.10 */
+export function navFor(role: Role): NavItem[] {
+  if (role === 'requester') return [];
+  const items: NavItem[] = [
+    { label: '진행 현황', path: ROUTES.progress },
+    { label: 'DQ 리뷰', path: ROUTES.dqReview },
+    { label: 'AI 매핑', path: ROUTES.aiMapping },
+    { label: 'Gold', path: ROUTES.gold },
+    { label: '결정 이력', path: ROUTES.history },
+  ];
+  if (role === 'admin') items.push({ label: '회원사 관리', path: ROUTES.members });
+  return items;
+}
