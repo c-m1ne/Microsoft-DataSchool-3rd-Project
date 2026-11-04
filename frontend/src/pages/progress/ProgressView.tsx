@@ -1,0 +1,240 @@
+// 2026-11-04(수) [화면설계서 SCR-003 구현]로 7단계 타일 · 요약 · 최근 활동 · 지금 할 일 화면 추가
+import type { CSSProperties } from 'react';
+import type { ProgressSnapshot, StageInfo, StageState } from '../../data/types';
+import { I_ALERT, I_ARROW, I_CHECK, I_CLOCK, I_SPIN, STAGE_DEFS, STAGE_ICON, STAGE_IDLE_CAPTION } from './stages';
+
+interface Props {
+  snapshot: ProgressSnapshot | null;
+  onOpenStage: (index: number) => void;
+  onResume?: () => void;
+  onNotifyRequester?: () => void;
+  onOpenHistory?: () => void;
+}
+
+const IDLE_STAGE: StageInfo = { state: 'next', big: '—', unit: '', caption: '' };
+
+const card: CSSProperties = {
+  background: 'var(--bFFFFFF)',
+  border: '1px solid var(--fE5E5EA)',
+  borderRadius: 16,
+  padding: '22px 24px',
+};
+
+function Icon({ d, size, sw = 1.75, className }: { d: string; size: number; sw?: number; className?: string }) {
+  return (
+    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+function footIcon(state: StageState) {
+  if (state === 'now') return I_ARROW;
+  if (state === 'run') return I_SPIN;
+  if (state === 'err') return I_ALERT;
+  return state === 'done' ? I_CHECK : I_CLOCK;
+}
+
+export function ProgressView({ snapshot, onOpenStage, onResume, onNotifyRequester, onOpenHistory }: Props) {
+  const stages = STAGE_DEFS.map((_, i) => snapshot?.stages[i] ?? IDLE_STAGE);
+  const allDone = !!snapshot?.allDone;
+  const halted = snapshot?.halted;
+  const todo = snapshot?.todo ?? {
+    title: '요청사 업로드를 기다리고 있어요',
+    description: '요청사가 파일을 올리고 Bronze 적재를 마치면 여기서 이어서 진행해요',
+  };
+
+  return (
+    <div className="e-in" style={{ maxWidth: 1360, margin: '0 auto', padding: '40px 40px 48px' }}>
+      <h1 style={{ margin: '0 0 24px', fontSize: 28, fontWeight: 600, letterSpacing: -0.3 }}>마이그레이션 진행 현황</h1>
+
+      {allDone && snapshot?.allDone && (
+        <section
+          className="e-pop"
+          aria-live="polite"
+          style={{ position: 'relative', overflow: 'hidden', background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', borderRadius: 20, padding: '24px 28px', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 20, animationDelay: '.9s' }}
+        >
+          <span className="e-shine" aria-hidden="true" />
+          <svg style={{ stroke: 'var(--fFFFFFF)' }} width="44" height="44" viewBox="0 0 24 24" fill="none" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d={I_CHECK} />
+          </svg>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 22, fontWeight: 600 }}>마이그레이션을 모두 마쳤어요</div>
+            <div style={{ fontSize: 15, color: 'var(--fA1A1A6)', marginTop: 2 }}>{snapshot.allDone.summary}</div>
+          </div>
+          <button type="button" onClick={onOpenHistory} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 18px', borderRadius: 12, border: 0, background: 'rgba(var(--paper-rgb),.14)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
+            결정 이력 보기
+          </button>
+          <button
+            type="button"
+            onClick={onNotifyRequester}
+            disabled={!!snapshot.allDone.requesterNotifiedAt}
+            style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer', opacity: snapshot.allDone.requesterNotifiedAt ? 0.5 : 1, display: 'flex', alignItems: 'center', gap: 8 }}
+          >
+            <Icon d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9 M10.3 21a1.94 1.94 0 0 0 3.4 0" size={16} sw={2} />
+            {snapshot.allDone.requesterNotifiedAt ? `요청사에게 Teams 알림 보냄 · ${snapshot.allDone.requesterNotifiedAt}` : '요청사에게 Teams 알림'}
+          </button>
+        </section>
+      )}
+
+      {halted && (
+        <section className="e-pop" role="alert" style={{ background: 'var(--bFFFFFF)', border: '1.5px solid var(--f1D1D1F)', borderRadius: 20, padding: '20px 24px', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 16 }}>
+          <span style={{ color: 'var(--f1D1D1F)' }}>
+            <Icon d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 8v4 M12 16h.01" size={22} sw={1.9} />
+          </span>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 17, fontWeight: 600 }}>{halted.title}</div>
+            <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 2 }}>{halted.description}</div>
+          </div>
+          <button type="button" onClick={onResume} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
+            이어서 하기
+          </button>
+        </section>
+      )}
+
+      <nav aria-label="파이프라인" style={{ display: 'flex', alignItems: 'stretch' }}>
+        {STAGE_DEFS.map((def, i) => {
+          const s = stages[i];
+          const now = s.state === 'now';
+          const run = s.state === 'run';
+          const er = s.state === 'err';
+          const done = s.state === 'done';
+          const next = s.state === 'next';
+          const delay = allDone ? `${(i * 0.12).toFixed(2)}s` : `${(i * 0.08).toFixed(2)}s`;
+          const black = now || allDone;
+          const nextState = stages[i + 1]?.state;
+          const flowing = done && nextState !== 'next' && nextState !== 'err' && i < 6;
+          const mute = black ? 'var(--fA1A1A6)' : 'var(--f6E6E73)';
+          const foot = now
+            ? s.nowCta ?? ''
+            : run
+              ? '실행 중'
+              : er
+                ? '오류 · 다시 실행 필요'
+                : done
+                  ? `완료${s.completedAt ? ` · ${s.completedAt}` : ''}`
+                  : '대기 중';
+          return (
+            <span key={def.title} style={{ display: 'contents' }}>
+              <button
+                type="button"
+                onClick={() => onOpenStage(i)}
+                className={allDone ? 'e-tile e-fin' : now ? 'e-tile e-now' : 'e-tile'}
+                style={{
+                  animationDelay: delay,
+                  font: 'inherit',
+                  flex: '1 1 0',
+                  minWidth: 0,
+                  border: allDone ? '0' : next ? '1.5px dashed var(--fC7C7CC)' : now ? '0' : run || er ? '1.5px solid var(--f1D1D1F)' : '1px solid var(--fE5E5EA)',
+                  borderRadius: 20,
+                  background: black ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)',
+                  color: black ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  padding: '24px 20px 20px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                  minHeight: 330,
+                }}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ width: 52, height: 52, borderRadius: 14, background: black ? 'rgba(255,255,255,.12)' : er ? 'var(--f1D1D1F)' : 'var(--fF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <svg style={{ stroke: black || er ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }} width="26" height="26" viewBox="0 0 24 24" fill="none" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d={STAGE_ICON[def.key]} />
+                    </svg>
+                  </span>
+                  <span style={{ fontSize: 13, color: mute }}>{def.who}</span>
+                </span>
+                <span style={{ fontSize: 17, fontWeight: 600, marginTop: 20 }}>{def.title}</span>
+                <span style={{ display: 'flex', alignItems: 'baseline', gap: 5, marginTop: 4, whiteSpace: 'nowrap' }}>
+                  <span style={{ fontSize: 40, fontWeight: 500, letterSpacing: -0.5, lineHeight: 1.1 }}>{s.big}</span>
+                  <span style={{ fontSize: 17, color: mute }}>{s.unit}</span>
+                </span>
+                <span style={{ fontSize: 14, color: mute, marginTop: 2 }}>{s.caption || STAGE_IDLE_CAPTION[i]}</span>
+                {s.agentLabel && (now || run) && (
+                  <span style={{ marginTop: 10, alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500, padding: '3px 9px', borderRadius: 999, background: now ? 'rgba(255,255,255,.14)' : 'var(--fF2F2F4)', color: now ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }}>
+                    <span className="e-agdot" aria-hidden="true" />
+                    {s.agentLabel} 에이전트
+                  </span>
+                )}
+                <span
+                  style={{
+                    marginTop: 'auto',
+                    paddingTop: 14,
+                    borderTop: `1px solid ${black ? 'rgba(255,255,255,.16)' : 'var(--fF0F0F2)'}`,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 14,
+                    fontWeight: now || er ? 600 : 500,
+                    color: black ? 'var(--fFFFFFF)' : next ? 'var(--f6E6E73)' : 'var(--f1D1D1F)',
+                  }}
+                >
+                  <Icon d={footIcon(s.state)} size={16} sw={2} className={run ? 'e-spin' : undefined} />
+                  {foot}
+                </span>
+              </button>
+              {i < 6 && (
+                <span className="e-ln" aria-hidden="true" style={{ animationDelay: `${(0.3 + i * 0.08).toFixed(2)}s`, flex: 'none', width: 24, alignSelf: 'center', position: 'relative', height: 2, background: done || allDone ? 'var(--f1D1D1F)' : 'var(--fC7C7CC)' }}>
+                  {(flowing || allDone) && <span className="e-dot" />}
+                </span>
+              )}
+            </span>
+          );
+        })}
+      </nav>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr', gap: 20, marginTop: 32 }}>
+        <section style={card}>
+          <h2 style={{ margin: '0 0 16px', fontSize: 17, fontWeight: 600 }}>요약</h2>
+          {snapshot && snapshot.kpi.length > 0 ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '18px 20px' }}>
+              {snapshot.kpi.map((k) => (
+                <div key={k.title} className="e-it">
+                  <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>{k.title}</div>
+                  <div style={{ fontSize: 22, fontWeight: 500, marginTop: 2 }}>{k.value}</div>
+                  <div style={{ height: 3, background: 'var(--fE5E5EA)', borderRadius: 2, overflow: 'hidden', marginTop: 8 }}>
+                    <div className="e-bar" style={{ height: '100%', width: k.percent, background: 'var(--b1D1D1F)' }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ fontSize: 15, color: 'var(--f6E6E73)', padding: '12px 0' }}>자동 검사가 끝나면 적재·품질 수치가 여기에 표시돼요.</div>
+          )}
+        </section>
+
+        <section style={card}>
+          <h2 style={{ margin: '0 0 8px', fontSize: 17, fontWeight: 600 }}>최근 활동</h2>
+          {snapshot && snapshot.activity.length > 0 ? (
+            snapshot.activity.map((l) => (
+              <div key={`${l.time}-${l.message}`} className="e-it" style={{ display: 'flex', gap: 12, padding: '9px 0', borderBottom: '1px solid var(--fF0F0F2)', fontSize: 14 }}>
+                <span style={{ color: 'var(--f6E6E73)', width: 42, flex: 'none' }}>{l.time}</span>
+                <span>{l.message}</span>
+              </div>
+            ))
+          ) : (
+            <div style={{ fontSize: 15, color: 'var(--f6E6E73)', padding: '12px 0' }}>아직 활동이 없어요.</div>
+          )}
+        </section>
+
+        <section style={{ background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', borderRadius: 16, padding: '22px 24px', display: 'flex', flexDirection: 'column' }}>
+          <div style={{ fontSize: 13, color: 'var(--fA1A1A6)' }}>지금 할 일</div>
+          <div style={{ fontSize: 22, fontWeight: 600, marginTop: 6 }}>{todo.title}</div>
+          <div style={{ fontSize: 15, color: 'var(--fA1A1A6)', margin: '4px 0 20px' }}>{todo.description}</div>
+          {todo.ctaLabel && todo.targetStage !== undefined && (
+            <button
+              type="button"
+              onClick={() => onOpenStage(todo.targetStage as number)}
+              style={{ font: 'inherit', marginTop: 'auto', alignSelf: 'flex-start', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
+            >
+              {todo.ctaLabel}
+              <Icon d="M5 12h14 M12 5l7 7-7 7" size={16} sw={2} />
+            </button>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

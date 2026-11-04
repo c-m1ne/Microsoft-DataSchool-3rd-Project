@@ -1,0 +1,23 @@
+// 2026-11-04(수) [진행 현황 타일의 단계 이름 · 아이콘 정의 공유]로 단계 정의 추가
+import { ICON } from '../landing/landingContent';
+
+export const STAGE_DEFS = [
+  { key: 'reg', title: '데이터 등록', who: '요청사' },
+  { key: 'bronze', title: 'Bronze 적재', who: '자동' },
+  { key: 'prof', title: '프로파일링', who: '자동' },
+  { key: 'dq', title: 'DQ 검사', who: '자동' },
+  { key: 'dqr', title: 'DQ 리뷰', who: '수동' },
+  { key: 'ai', title: 'AI 매핑', who: '수동' },
+  { key: 'gold', title: 'Gold', who: '수동' },
+] as const;
+
+/** 데이터가 없을 때 보여 주는 단계 설명 (고정 문구만, 수치 없음) */
+export const STAGE_IDLE_CAPTION = ['', '원본 그대로 보관', '', '', '수동 승인 필요', '', '승인된 규칙으로 변환'] as const;
+
+export const STAGE_ICON = ICON;
+
+export const I_CHECK = 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M9 12l2 2 4-4';
+export const I_ARROW = 'M5 12h14 M12 5l7 7-7 7';
+export const I_CLOCK = 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 6v6l4 2';
+export const I_SPIN = 'M21 12a9 9 0 1 1-6.219-8.56';
+export const I_ALERT = 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 8v4 M12 16h.01';

@@ -7,3 +7,47 @@
 | 2026-11-04_01_github-dev-repo-quick-setup.png | DEV 레포 생성 직후 화면 (main 없음) | 사용자 |
 | 2026-11-04_02_github-prod-repo-created.png | PROD 레포(Production-Environment) 생성 | 사용자 |
 | 2026-11-04_03_github-branches-search-main-empty.png | 브랜치 목록에서 `main` 검색 결과 없음 | 사용자 |
+| 2026-11-04_04_github-dev-main-develop-created.png | DEV 레포 `main` · `develop` 브랜치 생성 (기본 브랜치는 아직 작업 브랜치) | 사용자 |
+| 2026-11-04_05_github-dev-default-branch-main.png | DEV 레포 기본 브랜치를 `main`으로 변경 | 사용자 |
+| 2026-11-04_06_shell-admin-base.png | 공통 셸 · 관리자 · 기본 모드 (헤더 + 상태 줄) | Claude |
+| 2026-11-04_07_shell-admin-light.png | 공통 셸 · 관리자 · 라이트 모드 | Claude |
+| 2026-11-04_08_shell-admin-dark.png | 공통 셸 · 관리자 · 다크 모드 | Claude |
+| 2026-11-04_09_shell-requester.png | 공통 셸 · 요청사 (주 메뉴 · 검색 · 알림 · 에이전트 없음) | Claude |
+| 2026-11-04_10_shell-account-menu.png | 계정 메뉴 (권한 전환 없음, 로그아웃) | Claude |
+| 2026-11-04_11_vscode-empty-window.png | VS Code 최초 실행 화면 (로컬 실행 준비) | 사용자 |
+| 2026-11-04_12_scr001-landing-top.png | SCR-001 랜딩 · 히어로 + 파이프라인 | Claude |
+| 2026-11-04_13_scr001-landing-product-section.png | SCR-001 랜딩 · 제품 화면 + 기능 소개 시작 | Claude |
+| 2026-11-04_14_scr001-landing-features.png | SCR-001 랜딩 · 기능 소개 (좌우 교차) | Claude |
+| 2026-11-04_15_scr002-login.png | SCR-002 로그인 · 요청사 / 관리자 로그인 선택 | Claude |
+| 2026-11-04_16_scr002-login-done.png | SCR-002 로그인 · 환영합니다 (이동 연출 후) | Claude |
+| 2026-11-04_17_local-first-run-old-scaffold.png | 로컬(맥) 첫 실행 · 초기 스캐폴딩 화면 (main 브랜치 기준) | 사용자 |
+| 2026-11-04_18_scr003-progress-dq-review-fixture.png | SCR-003 진행 현황 · 테스트 전용 고정 데이터(DQ 리뷰 대기)로 설계서 p.15와 비교 | Claude |
+| 2026-11-04_19_scr003-progress-empty.png | SCR-003 진행 현황 · 데이터 없음(현재 실제 상태) | Claude |
+| 2026-11-04_20_scr003-progress-dark-fixture.png | SCR-003 진행 현황 · 다크 모드 | Claude |
+| 2026-11-04_21_scr004-member-search.png | SCR-004 데이터 등록 · 회원사 검색 (테스트 전용 회원사 데이터) | Claude |
+| 2026-11-04_22_scr004-files-error-preview.png | SCR-004 데이터 등록 · 파일 5개 올리기, 오류 3개(JSON 구문 · 음성 · 빈 파일), 오류 위치 미리보기 | Claude |
+| 2026-11-04_23_scr005-bronze-requester.png | SCR-005 Bronze 적재 · 요청사 확인 (테스트 전용 데이터) | Claude |
+| 2026-11-04_24_scr005-bronze-admin.png | SCR-005 Bronze 적재 · 관리자 확인 (테스트 전용 데이터) | Claude |
+| 2026-11-04_25_scr005-bronze-empty.png | SCR-005 Bronze 적재 · 데이터 없음(현재 실제 상태) | Claude |
+| 2026-11-04_26_scr012-submitted.png | SCR-012 제출 완료 (Teams 알림 버튼은 방식 미정이라 비활성) | Claude |
+| 2026-11-04_27_scr006-profiling-domain.png | SCR-006 프로파일링 · 분야 판별 카드 + 파일 카드 + 컬럼 표 (테스트 전용 데이터) | Claude |
+| 2026-11-04_28_scr006-profiling-running.png | SCR-006 프로파일링 · DQ 검사 처리 중 화면 (테스트 전용 데이터) | Claude |
+| 2026-11-04_29_scr006-profiling-empty.png | SCR-006 프로파일링 · 데이터 없음(현재 실제 상태) | Claude |
+| 2026-11-04_30_scr007-dq-check.png | SCR-007 DQ 검사 전체 화면 (테스트 전용 데이터) | Claude |
+| 2026-11-04_31_pop006-quarantine-masked.png | POP-006 격리 데이터 보기 · 개인정보 가리기 켬 (발신 목록 선택 상태) | Claude |
+| 2026-11-04_32_scr008-dq-review-admin.png | SCR-008 DQ 리뷰 · 관리자 (결정 버튼 활성은 연동 후, 테스트 전용 데이터) | Claude |
+| 2026-11-04_33_scr008-dq-review-viewer.png | SCR-008 DQ 리뷰 · 조회자 (CMN-004 조회 권한 안내, 결정 버튼 비활성) | Claude |
+| 2026-11-04_34_scr009-ai-mapping.png | SCR-009 AI 매핑 · 브리핑 + 연결선 + 승인/반려 (테스트 전용 데이터) | Claude |
+| 2026-11-04_35_pop001-mapping-evidence.png | POP-001 매핑 근거 팝업 (신뢰도 구성 · 값 분포) | Claude |
+| 2026-11-04_36_scr010-gold-validation.png | SCR-010 Gold · 검증 보고서 + 규칙 목록 + 데이터 계보 (경고 확인 전 반영 잠금) | Claude |
+| 2026-11-04_37_scr010-gold-reflected-export.png | SCR-010 Gold · 반영 완료 후 대상 DB 내보내기 · 파일 내려받기 | Claude |
+| 2026-11-04_38_scr013-finished.png | SCR-013 마이그레이션 종료 | Claude |
+| 2026-11-04_39_scr011-history.png | SCR-011 결정 이력 · 표 보기 (테스트 전용 데이터, 되돌린 결정은 점선) | Claude |
+| 2026-11-04_40_adm001-members-list.png | ADM-001 회원사 관리 · 전체 목록 (테스트 전용 데이터) | Claude |
+| 2026-11-04_41_adm001-members-detail-validation.png | ADM-001 회원사 관리 · 상세 입력 확인(중복 회사명 오류) | Claude |
+| 2026-11-04_42_pop004-agent-picker.png | POP-004 분야별 에이전트 고르기 (프로파일링 위) | Claude |
+| 2026-11-04_43_status-bar-mask-release.png | 상태 줄의 "개인정보 가림 중 · 해제" 버튼 (모든 화면 공통) | Claude |
+| 2026-11-04_44_azure-swa-empty-list.png | Azure Static Web Apps 목록 (생성 전) | 사용자 |
+| 2026-11-04_45_azure-swa-create-form.png | Azure Static Web Apps 만들기 (무료 · 배포 원본 기타) | 사용자 |
+| 2026-11-04_46_azure-resource-group-front-maps-dev.png | 리소스 그룹에 Front-Maps-Dev 생성 완료 | 사용자 |
+| 2026-11-04_47_github-secret-azure-front-token-dev.png | GitHub 시크릿 AZURE_FRONT_TOKEN_DEV 등록 | 사용자 |

@@ -1,0 +1,4 @@
+/* 2026-11-04(수) 목업 v0.9 기본 글꼴 · 로컬 폰트 정의를 React 앱에 맞춰 추가 */
+@font-face{font-family:'Noto Sans KR';src:local('Noto Sans CJK KR'),local('NotoSansCJKkr-Regular');font-weight:400}
+@font-face{font-family:'Noto Sans KR';src:local('Noto Sans CJK KR Medium'),local('NotoSansCJKkr-Medium');font-weight:500}
+@font-face{font-family:'Noto Sans KR';src:local('Noto Sans CJK KR Bold'),local('NotoSansCJKkr-Bold');font-weight:600}

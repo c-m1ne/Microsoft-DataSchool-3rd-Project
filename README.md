@@ -20,8 +20,8 @@
 
 | 환경 | 시크릿 | 위치 |
 |---|---|---|
-| 개발계 배포 | `AZURE_SWA_TOKEN_DEV` | DEV 레포 |
+| 개발계 배포 | `AZURE_FRONT_TOKEN_DEV` | DEV 레포 |
 | 운영 레포 푸시 | `PROD_REPO_TOKEN` | DEV 레포 |
-| 운영계 배포 | `AZURE_SWA_TOKEN_PROD` | PROD 레포 |
+| 운영계 배포 | `AZURE_FRONT_TOKEN_PROD` | PROD 레포 |
 
 프론트 실행: `cd frontend && npm install && npm run dev`

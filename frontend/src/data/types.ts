@@ -1,0 +1,436 @@
+// 2026-11-04(수) [화면이 받을 데이터 형태를 데이터 · AI 팀과 맞출 필요]로 데이터 계약 타입 추가
+/** 7단계 파이프라인의 한 단계 상태 (화면설계서 p.10 단계 상태) */
+export type StageState = 'done' | 'now' | 'run' | 'err' | 'next';
+
+export interface StageInfo {
+  state: StageState;
+  /** 큰 숫자 (예: "7,667"), 값이 없으면 "—" */
+  big: string;
+  unit: string;
+  caption: string;
+  /** 완료 시각 (예: "08:02") */
+  completedAt?: string;
+  /** state가 now일 때 하단에 보이는 문구 (예: "검토 시작") */
+  nowCta?: string;
+  /** 분야별 에이전트 작동 표시 (예: "금융") */
+  agentLabel?: string;
+}
+
+export interface KpiItem {
+  title: string;
+  value: string;
+  /** 막대 길이 (예: "90.7%") */
+  percent: string;
+}
+
+export interface ActivityItem {
+  time: string;
+  message: string;
+}
+
+export interface TodoInfo {
+  title: string;
+  description: string;
+  ctaLabel?: string;
+  /** 바로 가기 대상 단계 번호 (0~6) */
+  targetStage?: number;
+}
+
+export interface ProgressSnapshot {
+  /** 길이 7 */
+  stages: StageInfo[];
+  kpi: KpiItem[];
+  activity: ActivityItem[];
+  todo: TodoInfo;
+  halted?: { title: string; description: string };
+  allDone?: { summary: string; requesterNotifiedAt?: string };
+}
+
+// 2026-11-04(수) [SCR-004 회원사 선택 구현]으로 회원사 · 팀 타입 추가
+/** 데이터 등록에서 고를 수 있는 회원사 · 팀 (회원사 관리에서 "활성"이고 팀이 있는 곳만) */
+export interface MemberTeam {
+  id: string;
+  company: string;
+  team: string;
+  industry: string;
+}
+
+// 2026-11-04(수) [SCR-005 · SCR-012 구현]으로 Bronze 적재 결과 타입 추가
+export interface BronzeTable {
+  label: string;
+  /** Bronze 테이블 이름 (예: bronze_homepage_complaint) */
+  name: string;
+  rowCount: number;
+  columns: string[];
+}
+
+export interface BronzeFile {
+  label: string;
+  fileName: string;
+  /** 적재 방식 (예: "그대로 적재", "JSON 펼치기") */
+  how: string;
+  format: string;
+  rowCountText: string;
+  tables: BronzeTable[];
+}
+
+/** Bronze 적재 결과 (SCR-005, SCR-012) */
+export interface BronzeResult {
+  company: string;
+  team: string;
+  fileCount: number;
+  originalRows: number;
+  tableCount: number;
+  errorCount: number;
+  /** 소요 시간 (예: "4분 12초") */
+  elapsed: string;
+  files: BronzeFile[];
+  /** 요청사가 제출한 시각 */
+  submittedAt?: string;
+  /** 관리자가 적재를 확인한 시각 */
+  reviewedAt?: string;
+}
+
+// 2026-11-04(수) [SCR-006 처리 중 · 프로파일링 구현]으로 프로파일링 결과 타입 추가
+/** 자동 단계(프로파일링 · DQ 검사) 처리 중 화면용 */
+export interface ProcessingInfo {
+  /** 0~100. 아직 계산 전이면 null (화면에는 "계산 중") */
+  percent: number | null;
+  /** 남은 시간 문구 (예: "약 35분 남음") */
+  etaText: string;
+  summaryText: string;
+  aiText: string;
+  files: Array<{
+    id: string;
+    name: string;
+    kindText: string;
+    profilingPercent: number;
+    dqPercent: number;
+    status: '대기 중' | '프로파일링 중' | 'DQ 검사 중' | '끝';
+    /** 격리 건수와 사유 (끝난 파일만) */
+    quarantineSummary?: string;
+  }>;
+}
+
+export interface ProfilingColumn {
+  name: string;
+  pii: boolean;
+  inferredFormat: string;
+  /** 형식 일치율 0~100, 해당 없으면 null */
+  matchRate: number | null;
+  samples: string[];
+  unique: number;
+  range: string;
+}
+
+export interface ProfilingFile {
+  id: string;
+  label: string;
+  kindText: string;
+  columns: ProfilingColumn[];
+  /** 범주형 컬럼 수 */
+  categoricalCount: number;
+}
+
+export interface DomainDetection {
+  recommended: string;
+  confidence: number;
+  reasons: string[];
+}
+
+export interface AgentWork {
+  label: string;
+  source: string;
+  activity: string;
+  dictionary: string;
+  rules: string[];
+  sensitiveItems: string[];
+}
+
+// 2026-11-04(수) [POP-004 구현]으로 분야별 에이전트 선택 카드 타입 추가
+export interface AgentOption {
+  id: string;
+  name: string;
+  description: string;
+  ruleCount: number;
+  sensitiveCount: number;
+  recommended: boolean;
+}
+
+export interface ProfilingResult {
+  /** 프로파일링 · DQ 검사가 아직 진행 중이면 채워진다 */
+  processing?: ProcessingInfo;
+  files: ProfilingFile[];
+  piiByFile: Array<{ fileName: string; columns: Array<{ name: string; kind: string }> }>;
+  domain?: DomainDetection;
+  agent?: AgentWork;
+  agentOptions?: AgentOption[];
+}
+
+// 2026-11-04(수) [SCR-007 · POP-006 구현]으로 DQ 검사 결과 · 격리 데이터 타입 추가
+export interface DqFile {
+  id: string;
+  label: string;
+  total: number;
+  ok: number;
+  quarantined: number;
+}
+
+export interface DqReason {
+  id: string;
+  title: string;
+  /** 규칙 코드 (예: FORMAT_CHECK) */
+  code: string;
+  count: number;
+}
+
+export interface DqCheckResult {
+  total: number;
+  ok: number;
+  quarantined: number;
+  files: DqFile[];
+  reasons: DqReason[];
+  /** 파일 × 규칙 격리 분포. counts는 reasons 순서와 같다 */
+  matrix: Array<{ fileId: string; counts: number[] }>;
+}
+
+export interface QuarantineDetail {
+  company: string;
+  team: string;
+  runId: string;
+  date: string;
+  total: number;
+  reasons: Array<{ id: string; title: string; count: number }>;
+  /** 회원사 보관 정책으로 원천 데이터를 삭제한 회차 */
+  sourceDeleted: boolean;
+  sourceDeletedNote?: string;
+}
+
+export interface QuarantineRow {
+  recordKey: string;
+  fileName: string;
+  customerName: string;
+  phone: string;
+  column: string;
+  value: string;
+}
+
+// 2026-11-04(수) [SCR-008 구현]으로 DQ 리뷰 데이터 타입 추가
+export type DqReviewStatus = '승인 대기' | '검사 중' | 'Silver 반영 완료' | '반려';
+
+export interface DqReviewFile {
+  id: string;
+  label: string;
+  fileName: string;
+  runId: string;
+  status: DqReviewStatus;
+  ok: number;
+  quarantined: number;
+  /** 요약 탭의 행 (파일 · DQ 실행 ID · Silver 후보 · 격리) */
+  summary: Array<{ key: string; value: string }>;
+  /** 규칙 결과 탭: 규칙별 격리 건수 (많은 순) */
+  ruleBars: Array<{ title: string; count: number }>;
+  /** 격리 데이터 탭: 문제가 된 값 강조 */
+  quarantineColumns: string[];
+  quarantineRows: Array<{ cells: Array<{ value: string; bad: boolean }>; reason: string }>;
+}
+
+export interface DqReviewResult {
+  files: DqReviewFile[];
+  /** 다른 파일이 검사 중일 때 보이는 안내 (예: "검사가 끝난 파일부터 리뷰하고 있어요 · 남은 파일 2개 · 약 35분 남음") */
+  waitingText?: string;
+}
+
+// 2026-11-04(수) [SCR-009 · POP-001 구현]으로 AI 매핑 데이터 타입 추가
+export type MappingDecision = 'pending' | 'approved' | 'rejected';
+
+export interface MappingTarget {
+  id: string;
+  koName: string;
+  code: string;
+  /** 바뀌는 방식 · 예시 값 */
+  subtitle: string;
+  confidence: number;
+  /** 연결된 원본 컬럼. 원본에 맞는 컬럼이 없으면 null */
+  sourceColumn: string | null;
+  decision: MappingDecision;
+  /** 사람 확인이 필요한 컬럼(기준 미달) */
+  needsReview: boolean;
+  /** 확인이 필요한 이유 한 줄 */
+  reviewReason?: string;
+}
+
+export interface MappingTable {
+  id: string;
+  name: string;
+  bronzeName: string;
+  standardName: string;
+  sourceColumns: Array<{ name: string; sampleValue: string }>;
+  /** 신뢰도 높은 순으로 정렬해서 준다 */
+  targets: MappingTarget[];
+}
+
+export interface MappingResult {
+  tables: MappingTable[];
+}
+
+export interface MappingEvidence {
+  targetId: string;
+  confidence: number;
+  tableName: string;
+  koName: string;
+  sourceColumn: string;
+  targetCode: string;
+  /** 신뢰도 구성: 값 일치 · 표준 사전 · 이름 유사도 */
+  components: Array<{ label: string; weightPercent: number; score: number; note: string }>;
+  /** 샘플 20행 값 분포 */
+  valueDistribution: Array<{ source: string; count: number; mappedTo: string | null }>;
+  otherCandidates: Array<{ column: string; score: number }>;
+}
+
+export interface HelperReply {
+  text: string;
+  sources: Array<{ title: string; origin: string }>;
+  proposals: Array<{ label: string; kind: 'apply-code' | 'approve' }>;
+}
+
+// 2026-11-04(수) [SCR-010 · POP-002 · POP-003 · POP-007 · SCR-013 구현]으로 Gold 반영 · 내보내기 데이터 타입 추가
+export interface GoldValidationItem {
+  title: string;
+  detail: string;
+  status: '통과' | '경고' | '실패';
+}
+
+export interface GoldRule {
+  source: string;
+  target: string;
+  /** RENAME · TRANSFORM · CODE · DERIVED · DIRECT · EXCLUDE */
+  kind: string;
+  lineage: string[];
+  examples: Array<{ before: string; after: string }>;
+}
+
+export interface ExportTarget {
+  id: string;
+  name: string;
+  service: string;
+  engine: string;
+  /** Fabric 복사 작업이 지원하지 않는 엔진은 false (예: MariaDB) */
+  supported: boolean;
+}
+
+export interface GoldResult {
+  reflected: boolean;
+  approvedRules: number;
+  expectedPass: number;
+  expectedQuarantine: number;
+  validation: GoldValidationItem[];
+  rules: GoldRule[];
+  exportTargets: ExportTarget[];
+  tableName: string;
+  totalColumns: number;
+  /** 반영 후: Gold 건수와 격리 건수 */
+  reflectedCount?: number;
+  quarantinedCount?: number;
+  fileName?: string;
+}
+
+export interface DownloadAttempt {
+  ok: boolean;
+  /** 회원사에 비밀번호가 없으면 true (회원사 관리로 안내) */
+  noPassword?: boolean;
+  remaining?: number;
+  locked?: boolean;
+}
+
+export interface FinishedSummary {
+  company: string;
+  team: string;
+  goldCount: number;
+  quarantinedCount: number;
+  exportedTo: string;
+  finishedAt: string;
+  adminNotifiedAt?: string;
+  requesterNotifiedAt?: string;
+}
+
+// 2026-11-04(수) [SCR-011 구현]으로 결정 이력 타입 추가
+export interface HistoryEntry {
+  time: string;
+  /** 단계 이름 (데이터 등록 · Bronze 적재 · DQ 리뷰 · AI 매핑 · Gold 등) */
+  stage: string;
+  /** 결정 이름 (예: 일괄 승인, Gold 반영) */
+  action: string;
+  target: string;
+  who: string;
+  note?: string;
+  /** 되돌린 결정 (지워지지 않고 점선으로 표시) */
+  reverted?: boolean;
+}
+
+// 2026-11-04(수) [ADM-001 · POP-005 구현]으로 회원사 관리 타입 추가
+export type CompanyStatus = '활성' | '계약 대기' | '중지' | '종료';
+export type Retention = '마이그레이션 직후 삭제' | '완료 후 30일' | '완료 후 90일' | '계약 종료 시';
+
+export interface CompanyContact {
+  name: string;
+  role: string;
+  email: string;
+  tel: string;
+}
+
+export interface CompanyTeam {
+  name: string;
+  owner: string;
+  description: string;
+}
+
+export interface Company {
+  id: string;
+  name: string;
+  bizNo: string;
+  industry: string;
+  status: CompanyStatus;
+  memo: string;
+  /** 보관함에 있는 회원사 (읽기 전용) */
+  archived: boolean;
+  contacts: CompanyContact[];
+  teams: CompanyTeam[];
+  contractStart: string;
+  contractEnd: string;
+  retention: Retention;
+  /** 개인정보 처리 위탁 동의 */
+  consent: boolean;
+  updatedAt: string;
+  /** 내려받기 비밀번호 설정일 (원문은 저장하지 않는다). 없으면 미설정 */
+  passwordSetAt?: string;
+  inProgressCount: number;
+  lastUpload?: string;
+}
+
+export interface CompanyRun {
+  date: string;
+  team: string;
+  runId: string;
+  fileCount: number;
+  rows: number;
+  quarantined: number;
+  status: '등록 중' | '진행 중' | '완료';
+  /** 원천 데이터 보관 · 삭제 상태 (예: "보관 중 · 11-19 삭제") */
+  sourceState: string;
+  files: Array<{ name: string; kind: string; rows: number }>;
+}
+
+// 2026-11-04(수) [CMN-007 구현]으로 3초 넘는 작업의 처리 중 화면 타입 추가
+export interface TaskProgress {
+  /** 작업 대상 (예: "신규 상담 시스템 · Azure Database for PostgreSQL") */
+  subject: string;
+  /** 하는 일 (예: "PostgreSQL로 내보내고 있어요") */
+  title: string;
+  /** 0~99 (끝나기 전까지 최대 99%) */
+  percent: number;
+  etaText: string;
+  items: Array<{ title: string; detail: string; percent: number; status: '대기 중' | '진행 중' | '완료' }>;
+  /** 끝난 뒤 이동할 화면 경로 */
+  doneRoute?: string;
+}

@@ -1,3 +1,4 @@
+// 2026-11-04(수) [개발계 · 운영계 설정 차이를 한 곳에서 읽을 필요]로 환경 설정 읽기 추가
 /** 환경 설정 — 개발계/운영계 차이는 이 파일을 통해서만 읽는다. */
 export const env = {
   appEnv: import.meta.env.VITE_APP_ENV as 'development' | 'production',

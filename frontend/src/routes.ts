@@ -1,0 +1,53 @@
+// 2026-11-04(수) [화면 경로와 역할별 주 메뉴를 한 곳에서 관리할 필요]로 경로 정의 추가
+import type { Role } from './session/types';
+
+export const ROUTES = {
+  landing: '/',
+  login: '/login',
+  dataRegistration: '/data-registration',
+  progress: '/progress',
+  bronze: '/bronze',
+  submitted: '/submitted',
+  // 2026-11-04(수) [SCR-013 구현]으로 마이그레이션 종료 경로 추가
+  finished: '/finished',
+  // 2026-11-04(수) [CMN-007 구현]으로 처리 중 화면 경로 추가
+  processing: '/processing',
+  profiling: '/profiling',
+  dqCheck: '/dq-check',
+  dqReview: '/dq-review',
+  aiMapping: '/ai-mapping',
+  gold: '/gold',
+  history: '/history',
+  members: '/members',
+} as const;
+
+export interface NavItem {
+  label: string;
+  path: string;
+}
+
+/** 주 메뉴 (요청사는 메뉴 없음, 회원사 관리는 관리자만) — 화면설계서 v0.9 p.10 */
+export function navFor(role: Role): NavItem[] {
+  if (role === 'requester') return [];
+  const items: NavItem[] = [
+    { label: '진행 현황', path: ROUTES.progress },
+    { label: 'DQ 리뷰', path: ROUTES.dqReview },
+    { label: 'AI 매핑', path: ROUTES.aiMapping },
+    { label: 'Gold', path: ROUTES.gold },
+    { label: '결정 이력', path: ROUTES.history },
+  ];
+  if (role === 'admin') items.push({ label: '회원사 관리', path: ROUTES.members });
+  return items;
+}
+
+// 2026-11-04(수) [SCR-003 타일 클릭 이동 구현]으로 단계별 경로 목록 추가
+/** 파이프라인 7단계의 화면 경로 (진행 현황 타일 클릭 이동) */
+export const STAGE_ROUTES = [
+  ROUTES.dataRegistration,
+  ROUTES.bronze,
+  ROUTES.profiling,
+  ROUTES.dqCheck,
+  ROUTES.dqReview,
+  ROUTES.aiMapping,
+  ROUTES.gold,
+] as const;

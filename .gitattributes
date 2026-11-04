@@ -1,0 +1,4 @@
+# 2026-11-04(수) [GitHub 언어 통계에서 기준 자료 HTML이 99.8%로 잡히는 문제]로 참고 자료 폴더를 통계에서 제외 추가
+reference/** linguist-documentation
+docs/** linguist-documentation
+release/** linguist-documentation

@@ -22,11 +22,15 @@ jobs:
         with:
           path: dev
 
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ env.PROD_REPO }}
-          token: ${{ secrets.PROD_REPO_TOKEN }}
-          path: prod
+      # 운영 레포가 비어 있어도(첫 릴리스) 동작하도록 직접 clone 한다
+      - name: 운영 레포 가져오기
+        env:
+          PROD_REPO_TOKEN: ${{ secrets.PROD_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          git clone "https://x-access-token:${PROD_REPO_TOKEN}@github.com/${PROD_REPO}.git" prod
+          cd prod
+          git checkout -B main
 
       - name: 스냅샷 복사 (운영에 필요한 폴더만)
         run: |

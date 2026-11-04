@@ -1,0 +1,325 @@
+// 2026-11-04(수) [화면설계서 SCR-004 구현]로 데이터 등록 화면(파일 올리기 · 오류 위치) 추가
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { useToast } from '../../components/Toast';
+import { useDataProvider } from '../../data/DataProviderContext';
+import type { MemberTeam } from '../../data/types';
+import { StageFrame, type StageStep } from '../../layout/StageFrame';
+import { classifyFile, KIND_LABEL, type FileKind, type UploadFile } from './classify';
+import { MemberPicker } from './MemberPicker';
+
+const ICON: Record<FileKind, string> = {
+  table: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M3 9h18 M3 15h18 M12 3v18',
+  json: 'M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1 M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1',
+  text: 'M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M16 13H8 M16 17H8 M10 9H8',
+  archive: 'M3 3h18a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8 M10 12h4',
+  error: 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 8v4 M12 16h.01',
+};
+
+const FORMATS = ['표 · CSV, XLSX', 'JSON', '텍스트 · TXT', '압축 · ZIP'];
+
+const STEPS: StageStep[] = [
+  { title: '데이터 등록', state: 'now' },
+  { title: 'Bronze 적재', state: 'next' },
+];
+
+function Svg({ d, size, sw = 2, stroke }: { d: string; size: number; sw?: number; stroke?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={stroke ?? 'currentColor'} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+/** SCR-004 데이터 등록 (요청사) */
+export function RegistrationPage() {
+  const provider = useDataProvider();
+  const toast = useToast();
+  const [members, setMembers] = useState<MemberTeam[]>([]);
+  const [member, setMember] = useState<MemberTeam | null>(null);
+  const [files, setFiles] = useState<UploadFile[]>([]);
+  const [previewId, setPreviewId] = useState<number | null>(null);
+  const [drag, setDrag] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const nextId = useRef(1);
+
+  useEffect(() => {
+    let alive = true;
+    provider.getSelectableMembers().then((m) => alive && setMembers(m));
+    return () => {
+      alive = false;
+    };
+  }, [provider]);
+
+  const errCount = files.filter((f) => f.kind === 'error').length;
+  const okCount = files.length - errCount;
+  const canStart = !!member && files.length > 0 && errCount === 0;
+  const preview = files.find((f) => f.id === previewId) ?? null;
+
+  const addFiles = useCallback(
+    async (list: File[]) => {
+      if (!member || list.length === 0) return;
+      const added = await Promise.all(list.map((f) => classifyFile(f, nextId.current++)));
+      setFiles((prev) => [...prev, ...added]);
+      const bad = added.filter((f) => f.kind === 'error').length;
+      toast.show(`${added.length - bad}개 파일을 올렸어요${bad ? ` · 오류 ${bad}개` : ''}`);
+    },
+    [member, toast],
+  );
+
+  const selectMember = (m: MemberTeam) => {
+    if (member && m.id === member.id) return;
+    const prevFiles = files;
+    const prevMember = member;
+    setMember(m);
+    setFiles([]);
+    setPreviewId(null);
+    toast.show(
+      `${m.company} › ${m.team} 선택${prevFiles.length ? ` · 올린 파일 ${prevFiles.length}개를 비웠어요` : ''}`,
+      () => {
+        setMember(prevMember);
+        setFiles(prevFiles);
+      },
+    );
+  };
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDrag(false);
+    void addFiles(Array.from(e.dataTransfer.files));
+  };
+
+  const startMsg = !member
+    ? '회원사를 먼저 선택해 주세요'
+    : files.length === 0
+      ? '파일을 1개 이상 올리면 업로드할 수 있어요'
+      : errCount
+        ? `오류 파일 ${errCount}개를 빼야 시작할 수 있어요`
+        : '준비됐어요. 오른쪽 위의 데이터 업로드하기를 누르세요';
+
+  const actions = reviewing ? (
+    <>
+      <button type="button" onClick={() => setReviewing(false)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: '1px solid var(--fC7C7CC)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
+        이전
+      </button>
+      <button type="button" disabled title="백엔드 연동 후 사용할 수 있어요" style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: 'not-allowed' }}>
+        적재 시작
+      </button>
+    </>
+  ) : (
+    <button
+      type="button"
+      disabled={!canStart}
+      onClick={() => setReviewing(true)}
+      style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: canStart ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: canStart ? 'pointer' : 'not-allowed', whiteSpace: 'nowrap' }}
+    >
+      데이터 업로드하기
+    </button>
+  );
+
+  return (
+    <StageFrame
+      steps={STEPS}
+      current={0}
+      narrow
+      kicker="1단계 · 파일 올리기"
+      chip="지금 할 일"
+      title="데이터 등록"
+      actions={actions}
+    >
+      {reviewing && member ? (
+        <ReviewSection member={member} okCount={okCount} />
+      ) : (
+        <>
+          <MemberPicker members={members} selected={member} fileCount={files.length} onSelect={selectMember} />
+          <section
+            aria-disabled={!member}
+            aria-label="파일 올리기"
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (member && !drag) setDrag(true);
+            }}
+            onDragLeave={() => drag && setDrag(false)}
+            onDrop={onDrop}
+            style={{
+              background: drag ? 'var(--bF2F2F4)' : 'var(--bFFFFFF)',
+              border: `1.5px dashed ${drag ? 'var(--f1D1D1F)' : 'var(--fC7C7CC)'}`,
+              borderRadius: 20,
+              padding: '40px 24px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              textAlign: 'center',
+              marginBottom: 16,
+              transition: 'background .15s, opacity .2s',
+              opacity: member ? 1 : 0.4,
+              pointerEvents: member ? 'auto' : 'none',
+            }}
+          >
+            <span style={{ width: 56, height: 56, borderRadius: 16, background: 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Svg d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12" size={26} sw={1.75} stroke="var(--f1D1D1F)" />
+            </span>
+            <div style={{ fontSize: 17, fontWeight: 600, marginTop: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ width: 24, height: 24, borderRadius: 12, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', fontSize: 13, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>2</span>
+              {member ? `${member.team} 파일을 여기로 끌어다 놓으세요` : '회원사를 먼저 선택해 주세요'}
+            </div>
+            <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>상담 데이터, 표, 텍스트 파일 등 형식이 달라도 한 번에 올릴 수 있어요</div>
+            <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 2 }}>음성 파일은 텍스트로 변환한 파일만 올릴 수 있어요</div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', marginTop: 14 }}>
+              {FORMATS.map((f) => (
+                <span key={f} style={{ fontSize: 12, fontWeight: 500, padding: '4px 9px', borderRadius: 6, background: 'var(--bF2F2F4)', color: 'var(--f3A3A3C)' }}>{f}</span>
+              ))}
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 20 }}>
+              <label style={{ fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
+                파일 선택
+                <input
+                  type="file"
+                  multiple
+                  onChange={(e) => {
+                    void addFiles(Array.from(e.target.files ?? []));
+                    e.target.value = '';
+                  }}
+                  style={{ position: 'absolute', width: 1, height: 1, opacity: 0, pointerEvents: 'none' }}
+                />
+              </label>
+            </div>
+          </section>
+
+          <section style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '6px 24px 0' }}>
+            <div style={{ display: 'flex', alignItems: 'center', minHeight: 52, borderBottom: '1px solid var(--fF0F0F2)' }}>
+              <span style={{ fontSize: 17, fontWeight: 600 }}>등록한 파일</span>
+              {files.length > 0 && <span style={{ marginLeft: 10, fontSize: 14, color: 'var(--f6E6E73)' }}>{files.length}개</span>}
+              <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--f6E6E73)' }}>{errCount ? '오류 파일을 누르면 문제 위치를 볼 수 있어요' : ''}</span>
+              {member && (
+                <span style={{ marginLeft: 14, fontSize: 13, fontWeight: 500, padding: '5px 10px', borderRadius: 8, background: 'var(--bF5F5F7)', whiteSpace: 'nowrap' }}>
+                  {member.company} › {member.team}
+                </span>
+              )}
+            </div>
+            {files.length === 0 && (
+              <div style={{ padding: '36px 0 40px', textAlign: 'center' }}>
+                <div style={{ fontSize: 15, fontWeight: 500 }}>아직 올린 파일이 없어요</div>
+                <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>파일을 선택하거나 끌어다 놓아 주세요.</div>
+              </div>
+            )}
+            {files.map((f) => {
+              const err = f.kind === 'error';
+              return (
+                <div
+                  key={f.id}
+                  className="e-it"
+                  style={{ display: 'grid', gridTemplateColumns: '40px minmax(0, 1fr) 110px 96px 44px', gap: 14, alignItems: 'center', minHeight: 68, borderBottom: '1px solid var(--fF0F0F2)', background: f.id === previewId ? 'var(--bF5F5F7)' : 'transparent', margin: '0 -24px', padding: '0 24px' }}
+                >
+                  <span style={{ width: 40, height: 40, borderRadius: 10, background: err ? 'var(--b1D1D1F)' : 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Svg d={ICON[f.kind]} size={20} sw={1.75} stroke={err ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)'} />
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => err && setPreviewId(f.id === previewId ? null : f.id)}
+                    aria-pressed={f.id === previewId}
+                    style={{ font: 'inherit', minWidth: 0, border: 0, background: 'none', padding: 0, textAlign: 'left', cursor: err ? 'pointer' : 'default', color: 'var(--f1D1D1F)' }}
+                  >
+                    <span style={{ display: 'block', fontSize: 15, fontWeight: err ? 600 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: err ? 'underline' : 'none', textUnderlineOffset: 3 }}>{f.name}</span>
+                    <span style={{ display: 'block', fontSize: 13, color: err ? 'var(--f3A3A3C)' : 'var(--f6E6E73)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {err ? `${f.size} · ${f.note}` : [KIND_LABEL[f.kind], f.fmt, f.size, f.note].filter(Boolean).join(' · ')}
+                    </span>
+                  </button>
+                  <span style={{ fontSize: 15, textAlign: 'right' }}>{err ? '—' : '적재 후 확인'}</span>
+                  <span style={{ justifySelf: 'end', fontSize: 12, fontWeight: 500, padding: '3px 8px', borderRadius: 6, background: err ? 'var(--b1D1D1F)' : 'var(--bF2F2F4)', color: err ? 'var(--fFFFFFF)' : 'var(--f3A3A3C)' }}>
+                    {err ? '오류' : '확인 완료'}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`${f.name} 빼기`}
+                    onClick={() => {
+                      setFiles((p) => p.filter((x) => x.id !== f.id));
+                      if (previewId === f.id) setPreviewId(null);
+                    }}
+                    style={{ width: 44, height: 44, border: 0, background: 'none', borderRadius: 10, cursor: 'pointer', color: 'var(--f6E6E73)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                  >
+                    <Svg d="M18 6 6 18 M6 6l12 12" size={18} />
+                  </button>
+                </div>
+              );
+            })}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 64 }}>
+              <Svg d={canStart ? 'M5 12h14 M12 5l7 7-7 7' : 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 8v4 M12 16h.01'} size={16} stroke="var(--f1D1D1F)" />
+              <span style={{ fontSize: 14, color: canStart ? 'var(--f1D1D1F)' : 'var(--f6E6E73)' }}>{startMsg}</span>
+            </div>
+          </section>
+
+          {preview && <ErrorPreview file={preview} onClose={() => setPreviewId(null)} />}
+        </>
+      )}
+    </StageFrame>
+  );
+}
+
+function ErrorPreview({ file, onClose }: { file: UploadFile; onClose: () => void }) {
+  const ctx = file.errorContext;
+  return (
+    <section className="e-in" aria-label="파일 미리보기" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '20px 24px', marginTop: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+        <span style={{ fontSize: 17, fontWeight: 600 }}>미리보기</span>
+        <span style={{ fontSize: 14, color: 'var(--f6E6E73)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file.name}</span>
+        <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--f6E6E73)', whiteSpace: 'nowrap' }}>{ctx && ctx.lines.length ? '오류 위치 주변' : '오류 안내'}</span>
+        <button type="button" onClick={onClose} aria-label="미리보기 닫기" style={{ width: 36, height: 36, border: 0, borderRadius: 9, background: 'var(--bF2F2F4)', cursor: 'pointer', color: 'var(--f1D1D1F)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Svg d="M18 6 6 18 M6 6l12 12" size={16} />
+        </button>
+      </div>
+      {ctx && ctx.lines.length > 0 && (
+        <pre style={{ margin: 0, padding: 14, borderRadius: 12, background: 'var(--bF5F5F7)', fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 13, overflowX: 'auto' }}>
+          {ctx.lines.map((l) => (
+            <div key={l.no} style={{ display: 'flex', gap: 14, background: l.bad ? 'var(--b1D1D1F)' : 'transparent', color: l.bad ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', padding: '1px 8px', borderRadius: 4 }}>
+              <span style={{ width: 40, textAlign: 'right', opacity: 0.55 }}>{l.no}</span>
+              <span>{l.text}</span>
+            </div>
+          ))}
+        </pre>
+      )}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, fontSize: 14 }}>
+        <Svg d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 8v4 M12 16h.01" size={16} />
+        {file.note}. 고친 파일을 다시 올려 주세요.
+      </div>
+    </section>
+  );
+}
+
+/** 적재 전 확인 (SCR-004). 원본 건수와 Bronze 테이블 수는 적재 후에만 알 수 있어 값을 채우지 않는다. */
+function ReviewSection({ member, okCount }: { member: MemberTeam; okCount: number }) {
+  const facts = [
+    { l: '회원사', v: member.company, u: '', d: `${member.team} · ${member.industry}` },
+    { l: '파일', v: String(okCount), u: '개', d: '오류 파일 제외' },
+    { l: '원본', v: '—', u: '', d: '적재 후 확인' },
+    { l: 'Bronze 테이블', v: '—', u: '', d: '적재 후 확인' },
+  ];
+  return (
+    <section aria-label="적재 전 확인" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '24px 28px', marginBottom: 14 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
+        <span style={{ width: 52, height: 52, borderRadius: 16, background: 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+          <Svg d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M9 15l2 2 4-4" size={24} sw={1.8} stroke="var(--f1D1D1F)" />
+        </span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>적재 전 확인</div>
+          <div style={{ fontSize: 25, fontWeight: 700, letterSpacing: -0.4, marginTop: 2 }}>이 데이터를 적재할까요?</div>
+        </div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.6fr) repeat(3, minmax(0, 1fr))', gap: 12, marginTop: 20 }}>
+        {facts.map((s) => (
+          <div key={s.l} style={{ background: 'var(--bF5F5F7)', borderRadius: 14, padding: '16px 18px', minWidth: 0 }}>
+            <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>{s.l}</div>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, marginTop: 6, minWidth: 0 }}>
+              <span style={{ fontSize: 28, fontWeight: 700, letterSpacing: -0.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.v}</span>
+              <span style={{ fontSize: 15, fontWeight: 500, whiteSpace: 'nowrap' }}>{s.u}</span>
+            </div>
+            <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.d}</div>
+          </div>
+        ))}
+      </div>
+      <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 18, padding: '12px 16px', borderRadius: 12, background: 'var(--bF5F5F7)', fontSize: 14 }}>
+        <Svg d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 8v4 M12 16h.01" size={16} sw={2.2} />
+        <span>회원사와 파일 내용을 확인하고 오른쪽 위 <b>[적재 시작]</b>을 누르면 Bronze 적재가 시작돼요. 가릴 컬럼은 지금 정하거나 적재 후 Bronze에서 정할 수 있어요.</span>
+      </div>
+    </section>
+  );
+}
