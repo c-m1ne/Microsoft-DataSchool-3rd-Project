@@ -1,5 +1,5 @@
 // 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
-import type { BronzeResult, DqCheckResult, MemberTeam, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
+import type { BronzeResult, DqCheckResult, DqReviewResult, MemberTeam, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
 
 /**
  * 화면이 데이터를 받는 유일한 통로.
@@ -30,6 +30,15 @@ export interface DataProvider {
   getQuarantineRows(reasonId: string): Promise<QuarantineRow[]>;
   /** 격리 데이터 내려받기 (비밀번호 · 방식 미정, 연동 전에는 없다) */
   downloadQuarantine?(format: 'csv' | 'xlsx', maskPii: boolean): Promise<void>;
+  // 2026-11-04(수) [SCR-008 구현]으로 DQ 리뷰 조회 · 결정 · 되돌리기 함수 자리 추가
+  /** DQ 리뷰 대상. 아직 없으면 null */
+  getDqReview(): Promise<DqReviewResult | null>;
+  /** Silver 반영 또는 반려 (연동 전에는 없다) */
+  decideDqReview?(fileIds: string[], decision: 'silver' | 'reject'): Promise<void>;
+  /** 직전 DQ 리뷰 결정 되돌리기 (연동 전에는 없다) */
+  undoDqReview?(fileIds: string[]): Promise<void>;
+  /** 조회자의 권한 요청 (방식 미정, 연동 전에는 없다) */
+  requestApproverRole?(): Promise<void>;
   /** 요청사 확인 · 제출 마치기. 연동 전에는 없다 */
   submitBronzeReview?(): Promise<{ submittedAt: string }>;
   /** 관리자 적재 확인 · 다음 단계로. 연동 전에는 없다 */
@@ -45,6 +54,7 @@ export const emptyProvider: DataProvider = {
   getBronzeResult: async () => null,
   getProfiling: async () => null,
   getDqCheck: async () => null,
+  getDqReview: async () => null,
   getQuarantineDetail: async () => null,
   getQuarantineRows: async () => [],
 };

@@ -35,3 +35,5 @@
 | 2026-11-04_29_scr006-profiling-empty.png | SCR-006 프로파일링 · 데이터 없음(현재 실제 상태) | Claude |
 | 2026-11-04_30_scr007-dq-check.png | SCR-007 DQ 검사 전체 화면 (테스트 전용 데이터) | Claude |
 | 2026-11-04_31_pop006-quarantine-masked.png | POP-006 격리 데이터 보기 · 개인정보 가리기 켬 (발신 목록 선택 상태) | Claude |
+| 2026-11-04_32_scr008-dq-review-admin.png | SCR-008 DQ 리뷰 · 관리자 (결정 버튼 활성은 연동 후, 테스트 전용 데이터) | Claude |
+| 2026-11-04_33_scr008-dq-review-viewer.png | SCR-008 DQ 리뷰 · 조회자 (CMN-004 조회 권한 안내, 결정 버튼 비활성) | Claude |

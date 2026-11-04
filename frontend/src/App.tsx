@@ -7,6 +7,8 @@ import { RegistrationPage } from './pages/registration/RegistrationPage';
 import { BronzePage } from './pages/bronze/BronzePage';
 import { SubmittedPage } from './pages/submitted/SubmittedPage';
 // 2026-11-04(수) [SCR-007 구현]으로 DQ 검사 화면 · 가림 설정 제공자 연결 추가
+// 2026-11-04(수) [SCR-008 구현]으로 DQ 리뷰 화면 연결 추가
+import { DqReviewPage } from './pages/dqreview/DqReviewPage';
 import { DqCheckPage } from './pages/dq/DqCheckPage';
 import { MaskingProvider } from './masking/MaskingContext';
 import { ProfilingPage } from './pages/profiling/ProfilingPage';
@@ -35,7 +37,7 @@ export function App() {
               <Route path={ROUTES.submitted} element={<SubmittedPage />} />
               <Route path={ROUTES.profiling} element={<ProfilingPage />} />
               <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
-              <Route path={ROUTES.dqReview} element={null} />
+              <Route path={ROUTES.dqReview} element={<DqReviewPage />} />
               <Route path={ROUTES.aiMapping} element={null} />
               <Route path={ROUTES.gold} element={null} />
               <Route path={ROUTES.history} element={null} />

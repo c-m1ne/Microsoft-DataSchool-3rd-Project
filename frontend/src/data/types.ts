@@ -203,3 +203,29 @@ export interface QuarantineRow {
   column: string;
   value: string;
 }
+
+// 2026-11-04(수) [SCR-008 구현]으로 DQ 리뷰 데이터 타입 추가
+export type DqReviewStatus = '승인 대기' | '검사 중' | 'Silver 반영 완료' | '반려';
+
+export interface DqReviewFile {
+  id: string;
+  label: string;
+  fileName: string;
+  runId: string;
+  status: DqReviewStatus;
+  ok: number;
+  quarantined: number;
+  /** 요약 탭의 행 (파일 · DQ 실행 ID · Silver 후보 · 격리) */
+  summary: Array<{ key: string; value: string }>;
+  /** 규칙 결과 탭: 규칙별 격리 건수 (많은 순) */
+  ruleBars: Array<{ title: string; count: number }>;
+  /** 격리 데이터 탭: 문제가 된 값 강조 */
+  quarantineColumns: string[];
+  quarantineRows: Array<{ cells: Array<{ value: string; bad: boolean }>; reason: string }>;
+}
+
+export interface DqReviewResult {
+  files: DqReviewFile[];
+  /** 다른 파일이 검사 중일 때 보이는 안내 (예: "검사가 끝난 파일부터 리뷰하고 있어요 · 남은 파일 2개 · 약 35분 남음") */
+  waitingText?: string;
+}
