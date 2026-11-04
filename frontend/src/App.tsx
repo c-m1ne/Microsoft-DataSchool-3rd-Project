@@ -9,6 +9,9 @@ import { SubmittedPage } from './pages/submitted/SubmittedPage';
 // 2026-11-04(수) [SCR-007 구현]으로 DQ 검사 화면 · 가림 설정 제공자 연결 추가
 // 2026-11-04(수) [SCR-008 구현]으로 DQ 리뷰 화면 연결 추가
 // 2026-11-04(수) [SCR-009 구현]으로 AI 매핑 화면 연결 추가
+// 2026-11-04(수) [SCR-010 · SCR-013 구현]으로 Gold · 마이그레이션 종료 화면 연결 추가
+import { GoldPage } from './pages/gold/GoldPage';
+import { FinishedPage } from './pages/finished/FinishedPage';
 import { MappingPage } from './pages/mapping/MappingPage';
 import { DqReviewPage } from './pages/dqreview/DqReviewPage';
 import { DqCheckPage } from './pages/dq/DqCheckPage';
@@ -41,7 +44,8 @@ export function App() {
               <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
               <Route path={ROUTES.dqReview} element={<DqReviewPage />} />
               <Route path={ROUTES.aiMapping} element={<MappingPage />} />
-              <Route path={ROUTES.gold} element={null} />
+              <Route path={ROUTES.gold} element={<GoldPage />} />
+              <Route path={ROUTES.finished} element={<FinishedPage />} />
               <Route path={ROUTES.history} element={null} />
               <Route path={ROUTES.members} element={null} />
             </Route>

@@ -1,5 +1,5 @@
 // 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
-import type { BronzeResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MemberTeam, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
+import type { BronzeResult, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MemberTeam, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
 
 /**
  * 화면이 데이터를 받는 유일한 통로.
@@ -50,6 +50,17 @@ export interface DataProvider {
   getMappingEvidence?(targetId: string): Promise<MappingEvidence>;
   /** 매핑 도우미(RAG)에게 질문 (AI 연동 전에는 없다) */
   askMappingHelper?(question: string, targetId: string | null): Promise<HelperReply>;
+  // 2026-11-04(수) [SCR-010 · POP-002 · POP-003 · POP-007 · SCR-013 구현]으로 Gold 조회 · 반영 · 내보내기 · 내려받기 · 종료 요약 함수 자리 추가
+  /** Gold 검증 · 반영 상태. 아직 없으면 null */
+  getGold(): Promise<GoldResult | null>;
+  /** Gold에 반영 (되돌릴 수 없다, 연동 전에는 없다) */
+  reflectGold?(): Promise<void>;
+  /** 대상 DB로 내보내기 (연동 전에는 없다) */
+  exportGold?(targetId: string): Promise<void>;
+  /** 회원사 비밀번호로 암호 건 파일 내려받기 (방식 미정, 연동 전에는 없다) */
+  downloadGold?(format: 'csv' | 'xlsx', includeQuarantine: boolean, password: string): Promise<DownloadAttempt>;
+  /** 마이그레이션 종료 요약 (SCR-013). 없으면 null */
+  getFinishedSummary(): Promise<FinishedSummary | null>;
   /** 요청사 확인 · 제출 마치기. 연동 전에는 없다 */
   submitBronzeReview?(): Promise<{ submittedAt: string }>;
   /** 관리자 적재 확인 · 다음 단계로. 연동 전에는 없다 */
@@ -67,6 +78,8 @@ export const emptyProvider: DataProvider = {
   getDqCheck: async () => null,
   getDqReview: async () => null,
   getMapping: async () => null,
+  getGold: async () => null,
+  getFinishedSummary: async () => null,
   getQuarantineDetail: async () => null,
   getQuarantineRows: async () => [],
 };

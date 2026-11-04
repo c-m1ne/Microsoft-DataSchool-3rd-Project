@@ -8,6 +8,8 @@ export const ROUTES = {
   progress: '/progress',
   bronze: '/bronze',
   submitted: '/submitted',
+  // 2026-11-04(수) [SCR-013 구현]으로 마이그레이션 종료 경로 추가
+  finished: '/finished',
   profiling: '/profiling',
   dqCheck: '/dq-check',
   dqReview: '/dq-review',

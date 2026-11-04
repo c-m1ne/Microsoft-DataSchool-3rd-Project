@@ -39,3 +39,6 @@
 | 2026-11-04_33_scr008-dq-review-viewer.png | SCR-008 DQ 리뷰 · 조회자 (CMN-004 조회 권한 안내, 결정 버튼 비활성) | Claude |
 | 2026-11-04_34_scr009-ai-mapping.png | SCR-009 AI 매핑 · 브리핑 + 연결선 + 승인/반려 (테스트 전용 데이터) | Claude |
 | 2026-11-04_35_pop001-mapping-evidence.png | POP-001 매핑 근거 팝업 (신뢰도 구성 · 값 분포) | Claude |
+| 2026-11-04_36_scr010-gold-validation.png | SCR-010 Gold · 검증 보고서 + 규칙 목록 + 데이터 계보 (경고 확인 전 반영 잠금) | Claude |
+| 2026-11-04_37_scr010-gold-reflected-export.png | SCR-010 Gold · 반영 완료 후 대상 DB 내보내기 · 파일 내려받기 | Claude |
+| 2026-11-04_38_scr013-finished.png | SCR-013 마이그레이션 종료 | Claude |

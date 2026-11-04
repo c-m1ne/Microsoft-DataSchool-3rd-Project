@@ -282,3 +282,63 @@ export interface HelperReply {
   sources: Array<{ title: string; origin: string }>;
   proposals: Array<{ label: string; kind: 'apply-code' | 'approve' }>;
 }
+
+// 2026-11-04(수) [SCR-010 · POP-002 · POP-003 · POP-007 · SCR-013 구현]으로 Gold 반영 · 내보내기 데이터 타입 추가
+export interface GoldValidationItem {
+  title: string;
+  detail: string;
+  status: '통과' | '경고' | '실패';
+}
+
+export interface GoldRule {
+  source: string;
+  target: string;
+  /** RENAME · TRANSFORM · CODE · DERIVED · DIRECT · EXCLUDE */
+  kind: string;
+  lineage: string[];
+  examples: Array<{ before: string; after: string }>;
+}
+
+export interface ExportTarget {
+  id: string;
+  name: string;
+  service: string;
+  engine: string;
+  /** Fabric 복사 작업이 지원하지 않는 엔진은 false (예: MariaDB) */
+  supported: boolean;
+}
+
+export interface GoldResult {
+  reflected: boolean;
+  approvedRules: number;
+  expectedPass: number;
+  expectedQuarantine: number;
+  validation: GoldValidationItem[];
+  rules: GoldRule[];
+  exportTargets: ExportTarget[];
+  tableName: string;
+  totalColumns: number;
+  /** 반영 후: Gold 건수와 격리 건수 */
+  reflectedCount?: number;
+  quarantinedCount?: number;
+  fileName?: string;
+}
+
+export interface DownloadAttempt {
+  ok: boolean;
+  /** 회원사에 비밀번호가 없으면 true (회원사 관리로 안내) */
+  noPassword?: boolean;
+  remaining?: number;
+  locked?: boolean;
+}
+
+export interface FinishedSummary {
+  company: string;
+  team: string;
+  goldCount: number;
+  quarantinedCount: number;
+  exportedTo: string;
+  finishedAt: string;
+  adminNotifiedAt?: string;
+  requesterNotifiedAt?: string;
+}
