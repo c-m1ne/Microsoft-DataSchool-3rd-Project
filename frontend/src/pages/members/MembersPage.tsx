@@ -1,0 +1,289 @@
+// 2026-11-04(수) [화면설계서 ADM-001 · POP-005 구현]으로 회원사 관리 화면(목록 · 상세 · 보관 · 삭제 · 이력) 추가
+import { useEffect, useMemo, useState } from 'react';
+import { Navigate } from 'react-router-dom';
+import { Modal } from '../../components/Modal';
+import { useToast } from '../../components/Toast';
+import { useDataProvider } from '../../data/DataProviderContext';
+import type { Company, CompanyRun, Retention } from '../../data/types';
+import { ROUTES } from '../../routes';
+import { useSession } from '../../session/SessionContext';
+import { validateCompany, type CompanyErrors } from './validate';
+
+const RETENTIONS: Retention[] = ['마이그레이션 직후 삭제', '완료 후 30일', '완료 후 90일', '계약 종료 시'];
+const INDUSTRIES = ['금융', '보험', '의료', '교육', '유통', '화장품', '공공', '기타'];
+const STATUSES = ['활성', '계약 대기', '중지', '종료'] as const;
+const PAGE = 12;
+
+const field = { font: 'inherit', fontSize: 14, minHeight: 44, border: '1px solid var(--fE5E5EA)', borderRadius: 10, padding: '0 12px', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', width: '100%', boxSizing: 'border-box' } as const;
+const card = { background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '20px 24px', marginBottom: 14 } as const;
+const label = { fontSize: 12, color: 'var(--f6E6E73)', marginBottom: 4 } as const;
+const pill = (on: boolean) => ({ font: 'inherit', fontSize: 13, border: 0, borderRadius: 8, minHeight: 30, padding: '0 14px', cursor: 'pointer', background: on ? 'var(--bFFFFFF)' : 'transparent', boxShadow: on ? '0 1px 2px rgba(0,0,0,.12)' : 'none', color: 'var(--f1D1D1F)', fontWeight: on ? 600 : 400 }) as const;
+const primary = (enabled = true) => ({ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 18px', borderRadius: 12, border: 0, background: enabled ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: enabled ? 'pointer' : 'not-allowed' }) as const;
+const secondary = { font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 18px', borderRadius: 12, border: 0, background: 'var(--bE8E8ED)', color: 'var(--f1D1D1F)', cursor: 'pointer' } as const;
+
+const blank = (): Company => ({ id: '', name: '', bizNo: '', industry: '기타', status: '계약 대기', memo: '', archived: false, contacts: [{ name: '', role: '', email: '', tel: '' }], teams: [], contractStart: '', contractEnd: '', retention: '마이그레이션 직후 삭제', consent: false, updatedAt: '', inProgressCount: 0 });
+
+/** ADM-001 회원사 관리 (관리자) */
+export function MembersPage() {
+  const provider = useDataProvider();
+  const { session } = useSession();
+  const [list, setList] = useState<Company[] | undefined>(undefined);
+  const [selId, setSelId] = useState<string | null>(null);
+
+  const load = () => provider.getCompanies().then(setList);
+  useEffect(() => {
+    let alive = true;
+    provider.getCompanies().then((r) => alive && setList(r));
+    return () => {
+      alive = false;
+    };
+  }, [provider]);
+
+  if (session && session.role !== 'admin') return <Navigate to={ROUTES.progress} replace />;
+  if (list === undefined) return null;
+
+  const selected = selId === 'new' ? blank() : list.find((c) => c.id === selId);
+  return selected ? (
+    <Detail key={selected.id || 'new'} company={selected} all={list} onBack={() => setSelId(null)} onPick={setSelId} onChanged={async () => { await load(); }} />
+  ) : (
+    <ListView list={list} onOpen={setSelId} />
+  );
+}
+
+function ListView({ list, onOpen }: { list: Company[]; onOpen: (id: string) => void }) {
+  const [q, setQ] = useState('');
+  const [ind, setInd] = useState('전체');
+  const [tab, setTab] = useState<'use' | 'arch'>('use');
+  const [sort, setSort] = useState<'name' | 'recent' | 'progress'>('name');
+  const [shown, setShown] = useState(PAGE);
+
+  const rows = useMemo(() => {
+    let r = list.filter((c) => c.archived === (tab === 'arch'));
+    if (q.trim()) r = r.filter((c) => `${c.name} ${c.teams.map((t) => t.name).join(' ')}`.toLowerCase().includes(q.trim().toLowerCase()));
+    if (ind !== '전체') r = r.filter((c) => c.industry === ind);
+    return [...r].sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name, 'ko') : sort === 'recent' ? (b.lastUpload ?? '').localeCompare(a.lastUpload ?? '') : b.inProgressCount - a.inProgressCount));
+  }, [list, q, ind, tab, sort]);
+
+  const cols = 'minmax(0, 2fr) 80px 50px 70px 90px 110px 90px';
+  return (
+    <main className="e-in e-pg" style={{ maxWidth: 1200, margin: '0 auto', padding: '32px 40px 110px' }}>
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <h1 style={{ margin: 0, fontSize: 28, fontWeight: 600, letterSpacing: -0.3 }}>회원사</h1>
+          <p style={{ margin: '6px 0 0', fontSize: 14, color: 'var(--f6E6E73)' }}>사용 중 {list.filter((c) => !c.archived).length}곳</p>
+        </div>
+        <button type="button" onClick={() => onOpen('new')} style={{ ...primary(), marginLeft: 'auto' }}>회원사 등록</button>
+      </div>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', margin: '20px 0 12px' }}>
+        <input type="search" aria-label="회원사 검색" placeholder="회사명 · 팀 검색" value={q} onChange={(e) => setQ(e.target.value)} className="e-field" style={{ ...field, flex: 1, minWidth: 200, maxWidth: 320, minHeight: 38, border: 0, background: 'var(--bF2F2F4)' }} />
+        <select aria-label="업종" value={ind} onChange={(e) => setInd(e.target.value)} style={{ ...field, width: 'auto', minHeight: 38, border: 0, background: 'var(--bF2F2F4)' }}>
+          {['전체', ...INDUSTRIES].map((o) => <option key={o}>{o}</option>)}
+        </select>
+        <div role="tablist" style={{ display: 'inline-flex', background: 'var(--bE8E8ED)', borderRadius: 10, padding: 3 }}>
+          <button type="button" role="tab" aria-selected={tab === 'use'} onClick={() => setTab('use')} style={pill(tab === 'use')}>사용 중</button>
+          <button type="button" role="tab" aria-selected={tab === 'arch'} onClick={() => setTab('arch')} style={pill(tab === 'arch')}>보관함</button>
+        </div>
+        <div role="group" aria-label="정렬" style={{ display: 'inline-flex', background: 'var(--bE8E8ED)', borderRadius: 10, padding: 3, marginLeft: 'auto' }}>
+          {([['name', '이름순'], ['recent', '최근 업로드순'], ['progress', '진행 중 많은 순']] as const).map(([k, t]) => <button key={k} type="button" aria-pressed={sort === k} onClick={() => setSort(k)} style={pill(sort === k)}>{t}</button>)}
+        </div>
+      </div>
+      <section style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '0 20px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: cols, gap: 14, minHeight: 40, alignItems: 'center', fontSize: 12, color: 'var(--f6E6E73)', borderBottom: '1px solid var(--fE5E5EA)' }}>
+          <span>회사명 · 팀</span><span>업종</span><span>팀</span><span>진행 중</span><span>상태</span><span>내려받기 비밀번호</span><span>최근 업로드</span>
+        </div>
+        {rows.length === 0 && <div style={{ padding: '40px 0', textAlign: 'center', fontSize: 14, color: 'var(--f6E6E73)' }}>{list.length === 0 ? '아직 등록한 회원사가 없어요. 오른쪽 위 [회원사 등록]으로 시작하세요.' : '맞는 회원사가 없어요'}</div>}
+        {rows.slice(0, shown).map((c) => (
+          <button key={c.id} type="button" onClick={() => onOpen(c.id)} style={{ font: 'inherit', display: 'grid', gridTemplateColumns: cols, gap: 14, width: '100%', minHeight: 56, alignItems: 'center', border: 0, borderBottom: '1px solid var(--fF0F0F2)', background: 'none', color: 'var(--f1D1D1F)', textAlign: 'left', cursor: 'pointer', fontSize: 13 }}>
+            <span style={{ minWidth: 0 }}>
+              <b style={{ display: 'block', fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</b>
+              <span style={{ display: 'block', fontSize: 11.5, color: 'var(--f6E6E73)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.teams.map((t) => t.name).join(' · ') || '팀 없음'}</span>
+            </span>
+            <span>{c.industry}</span><span>{c.teams.length}</span><span>{c.inProgressCount}</span>
+            <span><span style={{ fontSize: 12, fontWeight: 500, padding: '3px 8px', borderRadius: 6, background: c.status === '활성' ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)', color: c.status === '활성' ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', border: c.status === '활성' ? '0' : '1px solid var(--fC7C7CC)' }}>{c.status}</span></span>
+            <span>{c.passwordSetAt ? `설정됨 · ${c.passwordSetAt}` : '없음'}</span>
+            <span style={{ color: 'var(--f6E6E73)' }}>{c.lastUpload ?? '—'}</span>
+          </button>
+        ))}
+        {rows.length > shown && <button type="button" onClick={() => setShown((v) => v + PAGE)} style={{ ...secondary, margin: '12px 0', minHeight: 38, fontSize: 13 }}>{Math.min(PAGE, rows.length - shown)}곳 더 보기</button>}
+      </section>
+      <p style={{ marginTop: 12, fontSize: 13, color: 'var(--f6E6E73)' }}>회원사가 늘어나도 한 화면에서 찾고 비교할 수 있게 표로 보여 줘요. 행을 누르면 상세로 이동해요.</p>
+    </main>
+  );
+}
+
+function Detail({ company, all, onBack, onPick, onChanged }: { company: Company; all: Company[]; onBack: () => void; onPick: (id: string) => void; onChanged: () => Promise<void> }) {
+  const provider = useDataProvider();
+  const toast = useToast();
+  const isNew = company.id === '';
+  const [c, setC] = useState<Company>(company);
+  const [pw, setPw] = useState('');
+  const [again, setAgain] = useState('');
+  const [errors, setErrors] = useState<CompanyErrors>({});
+  const [view, setView] = useState<'info' | 'runs'>('info');
+  const [runs, setRuns] = useState<CompanyRun[]>([]);
+  const [open, setOpen] = useState<string | null>(null);
+  const [confirmDel, setConfirmDel] = useState(false);
+  const [q, setQ] = useState('');
+  const [tab, setTab] = useState<'use' | 'arch'>(company.archived ? 'arch' : 'use');
+
+  const dirty = JSON.stringify(c) !== JSON.stringify(company) || !!pw || !!again;
+  const ro = c.archived;
+  const canSave = !!provider.saveCompany && dirty && !ro;
+
+  useEffect(() => {
+    if (view === 'runs' && provider.getCompanyRuns && !isNew) provider.getCompanyRuns(company.id).then(setRuns);
+  }, [view, provider, company.id, isNew]);
+
+  const set = <K extends keyof Company>(k: K, v: Company[K]) => setC((p) => ({ ...p, [k]: v }));
+  const save = async () => {
+    const e = validateCompany(c, all, isNew, pw, again);
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    await provider.saveCompany?.(c, pw || undefined);
+    toast.show('저장했어요');
+    await onChanged();
+    if (isNew) onBack();
+  };
+  const rail = all.filter((x) => x.archived === (tab === 'arch') && (!q || x.name.includes(q)));
+
+  return (
+    <main className="e-in e-pg" style={{ maxWidth: 1200, margin: '0 auto', padding: '32px 40px 110px', display: 'grid', gridTemplateColumns: '260px minmax(0, 1fr)', gap: 20, alignItems: 'start' }}>
+      <aside style={{ ...card, padding: 14, position: 'sticky', top: 120 }}>
+        <button type="button" onClick={() => { if (!dirty) onBack(); else toast.show('저장하거나 취소한 뒤 이동해 주세요'); }} style={{ font: 'inherit', fontSize: 12, border: 0, background: 'none', color: 'var(--f6E6E73)', cursor: 'pointer', padding: 0 }}>‹ 전체 목록</button>
+        <div style={{ display: 'flex', alignItems: 'center', margin: '6px 0 10px' }}>
+          <b style={{ fontSize: 17 }}>회원사</b>
+          <button type="button" onClick={() => { if (!dirty) onPick('new'); else toast.show('저장하거나 취소한 뒤 이동해 주세요'); }} style={{ ...primary(), minHeight: 30, fontSize: 12, padding: '0 10px', marginLeft: 'auto', borderRadius: 8 }}>등록</button>
+        </div>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="검색" className="e-field" style={{ ...field, minHeight: 34, background: 'var(--bF2F2F4)', border: 0, marginBottom: 8 }} />
+        <div style={{ display: 'flex', background: 'var(--bE8E8ED)', borderRadius: 9, padding: 2, marginBottom: 8 }}>
+          <button type="button" onClick={() => setTab('use')} style={{ ...pill(tab === 'use'), flex: 1 }}>사용 중</button>
+          <button type="button" onClick={() => setTab('arch')} style={{ ...pill(tab === 'arch'), flex: 1 }}>보관함</button>
+        </div>
+        {isNew && <div style={{ padding: '10px', borderRadius: 10, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', fontSize: 13, marginBottom: 6 }}>새 회원사<br /><span style={{ fontSize: 11 }}>작성 중</span></div>}
+        {rail.map((x) => (
+          <button key={x.id} type="button" onClick={() => { if (!dirty) onPick(x.id); else toast.show('저장하거나 취소한 뒤 이동해 주세요'); }} style={{ font: 'inherit', width: '100%', display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left', padding: 10, borderRadius: 10, border: 0, background: x.id === company.id ? 'var(--b1D1D1F)' : 'transparent', color: x.id === company.id ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', cursor: 'pointer', fontSize: 13 }}>
+            <span style={{ flex: 1 }}><b style={{ display: 'block' }}>{x.name}</b><span style={{ fontSize: 11, opacity: 0.7 }}>{x.industry}</span></span>
+            <span style={{ fontSize: 11, padding: '2px 6px', borderRadius: 5, background: 'rgba(128,128,128,.25)' }}>{x.status}</span>
+          </button>
+        ))}
+      </aside>
+
+      <section style={{ minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+          <h1 style={{ margin: 0, fontSize: 28, fontWeight: 600 }}>{isNew ? '새 회원사' : c.name}</h1>
+          {c.archived && <span style={{ fontSize: 12, padding: '3px 8px', borderRadius: 6, background: 'var(--bF2F2F4)' }}>보관함</span>}
+          <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+            {!isNew && (
+              <>
+                <button type="button" disabled={!provider.setCompanyArchived} onClick={async () => { await provider.setCompanyArchived?.(c.id, !c.archived); toast.show(c.archived ? '사용 중으로 되돌렸어요' : '보관함으로 옮겼어요'); await onChanged(); onBack(); }} style={{ ...secondary, opacity: provider.setCompanyArchived ? 1 : 0.5 }}>{c.archived ? '복원' : '보관'}</button>
+                <button type="button" disabled={!provider.deleteCompany} onClick={() => setConfirmDel(true)} style={{ ...secondary, opacity: provider.deleteCompany ? 1 : 0.5 }}>삭제</button>
+              </>
+            )}
+            <button type="button" disabled={!canSave} onClick={() => void save()} title={!provider.saveCompany ? '백엔드 연동 후 사용할 수 있어요' : undefined} style={primary(canSave)}>저장</button>
+          </div>
+        </div>
+        {!isNew && <div style={{ fontSize: 12, color: 'var(--f6E6E73)', marginBottom: 10 }}>최근 수정 {c.updatedAt}</div>}
+        {!isNew && (
+          <div role="tablist" style={{ display: 'inline-flex', background: 'var(--bE8E8ED)', borderRadius: 9, padding: 2, marginBottom: 14 }}>
+            <button type="button" role="tab" aria-selected={view === 'info'} onClick={() => setView('info')} style={pill(view === 'info')}>회사 정보</button>
+            <button type="button" role="tab" aria-selected={view === 'runs'} onClick={() => setView('runs')} style={pill(view === 'runs')}>데이터 · 파일 이력</button>
+          </div>
+        )}
+
+        {view === 'runs' ? (
+          <section style={card}>
+            {runs.length === 0 && <div style={{ fontSize: 14, color: 'var(--f6E6E73)' }}>아직 받은 데이터가 없어요. 데이터 등록에서 이 회원사를 선택하고 파일을 올리면 여기에 쌓여요.</div>}
+            {runs.map((r) => (
+              <div key={r.runId} style={{ borderTop: '1px solid var(--fF0F0F2)' }}>
+                <button type="button" onClick={() => setOpen(open === r.runId ? null : r.runId)} style={{ font: 'inherit', width: '100%', display: 'grid', gridTemplateColumns: '90px 1fr 60px 90px 70px 80px 150px', gap: 10, minHeight: 52, alignItems: 'center', border: 0, background: 'none', color: 'var(--f1D1D1F)', textAlign: 'left', cursor: 'pointer', fontSize: 13 }}>
+                  <span>{r.date}</span><span><b style={{ display: 'block' }}>{r.team}</b><span style={{ fontSize: 11, color: 'var(--f6E6E73)' }}>{r.runId}</span></span><span>{r.fileCount}개</span><span>{r.rows.toLocaleString('ko-KR')}건</span><span>{r.quarantined}</span><span>{r.status}</span><span style={{ color: 'var(--f6E6E73)' }}>{r.sourceState}</span>
+                </button>
+                {open === r.runId && r.files.map((f) => <div key={f.name} style={{ display: 'flex', gap: 14, padding: '6px 12px', fontSize: 13, color: 'var(--f3A3A3C)' }}><span style={{ flex: 1 }}>{f.name}</span><span>{f.kind}</span><span>{f.rows.toLocaleString('ko-KR')}건</span></div>)}
+              </div>
+            ))}
+          </section>
+        ) : (
+          <>
+            <section style={card}>
+              <h2 style={{ margin: '0 0 14px', fontSize: 17, fontWeight: 600 }}>기본 정보</h2>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+                <div><div style={label}>회사명</div><input aria-label="회사명" disabled={ro} value={c.name} onChange={(e) => set('name', e.target.value)} style={field} />{errors.name && <Err t={errors.name} />}</div>
+                <div><div style={label}>사업자번호</div><input aria-label="사업자번호" disabled={ro} placeholder="000-00-00000" value={c.bizNo} onChange={(e) => set('bizNo', e.target.value)} style={field} />{errors.bizNo && <Err t={errors.bizNo} />}</div>
+                <div><div style={label}>업종</div><select aria-label="업종" disabled={ro} value={c.industry} onChange={(e) => set('industry', e.target.value)} style={field}>{INDUSTRIES.map((o) => <option key={o}>{o}</option>)}</select></div>
+                <div><div style={label}>상태</div><select aria-label="상태" disabled={ro} value={c.status} onChange={(e) => set('status', e.target.value as Company['status'])} style={field}>{STATUSES.map((o) => <option key={o}>{o}</option>)}</select></div>
+              </div>
+              <div style={{ ...label, marginTop: 14 }}>메모</div>
+              <textarea aria-label="메모" disabled={ro} value={c.memo} onChange={(e) => set('memo', e.target.value)} style={{ ...field, minHeight: 80, padding: 12, resize: 'vertical' }} />
+            </section>
+
+            <section style={card}>
+              <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}><h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>담당자</h2><button type="button" disabled={ro} onClick={() => set('contacts', [...c.contacts, { name: '', role: '', email: '', tel: '' }])} style={{ ...secondary, minHeight: 32, fontSize: 13, marginLeft: 'auto' }}>추가</button></div>
+              {c.contacts.map((p, i) => (
+                <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.4fr 1.2fr 36px', gap: 10, marginBottom: 8 }}>
+                  {(['name', 'role', 'email', 'tel'] as const).map((k) => <input key={k} aria-label={`담당자 ${k}`} disabled={ro} placeholder={{ name: '이름', role: '역할', email: '이메일', tel: '전화' }[k]} value={p[k]} onChange={(e) => set('contacts', c.contacts.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} style={field} />)}
+                  <button type="button" disabled={ro} aria-label="담당자 삭제" onClick={() => set('contacts', c.contacts.filter((_, j) => j !== i))} style={{ ...secondary, minHeight: 44, padding: 0 }}>×</button>
+                </div>
+              ))}
+              {errors.contact && <Err t={errors.contact} />}{errors.email && <Err t={errors.email} />}
+            </section>
+
+            <section style={card}>
+              <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}><h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>팀 및 브랜드</h2><button type="button" disabled={ro} onClick={() => set('teams', [...c.teams, { name: '', owner: '', description: '' }])} style={{ ...secondary, minHeight: 32, fontSize: 13, marginLeft: 'auto' }}>추가</button></div>
+              {c.teams.map((t, i) => (
+                <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.4fr 36px', gap: 10, marginBottom: 8 }}>
+                  {(['name', 'owner', 'description'] as const).map((k) => <input key={k} aria-label={`팀 ${k}`} disabled={ro} placeholder={{ name: '팀명', owner: '담당자', description: '설명' }[k]} value={t[k]} onChange={(e) => set('teams', c.teams.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} style={field} />)}
+                  <button type="button" disabled={ro} aria-label="팀 삭제" onClick={() => set('teams', c.teams.filter((_, j) => j !== i))} style={{ ...secondary, minHeight: 44, padding: 0 }}>×</button>
+                </div>
+              ))}
+            </section>
+
+            <section style={card}>
+              <h2 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 600 }}>계약 및 데이터 보관</h2>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+                <div><div style={label}>계약 시작일</div><input type="date" aria-label="계약 시작일" disabled={ro} value={c.contractStart} onChange={(e) => set('contractStart', e.target.value)} style={field} /></div>
+                <div><div style={label}>계약 종료일</div><input type="date" aria-label="계약 종료일" disabled={ro} value={c.contractEnd} onChange={(e) => set('contractEnd', e.target.value)} style={field} />{errors.period && <Err t={errors.period} />}</div>
+              </div>
+              <div style={{ ...label, margin: '14px 0 6px' }}>원천 · 이관 데이터 삭제 시점</div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{RETENTIONS.map((r) => <button key={r} type="button" disabled={ro} aria-pressed={c.retention === r} onClick={() => set('retention', r)} style={{ font: 'inherit', fontSize: 13, minHeight: 36, padding: '0 14px', borderRadius: 9, border: '1px solid var(--fC7C7CC)', background: c.retention === r ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)', color: c.retention === r ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', cursor: 'pointer' }}>{r}</button>)}</div>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 12, fontSize: 14 }}><input type="checkbox" disabled={ro} checked={c.consent} onChange={(e) => set('consent', e.target.checked)} />개인정보 처리 위탁 동의 완료</label>
+            </section>
+
+            <section style={card}>
+              <h2 style={{ margin: '0 0 4px', fontSize: 17, fontWeight: 600 }}>내려받기 비밀번호</h2>
+              <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginBottom: 12 }}>이 회원사 데이터를 내려받을 때 입력하고, 받은 파일을 열 때도 같은 비밀번호가 필요해요. 원문은 저장하지 않고 확인용 값(해시)만 저장해요.{c.passwordSetAt && ` 설정됨 · ${c.passwordSetAt} 변경`}</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+                <input type="password" aria-label="새 비밀번호" disabled={ro} placeholder="새 비밀번호" value={pw} onChange={(e) => setPw(e.target.value)} style={field} />
+                <input type="password" aria-label="한 번 더 입력" disabled={ro} placeholder="한 번 더 입력" value={again} onChange={(e) => setAgain(e.target.value)} style={field} />
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--f6E6E73)', marginTop: 8 }}>{pw ? (pw.length >= 8 ? '✓ 8자 이상' : '8자 이상') : '8자 이상'} · {/[A-Za-z]/.test(pw) && /\d/.test(pw) ? '✓ 영문과 숫자 포함' : '영문과 숫자 포함'}</div>
+              {errors.password && <Err t={errors.password} />}
+            </section>
+          </>
+        )}
+      </section>
+
+      {dirty && !ro && (
+        <div role="status" style={{ position: 'fixed', left: '50%', bottom: 28, transform: 'translateX(-50%)', zIndex: 9, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', borderRadius: 12, padding: '6px 6px 6px 18px', display: 'flex', alignItems: 'center', gap: 10, fontSize: 14 }}>
+          변경 사항이 있어요
+          <button type="button" onClick={() => { setC(company); setPw(''); setAgain(''); setErrors({}); }} style={{ ...secondary, minHeight: 34, fontSize: 13, background: 'rgba(var(--paper-rgb),.16)', color: 'var(--fFFFFFF)' }}>취소</button>
+          <button type="button" disabled={!provider.saveCompany} onClick={() => void save()} style={{ ...secondary, minHeight: 34, fontSize: 13, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', opacity: provider.saveCompany ? 1 : 0.5 }}>저장</button>
+        </div>
+      )}
+
+      {confirmDel && (
+        <Modal label="회원사 삭제 확인" width={420} onClose={() => setConfirmDel(false)}>
+          <div style={{ fontSize: 16, fontWeight: 600 }}>{c.name}을(를) 삭제할까요?</div>
+          <p style={{ fontSize: 13, color: 'var(--f3A3A3C)', lineHeight: 1.5 }}>회원사 · 담당자 · 팀 정보가 삭제되고 되돌릴 수 없어요. 기록이 필요하면 보관을 사용하세요.</p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button type="button" onClick={() => setConfirmDel(false)} style={secondary}>취소</button>
+            <button type="button" onClick={async () => { await provider.deleteCompany?.(c.id); setConfirmDel(false); toast.show(`${c.name} 삭제했어요`); await onChanged(); onBack(); }} style={primary()}>삭제</button>
+          </div>
+        </Modal>
+      )}
+    </main>
+  );
+}
+
+function Err({ t }: { t: string }) {
+  return <div role="alert" style={{ fontSize: 12, marginTop: 4, color: 'var(--f1D1D1F)', fontWeight: 600 }}>{t}</div>;
+}

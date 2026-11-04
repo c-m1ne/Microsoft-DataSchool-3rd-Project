@@ -356,3 +356,56 @@ export interface HistoryEntry {
   /** 되돌린 결정 (지워지지 않고 점선으로 표시) */
   reverted?: boolean;
 }
+
+// 2026-11-04(수) [ADM-001 · POP-005 구현]으로 회원사 관리 타입 추가
+export type CompanyStatus = '활성' | '계약 대기' | '중지' | '종료';
+export type Retention = '마이그레이션 직후 삭제' | '완료 후 30일' | '완료 후 90일' | '계약 종료 시';
+
+export interface CompanyContact {
+  name: string;
+  role: string;
+  email: string;
+  tel: string;
+}
+
+export interface CompanyTeam {
+  name: string;
+  owner: string;
+  description: string;
+}
+
+export interface Company {
+  id: string;
+  name: string;
+  bizNo: string;
+  industry: string;
+  status: CompanyStatus;
+  memo: string;
+  /** 보관함에 있는 회원사 (읽기 전용) */
+  archived: boolean;
+  contacts: CompanyContact[];
+  teams: CompanyTeam[];
+  contractStart: string;
+  contractEnd: string;
+  retention: Retention;
+  /** 개인정보 처리 위탁 동의 */
+  consent: boolean;
+  updatedAt: string;
+  /** 내려받기 비밀번호 설정일 (원문은 저장하지 않는다). 없으면 미설정 */
+  passwordSetAt?: string;
+  inProgressCount: number;
+  lastUpload?: string;
+}
+
+export interface CompanyRun {
+  date: string;
+  team: string;
+  runId: string;
+  fileCount: number;
+  rows: number;
+  quarantined: number;
+  status: '등록 중' | '진행 중' | '완료';
+  /** 원천 데이터 보관 · 삭제 상태 (예: "보관 중 · 11-19 삭제") */
+  sourceState: string;
+  files: Array<{ name: string; kind: string; rows: number }>;
+}

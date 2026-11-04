@@ -43,3 +43,5 @@
 | 2026-11-04_37_scr010-gold-reflected-export.png | SCR-010 Gold · 반영 완료 후 대상 DB 내보내기 · 파일 내려받기 | Claude |
 | 2026-11-04_38_scr013-finished.png | SCR-013 마이그레이션 종료 | Claude |
 | 2026-11-04_39_scr011-history.png | SCR-011 결정 이력 · 표 보기 (테스트 전용 데이터, 되돌린 결정은 점선) | Claude |
+| 2026-11-04_40_adm001-members-list.png | ADM-001 회원사 관리 · 전체 목록 (테스트 전용 데이터) | Claude |
+| 2026-11-04_41_adm001-members-detail-validation.png | ADM-001 회원사 관리 · 상세 입력 확인(중복 회사명 오류) | Claude |

@@ -1,5 +1,5 @@
 // 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
-import type { BronzeResult, HistoryEntry, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MemberTeam, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
+import type { BronzeResult, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MemberTeam, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
 
 /**
  * 화면이 데이터를 받는 유일한 통로.
@@ -64,6 +64,17 @@ export interface DataProvider {
   // 2026-11-04(수) [SCR-011 구현]으로 결정 이력 조회 함수 추가
   /** 결정 이력 (최신순). 없으면 빈 배열 */
   getHistory(): Promise<HistoryEntry[]>;
+  // 2026-11-04(수) [ADM-001 · POP-005 구현]으로 회원사 조회 · 저장 · 보관 · 삭제 · 이력 함수 자리 추가
+  /** 회원사 전체 (보관함 포함) */
+  getCompanies(): Promise<Company[]>;
+  /** 회원사 저장. 새 회원사는 id가 빈 문자열, 비밀번호는 서버에서 해시로 저장한다 (연동 전에는 없다) */
+  saveCompany?(company: Company, newPassword?: string): Promise<Company>;
+  /** 보관 · 복원 (연동 전에는 없다) */
+  setCompanyArchived?(id: string, archived: boolean): Promise<void>;
+  /** 삭제 (되돌릴 수 없다, 연동 전에는 없다) */
+  deleteCompany?(id: string): Promise<void>;
+  /** 회원사의 데이터 · 파일 이력 */
+  getCompanyRuns?(id: string): Promise<CompanyRun[]>;
   /** 요청사 확인 · 제출 마치기. 연동 전에는 없다 */
   submitBronzeReview?(): Promise<{ submittedAt: string }>;
   /** 관리자 적재 확인 · 다음 단계로. 연동 전에는 없다 */
@@ -83,6 +94,7 @@ export const emptyProvider: DataProvider = {
   getMapping: async () => null,
   getGold: async () => null,
   getHistory: async () => [],
+  getCompanies: async () => [],
   getFinishedSummary: async () => null,
   getQuarantineDetail: async () => null,
   getQuarantineRows: async () => [],

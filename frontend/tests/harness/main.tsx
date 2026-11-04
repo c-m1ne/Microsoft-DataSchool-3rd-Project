@@ -28,9 +28,12 @@ import { dqReviewWaiting } from '../fixtures/progress';
 import { profilingFixture } from '../fixtures/profiling';
 // 2026-11-04(수) [SCR-010 · SCR-013 비교]로 Gold · 종료 화면 연결 추가
 // 2026-11-04(수) [SCR-011 비교]로 결정 이력 화면 연결 추가
+// 2026-11-04(수) [ADM-001 비교]로 회원사 관리 화면 연결 추가
+import { MembersPage } from '../../src/pages/members/MembersPage';
 import { HistoryPage } from '../../src/pages/history/HistoryPage';
 import { GoldPage } from '../../src/pages/gold/GoldPage';
 import { FinishedPage } from '../../src/pages/finished/FinishedPage';
+import { companiesFixture, companyRunsFixture } from '../fixtures/companies';
 import { historyFixture } from '../fixtures/history';
 import { goldFixture, finishedFixture } from '../fixtures/gold';
 import { mappingFixture, mappingEvidenceFixture } from '../fixtures/mapping';
@@ -72,6 +75,9 @@ const provider: DataProvider = {
   getFinishedSummary: async () => (q.get('fin') ? finishedFixture : null),
   sendTeamsNotice: async () => ({ sentAt: '08:52' }),
   getHistory: async () => (q.get('hist') ? historyFixture : []),
+  getCompanies: async () => (q.get('co') ? companiesFixture : []),
+  saveCompany: async (c) => c,
+  getCompanyRuns: async () => companyRunsFixture,
   getSelectableMembers: async () => (q.get('members') === '1' ? membersFixture : []),
 };
 
@@ -82,7 +88,7 @@ createRoot(document.getElementById('root')!).render(
         <SessionProvider initial={{ role, displayName: '개발용 계정' }}>
           <ToastProvider>
           <MaskingProvider>
-          <MemoryRouter initialEntries={[{ reg: ROUTES.dataRegistration, bronze: ROUTES.bronze, submitted: ROUTES.submitted, prof: ROUTES.profiling, dq: ROUTES.dqCheck, dqr: ROUTES.dqReview, ai: ROUTES.aiMapping, gold: ROUTES.gold, fin: ROUTES.finished, hist: ROUTES.history }[q.get('page') ?? ''] ?? ROUTES.progress]}>
+          <MemoryRouter initialEntries={[{ reg: ROUTES.dataRegistration, bronze: ROUTES.bronze, submitted: ROUTES.submitted, prof: ROUTES.profiling, dq: ROUTES.dqCheck, dqr: ROUTES.dqReview, ai: ROUTES.aiMapping, gold: ROUTES.gold, fin: ROUTES.finished, hist: ROUTES.history, co: ROUTES.members }[q.get('page') ?? ''] ?? ROUTES.progress]}>
             <Routes>
               <Route element={<AppShell />}>
                 <Route path={ROUTES.progress} element={<ProgressPage />} />
@@ -94,6 +100,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path={ROUTES.aiMapping} element={<MappingPage />} />
                 <Route path={ROUTES.gold} element={<GoldPage />} />
                 <Route path={ROUTES.history} element={<HistoryPage />} />
+                <Route path={ROUTES.members} element={<MembersPage />} />
                 <Route path={ROUTES.finished} element={<FinishedPage />} />
                 <Route path={ROUTES.submitted} element={<SubmittedPage />} />
               </Route>
