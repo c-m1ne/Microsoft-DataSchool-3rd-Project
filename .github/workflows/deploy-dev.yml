@@ -23,7 +23,8 @@ jobs:
       - run: npm run build:dev
       - uses: Azure/static-web-apps-deploy@v1
         with:
-          azure_static_web_apps_api_token: ${{ secrets.AZURE_SWA_TOKEN_DEV }}
+          # 2026-11-04(수) [GitHub에 등록된 시크릿 이름(AZURE_FRONT_TOKEN_DEV)과 일치시키려고] 시크릿 이름 수정
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_FRONT_TOKEN_DEV }}
           action: upload
           app_location: frontend/dist
           skip_app_build: true

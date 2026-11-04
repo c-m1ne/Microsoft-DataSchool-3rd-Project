@@ -47,3 +47,7 @@
 | 2026-11-04_41_adm001-members-detail-validation.png | ADM-001 회원사 관리 · 상세 입력 확인(중복 회사명 오류) | Claude |
 | 2026-11-04_42_pop004-agent-picker.png | POP-004 분야별 에이전트 고르기 (프로파일링 위) | Claude |
 | 2026-11-04_43_status-bar-mask-release.png | 상태 줄의 "개인정보 가림 중 · 해제" 버튼 (모든 화면 공통) | Claude |
+| 2026-11-04_44_azure-swa-empty-list.png | Azure Static Web Apps 목록 (생성 전) | 사용자 |
+| 2026-11-04_45_azure-swa-create-form.png | Azure Static Web Apps 만들기 (무료 · 배포 원본 기타) | 사용자 |
+| 2026-11-04_46_azure-resource-group-front-maps-dev.png | 리소스 그룹에 Front-Maps-Dev 생성 완료 | 사용자 |
+| 2026-11-04_47_github-secret-azure-front-token-dev.png | GitHub 시크릿 AZURE_FRONT_TOKEN_DEV 등록 | 사용자 |
