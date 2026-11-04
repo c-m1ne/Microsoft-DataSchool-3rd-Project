@@ -51,3 +51,4 @@
 | 2026-11-04_45_azure-swa-create-form.png | Azure Static Web Apps 만들기 (무료 · 배포 원본 기타) | 사용자 |
 | 2026-11-04_46_azure-resource-group-front-maps-dev.png | 리소스 그룹에 Front-Maps-Dev 생성 완료 | 사용자 |
 | 2026-11-04_47_github-secret-azure-front-token-dev.png | GitHub 시크릿 AZURE_FRONT_TOKEN_DEV 등록 | 사용자 |
+| 2026-11-04_48_api-연동-회원사-관리.png | 로컬 API 연동 후 회원사 관리 목록 (API에서 받은 회원사 표시) | Claude |

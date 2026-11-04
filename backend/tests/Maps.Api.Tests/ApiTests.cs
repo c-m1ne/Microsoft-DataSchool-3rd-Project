@@ -73,4 +73,15 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
     [InlineData("abcd1234", "1234567890")]
     public async Task 잘못된_입력은_400(string pw, string? biz) =>
         Assert.Equal(HttpStatusCode.BadRequest, (await As("admin").PostAsJsonAsync("/api/companies", Body("검증사" + pw, pw, biz))).StatusCode);
+
+    // 2026-11-04(수) [SCR-004 회원사 선택 목록 규칙 확인]을 위해 테스트 추가
+    [Fact] public async Task 선택목록은_활성이고_팀있는_회원사만()
+    {
+        var withTeam = new { name = "선택사", industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0], teams = new[] { new { name = "마케팅팀", owner = "", description = "" } } };
+        Assert.Equal(HttpStatusCode.Created, (await As("admin").PostAsJsonAsync("/api/companies", withTeam)).StatusCode);
+        await As("admin").PostAsJsonAsync("/api/companies", Body("팀없는사"));
+        var json = await As("requester").GetStringAsync("/api/members/selectable");
+        Assert.Contains("선택사", json);
+        Assert.DoesNotContain("팀없는사", json);
+    }
 }

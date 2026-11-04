@@ -51,9 +51,20 @@ public static partial class CompanyEndpoints
             return Results.NoContent();
         }).RequireAuthorization(Policies.AdminOnly);
 
+        // 2026-11-04(수) [데이터 · 파일 이력은 Fabric 연동 전]이라 빈 목록을 돌려줌
+        g.MapGet("{id:guid}/runs", (Guid id) => Results.Ok(Array.Empty<object>())).RequireAuthorization(Policies.AdminOrViewer);
+
         g.MapPost("{id:guid}/archive", (Guid id, MapsDbContext db) => SetArchived(db, id, true)).RequireAuthorization(Policies.AdminOnly);
         g.MapPost("{id:guid}/restore", (Guid id, MapsDbContext db) => SetArchived(db, id, false)).RequireAuthorization(Policies.AdminOnly);
     }
+
+    // 2026-11-04(수) [SCR-004 회원사 선택]에 쓸 "활성 · 보관 아님 · 팀 있음" 목록 추가
+    public static void MapMembers(this IEndpointRouteBuilder app) =>
+        app.MapGet("/api/members/selectable", async (MapsDbContext db) =>
+            (await db.Companies.AsNoTracking().Include(c => c.Teams)
+                .Where(c => c.Status == "활성" && !c.Archived).OrderBy(c => c.Name).ToListAsync())
+            .SelectMany(c => c.Teams.Select(t => new { id = t.Id, company = c.Name, team = t.Name, industry = c.Industry })))
+            .RequireAuthorization(Policies.RequesterOnly);
 
     static Task<Company?> Load(MapsDbContext db, Guid id) =>
         db.Companies.Include(c => c.Contacts).Include(c => c.Teams).Include(c => c.Password).FirstOrDefaultAsync(c => c.Id == id);

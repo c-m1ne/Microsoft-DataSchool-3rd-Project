@@ -8,7 +8,14 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 
 var conn = builder.Configuration.GetConnectionString("Maps");
-builder.Services.AddDbContext<MapsDbContext>(o => o.UseSqlServer(conn));
+// 2026-11-04(수) [DB가 아직 없는 로컬 개발]을 위해 개발 환경에서만 연결 문자열이 없으면 메모리 DB 사용
+if (string.IsNullOrWhiteSpace(conn) && !builder.Environment.IsDevelopment())
+    throw new InvalidOperationException("ConnectionStrings:Maps 가 설정되지 않았어요.");
+builder.Services.AddDbContext<MapsDbContext>(o =>
+{
+    if (string.IsNullOrWhiteSpace(conn)) o.UseInMemoryDatabase("maps-dev");
+    else o.UseSqlServer(conn);
+});
 
 builder.Services.AddAuthentication(DevAuthHandler.SchemeName).AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, DevAuthHandler>(DevAuthHandler.SchemeName, null);
 builder.Services.AddAuthorizationBuilder()
@@ -33,6 +40,11 @@ app.UseAuthorization();
 
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 app.MapCompanies();
+app.MapMembers();
+// 2026-11-04(수) [화면이 로그인 역할을 확인할 필요]로 현재 사용자 조회 추가
+app.MapGet("/api/me", (System.Security.Claims.ClaimsPrincipal u) =>
+    Results.Ok(new { name = u.Identity?.Name, role = u.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value }))
+    .RequireAuthorization();
 
 app.Run();
 
