@@ -1,6 +1,8 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppShell } from './layout/AppShell';
 import { DataProviderRoot } from './data/DataProviderContext';
+import { ToastProvider } from './components/Toast';
+import { RegistrationPage } from './pages/registration/RegistrationPage';
 import { ProgressPage } from './pages/progress/ProgressPage';
 import { LandingPage } from './pages/landing/LandingPage';
 import { LoginPage } from './pages/login/LoginPage';
@@ -13,12 +15,13 @@ export function App() {
     <ThemeProvider>
       <DataProviderRoot>
       <SessionProvider>
+        <ToastProvider>
         <BrowserRouter>
           <Routes>
             <Route path={ROUTES.landing} element={<LandingPage />} />
             <Route path={ROUTES.login} element={<LoginPage />} />
             <Route element={<AppShell />}>
-              <Route path={ROUTES.dataRegistration} element={null} />
+              <Route path={ROUTES.dataRegistration} element={<RegistrationPage />} />
               <Route path={ROUTES.progress} element={<ProgressPage />} />
               <Route path={ROUTES.bronze} element={null} />
               <Route path={ROUTES.profiling} element={null} />
@@ -31,6 +34,7 @@ export function App() {
             </Route>
           </Routes>
         </BrowserRouter>
+        </ToastProvider>
       </SessionProvider>
       </DataProviderRoot>
     </ThemeProvider>

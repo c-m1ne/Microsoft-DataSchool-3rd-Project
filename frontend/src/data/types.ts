@@ -44,3 +44,11 @@ export interface ProgressSnapshot {
   halted?: { title: string; description: string };
   allDone?: { summary: string; requesterNotifiedAt?: string };
 }
+
+/** 데이터 등록에서 고를 수 있는 회원사 · 팀 (회원사 관리에서 "활성"이고 팀이 있는 곳만) */
+export interface MemberTeam {
+  id: string;
+  company: string;
+  team: string;
+  industry: string;
+}
