@@ -7,6 +7,8 @@ public class Batch
     public string RunId { get; set; } = "";
     public Guid CompanyTeamId { get; set; }
     public string CreatedBy { get; set; } = "";
+    // 2026-11-05(목) [ADLS ingest_date 폴더와 Fabric source_batch_id에 쓸 업로드 기준일(한국 시각)]이 필요해 IngestDate 추가
+    public DateOnly IngestDate { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? StartedAt { get; set; }
     public DateTime? SubmittedAt { get; set; }
@@ -20,6 +22,10 @@ public class BatchFile
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid BatchId { get; set; }
+    // 2026-11-05(목) [ADLS _landing/{소스}/{데이터셋}/ingest_date=날짜/ 구조]에 맞춰 Source · Dataset · OriginalName 추가
+    public string Source { get; set; } = "";
+    public string Dataset { get; set; } = "";
+    public string OriginalName { get; set; } = "";
     public string Name { get; set; } = "";
     public string Format { get; set; } = "";
     public long SizeBytes { get; set; }

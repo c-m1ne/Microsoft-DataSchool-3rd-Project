@@ -17,6 +17,19 @@ ASP.NET Core (.NET 8) Web API. 현재는 골격 단계다.
 ```bash
 cd backend
 dotnet test
-ConnectionStrings__Maps="<Azure SQL 연결 문자열>" dotnet run --project src/Maps.Api
+dotnet run --project src/Maps.Api
 ```
-DB 마이그레이션 · 실제 연결은 확인 안 됨(DB 종류 미정, Azure SQL 가정).
+연결 문자열이 없으면 개발 환경에서는 메모리 DB로 실행한다.
+
+## 개발계 Azure SQL 연결 (2026-11-05(목) [Azure SQL 개발계 생성]으로 추가)
+서버 `sql-maps-dev.database.windows.net`, DB `SQLDB-Maps-Dev`, 인증은 Microsoft Entra 전용(비밀번호 없음). 아래는 확인 안 됨(이 세션에서 Azure SQL에 접속하지 못함).
+```bash
+az login
+cd backend/src/Maps.Api
+dotnet user-secrets set "ConnectionStrings:Maps" "Server=tcp:sql-maps-dev.database.windows.net,1433;Database=SQLDB-Maps-Dev;Authentication=Active Directory Default;Encrypt=True;"
+dotnet tool install --global dotnet-ef --version 8.0.11
+ConnectionStrings__Maps="Server=tcp:sql-maps-dev.database.windows.net,1433;Database=SQLDB-Maps-Dev;Authentication=Active Directory Default;Encrypt=True;" dotnet ef database update
+dotnet run
+```
+- 마이그레이션 `Initial`은 표 7개(회원사 · 담당자 · 팀 · 비밀번호 · 배치 · 파일 · 결정 이력)를 만든다.
+- 접속이 막히면 Azure 포털 → SQL 서버 → 네트워킹에서 현재 IP를 추가한다.

@@ -58,3 +58,14 @@
 | 2026-11-05_52_adls-consultation-csv-파일.png | ADLS Gen2 stmapspoc01/data/_landing 구조 확인 (adls consultation csv 파일) | 사용자 |
 | 2026-11-05_53_adls-code-value-set-ingest-date-폴더.png | ADLS Gen2 stmapspoc01/data/_landing 구조 확인 (adls code value set ingest date 폴더) | 사용자 |
 | 2026-11-05_54_adls-code-value-set-csv-8개.png | ADLS Gen2 stmapspoc01/data/_landing 구조 확인 (adls code value set csv 8개) | 사용자 |
+| 2026-11-05_55_azure-marketplace-sql-database-검색.png | Azure SQL Database(개발계) 생성 과정: azure marketplace sql database 검색 | 사용자 |
+| 2026-11-05_56_azure-sql-database-플랜-선택.png | Azure SQL Database(개발계) 생성 과정: azure sql database 플랜 선택 | 사용자 |
+| 2026-11-05_57_azure-sql-서버-만들기-entra-전용.png | Azure SQL Database(개발계) 생성 과정: azure sql 서버 만들기 entra 전용 | 사용자 |
+| 2026-11-05_58_azure-sql-구성-서버리스.png | Azure SQL Database(개발계) 생성 과정: azure sql 구성 서버리스 | 사용자 |
+| 2026-11-05_59_azure-sql-구성-자동-일시-중지.png | Azure SQL Database(개발계) 생성 과정: azure sql 구성 자동 일시 중지 | 사용자 |
+| 2026-11-05_60_azure-sql-네트워킹.png | Azure SQL Database(개발계) 생성 과정: azure sql 네트워킹 | 사용자 |
+| 2026-11-05_61_azure-sql-검토-만들기-1.png | Azure SQL Database(개발계) 생성 과정: azure sql 검토 만들기 1 | 사용자 |
+| 2026-11-05_62_azure-sql-검토-만들기-2.png | Azure SQL Database(개발계) 생성 과정: azure sql 검토 만들기 2 | 사용자 |
+| 2026-11-05_63_azure-sql-배포-진행-중.png | Azure SQL Database(개발계) 생성 과정: azure sql 배포 진행 중 | 사용자 |
+| 2026-11-05_64_azure-sql-배포-완료.png | Azure SQL Database(개발계) 생성 과정: azure sql 배포 완료 | 사용자 |
+| 2026-11-05_65_azure-sql-서버-개요-sqldb-maps-dev-온라인.png | Azure SQL Database(개발계) 생성 과정: azure sql 서버 개요 sqldb maps dev 온라인 | 사용자 |

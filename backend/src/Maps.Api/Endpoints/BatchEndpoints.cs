@@ -9,11 +9,15 @@ using Microsoft.EntityFrameworkCore;
 namespace Maps.Api.Endpoints;
 
 public record CreateBatch(Guid MemberTeamId);
-public record FileRequest(string Name, long Size);
+// 2026-11-05(목) [업로드 경로에 소스 · 데이터셋이 필요]해 요청에 Source · Dataset 추가
+public record FileRequest(string Name, long Size, string Source, string Dataset);
 
 public static class BatchEndpoints
 {
     static readonly HashSet<string> Allowed = ["csv", "xlsx", "json", "txt", "zip"];
+    // 2026-11-05(목) [ADLS _landing 소스 폴더 이름 기준]으로 허용 소스 추가 (homepage_complaint 표기는 데이터 팀 확인 중)
+    static readonly HashSet<string> Sources = ["inbound", "outbound", "salesforce", "homepage_complaint", "chatbot"];
+    static readonly System.Text.RegularExpressions.Regex DatasetRx = new(@"^[a-z0-9_]{1,50}$");
     static readonly HashSet<string> Audio = ["mp3", "wav", "m4a", "aac", "flac", "ogg", "wma"];
 
     public static void MapBatches(this IEndpointRouteBuilder app)
@@ -29,7 +33,8 @@ public static class BatchEndpoints
 
             var today = DateTime.UtcNow.ToString("yyyyMMdd");
             var seq = await db.Batches.CountAsync(b => b.RunId.StartsWith($"MIG-{today}-")) + 1;
-            var batch = new Batch { RunId = $"MIG-{today}-{seq:000}", CompanyTeamId = team.Id, CreatedBy = u.Identity?.Name ?? "" };
+            // 2026-11-05(목) [ingest_date는 한국 시각 기준(데이터 팀 확인 중)]으로 IngestDate 저장
+            var batch = new Batch { RunId = $"MIG-{today}-{seq:000}", CompanyTeamId = team.Id, CreatedBy = u.Identity?.Name ?? "", IngestDate = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(9)) };
             db.Batches.Add(batch);
             await db.SaveChangesAsync();
             return Results.Created($"/api/batches/{batch.Id}", new { id = batch.Id, runId = batch.RunId, company = c.Name, team = team.Name });
@@ -42,14 +47,30 @@ public static class BatchEndpoints
             if (bad.Count > 0)
                 return Results.UnprocessableEntity(new { code = "MSG-30", message = Audio.Contains(Ext(bad[0].Name)) ? "음성 파일은 올릴 수 없어요." : "지원하지 않는 형식이에요.", files = bad.Select(f => f.Name) });
 
+            // 2026-11-05(목) [ADLS 경로 규칙 · 같은 폴더 덮어쓰기 방지]로 소스 · 데이터셋 검사와 충돌 검사 추가
+            var invalid = files.Where(f => !Sources.Contains(f.Source) || !DatasetRx.IsMatch(f.Dataset ?? "")).ToList();
+            if (invalid.Count > 0)
+                return Results.UnprocessableEntity(new { code = "SOURCE", message = "데이터 종류(소스 · 데이터셋)를 확인해 주세요.", files = invalid.Select(f => f.Name) });
+            if (files.GroupBy(f => (f.Source, f.Dataset)).Any(g => g.Count() > 1))
+                return Results.UnprocessableEntity(new { code = "DUPLICATE", message = "같은 데이터 종류의 파일은 하나만 올릴 수 있어요." });
+
+            var batch = await db.Batches.FindAsync(batchId);
+            var pairs = files.Select(f => f.Source + "/" + f.Dataset).ToList();
+            var busy = await db.BatchFiles.Where(x => x.BatchId != batchId)
+                .Join(db.Batches.Where(b => b.IngestDate == batch!.IngestDate && b.FinishedAt == null), x => x.BatchId, b => b.Id, (x, b) => x.Source + "/" + x.Dataset)
+                .Where(k => pairs.Contains(k)).AnyAsync();
+            if (busy) return Results.Conflict(new { message = "같은 날짜에 같은 데이터 종류를 처리 중인 다른 배치가 있어요." });
+
             var result = new List<object>();
             foreach (var f in files)
             {
-                var file = new BatchFile { BatchId = batchId, Name = f.Name, Format = Ext(f.Name).ToUpperInvariant(), SizeBytes = f.Size };
-                var issued = issuer.Issue(batchId, file.Id, f.Name);
-                file.BlobPath = issued?.BlobPath ?? "";
+                var ext = Ext(f.Name);
+                var name = $"{f.Dataset}.{ext}";
+                var path = $"_landing/{f.Source}/{f.Dataset}/ingest_date={batch!.IngestDate:yyyy-MM-dd}/{name}";
+                var file = new BatchFile { BatchId = batchId, Source = f.Source, Dataset = f.Dataset, OriginalName = f.Name, Name = name, Format = ext.ToUpperInvariant(), SizeBytes = f.Size, BlobPath = path };
+                var issued = issuer.Issue(batchId, file.Id, path);
                 db.BatchFiles.Add(file);
-                result.Add(new { fileId = file.Id, uploadUrl = issued?.Url, expiresAt = issued?.ExpiresAt });
+                result.Add(new { fileId = file.Id, uploadUrl = issued?.Url, blobPath = path, expiresAt = issued?.ExpiresAt });
             }
             await db.SaveChangesAsync();
             return Results.Ok(result);

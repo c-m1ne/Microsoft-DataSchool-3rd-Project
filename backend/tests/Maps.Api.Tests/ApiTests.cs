@@ -98,8 +98,8 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString();
 
-        Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "a.mp3", size = 1 } })).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "a.csv", size = 1 } })).StatusCode);
+        Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "a.mp3", size = 1, source = "inbound", dataset = "consultation" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "my.csv", size = 1, source = "inbound", dataset = "consultation" } })).StatusCode);
 
         Assert.Equal(HttpStatusCode.Conflict, (await r.PostAsync($"/api/batches/{id}/bronze/submit", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Accepted, (await r.PostAsync($"/api/batches/{id}/start", null)).StatusCode);
@@ -107,5 +107,27 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
         Assert.Equal(HttpStatusCode.Forbidden, (await r.PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Accepted, (await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
+    }
+
+    // 2026-11-05(목) [ADLS 경로 규칙 · 같은 폴더 충돌 방지 확인]을 위해 테스트 추가
+    [Fact] public async Task 업로드_경로와_충돌_규칙()
+    {
+        var co = new { name = "경로사", industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0], teams = new[] { new { name = "팀P", owner = "", description = "" } } };
+        await As("admin").PostAsJsonAsync("/api/companies", co);
+        var teams = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
+        var teamId = teams.EnumerateArray().First(t => t.GetProperty("company").GetString() == "경로사").GetProperty("id").GetString();
+        var r = As("requester");
+        async Task<string> NewBatch() => JsonDocument.Parse(await (await r.PostAsJsonAsync("/api/batches", new { memberTeamId = teamId })).Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+        var a = await NewBatch(); var b = await NewBatch();
+
+        Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{a}/files/sas", new[] { new { name = "x.csv", size = 1, source = "unknown", dataset = "consultation" } })).StatusCode);
+
+        var ok = await r.PostAsJsonAsync($"/api/batches/{a}/files/sas", new[] { new { name = "원본 상담.CSV", size = 1, source = "salesforce", dataset = "case_log" } });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var path = JsonDocument.Parse(await ok.Content.ReadAsStringAsync()).RootElement[0].GetProperty("blobPath").GetString();
+        Assert.Matches(@"^_landing/salesforce/case_log/ingest_date=\d{4}-\d{2}-\d{2}/case_log\.csv$", path);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await r.PostAsJsonAsync($"/api/batches/{b}/files/sas", new[] { new { name = "y.csv", size = 1, source = "salesforce", dataset = "case_log" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await r.PostAsJsonAsync($"/api/batches/{b}/files/sas", new[] { new { name = "z.csv", size = 1, source = "outbound", dataset = "call_log" } })).StatusCode);
     }
 }
