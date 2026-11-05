@@ -1,6 +1,7 @@
-# MAPS DB 스키마 초안 v0.1
+# MAPS DB 스키마 초안 v0.2
 
-> 기준일: 2026-11-04 · 기준 자료: 화면설계서 v0.9, 프론트 `frontend/src/data/types.ts`
+> 기준일: 2026-11-04 · 기준 자료: 화면설계서 v0.9, 프론트 `frontend/src/data/types.ts`, 데이터 팀 Fabric 연계 명세서(SILVER까지) 2026-11-04, ADLS `_landing` 실제 폴더 구조
+> 2026-11-04(수) [데이터 팀 명세서 · ADLS 폴더 구조 확인]으로 배치 · 파일 · 보관 위치 · 미정 사항 수정 (v0.2)
 
 ## 목차
 1. 개요
@@ -71,16 +72,20 @@ erDiagram
 | | `RunId` | VARCHAR(30) UNIQUE | 예: `MIG-20261104-001` |
 | | `CompanyTeamId` | GUID FK | 선택한 회원사 › 팀 |
 | | `CreatedBy` | NVARCHAR(100) | 요청사 사용자 |
+| | `IngestDate` | DATE | 업로드 기준일(한국 시각 가정). ADLS `ingest_date=` 폴더와 Fabric `source_batch_id`에 쓰인다 |
 | | `CreatedAt` · `StartedAt` | DATETIME2 | |
 | | `SubmittedAt` | DATETIME2 NULL | 요청사 제출 |
 | | `ReviewedAt` | DATETIME2 NULL | 관리자 적재 확인 |
 | | `FinishedAt` | DATETIME2 NULL | 마이그레이션 종료 |
 | | `Domain` | NVARCHAR(20) NULL | 분야별 에이전트 (금융 등) |
 | `BatchFile` | `Id` · `BatchId` FK | | |
-| | `Name` | NVARCHAR(260) | |
+| | `Source` | VARCHAR(20) | inbound · outbound · salesforce · homepage_complaint · chatbot (폴더 이름 기준, `homepage` 표기는 데이터 팀 확인 중) |
+| | `Dataset` | VARCHAR(50) | 소스 안의 데이터셋 폴더. 예: inbound는 `consultation` |
+| | `OriginalName` | NVARCHAR(260) | 사용자가 올린 원래 파일 이름 |
+| | `Name` | NVARCHAR(260) | ADLS에 저장되는 이름(데이터셋 이름 + 확장자, 예: `consultation.csv`) |
 | | `Format` | VARCHAR(10) | CSV · XLSX · JSON · TXT · ZIP |
 | | `SizeBytes` | BIGINT | |
-| | `BlobPath` | NVARCHAR(500) | 업로드 위치 |
+| | `BlobPath` | NVARCHAR(500) | 업로드 위치. 규칙: `_landing/{Source}/{Dataset}/ingest_date={IngestDate}/{Name}` |
 | | `Status` | NVARCHAR(10) | 확인 완료 · 오류 |
 | | `ErrorNote` | NVARCHAR(300) NULL | 오류 문구 |
 | `BatchStage` | `BatchId` FK · `Stage` (1~7) | PK | 7단계 상태 |
@@ -129,7 +134,7 @@ erDiagram
 | 데이터 | 위치 | 이유 |
 |---|---|---|
 | 회원사 · 배치 · 결정 이력 · 작업 · 알림 | 위 SQL Database | 웹 서비스 운영 데이터 |
-| 업로드 원본 파일 | Blob Storage | SAS URL로 브라우저가 직접 업로드 |
+| 업로드 원본 파일 | ADLS Gen2 `stmapspoc01` 컨테이너 `data` 의 `_landing` | 사용자 위임 SAS URL로 브라우저가 직접 업로드. Fabric은 이 폴더를 바로가기로 읽는다 |
 | Bronze · Silver · Gold · 격리 데이터 | Fabric Lakehouse(OneLake) | 데이터 팀 영역 (미구현) |
 | 비밀 값(연결 문자열 등) | Key Vault | 코드에 두지 않는다 |
 
@@ -142,6 +147,11 @@ erDiagram
 | 가림 해제를 결정 이력에 남길지 | 남기지 않음 | PM팀 |
 | 신뢰도 기준 0.85 · 가중치 50/30/20 | 설정 테이블로 분리 예정 (`Setting`) | 실제 데이터로 조정 |
 | 격리 데이터 보관 · 삭제 | 미정 (설계서 미결 22번) | 회원사 협의 |
+| 같은 날 두 번째 배치 | `IngestDate` 하루에 진행 중인 배치 1건만 허용 (같은 폴더에 섞이지 않게) | 데이터 팀 확인 |
+| 업로드 파일 이름 | 저장 때 데이터셋 이름으로 바꾸고 원래 이름은 `OriginalName`에 보관 | 데이터 팀 확인 |
+| ADLS 저장소 · 쓰기 권한 | `stmapspoc01` (소유 구독 확인 안 됨). 백엔드 관리 ID에 Storage Blob Delegator · Data Contributor 필요 | 데이터 팀 · Azure 관리자 |
+| 소스 · 데이터셋 배정 | 요청사가 고르는지 시스템이 판별하는지 미정 | PM팀 · 데이터 팀 |
+| `ingest_date` 기준 시간대 | 한국 시각 | 데이터 팀 |
 
 ## 6. 다음 작업
 | 순서 | 작업 |

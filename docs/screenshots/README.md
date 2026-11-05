@@ -52,3 +52,9 @@
 | 2026-11-04_46_azure-resource-group-front-maps-dev.png | 리소스 그룹에 Front-Maps-Dev 생성 완료 | 사용자 |
 | 2026-11-04_47_github-secret-azure-front-token-dev.png | GitHub 시크릿 AZURE_FRONT_TOKEN_DEV 등록 | 사용자 |
 | 2026-11-04_48_api-연동-회원사-관리.png | 로컬 API 연동 후 회원사 관리 목록 (API에서 받은 회원사 표시) | Claude |
+| 2026-11-05_49_adls-landing-소스-폴더.png | ADLS Gen2 stmapspoc01/data/_landing 구조 확인 (adls landing 소스 폴더) | 사용자 |
+| 2026-11-05_50_adls-inbound-하위-폴더.png | ADLS Gen2 stmapspoc01/data/_landing 구조 확인 (adls inbound 하위 폴더) | 사용자 |
+| 2026-11-05_51_adls-consultation-ingest-date-폴더.png | ADLS Gen2 stmapspoc01/data/_landing 구조 확인 (adls consultation ingest date 폴더) | 사용자 |
+| 2026-11-05_52_adls-consultation-csv-파일.png | ADLS Gen2 stmapspoc01/data/_landing 구조 확인 (adls consultation csv 파일) | 사용자 |
+| 2026-11-05_53_adls-code-value-set-ingest-date-폴더.png | ADLS Gen2 stmapspoc01/data/_landing 구조 확인 (adls code value set ingest date 폴더) | 사용자 |
+| 2026-11-05_54_adls-code-value-set-csv-8개.png | ADLS Gen2 stmapspoc01/data/_landing 구조 확인 (adls code value set csv 8개) | 사용자 |
