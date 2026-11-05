@@ -1,7 +1,8 @@
-# MAPS DB 스키마 초안 v0.2
+# MAPS DB 스키마 초안 v0.3
 
 > 기준일: 2026-11-04 · 기준 자료: 화면설계서 v0.9, 프론트 `frontend/src/data/types.ts`, 데이터 팀 Fabric 연계 명세서(SILVER까지) 2026-11-04, ADLS `_landing` 실제 폴더 구조
 > 2026-11-04(수) [데이터 팀 명세서 · ADLS 폴더 구조 확인]으로 배치 · 파일 · 보관 위치 · 미정 사항 수정 (v0.2)
+> 2026-11-05(목) [결정 저장 구현]으로 DQ 리뷰 · 매핑 결정은 별도 표 없이 `Decision` 한 표에 저장 (되돌림은 `RevertedByDecisionId`로 연결, v0.3). `DqReviewDecision` · `MappingDecision` 표는 만들지 않았다.
 
 ## 목차
 1. 개요

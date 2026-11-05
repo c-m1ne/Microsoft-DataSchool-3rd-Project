@@ -2,8 +2,8 @@
 # 2026-11-04(수) [데이터 팀 명세서 · ADLS 폴더 구조 확인]으로 업로드 요청 · 완료 알림 · 미리보기 경로 수정
 openapi: 3.0.3
 info:
-  title: MAPS API (초안 v0.2)
-  version: 0.2.0
+  title: MAPS API (초안 v0.3)
+  version: 0.3.0
   description: |
     화면설계서 v0.9의 화면 ID별로 필요한 요청 · 응답을 정리한 초안이다.
     응답 모양은 프론트 `frontend/src/data/types.ts`의 타입과 같다 (프론트가 이미 이 모양으로 화면을 그린다).
@@ -28,6 +28,26 @@ tags:
 security:
   - bearerAuth: []
 paths:
+  /api/batches/active:
+    get:
+      tags: [진행 현황 · 결정 이력 (SCR-003 · 011)]
+      summary: 지금 진행 중인 배치 (끝나지 않은 가장 최근 배치. 요청사는 자기 배치만) — 2026-11-05(목) 추가
+      x-roles: [requester, admin, viewer]
+      responses: { '200': { description: 배치 }, '404': { description: 없음 } }
+  /api/batches/{batchId}/decisions:
+    get:
+      tags: [진행 현황 · 결정 이력 (SCR-003 · 011)]
+      summary: 결정 목록 (id 포함, stage로 거를 수 있다) — 2026-11-05(목) 추가
+      x-roles: [admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' }, { name: stage, in: query, schema: { type: string } } ]
+      responses: { '200': { description: 목록 } }
+  /api/batches/{batchId}/decisions/{decisionId}/undo:
+    post:
+      tags: [진행 현황 · 결정 이력 (SCR-003 · 011)]
+      summary: 결정 한 건 되돌리기 (일괄 승인도 한 번에). 지우지 않고 되돌림 기록을 남긴다 — 2026-11-05(목) 추가
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' }, { name: decisionId, in: path, required: true, schema: { type: string } } ]
+      responses: { '204': { description: 되돌림 }, '409': { description: 이미 되돌렸음 } }
   /api/me:
     get:
       tags: [공통]
@@ -254,7 +274,7 @@ paths:
       x-roles: [admin]
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
       requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { scope: { type: string, enum: [table, all] }, tableId: { type: string } } } } } }
-      responses: { '204': { description: 반영됨 } }
+      responses: { '200': { description: '결정 번호(decisionId). 이 번호로 되돌리기(decisions 아래 undo)를 하면 일괄도 한 번에 되돌린다' } }
   /api/batches/{batchId}/mapping/{targetId}/evidence:
     get:
       tags: [AI 매핑 (SCR-009)]

@@ -130,4 +130,54 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
         Assert.Equal(HttpStatusCode.Conflict, (await r.PostAsJsonAsync($"/api/batches/{b}/files/sas", new[] { new { name = "y.csv", size = 1, source = "salesforce", dataset = "case_log" } })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await r.PostAsJsonAsync($"/api/batches/{b}/files/sas", new[] { new { name = "z.csv", size = 1, source = "outbound", dataset = "call_log" } })).StatusCode);
     }
+
+    // 2026-11-05(목) [결정 저장 · 되돌리기(일괄 포함) · 이력 규칙 확인]을 위해 테스트 추가
+    async Task<string> MakeBatch(string company)
+    {
+        var co = new { name = company, industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0], teams = new[] { new { name = "팀D", owner = "", description = "" } } };
+        await As("admin").PostAsJsonAsync("/api/companies", co);
+        var teams = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
+        var teamId = teams.EnumerateArray().First(t => t.GetProperty("company").GetString() == company).GetProperty("id").GetString();
+        var res = await As("requester").PostAsJsonAsync("/api/batches", new { memberTeamId = teamId });
+        return JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+    }
+
+    [Fact] public async Task DQ리뷰_결정_되돌리기_이력()
+    {
+        var id = await MakeBatch("결정사A");
+        var a = As("admin");
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/api/batches/{id}/dq-review/decisions", new { fileIds = new[] { "f1", "f2" }, decision = "silver" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await a.PostAsJsonAsync($"/api/batches/{id}/dq-review/decisions", new { fileIds = new[] { "f1" }, decision = "reject" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await As("viewer").PostAsJsonAsync($"/api/batches/{id}/dq-review/decisions", new { fileIds = new[] { "f3" }, decision = "silver" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.PostAsJsonAsync($"/api/batches/{id}/dq-review/decisions", new { fileIds = new[] { "f3" }, decision = "x" })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/api/batches/{id}/dq-review/decisions/undo", new { fileIds = new[] { "f1", "f2" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await a.PostAsJsonAsync($"/api/batches/{id}/dq-review/decisions/undo", new { fileIds = new[] { "f1" } })).StatusCode);
+
+        var hist = JsonDocument.Parse(await As("viewer").GetStringAsync($"/api/batches/{id}/history")).RootElement;
+        Assert.Equal(4, hist.GetArrayLength());
+        Assert.Equal(2, hist.EnumerateArray().Count(h => h.GetProperty("reverted").GetBoolean()));
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/api/batches/{id}/dq-review/decisions", new { fileIds = new[] { "f1" }, decision = "reject" })).StatusCode);
+    }
+
+    [Fact] public async Task 매핑_일괄승인도_되돌릴_수_있다()
+    {
+        var id = await MakeBatch("결정사B");
+        var a = As("admin");
+        var bulk = await a.PostAsJsonAsync($"/api/batches/{id}/mapping/approve-sure", new { scope = "all" });
+        Assert.Equal(HttpStatusCode.OK, bulk.StatusCode);
+        var did = JsonDocument.Parse(await bulk.Content.ReadAsStringAsync()).RootElement.GetProperty("decisionId").GetString();
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsync($"/api/batches/{id}/decisions/{did}/undo", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await a.PostAsync($"/api/batches/{id}/decisions/{did}/undo", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/api/batches/{id}/mapping/t1/decision", new { decision = "approve" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await a.PostAsJsonAsync($"/api/batches/{id}/mapping/t1/decision", new { decision = "reject" })).StatusCode);
+    }
+
+    [Fact] public async Task 진행중_배치는_요청사_본인것만()
+    {
+        await MakeBatch("결정사C");
+        Assert.Equal(HttpStatusCode.OK, (await As("requester").GetAsync("/api/batches/active")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await As("admin").GetAsync("/api/batches/active")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await As(null).GetAsync("/api/batches/active")).StatusCode);
+    }
 }

@@ -43,6 +43,7 @@ app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 app.MapCompanies();
 app.MapMembers();
 app.MapBatches();
+app.MapDecisions();
 // 2026-11-04(수) [화면이 로그인 역할을 확인할 필요]로 현재 사용자 조회 추가
 app.MapGet("/api/me", (System.Security.Claims.ClaimsPrincipal u) =>
     Results.Ok(new { name = u.Identity?.Name, role = u.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value }))
