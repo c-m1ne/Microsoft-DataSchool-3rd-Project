@@ -92,15 +92,26 @@ public static partial class CompanyEndpoints
         c.Retention = b.Retention; c.Consent = b.Consent;
         c.UpdatedAt = DateTime.UtcNow;
 
+        // 2026-11-09(월) [수정 저장 시 500(자식 행을 '기존 행'으로 오인해 UPDATE 0건)] 해결을 위해 새 자식 행을 Added로 명시하도록 수정
         c.Contacts.Clear();
         c.Contacts.AddRange((b.Contacts ?? []).Select(x => new CompanyContact { Name = x.Name, Role = x.Role, Email = x.Email, Tel = x.Tel }));
         c.Teams.Clear();
         c.Teams.AddRange((b.Teams ?? []).Select(x => new CompanyTeam { Name = x.Name, Owner = x.Owner, Description = x.Description }));
+        if (!isNew)
+        {
+            foreach (var x in c.Contacts) db.Entry(x).State = EntityState.Added;
+            foreach (var x in c.Teams) db.Entry(x).State = EntityState.Added;
+        }
 
         if (!string.IsNullOrEmpty(b.NewPassword))
         {
             var (hash, salt, iter) = PasswordHasher.Create(b.NewPassword);
-            c.Password = new CompanyPassword { CompanyId = c.Id, Hash = hash, Salt = salt, Iterations = iter, SetAt = DateTime.UtcNow };
+            if (c.Password is { } pw) { pw.Hash = hash; pw.Salt = salt; pw.Iterations = iter; pw.SetAt = DateTime.UtcNow; }
+            else
+            {
+                c.Password = new CompanyPassword { CompanyId = c.Id, Hash = hash, Salt = salt, Iterations = iter, SetAt = DateTime.UtcNow };
+                if (!isNew) db.Entry(c.Password).State = EntityState.Added;
+            }
         }
 
         if (isNew) db.Companies.Add(c);
