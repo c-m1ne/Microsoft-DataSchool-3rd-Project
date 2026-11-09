@@ -28,6 +28,8 @@ export function validateCompany(c: Company, all: Company[], isNew: boolean, pw: 
   if (c.contacts.some((x) => !x.name.trim())) e.contact = '담당자 이름을 입력해 주세요';
   if (c.contacts.some((x) => x.email && !EMAIL.test(x.email))) e.email = '이메일 형식이 맞지 않아요';
   if (c.contractStart && c.contractEnd && c.contractEnd < c.contractStart) e.period = '계약 종료일이 시작일보다 빨라요';
-  if (isNew || pw || again) e.password = validatePassword(pw, again);
+  // 2026-11-09(월) [값이 올바른데도 password: undefined 키가 남아 저장이 막혀서] 오류가 있을 때만 키를 넣도록 수정
+  const pwErr = isNew || pw || again ? validatePassword(pw, again) : undefined;
+  if (pwErr) e.password = pwErr;
   return e;
 }
