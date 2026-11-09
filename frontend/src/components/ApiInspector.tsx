@@ -33,7 +33,7 @@ export function ApiInspector() {
         aria-label="백엔드 로그 보기"
         style={{ position: 'fixed', right: 20, bottom: 20, zIndex: 60, border: 0, borderRadius: 999, padding: '10px 16px', font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer', background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', boxShadow: '0 6px 20px rgba(0,0,0,.22)' }}
       >
-        응답 확인{shown.length > 0 && <span style={{ marginLeft: 8, padding: '1px 7px', borderRadius: 999, background: failed ? '#FF453A' : 'rgba(255,255,255,.22)', fontSize: 12 }}>{shown.length}</span>}
+        백엔드 로그 보기{shown.length > 0 && <span style={{ marginLeft: 8, padding: '1px 7px', borderRadius: 999, background: failed ? '#FF453A' : 'rgba(255,255,255,.22)', fontSize: 12 }}>{shown.length}</span>}
       </button>
       {open && (
         <Modal label="백엔드 로그 보기" width={860} onClose={() => setOpen(false)}>
