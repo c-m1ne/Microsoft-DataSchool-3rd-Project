@@ -7,7 +7,7 @@ import { useDataProvider } from '../../data/DataProviderContext';
 import type { Company, CompanyRun, Retention } from '../../data/types';
 import { ROUTES } from '../../routes';
 import { useSession } from '../../session/SessionContext';
-import { validateCompany, type CompanyErrors } from './validate';
+import { validateCompany, NAME_HINT, type CompanyErrors } from './validate';
 
 const RETENTIONS: Retention[] = ['마이그레이션 직후 삭제', '완료 후 30일', '완료 후 90일', '계약 종료 시'];
 const INDUSTRIES = ['금융', '보험', '의료', '교육', '유통', '화장품', '공공', '기타'];
@@ -234,7 +234,7 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
             <section style={card}>
               <h2 style={{ margin: '0 0 14px', fontSize: 17, fontWeight: 600 }}>기본 정보</h2>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-                <div><div style={label}>회사명</div><input aria-label="회사명" disabled={ro} value={c.name} onChange={(e) => set('name', e.target.value)} style={field} />{errors.name && <Err t={errors.name} />}</div>
+                <div><div style={label}>회사명</div><input aria-label="회사명" disabled={ro} value={c.name} onChange={(e) => set('name', e.target.value)} style={field} />{errors.name ? <Err t={errors.name} /> : !ro && <div style={{ fontSize: 12, marginTop: 4, color: 'var(--f6E6E73)' }}>{NAME_HINT}</div>}</div>
                 <div><div style={label}>사업자번호</div><input aria-label="사업자번호" disabled={ro} placeholder="000-00-00000" value={c.bizNo} onChange={(e) => set('bizNo', e.target.value)} style={field} />{errors.bizNo && <Err t={errors.bizNo} />}</div>
                 <div><div style={label}>업종</div><select aria-label="업종" disabled={ro} value={c.industry} onChange={(e) => set('industry', e.target.value)} style={field}>{INDUSTRIES.map((o) => <option key={o}>{o}</option>)}</select></div>
                 <div><div style={label}>상태</div><select aria-label="상태" disabled={ro} value={c.status} onChange={(e) => set('status', e.target.value as Company['status'])} style={field}>{STATUSES.map((o) => <option key={o}>{o}</option>)}</select></div>

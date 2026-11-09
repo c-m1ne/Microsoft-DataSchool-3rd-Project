@@ -51,6 +51,23 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
         Assert.Equal(HttpStatusCode.Forbidden, (await As("viewer").PostAsJsonAsync("/api/companies", Body("조회자시도"))).StatusCode);
     }
 
+    // 2026-11-09(월) [회사명이 저장소 폴더 이름으로 쓰여서] 허용 문자(한글 · 영문 · 숫자) 규칙 확인을 위해 테스트 추가
+    [Theory]
+    [InlineData("공백 있는사")]
+    [InlineData("(주)괄호사")]
+    [InlineData("하이픈-사")]
+    [InlineData("밑줄_사")]
+    public async Task 회사명에_공백과_특수문자는_400(string name) =>
+        Assert.Equal(HttpStatusCode.BadRequest, (await As("admin").PostAsJsonAsync("/api/companies", Body(name, "abcd1234"))).StatusCode);
+
+    [Fact] public async Task 수정할때도_회사명_규칙을_적용()
+    {
+        var created = await As("admin").PostAsJsonAsync("/api/companies", Body("수정규칙사", "abcd1234"));
+        var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString();
+        Assert.Equal(HttpStatusCode.BadRequest, (await As("admin").PutAsJsonAsync($"/api/companies/{id}", Body("수정 규칙사"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await As("admin").PutAsJsonAsync($"/api/companies/{id}", Body("수정규칙사2"))).StatusCode);
+    }
+
     [Fact] public async Task 관리자_등록후_비밀번호는_내려가지_않는다()
     {
         var r = await As("admin").PostAsJsonAsync("/api/companies", Body("테스트사A", "abcd1234", "123-45-67890"));

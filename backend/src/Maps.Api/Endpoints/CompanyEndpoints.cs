@@ -18,6 +18,8 @@ public static partial class CompanyEndpoints
 {
     [GeneratedRegex(@"^\d{3}-\d{2}-\d{5}$")] private static partial Regex BizNoRx();
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")] private static partial Regex EmailRx();
+    // 2026-11-09(월) [회사명이 저장소 폴더 이름으로 쓰여서] 한글 · 영문 · 숫자만 허용하는 규칙 추가 (데이터 팀 논의 후 넓힐 수 있게 한 곳에 둠)
+    [GeneratedRegex(@"^[가-힣A-Za-z0-9]+$")] private static partial Regex NameRx();
 
     public static void MapCompanies(this IEndpointRouteBuilder app)
     {
@@ -120,6 +122,7 @@ public static partial class CompanyEndpoints
     {
         var e = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(b.Name)) e["name"] = ["회사명을 입력해 주세요."];
+        else if (!NameRx().IsMatch(b.Name.Trim())) e["name"] = ["한글, 영문, 숫자만 쓸 수 있어요. 공백과 특수문자는 사용할 수 없어요."];
         if (!string.IsNullOrWhiteSpace(b.BizNo) && !BizNoRx().IsMatch(b.BizNo)) e["bizNo"] = ["사업자번호는 000-00-00000 형식으로 입력해 주세요."];
         if (b.ContractStart is { } s && b.ContractEnd is { } en && en < s) e["contractEnd"] = ["종료일은 시작일 이후여야 해요."];
         if (b.Contacts?.Any(x => string.IsNullOrWhiteSpace(x.Name)) == true) e["contacts"] = ["담당자 이름을 입력해 주세요."];
