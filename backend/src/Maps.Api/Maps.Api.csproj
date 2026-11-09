@@ -2,7 +2,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <!-- 2026-11-09(월) [.NET 8 지원 종료(2026-11-10)와 App Service 런타임 .NET 10 선택]으로 대상 프레임워크 수정 -->
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <!-- 2026-11-05(목) [연결 문자열을 저장소에 올리지 않기 위해] 사용자 비밀 저장소 ID 추가 -->
     <UserSecretsId>maps-api-dev</UserSecretsId>

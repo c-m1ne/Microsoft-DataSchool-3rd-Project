@@ -14,7 +14,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          # 2026-11-09(월) [App Service 런타임이 .NET 10]이라 SDK 버전 수정
+          dotnet-version: 10.0.x
       - run: dotnet test backend --configuration Release
       - run: dotnet publish backend/src/Maps.Api --configuration Release --output ./publish
       - uses: azure/webapps-deploy@v3
