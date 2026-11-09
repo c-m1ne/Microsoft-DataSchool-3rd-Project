@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MAPS 작업 순서 아키텍처</title>
 <!-- 2026-10-28 | Claude | MAPS 작업 순서로 보는 아키텍처 단독 파일 (공유용) -->
+<!-- 2026-11-09(월) [노란 선이 빨간 선과 겹쳐 알아보기 어려워서] 노란 진행선을 없애고 100% 확인된 기능만 노란 '작업 완료' 버튼으로 표시하도록 수정 -->
 <!-- 2026-11-09(월) [프론트 · 백엔드 개발 진행을 팀에 공유]하려고 빨간 이동경로 위에 노란 진행선 · 구간별 상태 · 기능별 진행률 추가 (구현 상태는 PROG 배열, 기준일 PROG_DATE) -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -245,12 +246,12 @@ a{color:inherit}
 .pdot.hb{fill:#fff;stroke:var(--mark);stroke-width:3}
 
 /* 2026-11-09(월) [진행 상태 표시]로 노란 진행선 · 상태 칩 · 진행률 스타일 추가 */
-.prog{fill:none;stroke:var(--prog);stroke-width:1.5;stroke-linecap:round;pointer-events:none}
-.prog.p1{stroke-dasharray:3 5}
 .hp{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:baseline;border:1.5px solid var(--line)}
-.hp.p2{background:var(--prog);border-color:var(--prog)}
-.hp.p1{background:linear-gradient(90deg,var(--prog) 50%,transparent 50%);border-color:var(--prog)}
-.pgb{font-family:var(--f-mono);font-size:11px;margin-left:7px;padding:1px 6px;border-radius:999px;background:var(--prog);color:#18181A;font-weight:600}
+.hp.p2{background:var(--ink);border-color:var(--ink)}
+.hp.p1{background:linear-gradient(90deg,var(--ink) 50%,transparent 50%);border-color:var(--ink)}
+.pgb{font-family:var(--f-mono);font-size:11px;margin-left:7px;padding:1px 6px;border-radius:999px;background:var(--soft);color:var(--muted);border:1px solid var(--line);font-weight:500}
+/* 2026-11-09(월) [노란색을 '작업 완료' 전용으로 쓰려고] 완료 칩 스타일 추가 */
+.donechip{display:inline-flex;align-items:center;gap:4px;margin-left:7px;padding:1px 8px;border-radius:999px;background:var(--prog);color:#18181A;font-size:11.5px;font-weight:700}
 .progleg{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;font-size:12.5px;color:var(--muted);padding:6px 4px 0}
 .progleg svg{vertical-align:middle;margin-right:6px}
 .progsum{grid-column:1/-1;font-size:13px;color:var(--muted);margin:2px 0 6px}
@@ -764,6 +765,9 @@ a{color:inherit}
   // 2 = 필요한 쪽(프론트 · 백엔드)이 구현되고 연결됨 / 1 = 일부(화면만 있음 · API 골격만 있음 · 개발용 대체) / 0 = 미착수
   // 기준: 저장소 코드 확인 + 로컬 실행 일부. 개발 사이트(Azure) 확인 전.
   const PROG_DATE = '2026-11-09';
+  // 2026-11-09(월) [노란 선이 빨간 선과 겹쳐 알아보기 어려워서] 선 표시를 없애고, 기능이 100% 확인된 것만 노란 '작업 완료' 버튼으로 표시
+  // 기준: 모든 구간 구현 + 테스트 통과 + 개발 사이트에서 사용자 확인. 확인된 기능의 번호(ACTS 순서)만 넣는다.
+  const DONE = new Set([]);
   const PROG = [
     [2,1,0,0,1],
     [2,2,1,2,2,2,2,2,2,2,0,2,2,2,0,1,2],
@@ -788,8 +792,8 @@ a{color:inherit}
   const pct = (i) => { const n = ACTS[i].m.length; return Math.round(PROG[i].reduce((x,y)=>x+y,0) / (2*n) * 100); };
   const actbar = document.getElementById('actbar');
   actbar.querySelectorAll('.ab').forEach((e)=>e.remove());
-  ACTS.forEach((a,i)=>{const b=document.createElement('button');b.className='ab';b.dataset.a=i;b.setAttribute('aria-pressed','false');b.innerHTML=`<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>${a.t}<span class="pgb" title="프론트 · 백엔드 구현 진행률 (${PROG_DATE} 기준)">${pct(i)}%</span>`;actbar.appendChild(b);});
-  actbar.insertAdjacentHTML('afterend','<div class="progleg" aria-label="진행 표시 범례"><span><svg width="34" height="8" aria-hidden="true"><line x1="1" y1="4" x2="33" y2="4" stroke="var(--mark)" stroke-width="3" stroke-linecap="round"/><line x1="1" y1="4" x2="33" y2="4" stroke="var(--prog)" stroke-width="1.5" stroke-linecap="round"/></svg>노란 실선: 프론트 · 백엔드 구현 완료</span><span><svg width="34" height="8" aria-hidden="true"><line x1="1" y1="4" x2="33" y2="4" stroke="var(--mark)" stroke-width="3" stroke-linecap="round"/><line x1="1" y1="4" x2="33" y2="4" stroke="var(--prog)" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="3 5"/></svg>노란 점선: 일부 구현 (화면만 · API 골격만)</span><span>빨간선만: 미착수</span><span>기준일 '+PROG_DATE+'</span></div>');
+  ACTS.forEach((a,i)=>{const b=document.createElement('button');b.className='ab';b.dataset.a=i;b.setAttribute('aria-pressed','false');b.innerHTML=`<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>${a.t}${DONE.has(i)?`<span class="donechip" title="화면 · API · 개발 사이트 동작까지 확인됨 (${PROG_DATE} 기준)">✓ 작업 완료</span>`:`<span class="pgb" title="프론트 · 백엔드 구현 진행률 (${PROG_DATE} 기준)">${pct(i)}%</span>`}`;actbar.appendChild(b);});
+  actbar.insertAdjacentHTML('afterend','<div class="progleg" aria-label="진행 표시 범례"><span><span class="donechip" style="margin-left:0">✓ 작업 완료</span> 화면 · API · 개발 사이트 동작까지 100% 확인된 기능만</span><span><span class="pgb" style="margin-left:0">n%</span> 구현 진행률(참고용, 완료 아님)</span><span>기준일 '+PROG_DATE+'</span></div>');
   const layer = document.createElementNS(NS,'g'); sv.appendChild(layer);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let P = null; // {i, k, playing, raf, tm}
@@ -806,7 +810,7 @@ a{color:inherit}
   function litUpTo(k){ const A=ACTS[P.i]; const on=new Set(); for(let j=0;j<=k&&j<A.m.length;j++){on.add(A.m[j][0]);on.add(A.m[j][1]);}
     nodes.forEach(o=>{o.el.classList.toggle('on',on.has(o.id));o.el.classList.remove('pt','pulse');o.ob.textContent='';}); }
   function drawTrail(k){ clearLayer(); const A=ACTS[P.i];
-    for(let j=0;j<k;j++){ const [a,b,,kind]=A.m[j]; if(a===b) continue; const h=hopPath(a,b); mk('path',{d:h.d,class:'trail'+(kind==='back'?' tb':'')}); const s1=st(P.i,j); if(s1) mk('path',{d:h.d,class:'prog p'+s1}); } }
+    for(let j=0;j<k;j++){ const [a,b,,kind]=A.m[j]; if(a===b) continue; const h=hopPath(a,b); mk('path',{d:h.d,class:'trail'+(kind==='back'?' tb':'')}); } }
   function caption(){ const A=ACTS[P.i];
     det.innerHTML=`<div class="dt-top"><div><h3>${A.t}</h3><p>단계를 누르면 그 위치로 이동합니다.</p></div>
       <div class="nav"><button data-pc="restart">처음부터</button><button data-pc="prev" ${P.k<=0?'disabled':''}>이전</button><button class="pri" data-pc="toggle">${P.playing?'일시정지':'재생'}</button><button data-pc="next" ${P.k>=A.m.length-1?'disabled':''}>다음</button></div></div>
@@ -818,7 +822,7 @@ a{color:inherit}
     const A=ACTS[P.i], [a,b,,kind]=A.m[k];
     const cur=nodes.find(o=>o.id===b);
     if (a===b) { cur.el.classList.add('pt','pulse'); P.tm=setTimeout(next, reduce?1400:1900); return; }
-    const h=hopPath(a,b), path=mk('path',{d:h.d,class:'hop'+(kind==='back'?' hb':'')}), yl=st(P.i,k)?mk('path',{d:h.d,class:'prog p'+st(P.i,k)}):null, dot=mk('circle',{r:7,class:'pdot'+(kind==='back'?' hb':'')});
+    const h=hopPath(a,b), path=mk('path',{d:h.d,class:'hop'+(kind==='back'?' hb':'')}), dot=mk('circle',{r:7,class:'pdot'+(kind==='back'?' hb':'')});
     const L=path.getTotalLength(), dur=reduce?1:Math.max(700, Math.min(1500, L*2.2)); const t0=performance.now();
     nodes.find(o=>o.id===a).el.classList.add('pt');
     const step=(now)=>{ const t=Math.min(1,(now-t0)/dur), e=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2, pt=path.getPointAtLength((h.rev?1-e:e)*L);
