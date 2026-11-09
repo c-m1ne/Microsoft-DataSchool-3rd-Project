@@ -37,7 +37,7 @@ export function SubmittedPage() {
   };
 
   const rows = [
-    ['회원사', `${result.company} › ${result.team}`],
+    ['회원사', result.company],
     ['올린 파일', `${result.fileCount}개`],
     ['Bronze 적재', `원본 ${result.originalRows.toLocaleString('ko-KR')}건 · 오류 ${result.errorCount}건`],
     ['제출 시각', result.submittedAt],
@@ -85,7 +85,7 @@ export function SubmittedPage() {
         <div style={{ fontSize: 12, color: 'var(--f6E6E73)', marginBottom: 6 }}>Teams로 알리기</div>
         <div style={{ display: 'flex', gap: 8 }}>
           {notice('admin', '관리자에게 알림', '마이그레이션 관리자')}
-          {notice('requester', '요청사에게 알림', `${result.company} › ${result.team} 담당자`)}
+          {notice('requester', '요청사에게 알림', `${result.company} 담당자`)}
         </div>
       </div>
       <button

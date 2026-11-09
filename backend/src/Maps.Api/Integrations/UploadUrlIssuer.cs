@@ -1,0 +1,58 @@
+// 2026-11-04(수) [Blob 저장소 구성 미정]이라 업로드 URL 발급을 인터페이스 뒤에 둠
+// 2026-11-05(목) [ADLS 경로 규칙 확정]으로 발급 인자를 파일 이름에서 저장 경로로 수정
+// 2026-11-09(월) [사용자 위임 키로 SAS를 만들려면 저장소를 호출해야 해서] 발급을 비동기로 수정하고 Blob 구현 추가
+using Azure.Storage.Blobs;
+using Azure.Storage.Blobs.Models;
+using Azure.Storage.Sas;
+
+namespace Maps.Api.Integrations;
+
+public interface IUploadUrlIssuer
+{
+    /// <summary>파일별 업로드 URL(SAS)을 만든다. 저장소가 없으면 null.</summary>
+    Task<(string Url, DateTime ExpiresAt, string BlobPath)?> IssueAsync(Guid batchId, Guid fileId, string blobPath);
+}
+
+public class NotConfiguredUploadUrlIssuer : IUploadUrlIssuer
+{
+    public Task<(string Url, DateTime ExpiresAt, string BlobPath)?> IssueAsync(Guid batchId, Guid fileId, string blobPath) => Task.FromResult<(string, DateTime, string)?>(null);
+}
+
+/// <summary>관리 ID로 받은 사용자 위임 키로, 파일 한 개만 쓸 수 있는 짧은 SAS 주소를 만든다.</summary>
+public class BlobUploadUrlIssuer(BlobServiceClient service, string container) : IUploadUrlIssuer
+{
+    static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
+    readonly SemaphoreSlim _gate = new(1, 1);
+    UserDelegationKey? _key;
+
+    public async Task<(string Url, DateTime ExpiresAt, string BlobPath)?> IssueAsync(Guid batchId, Guid fileId, string blobPath)
+    {
+        var expires = DateTimeOffset.UtcNow.Add(Lifetime);
+        var key = await GetKeyAsync(expires);
+        var blob = service.GetBlobContainerClient(container).GetBlobClient(blobPath);
+        var sas = new BlobSasBuilder(BlobSasPermissions.Create | BlobSasPermissions.Write, expires)
+        {
+            BlobContainerName = container,
+            BlobName = blobPath,
+            Resource = "b",
+            StartsOn = DateTimeOffset.UtcNow.AddMinutes(-5),
+        };
+        var uri = new BlobUriBuilder(blob.Uri) { Sas = sas.ToSasQueryParameters(key, service.AccountName) }.ToUri();
+        return (uri.ToString(), expires.UtcDateTime, blobPath);
+    }
+
+    // 위임 키는 한 번 받으면 여러 요청에 쓸 수 있어서 만료가 가까워지면 다시 받는다
+    async Task<UserDelegationKey> GetKeyAsync(DateTimeOffset need)
+    {
+        if (_key is { } k && k.SignedExpiresOn > need.AddMinutes(5)) return k;
+        await _gate.WaitAsync();
+        try
+        {
+            if (_key is { } k2 && k2.SignedExpiresOn > need.AddMinutes(5)) return k2;
+            var now = DateTimeOffset.UtcNow;
+            _key = (await service.GetUserDelegationKeyAsync(now.AddMinutes(-5), now.AddHours(2))).Value;
+            return _key;
+        }
+        finally { _gate.Release(); }
+    }
+}

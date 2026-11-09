@@ -4,6 +4,9 @@ import { Navigate, Outlet } from 'react-router-dom';
 import { ROUTES } from '../routes';
 import { useSession } from '../session/SessionContext';
 import { useTheme } from '../theme/ThemeContext';
+// 2026-11-09(월) [백엔드 응답 확인]을 위해 개발계 전용 응답 확인 버튼 추가
+import { ApiInspector } from '../components/ApiInspector';
+import { env } from '../config/env';
 import { AppHeader, type NotificationItem } from './AppHeader';
 import { StatusBar, type StatusInfo } from './StatusBar';
 
@@ -40,6 +43,7 @@ export function AppShell() {
       <AppHeader notifications={NO_NOTIFICATIONS} />
       <StatusBar info={NO_STATUS} />
       <Outlet />
+      {env.enableInspector && <ApiInspector />}
     </div>
   );
 }
