@@ -69,3 +69,31 @@
 | 2026-11-05_63_azure-sql-배포-진행-중.png | Azure SQL Database(개발계) 생성 과정: azure sql 배포 진행 중 | 사용자 |
 | 2026-11-05_64_azure-sql-배포-완료.png | Azure SQL Database(개발계) 생성 과정: azure sql 배포 완료 | 사용자 |
 | 2026-11-05_65_azure-sql-서버-개요-sqldb-maps-dev-온라인.png | Azure SQL Database(개발계) 생성 과정: azure sql 서버 개요 sqldb maps dev 온라인 | 사용자 |
+| 2026-11-09_66_azure-app-service-만들기-메뉴.png | Azure App Service 만들기 메뉴 (웹앱 선택) | 사용자 |
+| 2026-11-09_67_azure-웹앱-만들기-기본-net8-eol-경고.png | 웹앱 만들기 · 기본 탭 · .NET 8 지원 종료(2026-11-10) 경고 | 사용자 |
+| 2026-11-09_68_azure-웹앱-만들기-가격-책정-플랜-b1.png | 웹앱 만들기 · 가격 책정 플랜 B1 선택 (East US) | 사용자 |
+| 2026-11-09_69_azure-웹앱-만들기-배포-기본-인증.png | 웹앱 만들기 · 배포 탭 · 지속적인 배포 사용 안 함, 기본 인증 사용 | 사용자 |
+| 2026-11-09_70_azure-웹앱-만들기-net10-windows-선택.png | 웹앱 만들기 · .NET 10 선택 시 운영 체제가 Windows로 바뀐 상태 | 사용자 |
+| 2026-11-09_71_azure-웹앱-만들기-기본-net10-linux-b1.png | 웹앱 만들기 · .NET 10 + Linux + B1 | 사용자 |
+| 2026-11-09_72_azure-웹앱-만들기-배포-탭-확인.png | 웹앱 만들기 · 배포 탭 확인 | 사용자 |
+| 2026-11-09_73_azure-웹앱-만들기-검토-b1.png | 웹앱 만들기 · 검토 + 만들기 (B1, 구독 ID 가림) | 사용자 |
+| 2026-11-09_74_azure-웹앱-만들기-b1-할당량-부족-오류.png | B1 VM 할당량 0으로 만들기 실패 (East US, 구독 ID 가림) | 사용자 |
+| 2026-11-09_75_azure-할당량-east-us-app-service-전부-0.png | 할당량 화면 · East US App Service 모든 SKU 0/0 | 사용자 |
+| 2026-11-09_76_azure-웹앱-만들기-korea-central-b3.png | 웹앱 만들기 · Korea Central + 기본 B3 | 사용자 |
+| 2026-11-09_77_azure-웹앱-만들기-검토-b3.png | 웹앱 만들기 · 검토 + 만들기 (B3, 구독 ID 가림) | 사용자 |
+| 2026-11-09_78_azure-웹앱-backend-maps-dev-개요.png | Backend-Maps-Dev 개요 · 생성 완료 (Korea Central, 구독 ID · 계정 가림) | 사용자 |
+| 2026-11-09_79_azure-웹앱-관리-id-시스템-할당-켜기.png | 시스템 할당 관리 ID 켜기 | 사용자 |
+| 2026-11-09_80_azure-웹앱-관리-id-개체-id-발급.png | 관리 ID 개체(보안 주체) ID 발급 (값 가림) | 사용자 |
+| 2026-11-09_81_azure-sql-쿼리편집기-관리-id-사용자-등록.png | SQL 쿼리 편집기 · 관리 ID를 SQL 사용자로 등록하고 읽기/쓰기 역할 부여 | 사용자 |
+| 2026-11-09_82_azure-sql-쿼리편집기-역할-부여-확인.png | SQL 쿼리 편집기 · 역할 부여 확인 (db_datareader · db_datawriter) | 사용자 |
+| 2026-11-09_83_azure-sql-서버-네트워킹-azure-서비스-허용.png | SQL 서버 네트워킹 · Azure 서비스 접근 허용 확인 (IP 가림) | 사용자 |
+| 2026-11-09_84_azure-웹앱-앱설정-connectionstrings-maps.png | 앱 설정 · ConnectionStrings__Maps 추가 (관리 ID 연결 문자열) | 사용자 |
+| 2026-11-09_85_azure-웹앱-앱설정-cors-origins.png | 앱 설정 · Cors__Origins__0 추가 (프론트 주소 허용) | 사용자 |
+| 2026-11-09_86_azure-웹앱-구성-always-on.png | 구성 > 일반 설정 · Always On 켬 | 사용자 |
+| 2026-11-09_87_github-actions-secrets-변수-메뉴.png | GitHub Actions secrets and variables 메뉴 | 사용자 |
+| 2026-11-09_88_github-변수-api-app-name-dev-입력.png | GitHub 변수 API_APP_NAME_DEV 입력 | 사용자 |
+| 2026-11-09_89_github-변수-api-base-url-dev-입력.png | GitHub 변수 API_BASE_URL_DEV 입력 | 사용자 |
+| 2026-11-09_90_github-시크릿-azure-api-publish-profile-dev-등록.png | GitHub 시크릿 AZURE_API_PUBLISH_PROFILE_DEV 등록 완료 | 사용자 |
+| 2026-11-09_91_백엔드-루트-404-정상.png | 백엔드 주소 루트(/) 404 · 화면 없는 API 서버라 정상 | 사용자 |
+| 2026-11-09_92_프론트-진행-현황-관리자.png | 프론트 개발 사이트 · 진행 현황 (관리자, 데이터 없음) | 사용자 |
+| 2026-11-09_93_백엔드-api-health-ok.png | 백엔드 /api/health 응답 {"status":"ok"} | 사용자 |
