@@ -8,7 +8,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Maps.Api.Endpoints;
 
-public record CreateBatch(Guid MemberTeamId);
+// 2026-11-09(월) [팀 개념 제거]로 요청을 팀 ID에서 회원사 ID로 수정
+public record CreateBatch(Guid CompanyId);
 // 2026-11-05(목) [업로드 경로에 소스 · 데이터셋이 필요]해 요청에 Source · Dataset 추가
 public record FileRequest(string Name, long Size, string Source, string Dataset);
 
@@ -26,18 +27,17 @@ public static class BatchEndpoints
 
         g.MapPost("", async (CreateBatch body, MapsDbContext db, ClaimsPrincipal u) =>
         {
-            var team = await db.CompanyTeams.FirstOrDefaultAsync(t => t.Id == body.MemberTeamId);
-            if (team is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["memberTeamId"] = ["회원사를 선택해 주세요."] });
-            var c = await db.Companies.FindAsync(team.CompanyId);
-            if (c is null || c.Status != "활성" || c.Archived) return Results.ValidationProblem(new Dictionary<string, string[]> { ["memberTeamId"] = ["사용할 수 없는 회원사예요."] });
+            var c = await db.Companies.FindAsync(body.CompanyId);
+            if (c is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["companyId"] = ["회원사를 선택해 주세요."] });
+            if (c.Status != "활성" || c.Archived) return Results.ValidationProblem(new Dictionary<string, string[]> { ["companyId"] = ["사용할 수 없는 회원사예요."] });
 
             var today = DateTime.UtcNow.ToString("yyyyMMdd");
             var seq = await db.Batches.CountAsync(b => b.RunId.StartsWith($"MIG-{today}-")) + 1;
             // 2026-11-05(목) [ingest_date는 한국 시각 기준(데이터 팀 확인 중)]으로 IngestDate 저장
-            var batch = new Batch { RunId = $"MIG-{today}-{seq:000}", CompanyTeamId = team.Id, CreatedBy = u.Identity?.Name ?? "", IngestDate = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(9)) };
+            var batch = new Batch { RunId = $"MIG-{today}-{seq:000}", CompanyId = c.Id, CreatedBy = u.Identity?.Name ?? "", IngestDate = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(9)) };
             db.Batches.Add(batch);
             await db.SaveChangesAsync();
-            return Results.Created($"/api/batches/{batch.Id}", new { id = batch.Id, runId = batch.RunId, company = c.Name, team = team.Name });
+            return Results.Created($"/api/batches/{batch.Id}", new { id = batch.Id, runId = batch.RunId, company = c.Name });
         }).RequireAuthorization(Policies.RequesterOnly);
 
         g.MapPost("{batchId:guid}/files/sas", async (Guid batchId, List<FileRequest> files, MapsDbContext db, IUploadUrlIssuer issuer) =>

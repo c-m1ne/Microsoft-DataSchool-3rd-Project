@@ -1,4 +1,5 @@
 // 2026-11-04(수) [화면이 받을 데이터 형태를 데이터 · AI 팀과 맞출 필요]로 데이터 계약 타입 추가
+// 2026-11-09(월) [팀 개념 제거]로 회원사 단위 타입으로 수정
 /** 7단계 파이프라인의 한 단계 상태 (화면설계서 p.10 단계 상태) */
 export type StageState = 'done' | 'now' | 'run' | 'err' | 'next';
 
@@ -47,11 +48,11 @@ export interface ProgressSnapshot {
 }
 
 // 2026-11-04(수) [SCR-004 회원사 선택 구현]으로 회원사 · 팀 타입 추가
-/** 데이터 등록에서 고를 수 있는 회원사 · 팀 (회원사 관리에서 "활성"이고 팀이 있는 곳만) */
-export interface MemberTeam {
+/** 데이터 등록에서 고를 수 있는 회원사 (회원사 관리에서 "활성"인 곳만) */
+// 2026-11-09(월) [팀 개념 제거]로 MemberTeam을 SelectableMember로 수정하고 team 제거
+export interface SelectableMember {
   id: string;
   company: string;
-  team: string;
   industry: string;
 }
 
@@ -77,7 +78,6 @@ export interface BronzeFile {
 /** Bronze 적재 결과 (SCR-005, SCR-012) */
 export interface BronzeResult {
   company: string;
-  team: string;
   fileCount: number;
   originalRows: number;
   tableCount: number;
@@ -196,7 +196,6 @@ export interface DqCheckResult {
 
 export interface QuarantineDetail {
   company: string;
-  team: string;
   runId: string;
   date: string;
   total: number;
@@ -345,7 +344,6 @@ export interface DownloadAttempt {
 
 export interface FinishedSummary {
   company: string;
-  team: string;
   goldCount: number;
   quarantinedCount: number;
   exportedTo: string;
@@ -379,12 +377,6 @@ export interface CompanyContact {
   tel: string;
 }
 
-export interface CompanyTeam {
-  name: string;
-  owner: string;
-  description: string;
-}
-
 export interface Company {
   id: string;
   name: string;
@@ -395,7 +387,6 @@ export interface Company {
   /** 보관함에 있는 회원사 (읽기 전용) */
   archived: boolean;
   contacts: CompanyContact[];
-  teams: CompanyTeam[];
   contractStart: string;
   contractEnd: string;
   retention: Retention;
@@ -410,7 +401,6 @@ export interface Company {
 
 export interface CompanyRun {
   date: string;
-  team: string;
   runId: string;
   fileCount: number;
   rows: number;

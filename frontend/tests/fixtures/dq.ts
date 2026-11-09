@@ -41,7 +41,6 @@ export const dqFixture = {
   rows,
   detail: (deleted: boolean): QuarantineDetail => ({
     company: '태평양',
-    team: '고객센터팀',
     runId: 'MIG-20261104-001',
     date: '2026-11-04',
     total: 711,

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { useToast } from '../../components/Toast';
 import { useDataProvider } from '../../data/DataProviderContext';
-import type { MemberTeam } from '../../data/types';
+import type { SelectableMember } from '../../data/types';
 import { StageFrame, type StageStep } from '../../layout/StageFrame';
 import { classifyFile, KIND_LABEL, type FileKind, type UploadFile } from './classify';
 import { MemberPicker } from './MemberPicker';
@@ -34,8 +34,8 @@ function Svg({ d, size, sw = 2, stroke }: { d: string; size: number; sw?: number
 export function RegistrationPage() {
   const provider = useDataProvider();
   const toast = useToast();
-  const [members, setMembers] = useState<MemberTeam[]>([]);
-  const [member, setMember] = useState<MemberTeam | null>(null);
+  const [members, setMembers] = useState<SelectableMember[]>([]);
+  const [member, setMember] = useState<SelectableMember | null>(null);
   const [files, setFiles] = useState<UploadFile[]>([]);
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [drag, setDrag] = useState(false);
@@ -66,7 +66,7 @@ export function RegistrationPage() {
     [member, toast],
   );
 
-  const selectMember = (m: MemberTeam) => {
+  const selectMember = (m: SelectableMember) => {
     if (member && m.id === member.id) return;
     const prevFiles = files;
     const prevMember = member;
@@ -74,7 +74,7 @@ export function RegistrationPage() {
     setFiles([]);
     setPreviewId(null);
     toast.show(
-      `${m.company} › ${m.team} 선택${prevFiles.length ? ` · 올린 파일 ${prevFiles.length}개를 비웠어요` : ''}`,
+      `${m.company} 선택${prevFiles.length ? ` · 올린 파일 ${prevFiles.length}개를 비웠어요` : ''}`,
       () => {
         setMember(prevMember);
         setFiles(prevFiles);
@@ -160,7 +160,7 @@ export function RegistrationPage() {
             </span>
             <div style={{ fontSize: 17, fontWeight: 600, marginTop: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{ width: 24, height: 24, borderRadius: 12, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', fontSize: 13, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>2</span>
-              {member ? `${member.team} 파일을 여기로 끌어다 놓으세요` : '회원사를 먼저 선택해 주세요'}
+              {member ? `${member.company} 파일을 여기로 끌어다 놓으세요` : '회원사를 먼저 선택해 주세요'}
             </div>
             <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>상담 데이터, 표, 텍스트 파일 등 형식이 달라도 한 번에 올릴 수 있어요</div>
             <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 2 }}>음성 파일은 텍스트로 변환한 파일만 올릴 수 있어요</div>
@@ -192,7 +192,7 @@ export function RegistrationPage() {
               <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--f6E6E73)' }}>{errCount ? '오류 파일을 누르면 문제 위치를 볼 수 있어요' : ''}</span>
               {member && (
                 <span style={{ marginLeft: 14, fontSize: 13, fontWeight: 500, padding: '5px 10px', borderRadius: 8, background: 'var(--bF5F5F7)', whiteSpace: 'nowrap' }}>
-                  {member.company} › {member.team}
+                  {member.company}
                 </span>
               )}
             </div>
@@ -286,9 +286,9 @@ function ErrorPreview({ file, onClose }: { file: UploadFile; onClose: () => void
 }
 
 /** 적재 전 확인 (SCR-004). 원본 건수와 Bronze 테이블 수는 적재 후에만 알 수 있어 값을 채우지 않는다. */
-function ReviewSection({ member, okCount }: { member: MemberTeam; okCount: number }) {
+function ReviewSection({ member, okCount }: { member: SelectableMember; okCount: number }) {
   const facts = [
-    { l: '회원사', v: member.company, u: '', d: `${member.team} · ${member.industry}` },
+    { l: '회원사', v: member.company, u: '', d: member.industry },
     { l: '파일', v: String(okCount), u: '개', d: '오류 파일 제외' },
     { l: '원본', v: '—', u: '', d: '적재 후 확인' },
     { l: 'Bronze 테이블', v: '—', u: '', d: '적재 후 확인' },

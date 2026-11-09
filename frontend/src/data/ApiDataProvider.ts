@@ -1,6 +1,6 @@
 // 2026-11-04(수) [백엔드 골격이 생겨 회원사 · 회원사 선택을 실제 API로 받을 필요]로 API 데이터 제공자 추가
 import { emptyProvider, type DataProvider } from './DataProvider';
-import type { Company, CompanyRun, HistoryEntry, MemberTeam } from './types';
+import type { Company, CompanyRun, HistoryEntry, SelectableMember } from './types';
 import type { Role } from '../session/types';
 // 2026-11-09(월) [백엔드 응답 확인 팝업]을 위해 호출 기록 연결
 import { apiLog, redact } from './apiLog';
@@ -61,7 +61,7 @@ export function createApiProvider(baseUrl: string, role: Role): DataProvider {
   return {
     ...emptyProvider,
     kind: 'api',
-    getSelectableMembers: () => call<MemberTeam[]>('/api/members/selectable'),
+    getSelectableMembers: () => call<SelectableMember[]>('/api/members/selectable'),
     getCompanies: async () => (await call<Record<string, unknown>[]>('/api/companies')).map(toCompany),
     saveCompany: async (c, newPassword) => {
       const body = JSON.stringify({

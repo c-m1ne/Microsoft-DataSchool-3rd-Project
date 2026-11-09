@@ -8,7 +8,6 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
 {
     public DbSet<Company> Companies => Set<Company>();
     public DbSet<CompanyContact> CompanyContacts => Set<CompanyContact>();
-    public DbSet<CompanyTeam> CompanyTeams => Set<CompanyTeam>();
     public DbSet<CompanyPassword> CompanyPasswords => Set<CompanyPassword>();
 
     // 2026-11-04(수) [배치 · 파일 · 결정 이력 추가]로 테이블 등록
@@ -25,7 +24,6 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
             e.Property(x => x.BizNo).HasMaxLength(12).IsUnicode(false);
             e.Property(x => x.Memo).HasMaxLength(500);
             e.HasMany(x => x.Contacts).WithOne().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
-            e.HasMany(x => x.Teams).WithOne().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Password).WithOne().HasForeignKey<CompanyPassword>(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<Batch>(e =>

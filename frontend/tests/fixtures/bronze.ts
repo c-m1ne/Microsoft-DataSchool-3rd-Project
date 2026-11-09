@@ -6,7 +6,6 @@ export function bronzeFixture(kind: string): BronzeResult {
   const cols = (n: number) => Array.from({ length: n }, (_, i) => `COL_${i + 1}`);
   const base: BronzeResult = {
     company: '태평양',
-    team: '고객센터팀',
     fileCount: 5,
     originalRows: 7667,
     tableCount: 6,

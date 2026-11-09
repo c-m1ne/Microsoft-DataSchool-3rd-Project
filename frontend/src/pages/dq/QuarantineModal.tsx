@@ -50,7 +50,7 @@ export function QuarantineModal({ onClose }: { onClose: () => void }) {
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 24 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>격리 데이터 · 보기 전용</div>
-          <h2 style={{ margin: '4px 0 2px', fontSize: 26, fontWeight: 700, letterSpacing: -0.4 }}>{detail.company} › {detail.team}</h2>
+          <h2 style={{ margin: '4px 0 2px', fontSize: 26, fontWeight: 700, letterSpacing: -0.4 }}>{detail.company}</h2>
           <div style={{ fontSize: 13, color: 'var(--f6E6E73)', fontFamily: mono }}>{detail.runId} · {detail.date}</div>
         </div>
         <button type="button" onClick={onClose} aria-label="닫기" style={{ width: 36, height: 36, borderRadius: 18, border: 0, background: 'var(--bF2F2F4)', color: 'var(--f1D1D1F)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
