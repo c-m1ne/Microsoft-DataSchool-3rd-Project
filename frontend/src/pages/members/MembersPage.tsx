@@ -21,6 +21,8 @@ const pill = (on: boolean) => ({ font: 'inherit', fontSize: 13, border: 0, borde
 const primary = (enabled = true) => ({ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 18px', borderRadius: 12, border: 0, background: enabled ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: enabled ? 'pointer' : 'not-allowed' }) as const;
 const secondary = { font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 18px', borderRadius: 12, border: 0, background: 'var(--bE8E8ED)', color: 'var(--f1D1D1F)', cursor: 'pointer' } as const;
 
+// 2026-11-09(월) [서버가 시간대 없이 UTC로 내려줘 원문이 그대로 보여서] 한국 시간 표시 함수 추가
+const kst = (s?: string) => (s ? new Date(/[zZ]|[+-]\d\d:\d\d$/.test(s) ? s : s + 'Z').toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
 const blank = (): Company => ({ id: '', name: '', bizNo: '', industry: '기타', status: '계약 대기', memo: '', archived: false, contacts: [{ name: '', role: '', email: '', tel: '' }], teams: [], contractStart: '', contractEnd: '', retention: '마이그레이션 직후 삭제', consent: false, updatedAt: '', inProgressCount: 0 });
 
 /** ADM-001 회원사 관리 (관리자) */
@@ -100,7 +102,7 @@ function ListView({ list, onOpen }: { list: Company[]; onOpen: (id: string) => v
             </span>
             <span>{c.industry}</span><span>{c.teams.length}</span><span>{c.inProgressCount}</span>
             <span><span style={{ fontSize: 12, fontWeight: 500, padding: '3px 8px', borderRadius: 6, background: c.status === '활성' ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)', color: c.status === '활성' ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', border: c.status === '활성' ? '0' : '1px solid var(--fC7C7CC)' }}>{c.status}</span></span>
-            <span>{c.passwordSetAt ? `설정됨 · ${c.passwordSetAt}` : '없음'}</span>
+            <span>{c.passwordSetAt ? `설정됨 · ${kst(c.passwordSetAt)}` : '없음'}</span>
             <span style={{ color: 'var(--f6E6E73)' }}>{c.lastUpload ?? '—'}</span>
           </button>
         ))}
@@ -127,8 +129,14 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
   const [tab, setTab] = useState<'use' | 'arch'>(company.archived ? 'arch' : 'use');
 
   const dirty = JSON.stringify(c) !== JSON.stringify(company) || !!pw || !!again;
-  const ro = c.archived;
+  // 2026-11-09(월) [수정 버튼으로 수정 화면에 들어가는 흐름]을 위해 보기 · 수정 상태 추가 (새 회원사는 바로 수정 상태)
+  const [editing, setEditing] = useState(isNew);
+  const ro = c.archived || !editing;
   const canSave = !!provider.saveCompany && dirty && !ro;
+  // 2026-11-09(월) [저장 뒤 최신 값과 달라 '변경 사항이 있어요'가 남아서] 서버에서 다시 받은 값으로 입력칸을 맞추도록 추가
+  const serverKey = JSON.stringify(company);
+  useEffect(() => { setC(company); setPw(''); setAgain(''); setErrors({}); }, [serverKey]);
+  const cancelEdit = () => { setC(company); setPw(''); setAgain(''); setErrors({}); if (isNew) onBack(); else setEditing(false); };
 
   useEffect(() => {
     if (view === 'runs' && provider.getCompanyRuns && !isNew) provider.getCompanyRuns(company.id).then(setRuns);
@@ -152,6 +160,7 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
       return;
     }
     toast.show('저장했어요');
+    setEditing(false);
     await onChanged();
     if (isNew) onBack();
   };
@@ -182,18 +191,25 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
       <section style={{ minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
           <h1 style={{ margin: 0, fontSize: 28, fontWeight: 600 }}>{isNew ? '새 회원사' : c.name}</h1>
+          {editing && !c.archived && <span style={{ fontSize: 12, padding: '3px 8px', borderRadius: 6, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>수정 중</span>}
           {c.archived && <span style={{ fontSize: 12, padding: '3px 8px', borderRadius: 6, background: 'var(--bF2F2F4)' }}>보관함</span>}
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-            {!isNew && (
+            {!isNew && !editing && (
               <>
                 <button type="button" disabled={!provider.setCompanyArchived} onClick={async () => { await provider.setCompanyArchived?.(c.id, !c.archived); toast.show(c.archived ? '사용 중으로 되돌렸어요' : '보관함으로 옮겼어요'); await onChanged(); onBack(); }} style={{ ...secondary, opacity: provider.setCompanyArchived ? 1 : 0.5 }}>{c.archived ? '복원' : '보관'}</button>
                 <button type="button" disabled={!provider.deleteCompany} onClick={() => setConfirmDel(true)} style={{ ...secondary, opacity: provider.deleteCompany ? 1 : 0.5 }}>삭제</button>
               </>
             )}
-            <button type="button" disabled={!canSave} onClick={() => void save()} title={!provider.saveCompany ? '백엔드 연동 후 사용할 수 있어요' : undefined} style={primary(canSave)}>저장</button>
+            {!isNew && !editing && !c.archived && <button type="button" disabled={!provider.saveCompany} onClick={() => setEditing(true)} style={primary(!!provider.saveCompany)}>수정</button>}
+            {editing && !c.archived && (
+              <>
+                {!isNew && <button type="button" onClick={cancelEdit} style={secondary}>취소</button>}
+                <button type="button" disabled={!canSave && !isNew} onClick={() => void save()} title={!provider.saveCompany ? '백엔드 연동 후 사용할 수 있어요' : undefined} style={primary(canSave || isNew)}>저장</button>
+              </>
+            )}
           </div>
         </div>
-        {!isNew && <div style={{ fontSize: 12, color: 'var(--f6E6E73)', marginBottom: 10 }}>최근 수정 {c.updatedAt}</div>}
+        {!isNew && <div style={{ fontSize: 12, color: 'var(--f6E6E73)', marginBottom: 10 }}>최근 수정 {kst(c.updatedAt)}</div>}
         {!isNew && (
           <div role="tablist" style={{ display: 'inline-flex', background: 'var(--bE8E8ED)', borderRadius: 9, padding: 2, marginBottom: 14 }}>
             <button type="button" role="tab" aria-selected={view === 'info'} onClick={() => setView('info')} style={pill(view === 'info')}>회사 정보</button>
@@ -276,7 +292,7 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
       {dirty && !ro && (
         <div role="status" style={{ position: 'fixed', left: '50%', bottom: 28, transform: 'translateX(-50%)', zIndex: 9, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', borderRadius: 12, padding: '6px 6px 6px 18px', display: 'flex', alignItems: 'center', gap: 10, fontSize: 14 }}>
           변경 사항이 있어요
-          <button type="button" onClick={() => { setC(company); setPw(''); setAgain(''); setErrors({}); }} style={{ ...secondary, minHeight: 34, fontSize: 13, background: 'rgba(var(--paper-rgb),.16)', color: 'var(--fFFFFFF)' }}>취소</button>
+          <button type="button" onClick={cancelEdit} style={{ ...secondary, minHeight: 34, fontSize: 13, background: 'rgba(var(--paper-rgb),.16)', color: 'var(--fFFFFFF)' }}>취소</button>
           <button type="button" disabled={!provider.saveCompany} onClick={() => void save()} style={{ ...secondary, minHeight: 34, fontSize: 13, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', opacity: provider.saveCompany ? 1 : 0.5 }}>저장</button>
         </div>
       )}
