@@ -1,7 +1,7 @@
 <!-- 2026-11-04(수) [백엔드 골격 시작]으로 실행 · 구조 안내 수정 -->
 # backend
 
-ASP.NET Core (.NET 8) Web API. 현재는 골격 단계다.
+ASP.NET Core (.NET 10) Web API. 현재는 골격 단계다.
 
 ## 구조
 | 경로 | 내용 |
