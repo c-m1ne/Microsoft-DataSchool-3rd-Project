@@ -36,7 +36,7 @@ export function ApiInspector() {
         백엔드 로그 보기{shown.length > 0 && <span style={{ marginLeft: 8, padding: '1px 7px', borderRadius: 999, background: failed ? '#FF453A' : 'rgba(255,255,255,.22)', fontSize: 12 }}>{shown.length}</span>}
       </button>
       {open && (
-        <Modal label="백엔드 로그 보기" width={860} onClose={() => setOpen(false)}>
+        <Modal label="백엔드 로그 보기" width={1040} onClose={() => setOpen(false)}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
             <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>백엔드 로그 보기</h2>
             <span style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>{all ? '모든 화면' : '이 화면'}</span>
@@ -47,7 +47,7 @@ export function ApiInspector() {
             <p style={{ margin: '24px 0', color: 'var(--f6E6E73)', fontSize: 14 }}>아직 이 화면에서 백엔드로 보낸 요청이 없어요. 저장 같은 동작을 한 뒤 다시 열어 보세요. 요청 자체가 없다면 버튼이 동작하지 않은 것이에요.</p>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: '280px minmax(0, 1fr)', gap: 14 }}>
-              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 420, overflow: 'auto' }}>
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6, height: 'calc(100vh - 220px)', overflow: 'auto' }}>
                 {shown.map((e) => {
                   const b = badge(e.status);
                   return (
@@ -62,7 +62,7 @@ export function ApiInspector() {
                 })}
               </ul>
               {cur && (
-                <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ minWidth: 0, height: 'calc(100vh - 220px)', display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {cur.request && <Block title="보낸 내용" text={pretty(cur.request)} />}
                   <Block title="받은 응답" text={pretty(cur.response)} />
                 </div>
@@ -77,9 +77,9 @@ export function ApiInspector() {
 
 function Block({ title, text }: { title: string; text: string }) {
   return (
-    <div>
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--f6E6E73)', marginBottom: 4 }}>{title}</div>
-      <pre style={{ margin: 0, padding: 12, borderRadius: 10, background: 'var(--bF2F2F4)', fontSize: 12.5, lineHeight: 1.5, maxHeight: 220, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word', userSelect: 'text' }}>{text}</pre>
+      <pre style={{ margin: 0, padding: 12, borderRadius: 10, background: 'var(--bF2F2F4)', fontSize: 12.5, lineHeight: 1.5, flex: 1, minHeight: 160, overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word', userSelect: 'text' }}>{text}</pre>
     </div>
   );
 }
