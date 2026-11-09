@@ -30,15 +30,15 @@ export function ApiInspector() {
       <button
         type="button"
         onClick={() => { setPick(null); setOpen(true); }}
-        aria-label="백엔드 응답 확인"
+        aria-label="백엔드 로그 보기"
         style={{ position: 'fixed', right: 20, bottom: 20, zIndex: 60, border: 0, borderRadius: 999, padding: '10px 16px', font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer', background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', boxShadow: '0 6px 20px rgba(0,0,0,.22)' }}
       >
         응답 확인{shown.length > 0 && <span style={{ marginLeft: 8, padding: '1px 7px', borderRadius: 999, background: failed ? '#FF453A' : 'rgba(255,255,255,.22)', fontSize: 12 }}>{shown.length}</span>}
       </button>
       {open && (
-        <Modal label="백엔드 응답 확인" width={860} onClose={() => setOpen(false)}>
+        <Modal label="백엔드 로그 보기" width={860} onClose={() => setOpen(false)}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-            <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>백엔드 응답 확인</h2>
+            <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>백엔드 로그 보기</h2>
             <span style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>{all ? '모든 화면' : '이 화면'}</span>
             <button type="button" onClick={() => setAll(!all)} style={{ marginLeft: 'auto', font: 'inherit', fontSize: 13, border: 0, borderRadius: 8, padding: '6px 12px', cursor: 'pointer', background: 'var(--bF2F2F4)', color: 'var(--f1D1D1F)' }}>{all ? '이 화면만 보기' : '모든 화면 보기'}</button>
             <button type="button" onClick={() => apiLog.clear()} style={{ font: 'inherit', fontSize: 13, border: 0, borderRadius: 8, padding: '6px 12px', cursor: 'pointer', background: 'var(--bF2F2F4)', color: 'var(--f1D1D1F)' }}>비우기</button>
