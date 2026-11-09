@@ -2,6 +2,8 @@
 import { emptyProvider, type DataProvider } from './DataProvider';
 import type { Company, CompanyRun, HistoryEntry, MemberTeam } from './types';
 import type { Role } from '../session/types';
+// 2026-11-09(월) [백엔드 응답 확인 팝업]을 위해 호출 기록 연결
+import { apiLog, redact } from './apiLog';
 
 /** 서버 응답(날짜는 null 가능)을 화면 타입으로 맞춘다 */
 function toCompany(r: Record<string, unknown>): Company {
@@ -21,13 +23,25 @@ function toCompany(r: Record<string, unknown>): Company {
  */
 export function createApiProvider(baseUrl: string, role: Role): DataProvider {
   // 2026-11-04(수) [Entra ID 연결 전]이라 개발용 역할 헤더로 인증
+  // 2026-11-09(월) [백엔드 응답 확인 팝업]을 위해 호출 결과(성공 · 실패 · 연결 오류)를 기록하도록 수정
   const call = async <T>(path: string, init?: RequestInit): Promise<T> => {
-    const res = await fetch(baseUrl + path, {
-      ...init,
-      headers: { 'Content-Type': 'application/json', 'X-Dev-Role': role, ...init?.headers },
-    });
-    if (!res.ok) throw new Error(await res.text());
-    return (res.status === 204 ? undefined : await res.json()) as T;
+    const method = init?.method ?? 'GET';
+    const started = performance.now();
+    const request = redact(typeof init?.body === 'string' ? init.body : undefined);
+    let res: Response;
+    try {
+      res = await fetch(baseUrl + path, {
+        ...init,
+        headers: { 'Content-Type': 'application/json', 'X-Dev-Role': role, ...init?.headers },
+      });
+    } catch (err) {
+      apiLog.add({ method, path, status: null, ms: Math.round(performance.now() - started), request, response: `서버에 연결하지 못했어요 (${String(err)}). 주소 · CORS · 서버 상태를 확인해 주세요.` });
+      throw err;
+    }
+    const text = await res.text();
+    apiLog.add({ method, path, status: res.status, ms: Math.round(performance.now() - started), request, response: text || '(본문 없음)' });
+    if (!res.ok) throw new Error(text);
+    return (res.status === 204 || !text ? undefined : JSON.parse(text)) as T;
   };
 
   // 2026-11-05(목) [결정 저장 API 연결]로 현재 진행 중인 배치를 서버에서 찾는 함수 추가 (없으면 null)
