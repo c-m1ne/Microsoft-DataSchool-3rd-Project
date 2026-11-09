@@ -138,8 +138,19 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
   const save = async () => {
     const e = validateCompany(c, all, isNew, pw, again);
     setErrors(e);
-    if (Object.keys(e).length) return;
-    await provider.saveCompany?.(c, pw || undefined);
+    if (Object.keys(e).length) {
+      // 2026-11-09(월) [오류 문구가 화면 아래에 있어 저장이 안 되는 것처럼 보여서] 안내 문구와 첫 오류 위치로 이동 추가
+      toast.show('입력을 확인해 주세요');
+      requestAnimationFrame(() => document.querySelector('[role="alert"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      return;
+    }
+    // 2026-11-09(월) [서버 저장 실패가 화면에 안 보여서] 실패 안내 추가
+    try {
+      await provider.saveCompany?.(c, pw || undefined);
+    } catch {
+      toast.show('저장하지 못했어요. 잠시 뒤 다시 시도해 주세요');
+      return;
+    }
     toast.show('저장했어요');
     await onChanged();
     if (isNew) onBack();
