@@ -68,7 +68,8 @@ public static class BatchEndpoints
                 var name = $"{f.Dataset}.{ext}";
                 var path = $"_landing/{f.Source}/{f.Dataset}/ingest_date={batch!.IngestDate:yyyy-MM-dd}/{name}";
                 var file = new BatchFile { BatchId = batchId, Source = f.Source, Dataset = f.Dataset, OriginalName = f.Name, Name = name, Format = ext.ToUpperInvariant(), SizeBytes = f.Size, BlobPath = path };
-                var issued = issuer.Issue(batchId, file.Id, path);
+                // 2026-11-09(월) [사용자 위임 키 SAS 발급이 비동기라서] await로 수정
+                var issued = await issuer.IssueAsync(batchId, file.Id, path);
                 db.BatchFiles.Add(file);
                 result.Add(new { fileId = file.Id, uploadUrl = issued?.Url, blobPath = path, expiresAt = issued?.ExpiresAt });
             }

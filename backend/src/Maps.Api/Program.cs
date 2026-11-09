@@ -24,7 +24,14 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(Policies.RequesterOnly, p => p.RequireRole(Roles.Requester));
 
 builder.Services.AddScoped<IFabricGateway, NotConfiguredFabricGateway>();
-builder.Services.AddScoped<IUploadUrlIssuer, NotConfiguredUploadUrlIssuer>();
+// 2026-11-09(월) [stmapspoc01 권한이 준비되어] Storage:AccountName 설정이 있으면 Blob 업로드 주소 발급을 쓰도록 수정
+var storageAccount = builder.Configuration["Storage:AccountName"];
+if (string.IsNullOrWhiteSpace(storageAccount))
+    builder.Services.AddSingleton<IUploadUrlIssuer, NotConfiguredUploadUrlIssuer>();
+else
+    builder.Services.AddSingleton<IUploadUrlIssuer>(_ => new BlobUploadUrlIssuer(
+        new Azure.Storage.Blobs.BlobServiceClient(new Uri($"https://{storageAccount}.blob.core.windows.net"), new Azure.Identity.DefaultAzureCredential()),
+        builder.Configuration["Storage:Container"] ?? "data"));
 builder.Services.AddScoped<IAiMappingService, NotConfiguredAiMappingService>();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])
