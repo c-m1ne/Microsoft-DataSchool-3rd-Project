@@ -1,0 +1,854 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAPS 작업 순서 아키텍처</title>
+<!-- 2026-10-28 | Claude | MAPS 작업 순서로 보는 아키텍처 단독 파일 (공유용) -->
+<!-- 2026-11-09(월) [프론트 · 백엔드 개발 진행을 팀에 공유]하려고 빨간 이동경로 위에 노란 진행선 · 구간별 상태 · 기능별 진행률 추가 (구현 상태는 PROG 배열, 기준일 PROG_DATE) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* 레이아웃: 한 줄 머리말 → 검토표 → 스윔레인(가로 스크롤) → 3계층 아키텍처 → 서브 카드 3개 → 결정 목록 */
+:root{
+  --bg:#F6F6F4; --panel:#FFFFFF; --ink:#18181A; --muted:#66666C; --line:#DEDEDB; --soft:#EEEEEB;
+  --main:#18181A; --mainfg:#FFFFFF; --mark:#D7263D; --prog:#F2B705; --ok:#1F7A4D; --warn:#A86200;
+  --lane-az:#E9EEF6; --lane-da:#EEF3EC; --lane-ai:#F3EEF6;
+  --f-body:'IBM Plex Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif; --f-mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#121213;--panel:#1C1C1E;--ink:#F2F2F0;--muted:#A0A0A6;--line:#333336;--soft:#26262A;--main:#F2F2F0;--mainfg:#121213;--mark:#FF5A6E;--prog:#FFD84D;--ok:#5CC28E;--warn:#E3A54A;--lane-az:#1D2430;--lane-da:#1D261F;--lane-ai:#271F2B;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121213;--panel:#1C1C1E;--ink:#F2F2F0;--muted:#A0A0A6;--line:#333336;--soft:#26262A;--main:#F2F2F0;--mainfg:#121213;--mark:#FF5A6E;--prog:#FFD84D;--ok:#5CC28E;--warn:#E3A54A;--lane-az:#1D2430;--lane-da:#1D261F;--lane-ai:#271F2B;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.6;margin:0;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:40px 64px}
+.wrap{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:56px}
+h1,h2,h3{margin:0;text-wrap:balance;letter-spacing:-.01em}
+h1{font-size:clamp(28px,4vw,40px);font-weight:700}
+h2{font-size:24px;font-weight:700}
+h3{font-size:17px;font-weight:600}
+p{margin:0}
+.lead{color:var(--muted);max-width:68ch;margin-top:10px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.sec{display:flex;flex-direction:column;gap:18px}
+.sec-head{display:flex;flex-direction:column;gap:6px}
+.sec-head p{color:var(--muted);max-width:72ch}
+.mono{font-family:var(--f-mono);font-size:13px}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;min-width:880px}
+th,td{text-align:left;vertical-align:top;padding:12px 14px;border-bottom:1px solid var(--line)}
+th{font-size:12px;font-weight:600;color:var(--muted);background:var(--soft);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td b{font-weight:600}
+.verdict{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;white-space:nowrap}
+.verdict::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.v-ok{color:var(--ok)} .v-warn{color:var(--warn)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:12px;height:12px;border-radius:3px;border:1px solid var(--line)}
+/* 스윔레인 */
+.lanes{display:grid;grid-template-columns:118px repeat(9,minmax(132px,1fr));min-width:1340px;font-size:13px}
+.lanes > *{min-width:0}
+.lh{padding:14px 12px;font-weight:600;border-right:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;gap:2px}
+.lh small{font-weight:400;color:var(--muted);font-size:12px}
+.colh{padding:12px 10px;border-bottom:1px solid var(--line);font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+.cell{padding:10px 8px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.row-main .cell,.row-main.lh{background:var(--panel)}
+.row-az{background:var(--lane-az)} .row-da{background:var(--lane-da)} .row-ai{background:var(--lane-ai)}
+.stage{background:var(--main);color:var(--mainfg);border-radius:10px;padding:10px 11px;display:flex;flex-direction:column;gap:4px;position:relative}
+.stage .n{font-family:var(--f-mono);font-size:11px;opacity:.7}
+.stage b{font-size:14px}
+.stage ul{margin:2px 0 0;padding-left:15px;font-size:12px;opacity:.85}
+.stage .st{position:absolute;top:9px;right:9px;font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--mainfg);color:var(--main)}
+.stage.done{opacity:.55}
+.stage.now{outline:3px solid var(--mark);outline-offset:2px}
+.task{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12px;line-height:1.45}
+.task b{display:block;font-size:12.5px;font-weight:600}
+/* 아키텍처 */
+.arch{display:flex;flex-direction:column;gap:0;min-width:900px;padding:22px}
+.tier{display:grid;gap:14px;align-items:stretch}
+.t1{grid-template-columns:1fr 2fr 1fr}
+.t3{grid-template-columns:repeat(3,1fr)}
+.box{border:1.5px solid var(--ink);border-radius:12px;padding:14px 16px;background:var(--panel);display:flex;flex-direction:column;gap:6px}
+.box.dark{background:var(--main);color:var(--mainfg);border-color:var(--main)}
+.box.ghost{border-style:dashed;border-color:var(--muted)}
+.box .k{font-family:var(--f-mono);font-size:11.5px;letter-spacing:.04em;opacity:.7;text-transform:uppercase}
+.box h3{font-size:16px}
+.box ul{margin:0;padding-left:16px;font-size:13px}
+.box.dark ul{opacity:.88}
+.conn{display:grid;padding:6px 0}
+.conn.c3{grid-template-columns:repeat(3,1fr)}
+.conn.c1{grid-template-columns:1fr 2fr 1fr}
+.arrow{display:flex;flex-direction:column;align-items:center;font-size:12px;color:var(--muted);text-align:center;gap:2px}
+.arrow::before{content:"";width:2px;height:22px;background:var(--muted)}
+.arrow::after{content:"";width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:7px solid var(--muted);margin-top:-3px;order:2}
+.arrow span{order:3}
+/* 서브 카드 */
+.subs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.card .tag{align-self:flex-start;font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px}
+.tag.az{background:var(--lane-az)} .tag.da{background:var(--lane-da)} .tag.ai{background:var(--lane-ai)}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:0}
+.steps li{display:grid;grid-template-columns:26px 1fr;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:13.5px}
+.steps li:first-child{border-top:0}
+.steps .i{font-family:var(--f-mono);font-size:12px;color:var(--muted);padding-top:2px}
+.steps b{font-weight:600}
+.flow{font-family:var(--f-mono);font-size:12.5px;background:var(--soft);border-radius:10px;padding:12px 14px;line-height:1.7;white-space:pre-wrap;overflow-x:auto}
+.decide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.dq{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:grid;grid-template-columns:28px 1fr;gap:10px}
+.dq .i{font-family:var(--f-mono);font-weight:500;color:var(--mark)}
+.dq p{color:var(--muted);font-size:13.5px;margin-top:2px}
+.note{font-size:13px;color:var(--muted)}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
+@media (max-width:860px){.subs,.decide{grid-template-columns:1fr}}
+
+
+/* ===== 켜진 상자 설명 ===== */
+.node{cursor:default}
+.canvas.focus .node.on{cursor:pointer}
+.node .ordb{position:absolute;top:-12px;left:-12px;width:26px;height:26px;border-radius:50%;background:var(--mark);color:#fff;font-family:var(--f-mono);font-size:13px;font-weight:500;display:none;align-items:center;justify-content:center;box-shadow:0 0 0 3px var(--bg)}
+.canvas.focus .node.on .ordb{display:flex}
+.canvas.focus .node .badges{display:none}
+.canvas.focus .node.on.pt{outline:3px solid var(--mark);outline-offset:3px}
+.dt-top{grid-column:1/-1;display:flex;gap:20px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.dt-top > div:first-child{flex:1 1 420px;min-width:0}
+.story{grid-column:1/-1;display:flex;flex-direction:column;gap:0;border-top:1px solid var(--line);padding-top:8px}
+.story .cap{font-size:13px;font-weight:600;color:var(--muted);margin:6px 0 4px}
+.sti{display:grid;grid-template-columns:34px minmax(0,1fr);gap:14px;padding:14px 10px;border-radius:12px;position:relative;cursor:pointer;transition:background .2s}
+.sti:hover,.sti.hl{background:var(--soft)}
+.sti .ord{width:28px;height:28px;border-radius:50%;background:var(--mark);color:#fff;font-family:var(--f-mono);font-size:13px;display:flex;align-items:center;justify-content:center;position:relative;z-index:1}
+.sti:not(:last-child)::before{content:"";position:absolute;left:23px;top:44px;bottom:-12px;width:2px;background:var(--line)}
+.sti .sth{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sti .sth b{font-size:15.5px;font-weight:600}
+.sti .sth i{font-style:normal;font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px}
+.sti .why-on{font-size:12.5px;color:var(--mark);font-weight:600;margin-top:2px}
+.sti .doing{font-size:14.5px;line-height:1.65;margin-top:4px}
+.sti .gl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.sti .gl div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:13px;line-height:1.55;color:var(--ink)}
+.sti .gl em{display:block;font-style:normal;font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:2px}
+.story .tip{font-size:12.5px;color:var(--muted);margin-top:6px}
+@media (max-width:760px){.sti .gl{grid-template-columns:1fr}}
+/* ===== 단계별 상세 아코디언 ===== */
+.acc-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:10px}
+.acc-head h3{font-size:19px}
+.acc-tools{display:flex;gap:6px}
+.acc-tools button{font:inherit;font-size:13px;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:9px;padding:6px 12px}
+.acc{display:flex;flex-direction:column;gap:8px}
+.acc details{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.acc details[open]{border-color:var(--ink)}
+.acc summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:52px minmax(0,1fr) auto 22px;gap:14px;align-items:center;padding:14px 18px}
+.acc summary::-webkit-details-marker{display:none}
+.acc .num{font-family:var(--f-mono);font-size:12px;color:var(--muted);line-height:1.2}
+.acc .num b{display:block;font-family:var(--f-body);font-size:22px;color:var(--ink);font-weight:700}
+.acc .ttl{min-width:0}
+.acc .ttl strong{font-size:16px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.acc .ttl span{display:block;font-size:13.5px;color:var(--muted);margin-top:2px}
+.acc .areas{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.acc .areas i{font-style:normal;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px}
+.a-web{background:var(--c-web)} .a-az{background:var(--c-az)} .a-da{background:var(--c-da)} .a-ai{background:var(--c-ai)}
+.acc .chev{width:22px;height:22px;transition:transform .2s;color:var(--muted)}
+.acc details[open] .chev{transform:rotate(180deg)}
+.acc .st-chip{font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--soft);color:var(--muted)}
+.acc .st-chip.now{background:var(--mark);color:#fff}
+.acc .body{border-top:1px solid var(--line);padding:18px 18px 22px 84px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 28px}
+.acc .blk{min-width:0}
+.acc .blk.wide{grid-column:1/-1}
+.acc .blk h4{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--muted);letter-spacing:.02em}
+.acc .blk p{font-size:14.5px;line-height:1.65}
+.acc .blk ul{margin:0;padding-left:18px;font-size:14px;line-height:1.65}
+.acc .blk li+li{margin-top:2px}
+.acc .what{display:flex;flex-direction:column;gap:8px}
+.acc .what div{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;font-size:14px;line-height:1.55}
+.acc .what i{font-style:normal;font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;white-space:nowrap;margin-top:2px}
+.acc .what b{font-weight:600}
+.acc .check{list-style:none;padding-left:0}
+.acc .check li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px}
+.acc .check li::before{content:"";width:13px;height:13px;border:1.5px solid var(--muted);border-radius:4px;margin-top:5px}
+.acc .done-crit{background:var(--soft);border-radius:10px;padding:12px 14px}
+.acc .warn{border:1px solid var(--line);border-left-width:1px;border-radius:10px;padding:12px 14px}
+.acc .warn h4{color:var(--mark)}
+.apiw{overflow-x:auto;background:var(--soft);border-radius:10px;padding:6px 4px}.apit{min-width:0;width:100%;border-collapse:collapse}.apit td{padding:5px 10px;border-bottom:1px solid var(--line);font-size:13px;white-space:nowrap}.apit tr:last-child td{border-bottom:0}.apit .mth{font-family:var(--f-mono);font-size:12px;font-weight:500;color:var(--mark);width:56px}.apit .pth{font-family:var(--f-mono);font-size:12.5px}
+.acc pre{margin:0;font-family:var(--f-mono);font-size:12.5px;background:var(--soft);border-radius:10px;padding:12px 14px;overflow-x:auto;line-height:1.7}
+.acc .seemap{font:inherit;font-size:13px;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:9px;padding:6px 12px;justify-self:start}
+@media (max-width:760px){.acc summary{grid-template-columns:44px minmax(0,1fr) 22px}.acc .areas{display:none}.acc .body{grid-template-columns:1fr;padding:16px}}
+/* ===== 02 작업 순서로 보는 아키텍처 ===== */
+:root{--c-web:#E6E6E3;--c-az:#E3EAF5;--c-da:#E4EFE6;--c-ai:#EFE6F3;--c-user:#FFFFFF}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--c-web:#2A2A2D;--c-az:#1F2735;--c-da:#1F2B22;--c-ai:#2B2130;--c-user:#1C1C1E}}
+:root[data-theme="dark"]{--c-web:#2A2A2D;--c-az:#1F2735;--c-da:#1F2B22;--c-ai:#2B2130;--c-user:#1C1C1E}
+.stepbar{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+.sb{flex:0 0 auto;font:inherit;text-align:left;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:12px;padding:9px 12px;min-width:104px;display:flex;flex-direction:column;gap:1px;position:relative}
+.sb .sn{font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+.sb .st2{font-size:13.5px;font-weight:600;white-space:nowrap}
+.sb .tg{position:absolute;top:7px;right:8px;font-size:10.5px;font-weight:600;color:var(--muted)}
+.sb.now{border-color:var(--mark)}
+.sb.now .tg{color:var(--mark)}
+.sb[aria-selected="true"]{background:var(--main);color:var(--mainfg);border-color:var(--main)}
+.sb[aria-selected="true"] .sn,.sb[aria-selected="true"] .tg{color:var(--mainfg);opacity:.75}
+.sb:not(.all)::after{content:"";position:absolute;right:-7px;top:50%;width:6px;height:2px;background:var(--line)}
+.sb:last-child::after{display:none}
+.canvas{position:relative;width:1250px;height:590px;margin:0 auto}
+.band{position:absolute;top:0;bottom:0;border-radius:12px}
+.band .bl{position:absolute;top:10px;left:12px;font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.02em}
+.wires{position:absolute;inset:0;width:100%;height:100%;overflow:visible;z-index:1}
+.node{position:absolute;z-index:2;border:1.5px solid var(--ink);border-radius:12px;background:var(--panel);padding:10px 12px;display:flex;flex-direction:column;gap:2px;transition:opacity .25s,background .25s,color .25s,transform .25s}
+.node .t{font-size:14px;font-weight:600;line-height:1.3}
+.node .d{font-size:12px;color:var(--muted);line-height:1.35}
+.node ul{margin:4px 0 0;padding-left:15px;font-size:12px;line-height:1.45}
+.node .med{display:flex;gap:4px;margin-top:6px;flex-wrap:wrap}
+.node .med span{font-family:var(--f-mono);font-size:11px;padding:2px 6px;border-radius:6px;border:1px solid var(--line);background:var(--soft)}
+.node .badges{position:absolute;top:-10px;right:8px;display:flex;gap:3px}
+.node .badges i{font-style:normal;font-family:var(--f-mono);font-size:10.5px;font-weight:500;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--panel);color:var(--mark);border:1.5px solid var(--mark)}
+.node.k-web{background:var(--c-web)} .node.k-az{background:var(--c-az)} .node.k-da{background:var(--c-da)} .node.k-ai{background:var(--c-ai)} .node.k-user{background:var(--c-user)}
+.canvas.focus .node{opacity:.28}
+.canvas.focus .node.on{opacity:1;background:var(--main);color:var(--mainfg);border-color:var(--main);transform:translateY(-2px)}
+.canvas.focus .node.on .d{color:var(--mainfg);opacity:.75}
+.canvas.focus .node.on .med span{background:transparent;color:var(--mainfg);border-color:rgba(255,255,255,.35)}
+.canvas.focus .node.on .badges i{opacity:.35}
+.canvas.focus .node.on .badges i.cur{opacity:1;background:var(--mark);color:#fff;border-color:var(--mark);transform:scale(1.25)}
+.wire{fill:none;stroke:var(--muted);stroke-width:1.6;transition:opacity .25s,stroke .25s}
+.wire.dash{stroke-dasharray:5 4}
+.wire.main{stroke:var(--ink);stroke-width:2.4}
+.wlabel{font-family:var(--f-body);font-size:11.5px;fill:var(--muted);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+.canvas.focus .wire{opacity:.15}
+.canvas.focus .wlabel{opacity:.2}
+.canvas.focus .wire.on{opacity:1;stroke:var(--mark);stroke-width:2.6}
+.canvas.focus .wlabel.on{opacity:1;fill:var(--mark);font-weight:600}
+.detail{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:20px;align-items:start}
+.detail h3{font-size:18px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.detail .chip{font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;background:var(--soft);color:var(--muted)}
+.detail .chip.now{background:var(--mark);color:#fff}
+.detail p{color:var(--muted);margin-top:6px;font-size:14px}
+.detail .lab{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px}
+.detail .parts{display:flex;flex-wrap:wrap;gap:6px}
+.detail .parts span{font-size:12.5px;padding:4px 10px;border-radius:8px;border:1px solid var(--line)}
+.detail .out{margin:0;padding-left:16px;font-size:13.5px}
+.nav{display:flex;gap:6px}
+.nav button{font:inherit;font-size:13.5px;font-weight:500;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:8px 14px;white-space:nowrap}
+.nav button.pri{background:var(--main);color:var(--mainfg);border-color:var(--main)}
+.nav button:disabled{opacity:.35;cursor:default}
+.flowline{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:10px}
+.flowline div{font-size:13px;background:var(--soft);border-radius:10px;padding:10px 12px}
+.flowline b{display:block;font-family:var(--f-mono);font-size:11.5px;color:var(--mark);font-weight:500}
+@media (max-width:860px){.detail{grid-template-columns:1fr}.flowline{grid-template-columns:1fr 1fr}}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* 2026-10-28 | Claude | 사용자 동작 재생 */
+.barlab{font-size:12.5px;font-weight:600;color:var(--muted);margin-bottom:-8px}
+.actbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.actbar .al{font-size:12.5px;font-weight:600;color:var(--muted);margin-right:6px}
+.ab{font:inherit;font-size:13.5px;font-weight:500;cursor:pointer;border:1.5px solid var(--mark);background:var(--panel);color:var(--mark);border-radius:999px;padding:7px 14px;display:inline-flex;align-items:center;gap:7px}
+.ab[aria-pressed="true"]{background:var(--mark);color:#fff}
+.trail{fill:none;stroke:var(--mark);stroke-width:2;opacity:.45}
+.trail.tb{stroke-dasharray:5 4}
+.hop{fill:none;stroke:var(--mark);stroke-width:3}
+.hop.hb{stroke-dasharray:7 5}
+.pdot{fill:var(--mark);stroke:#fff;stroke-width:2.5}
+.pdot.hb{fill:#fff;stroke:var(--mark);stroke-width:3}
+
+/* 2026-11-09(월) [진행 상태 표시]로 노란 진행선 · 상태 칩 · 진행률 스타일 추가 */
+.prog{fill:none;stroke:var(--prog);stroke-width:1.5;stroke-linecap:round;pointer-events:none}
+.prog.p1{stroke-dasharray:3 5}
+.hp{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:baseline;border:1.5px solid var(--line)}
+.hp.p2{background:var(--prog);border-color:var(--prog)}
+.hp.p1{background:linear-gradient(90deg,var(--prog) 50%,transparent 50%);border-color:var(--prog)}
+.pgb{font-family:var(--f-mono);font-size:11px;margin-left:7px;padding:1px 6px;border-radius:999px;background:var(--prog);color:#18181A;font-weight:600}
+.progleg{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;font-size:12.5px;color:var(--muted);padding:6px 4px 0}
+.progleg svg{vertical-align:middle;margin-right:6px}
+.progsum{grid-column:1/-1;font-size:13px;color:var(--muted);margin:2px 0 6px}
+@keyframes npulse{0%{box-shadow:0 0 0 0 rgba(215,38,61,.5)}70%{box-shadow:0 0 0 16px rgba(215,38,61,0)}100%{box-shadow:0 0 0 0 rgba(215,38,61,0)}}
+.canvas.focus .node.pulse{animation:npulse 1.1s ease-out infinite}
+.canvas.playing .wlabel{opacity:.12}
+.hops{list-style:none;margin:0;padding:0;grid-column:1/-1;display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.hops li{display:grid;grid-template-columns:30px minmax(170px,240px) minmax(0,1fr);gap:12px;align-items:center;padding:9px 8px;border-bottom:1px solid var(--line);font-size:14px;cursor:pointer;color:var(--muted)}
+.hops li.done{color:var(--ink)}
+.hops li.cur{color:var(--ink);background:var(--soft);border-radius:8px}
+.hops .hn{width:24px;height:24px;border-radius:50%;border:1.5px solid var(--line);display:flex;align-items:center;justify-content:center;font-family:var(--f-mono);font-size:12px}
+.hops li.done .hn{border-color:var(--mark);color:var(--mark)}
+.hops li.cur .hn{background:var(--mark);border-color:var(--mark);color:#fff}
+.hops .hr{font-size:12.5px;font-weight:600}
+.hops .hr em{font-style:normal;color:var(--mark);margin:0 3px}
+.hops li.back .ht{color:var(--mark)}
+.hops li.back:not(.done):not(.cur) .ht{color:var(--muted)}
+.seenbox{grid-column:1/-1;background:var(--main);color:var(--mainfg);border-radius:12px;padding:14px 16px;font-size:14px;display:flex;gap:14px;flex-wrap:wrap}
+.seenbox b{white-space:nowrap}
+@media (max-width:760px){.hops li{grid-template-columns:28px minmax(0,1fr)}.hops .ht{grid-column:2}}
+.canvas.playing .node .ordb{display:none!important}
+
+.top{display:flex;flex-direction:column;gap:6px}
+.top h1{font-size:clamp(26px,3.6vw,36px);font-weight:700}
+/* 2026-10-28 | Claude | 그림(왼쪽, 넓게) + 워크플로 카드(오른쪽, 좁게, 단계 바 높이부터 따라옴) */
+.wrap{max-width:none;margin:0 8px}
+.duo{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;align-items:start}
+.duo .left{display:flex;flex-direction:column;gap:14px;min-width:0}
+.duo .right{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.duo .right .detail{border:0;border-radius:0;padding:20px}
+.duo .scroll{overflow:auto}
+.hops li{grid-template-columns:28px minmax(0,1fr);gap:3px 10px;align-items:start;padding:10px 6px;font-size:14px}
+.hops .hr{grid-column:2;font-size:12.5px}.hops .ht{grid-column:2;font-size:14px}
+.hops .hn{grid-row:1/3}
+.duo .right .dt-top{position:sticky;top:-20px;z-index:2;background:var(--panel);margin:-20px -20px 0;padding:20px 20px 12px;border-bottom:1px solid var(--line)}
+.duo .right .hops{border-top:0}
+.duo .flowline{grid-template-columns:1fr 1fr!important}
+.duo .stepbar{flex-wrap:wrap}
+@media (max-width:1400px){.duo{grid-template-columns:minmax(0,1fr) 340px}}
+@media (max-width:1100px){.wrap{margin:0}.duo{grid-template-columns:1fr}.duo .right{position:static;max-height:none}}
+.dt-top h3{font-size:18px}
+</style>
+</head>
+<body>
+<div class="wrap" style="gap:28px">
+  <section class="sec" aria-labelledby="s2">
+    <header class="top">
+      <div class="eyebrow">MAPS · Data Migration Workflow</div>
+      <h1>작업 순서로 보는 아키텍처</h1>
+    </header>
+
+<div class="duo">
+  <div class="left">
+    <div class="stepbar" role="tablist" aria-label="작업 단계">
+      <button class="sb all" role="tab" data-step="0" aria-selected="true"><span class="sn">전체</span><span class="st2">한눈에 보기</span></button>
+    <button class="sb" role="tab" data-step="1" aria-selected="false"><span class="sn">STEP 1</span><span class="st2">요구사항 · 기획</span><span class="tg">완료</span></button><button class="sb" role="tab" data-step="2" aria-selected="false"><span class="sn">STEP 2</span><span class="st2">화면 설계</span><span class="tg">완료</span></button><button class="sb now" role="tab" data-step="3" aria-selected="false"><span class="sn">STEP 3</span><span class="st2">아키텍처 · API 설계</span><span class="tg">지금</span></button><button class="sb" role="tab" data-step="4" aria-selected="false"><span class="sn">STEP 4</span><span class="st2">개발 환경</span></button><button class="sb" role="tab" data-step="5" aria-selected="false"><span class="sn">STEP 5</span><span class="st2">프론트 개발</span></button><button class="sb" role="tab" data-step="6" aria-selected="false"><span class="sn">STEP 6</span><span class="st2">백엔드 개발</span></button><button class="sb" role="tab" data-step="7" aria-selected="false"><span class="sn">STEP 7</span><span class="st2">연동</span></button><button class="sb" role="tab" data-step="8" aria-selected="false"><span class="sn">STEP 8</span><span class="st2">테스트</span></button><button class="sb" role="tab" data-step="9" aria-selected="false"><span class="sn">STEP 9</span><span class="st2">배포 · 운영</span></button></div>
+
+    <div class="actbar" id="actbar"><span class="al">기능별 워크플로</span><button class="ab" data-a="0" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>로그인</button><button class="ab" data-a="1" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>회원사 등록 · 관리</button><button class="ab" data-a="2" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>요청사: 회원사 고르고 파일 올려 Bronze 적재</button><button class="ab" data-a="3" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>요청사: 적재 확인 · 제출 · Teams 알림</button><button class="ab" data-a="4" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>관리자: Bronze 적재 확인 · 다음 단계로</button><button class="ab" data-a="5" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>프로파일링 · DQ 검사 진행 보기</button><button class="ab" data-a="6" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>격리 데이터 보기 · 내려받기</button><button class="ab" data-a="7" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>회원사별 데이터 · 파일 이력</button><button class="ab" data-a="8" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>가릴 컬럼 지정 · 가린 값 보기</button><button class="ab" data-a="9" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>분야 판별 · 에이전트 선택</button><button class="ab" data-a="10" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>DQ 리뷰 · Silver에 반영</button><button class="ab" data-a="11" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>AI 매핑 확인 · 승인/반려</button><button class="ab" data-a="12" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>매핑 도우미(RAG)에게 묻고 적용</button><button class="ab" data-a="13" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>Gold 반영 · 담당자에게 알림</button><button class="ab" data-a="14" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>Gold 내보내기 · 내려받기</button><button class="ab" data-a="15" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>관리자: 마이그레이션 종료 · Teams 알림</button><button class="ab" data-a="16" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>마이그레이션 직후 데이터 삭제</button><button class="ab" data-a="17" aria-pressed="false"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>중단 후 이어하기</button></div>
+
+    <div class="scroll" role="region" aria-label="아키텍처 그림, 가로로 스크롤" tabindex="0">
+      <div class="canvas" id="canvas" style="">
+        <div class="band" style="left: 8px; width: 176px; background: var(--soft);"><span class="bl">사용자</span></div><div class="band" style="left: 220px; width: 204px; background: var(--soft);"><span class="bl">웹 · 프론트엔드</span></div><div class="band" style="left: 470px; width: 214px; background: var(--soft);"><span class="bl">웹 · 백엔드</span></div><div class="band" style="left: 728px; width: 254px; background: var(--soft);"><span class="bl">데이터 · Microsoft Fabric</span></div><div class="band" style="left: 1030px; width: 214px; background: var(--soft);"><span class="bl">AI · 알림</span></div><svg id="wires" class="wires" aria-hidden="true" viewBox="0 0 1250 590"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" style="fill:var(--muted)"></path></marker><marker id="ahm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" style="fill:var(--ink)"></path></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" style="fill:var(--mark)"></path></marker></defs><path d="M170 278 H232" class="wire main" data-m="url(#ahm)" marker-end="url(#ahm)"></path><text x="196" y="262" text-anchor="middle" class="wlabel">HTTPS</text><path d="M412 278 H482" class="wire main" data-m="url(#ahm)" marker-end="url(#ahm)"></path><text x="447" y="262" text-anchor="middle" class="wlabel">REST</text><path d="M96 320 V420" class="wire" data-m="url(#ah)" marker-end="url(#ah)"></path><text x="112" y="374" text-anchor="middle" class="wlabel">로그인</text><path d="M322 210 V68 H742" class="wire dash" data-m="url(#ah)" marker-end="url(#ah)"></path><text x="560" y="62" text-anchor="middle" class="wlabel">파일 직접 업로드</text><path d="M672 250 H706 V291 H742" class="wire" data-m="url(#ah)" marker-end="url(#ah)"></path><text x="708" y="244" text-anchor="middle" class="wlabel">Fabric 실행</text><path d="M672 320 H720 V395 H742" class="wire" data-m="url(#ah)" marker-end="url(#ah)"></path><text x="690" y="410" text-anchor="middle" class="wlabel">이력 저장</text><path d="M855 96 V132" class="wire dash" data-m="url(#ah)" marker-end="url(#ah)"></path><text x="890" y="118" text-anchor="middle" class="wlabel">바로가기</text><path d="M855 258 V228" class="wire" data-m="url(#ah)" marker-end="url(#ah)"></path><text x="890" y="246" text-anchor="middle" class="wlabel">읽기 · 쓰기</text><path d="M632 210 V112 H1010 V163 H1042" class="wire" data-m="url(#ah)" marker-end="url(#ah)"></path><text x="600" y="106" text-anchor="middle" class="wlabel">매핑 추천 요청</text><path d="M1137 194 V216" class="wire" data-m="url(#ah)" marker-end="url(#ah)"></path><text x="1160" y="208" text-anchor="middle" class="wlabel">근거 검색</text><path d="M672 336 H700 V346 H1010 V451 H1042" class="wire" data-m="url(#ah)" marker-end="url(#ah)"></path><text x="985" y="340" text-anchor="middle" class="wlabel">알림</text><path d="M322 346 V420" class="wire dash" data-m="url(#ah)" marker-end="url(#ah)"></path><text x="350" y="388" text-anchor="middle" class="wlabel">배포</text><path d="M577 346 V420" class="wire dash" data-m="url(#ah)" marker-end="url(#ah)"></path><text x="604" y="388" text-anchor="middle" class="wlabel">배포</text><path d="M968 303 H996 V499 H968" class="wire" data-m="url(#ah)" marker-end="url(#ah)"></path><text x="1006" y="420" text-anchor="middle" class="wlabel">내보내기</text><g></g></svg>
+      <div class="node k-user" data-id="user" style="left: 22px; top: 236px; width: 148px; min-height: 84px;"><div class="t">사용자</div><div class="d">브라우저 · 요청사 / 관리자 / 조회자</div><span class="ordb"></span></div><div class="node k-az" data-id="entra" style="left: 22px; top: 420px; width: 148px; min-height: 92px;"><div class="t">Microsoft Entra ID</div><div class="d">회사 계정 로그인 · 그룹 권한</div><span class="ordb"></span></div><div class="node k-web" data-id="fe" style="left: 232px; top: 210px; width: 180px; min-height: 136px;"><div class="t">프론트엔드</div><div class="d">React + TypeScript</div><ul><li>화면 7단계 · 결정 이력</li><li>MSAL 로그인</li><li>SignalR 실시간 상태</li></ul><span class="ordb"></span></div><div class="node k-az" data-id="swa" style="left: 232px; top: 420px; width: 180px; min-height: 58px;"><div class="t">Static Web Apps</div><div class="d">프론트 호스팅</div><span class="ordb"></span></div><div class="node k-az" data-id="cicd" style="left: 232px; top: 500px; width: 180px; min-height: 58px;"><div class="t">GitHub Actions</div><div class="d">빌드 · 자동 배포</div><span class="ordb"></span></div><div class="node k-web" data-id="api" style="left: 482px; top: 210px; width: 190px; min-height: 136px;"><div class="t">백엔드 API</div><div class="d">.NET (ASP.NET Core)</div><ul><li>권한 검사 · 업로드 SAS</li><li>워크플로 실행 · 상태</li><li>결정 이력 · 알림</li></ul><span class="ordb"></span></div><div class="node k-az" data-id="app" style="left: 482px; top: 420px; width: 190px; min-height: 58px;"><div class="t">App Service</div><div class="d">API 호스팅</div><span class="ordb"></span></div><div class="node k-az" data-id="kv" style="left: 482px; top: 500px; width: 92px; min-height: 58px;"><div class="t">Key Vault</div><div class="d">비밀값</div><span class="ordb"></span></div><div class="node k-az" data-id="ins" style="left: 580px; top: 500px; width: 92px; min-height: 58px;"><div class="t">App Insights</div><div class="d">로그 · 오류</div><span class="ordb"></span></div><div class="node k-az" data-id="blob" style="left: 742px; top: 40px; width: 226px; min-height: 56px;"><div class="t">Blob Storage</div><div class="d">업로드 원본 보관</div><span class="ordb"></span></div><div class="node k-da" data-id="lake" style="left: 742px; top: 132px; width: 226px; min-height: 96px;"><div class="t">Lakehouse (OneLake)</div><div class="d">메달리온 테이블</div><div class="med"><span>Bronze</span><span>Silver</span><span>Gold</span><span>격리</span></div><span class="ordb"></span></div><div class="node k-da" data-id="pipe" style="left: 742px; top: 258px; width: 226px; min-height: 66px;"><div class="t">파이프라인 · 노트북</div><div class="d">적재 → 프로파일링 → DQ → Gold</div><span class="ordb"></span></div><div class="node k-da" data-id="sql" style="left: 742px; top: 366px; width: 226px; min-height: 58px;"><div class="t">SQL Database</div><div class="d">결정 이력 · 매핑 규칙</div><span class="ordb"></span></div><div class="node k-da" data-id="tdb" style="left: 742px; top: 470px; width: 226px; min-height: 58px;"><div class="t">대상 DB</div><div class="d">PostgreSQL · MySQL 등 (내보내기)</div><span class="ordb"></span></div><div class="node k-ai" data-id="oai" style="left: 1042px; top: 132px; width: 190px; min-height: 62px;"><div class="t">Azure OpenAI 모델</div><div class="d">매핑 추천 · 판단 이유</div><span class="ordb"></span></div><div class="node k-ai" data-id="srch" style="left: 1042px; top: 216px; width: 190px; min-height: 58px;"><div class="t">Azure AI Search</div><div class="d">표준 사전 · 코드표 · 매핑 가이드</div><span class="ordb"></span></div><div class="node k-ai" data-id="spch" style="left: 1042px; top: 296px; width: 190px; min-height: 58px;"><div class="t">Azure AI Speech</div><div class="d">음성 → 텍스트 (후순위)</div><span class="ordb"></span></div><div class="node k-az" data-id="teams" style="left: 1042px; top: 420px; width: 190px; min-height: 62px;"><div class="t">Microsoft Teams</div><div class="d">단계 완료 · 검토 요청 알림</div><span class="ordb"></span></div></div>
+    </div>
+
+    <div class="legend"><span><i class="sw" style="background:var(--c-web)"></i>웹 (프론트 · 백엔드)</span><span><i class="sw" style="background:var(--c-az)"></i>Azure 인프라</span><span><i class="sw" style="background:var(--c-da)"></i>데이터 · Fabric</span><span><i class="sw" style="background:var(--c-ai)"></i>AI · Foundry</span></div>
+  </div>
+  <aside class="right">
+    <div class="detail" id="detail" aria-live="polite"><div class="dt-top"><div><h3>전체 구조</h3><p>사용자 → 웹(프론트 · 백엔드) → 데이터(Fabric) · AI(Foundry)</p></div><div class="nav"><button class="pri" data-go="1">STEP 1부터 보기</button></div></div><div class="flowline" style="grid-column:1/-1;margin-top:0"><div><b>① 로그인</b>사용자가 회사 계정으로 들어옴</div><div><b>② 업로드</b>파일은 Blob으로 바로, 정보는 API로</div><div><b>③ 자동 처리</b>API가 Fabric 파이프라인 실행</div><div><b>④ 결정 → Gold</b>AI 추천을 사람이 확정, Teams 알림</div></div></div>
+  </aside>
+</div>
+  </section>
+  <footer class="note">MAPS · Microsoft Data School 4팀 · v0.9 · 2026-11-04</footer>
+</div>
+<script>
+// 2026-10-28 | Claude | 작업 순서로 보는 아키텍처 — 상자·연결선 좌표 정의, 단계 선택 시 해당 부분 강조
+(function(){
+  const STEPS = [
+    {n:1,t:'요구사항 · 기획',s:'done',d:'MAPS가 풀 문제와 사용자를 정했습니다. 요청사 · 관리자 · 조회자 세 역할로 나눴습니다.',parts:['사용자 역할 정의'],out:['발표자료','기능 정의']},
+    {n:2,t:'화면 설계',s:'done',d:'사용자가 보는 프론트엔드 화면 구조를 확정했습니다.',parts:['프론트엔드 화면 구조'],out:['디자인 시안 · 통합 사이트','화면설계서 v0.1','시연 영상']},
+    {n:3,t:'아키텍처 · API 설계',s:'now',d:'프론트와 API가 주고받을 약속(API 명세), 저장할 테이블, 권한 규칙, Lakehouse 테이블 구조를 정합니다.',parts:['API 명세','SQL 테이블','Entra 권한 그룹','Lakehouse 구조'],out:['OpenAPI 명세','ERD','권한 매트릭스']},
+    {n:4,t:'개발 환경',d:'코드 저장소와 자동 빌드를 만들고, 로그인 앱과 비밀값 보관소를 준비합니다.',parts:['Entra 앱 등록','Key Vault','GitHub Actions'],out:['저장소 · 브랜치 규칙','CI 빌드']},
+    {n:5,t:'프론트 개발',d:'React 화면을 만들고 회사 계정 로그인(MSAL)을 붙입니다.',parts:['React + TS 화면','MSAL 로그인'],out:['7단계 화면','공통 컴포넌트']},
+    {n:6,t:'백엔드 개발',d:'.NET API를 만들고 결정 이력을 SQL에 저장합니다. 큰 파일은 Blob으로 바로 올리게 하고, Fabric 노트북과 표준 사전 색인을 준비합니다.',parts:['.NET API','SQL Database','Blob 직접 업로드','파이프라인 · 노트북','AI Search 색인'],out:['업로드 · 리뷰 API','결정 이력']},
+    {n:7,t:'연동',d:'API가 Fabric 파이프라인을 실행하고, LLM에 매핑 추천을 요청하고, 끝나면 Teams로 알립니다.',parts:['Fabric REST 실행','Gold 변환','Azure OpenAI 추천','AI Speech','Teams 알림'],out:['전 단계 연결']},
+    {n:8,t:'테스트',d:'화면에서 시작해 API · Fabric · AI까지 한 번에 지나가는 흐름을 검사합니다.',parts:['화면 → API → Fabric → AI 전 구간'],out:['단위 · 통합 테스트','화면 E2E','사용자 검수']},
+    {n:9,t:'배포 · 운영',d:'프론트는 Static Web Apps, API는 App Service에 자동 배포하고 Application Insights로 지켜봅니다.',parts:['Static Web Apps','App Service','App Insights','GitHub Actions 배포'],out:['자동 배포','모니터링']}
+  ];
+  const BANDS = [['사용자',8,176,'var(--soft)'],['웹 · 프론트엔드',220,204,'var(--soft)'],['웹 · 백엔드',470,214,'var(--soft)'],['데이터 · Microsoft Fabric',728,254,'var(--soft)'],['AI · 알림',1030,214,'var(--soft)']];
+  const N = {
+    user:{t:'사용자',d:'브라우저 · 요청사 / 관리자 / 조회자',k:'user',x:22,y:236,w:148,h:84,st:[1,5]},
+    entra:{t:'Microsoft Entra ID',d:'회사 계정 로그인 · 그룹 권한',k:'az',x:22,y:420,w:148,h:92,st:[3,4,5]},
+    fe:{t:'프론트엔드',d:'React + TypeScript',k:'web',x:232,y:210,w:180,h:136,ul:['화면 7단계 · 결정 이력','MSAL 로그인','SignalR 실시간 상태'],st:[2,5,8]},
+    swa:{t:'Static Web Apps',d:'프론트 호스팅',k:'az',x:232,y:420,w:180,h:58,st:[9]},
+    cicd:{t:'GitHub Actions',d:'빌드 · 자동 배포',k:'az',x:232,y:500,w:180,h:58,st:[4,9]},
+    api:{t:'백엔드 API',d:'.NET (ASP.NET Core)',k:'web',x:482,y:210,w:190,h:136,ul:['권한 검사 · 업로드 SAS','워크플로 실행 · 상태','결정 이력 · 알림'],st:[3,6,7,8]},
+    app:{t:'App Service',d:'API 호스팅',k:'az',x:482,y:420,w:190,h:58,st:[9]},
+    kv:{t:'Key Vault',d:'비밀값',k:'az',x:482,y:500,w:92,h:58,st:[4]},
+    ins:{t:'App Insights',d:'로그 · 오류',k:'az',x:580,y:500,w:92,h:58,st:[9]},
+    blob:{t:'Blob Storage',d:'업로드 원본 보관',k:'az',x:742,y:40,w:226,h:56,st:[6]},
+    lake:{t:'Lakehouse (OneLake)',d:'메달리온 테이블',k:'da',x:742,y:132,w:226,h:96,med:['Bronze','Silver','Gold','격리'],st:[3,7]},
+    pipe:{t:'파이프라인 · 노트북',d:'적재 → 프로파일링 → DQ → Gold',k:'da',x:742,y:258,w:226,h:66,st:[6,7,8]},
+    sql:{t:'SQL Database',d:'결정 이력 · 매핑 규칙',k:'da',x:742,y:366,w:226,h:58,st:[3,6]},
+    tdb:{t:'대상 DB',d:'PostgreSQL · MySQL 등 (내보내기)',k:'da',x:742,y:470,w:226,h:58,st:[7]},
+    oai:{t:'Azure OpenAI 모델',d:'매핑 추천 · 판단 이유',k:'ai',x:1042,y:132,w:190,h:62,st:[7,8]},
+    srch:{t:'Azure AI Search',d:'표준 사전 · 코드표 · 매핑 가이드',k:'ai',x:1042,y:216,w:190,h:58,st:[6,7]},
+    spch:{t:'Azure AI Speech',d:'음성 → 텍스트 (후순위)',k:'ai',x:1042,y:296,w:190,h:58,st:[7]},
+    teams:{t:'Microsoft Teams',d:'단계 완료 · 검토 요청 알림',k:'az',x:1042,y:420,w:190,h:62,st:[7]}
+  };
+  const R = (id) => N[id], cx = (b) => b.x + b.w / 2, cy = (b) => b.y + b.h / 2;
+  // [경로, 라벨, 라벨 x, 라벨 y, 단계, 종류]
+  const E = [
+    [()=>{const a=R('user'),b=R('fe');return `M${a.x+a.w} ${cy(a)} H${b.x}`},'HTTPS',196,262,[2,5,8],'main'],
+    [()=>{const a=R('fe'),b=R('api');return `M${a.x+a.w} ${cy(a)} H${b.x}`},'REST',447,262,[3,5,6,8],'main'],
+    [()=>{const a=R('user'),b=R('entra');return `M${cx(a)} ${a.y+a.h} V${b.y}`},'로그인',112,374,[4,5],''],
+    [()=>{const a=R('fe'),b=R('blob');return `M${cx(a)} ${a.y} V68 H${b.x}`},'파일 직접 업로드',560,62,[6],'dash'],
+    [()=>{const a=R('api'),b=R('pipe');return `M${a.x+a.w} ${a.y+40} H706 V${cy(b)} H${b.x}`},'Fabric 실행',708,244,[7,8],''],
+    [()=>{const a=R('api'),b=R('sql');return `M${a.x+a.w} ${a.y+110} H${720} V${cy(b)} H${b.x}`},'이력 저장',690,410,[6],''],
+    [()=>{const a=R('blob'),b=R('lake');return `M${cx(a)} ${a.y+a.h} V${b.y}`},'바로가기',890,118,[6,7],'dash'],
+    [()=>{const a=R('pipe'),b=R('lake');return `M${cx(a)} ${a.y} V${b.y+b.h}`},'읽기 · 쓰기',890,246,[7],''],
+    [()=>{const a=R('api'),b=R('oai');return `M${a.x+150} ${a.y} V112 H1010 V${cy(b)} H${b.x}`},'매핑 추천 요청',600,106,[7,8],''],
+    [()=>{const a=R('oai'),b=R('srch');return `M${cx(a)} ${a.y+a.h} V${b.y}`},'근거 검색',1160,208,[7],''],
+    [()=>{const a=R('api'),b=R('teams');return `M${a.x+a.w} ${a.y+126} H700 V346 H1010 V${cy(b)} H${b.x}`},'알림',985,340,[7],''],
+    [()=>{const a=R('fe'),b=R('swa');return `M${cx(a)} ${a.y+a.h} V${b.y}`},'배포',350,388,[9],'dash'],
+    [()=>{const a=R('api'),b=R('app');return `M${cx(a)} ${a.y+a.h} V${b.y}`},'배포',604,388,[9],'dash'],
+    [()=>{const a=R('pipe'),b=R('tdb');return `M${a.x+a.w} ${cy(a)+12} H996 V${cy(b)} H${b.x+b.w}`},'내보내기',1006,420,[7],'']
+  ];
+
+  // 상자별 쉬운 설명 [무엇인가요(비유), 없으면]
+  const INFO = {
+    tdb:['Gold 데이터를 옮겨 갈 새 시스템의 데이터베이스입니다. 관리자가 등록한 PostgreSQL · MySQL · MongoDB · Azure SQL 중에서 고릅니다.','Gold가 Lakehouse 안에만 남아 새 시스템이 바로 쓸 수 없습니다.'],
+    user:['MAPS를 쓰는 사람입니다. 파일을 올리는 요청사, 적재 확인부터 결정까지 하는 관리자, 보기만 하는 조회자가 있습니다.','—'],
+    entra:['회사 출입증 발급소입니다. 회사 계정으로 로그인시키고, 이 사람이 어느 그룹(요청사/관리자/조회자)인지 알려줍니다.','아무나 들어오거나, 계정 · 비밀번호 관리를 직접 만들어야 합니다.'],
+    fe:['눈에 보이는 화면입니다. 버튼을 누르면 그 요청을 API로 보냅니다.','사용자가 할 수 있는 일이 없습니다.'],
+    swa:['화면 파일을 인터넷 주소에 올려 두는 곳입니다.','내 컴퓨터에서만 화면이 보입니다.'],
+    cicd:['코드를 올리면 자동으로 조립(빌드)하고 검사하고 올려 주는 자동 조립 라인입니다.','매번 손으로 빌드 · 배포해야 해서 느리고 실수가 납니다.'],
+    api:['주문을 받는 카운터입니다. 화면의 요청을 받아 출입증과 권한을 확인한 뒤 뒤쪽 서비스에 일을 시킵니다.','화면이 데이터 · AI에 직접 손대게 되어 권한 검사도 기록도 할 수 없습니다.'],
+    app:['API가 24시간 돌아가는 서버입니다.','API를 켜 둘 곳이 없습니다.'],
+    kv:['비밀번호 금고입니다. DB 비밀번호, 알림 주소 같은 비밀값을 보관합니다.','비밀값이 코드에 그대로 남아 유출될 수 있습니다.'],
+    ins:['CCTV와 경보기입니다. 오류나 느린 요청이 생기면 알려 줍니다.','장애를 사용자 신고로 알게 됩니다.'],
+    blob:['큰 짐 보관 창고입니다. 사용자가 올린 원본 파일을 그대로 보관합니다.','수 GB 파일이 API를 거쳐 가다 느려지거나 끊깁니다.'],
+    lake:['칸이 나뉜 데이터 창고입니다. Bronze(원본) → Silver(검사 통과) → Gold(표준 완성), 문제 데이터는 격리 칸에 둡니다.','원본과 결과가 섞여 어디서 문제가 생겼는지 추적할 수 없습니다.'],
+    pipe:['창고 안의 자동 작업 라인입니다. 적재 → 프로파일링 → DQ 검사 → Gold 변환을 순서대로 돌립니다.','매번 사람이 노트북을 하나씩 손으로 실행해야 합니다.'],
+    sql:['결정 장부입니다. 누가 · 언제 · 무엇을 · 왜 결정했는지 적어 둡니다.','결정 이력 화면과 되돌리기를 만들 수 없고, 문제가 생겨도 원인을 모릅니다.'],
+    oai:['매핑을 추천하는 AI입니다. 근거를 보고 "이 컬럼은 저 표준 컬럼으로"를 이유와 함께 제안합니다.','수백 개 컬럼을 사람이 하나씩 표준 사전과 비교해야 합니다.'],
+    srch:['AI가 보는 사전의 색인 카드입니다. 표준 용어 · 코드 · 과거 결정을 빠르게 찾아 줍니다.','AI가 근거 없이 추측해서 엉뚱한 추천이 늘어납니다.'],
+    spch:['음성을 글자로 받아 적는 서비스입니다.','통화 녹음은 분석할 수 없어 데이터에서 빠집니다.'],
+    teams:['메신저 알림입니다. "검토할 차례예요"를 담당자에게 보냅니다.','담당자가 화면을 계속 열어 놓고 확인해야 합니다.']
+  };
+  // 단계별 실제 진행 순서 [상자, 왜 켜졌나, 이번 단계에서 실제로 하는 일]
+  const STORY = {
+    1:[['user','누가 쓰는지 정하는 단계','팀이 사용자를 세 종류로 나눴습니다. 파일을 올리는 요청사, 확인하고 승인하는 관리자, 진행 상황만 보는 조회자입니다. 이후 모든 상자는 이 사람이 화면에서 버튼을 누르는 순간부터 움직입니다.']],
+    2:[['fe','보이는 화면을 먼저 그렸기 때문','진행 현황, 데이터 등록, DQ 리뷰 같은 화면을 그렸습니다. 예를 들어 "DQ 리뷰 화면에는 배치 카드와 Silver에 반영 버튼이 있다"가 정해지면, 뒤쪽 상자가 무엇을 준비해야 하는지 알 수 있습니다.']],
+    3:[['entra','권한 규칙을 정하기 때문','"MAPS-관리자" 같은 회사 계정 그룹을 정하고, 이 그룹에 속한 사람만 승인 버튼을 쓸 수 있게 규칙을 만듭니다. 아직 실제로 만들지는 않고 규칙만 정합니다.'],
+       ['api','버튼마다 주고받을 약속을 정하기 때문','화면의 "Silver에 반영" 버튼을 누르면 POST /api/dq-batches/{id}/decision 주소로 { 결정: 승인 } 을 보낸다처럼, 버튼 하나하나의 주소와 보낼 내용 · 받을 내용을 문서(OpenAPI)로 정합니다.'],
+       ['sql','결정을 어디에 적을지 정하기 때문','결정 이력 표에 누가 · 언제 · 어떤 배치를 · 승인했는지 · 사유는 무엇인지 칸을 정합니다. 이 설계가 있어야 결정 이력 화면과 되돌리기를 만들 수 있습니다.'],
+       ['lake','데이터가 지나갈 칸 이름을 정하기 때문','bronze_homepage, silver_homepage, gold_complaint, quarantine_homepage처럼 데이터가 단계마다 들어갈 칸의 이름과 모양을 정합니다.']],
+    4:[['cicd','코드 작업을 시작하기 전 준비이기 때문','저장소를 만들고, 누가 코드를 올리면 자동으로 빌드해서 깨진 코드를 바로 알려 주게 합니다. 팀원 모두 같은 방식으로 작업하게 됩니다.'],
+       ['entra','로그인을 실제로 쓰려면 앱 등록이 필요하기 때문','STEP 3에서 정한 규칙대로 Entra ID에 "MAPS 화면"과 "MAPS API" 두 앱을 등록하고, 요청사 · 관리자 · 조회자 역할을 만듭니다. 이걸 해야 화면에 회사 로그인 창을 띄울 수 있습니다.'],
+       ['kv','비밀값을 처음부터 안전하게 두기 위해','DB 비밀번호, Teams 알림 주소 같은 값을 코드가 아닌 금고에 넣습니다. 코드는 "금고의 이 이름"만 알고 있습니다.']],
+    5:[['user','사용자가 사이트에 들어오는 순간을 만들기 때문','사용자가 브라우저에 MAPS 주소를 입력해 들어옵니다.'],
+       ['entra','로그인 버튼이 실제로 동작해야 하기 때문','"Microsoft 계정으로 로그인"을 누르면 회사 로그인 화면으로 갔다가, 확인이 끝나면 출입증(토큰)을 들고 MAPS로 돌아옵니다. 출입증에는 "이 사람은 관리자"라는 정보가 들어 있습니다.'],
+       ['fe','화면을 실제로 만드는 단계이기 때문','출입증을 확인해 이름과 권한을 표시하고, 조회자라면 결정 버튼을 잠급니다. 이후 API를 부를 때마다 출입증을 함께 보냅니다. API가 아직 없으면 가짜 응답으로 화면부터 완성합니다.']],
+    6:[['api','요청을 받는 카운터를 만드는 단계','화면에서 요청이 오면 ① 출입증이 진짜인지 ② 관리자인지 확인한 뒤 일을 처리합니다. 예: "salesforce 배치 Silver에 반영" 요청 → 권한 확인 → 장부에 기록.'],
+       ['blob','큰 파일을 올릴 길이 필요하기 때문','사용자가 수 GB짜리 파일을 올리면, API는 "이 주소로 10분 동안 올려도 된다"는 임시 열쇠(SAS)만 주고, 파일은 브라우저가 창고로 바로 올립니다.'],
+       ['sql','결정을 기록해야 하기 때문','API가 결정을 처리할 때마다 장부에 한 줄씩 씁니다. 결정 이력 화면과 토스트의 되돌리기가 이 장부를 근거로 동작합니다.'],
+       ['pipe','자동 단계를 미리 만들어 두기 때문','기존 01_profiling_run · 02_dq_run 노트북을 Fabric으로 옮겨 "적재 → 프로파일링 → DQ 검사" 작업 라인을 만들어 둡니다. 연결은 다음 단계에서 합니다.'],
+       ['srch','AI가 볼 사전을 미리 준비하기 때문','표준 용어집과 코드표를 AI Search에 넣어 "전화번호"를 찾으면 RCV_CNTC_TEL_NO가 나오도록 색인을 만들어 둡니다.']],
+    7:[['api','사용자의 버튼 하나로 전체를 움직이기 때문','사용자가 "워크플로 시작"을 누르면 API가 Fabric에 "이 파일들로 작업 시작"을 요청하고, 진행 상태를 계속 물어 화면에 실시간으로 보여 줍니다.'],
+       ['pipe','실제로 데이터를 처리하기 때문','Fabric 작업 라인이 돌아가며 Bronze 적재 → 프로파일링 → DQ 검사를 차례로 실행합니다.'],
+       ['lake','처리 결과가 쌓이기 때문','원본은 Bronze 칸에, 검사를 통과한 6,956건은 Silver 후보로, 문제가 있는 711건은 격리 칸에 들어갑니다. DQ 리뷰에서 승인하면 Silver로, 매핑 확정 후 Gold로 옮겨집니다.'],
+       ['spch','음성 파일도 분석하기 위해 (후순위 · 지금은 텍스트로 변환된 파일만 받음)','통화 녹음은 글자로 바꾼 뒤 다른 데이터처럼 프로파일링 · DQ 검사를 받습니다.'],
+       ['srch','AI 추천의 근거를 찾기 위해','AI 매핑 단계에서 원본 컬럼 CONTACT_TEL과 비슷한 표준 용어 · 코드 · 과거 결정을 찾아 AI에게 넘깁니다.'],
+       ['oai','매핑 추천을 만들기 때문','근거를 보고 "RCV_CNTC_TEL_NO로 옮기세요, 신뢰도 0.75, 이유: 전화번호 형식과 회신 연락처 뜻이 맞음"처럼 추천을 만듭니다. 담당자는 이걸 보고 승인 · 수정승인 · 반려합니다.'],
+       ['teams','다음 차례를 알려 주기 위해','자동 단계가 끝나면 "DQ 리뷰할 배치 2개가 있어요"를 담당자 Teams로 보냅니다. 알림을 누르면 해당 화면이 열립니다.']],
+    8:[['fe','사람처럼 화면을 눌러 보기 때문','자동 테스트가 로그인 → 파일 등록 → 리뷰 → 매핑 → Gold 반영까지 시연 영상과 같은 순서로 화면을 직접 누릅니다.'],
+       ['api','권한과 기록이 맞는지 보기 때문','조회자로 승인을 시도하면 막히는지, 결정마다 장부에 정확히 기록되는지 확인합니다.'],
+       ['pipe','데이터가 맞게 처리됐는지 보기 때문','원본 7,667건이 단계마다 몇 건 남았는지, 격리 사유가 실제 데이터와 맞는지 대조합니다.'],
+       ['oai','추천 품질을 재기 위해','AI 추천이 그대로 승인된 비율, 수정승인된 비율을 재서 프롬프트나 모델을 바꿀지 판단합니다.']],
+    9:[['cicd','배포를 자동으로 하기 위해','main 브랜치에 코드를 합치면 자동으로 빌드 · 테스트한 뒤 아래 두 곳에 올립니다.'],
+       ['swa','화면을 인터넷에 올리기 때문','React로 만든 화면 파일이 운영 주소에 올라가 누구나 접속할 수 있게 됩니다.'],
+       ['app','API를 계속 켜 두기 때문','.NET API가 서버에서 24시간 돌아가며 요청을 받습니다.'],
+       ['ins','문제를 먼저 알기 위해','오류가 늘거나 응답이 느려지면 담당자에게 경보를 보냅니다.']]
+  };
+  const KN = {web:['a-web','웹'],az:['a-az','Azure'],da:['a-da','데이터'],ai:['a-ai','AI'],user:['a-web','사용자']};
+  const cv = document.getElementById('canvas'), sv = document.getElementById('wires'), bar = document.querySelector('.stepbar'), det = document.getElementById('detail');
+  cv.querySelectorAll('.band,.node').forEach((e)=>e.remove()); sv.innerHTML=''; bar.querySelectorAll('.sb:not(.all)').forEach((e)=>e.remove());
+  const NS = 'http://www.w3.org/2000/svg';
+  sv.setAttribute('viewBox', '0 0 1250 590');
+  const defs = document.createElementNS(NS, 'defs');
+  defs.innerHTML = '<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" style="fill:var(--muted)"/></marker><marker id="ahm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" style="fill:var(--ink)"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" style="fill:var(--mark)"/></marker>';
+  sv.appendChild(defs);
+  BANDS.forEach(([t,x,w])=>{const b=document.createElement('div');b.className='band';b.style.cssText=`left:${x}px;width:${w}px;background:var(--soft)`;b.innerHTML=`<span class="bl">${t}</span>`;cv.insertBefore(b,sv);});
+  const wires = E.map(([p,l,lx,ly,st,k])=>{const path=document.createElementNS(NS,'path');path.setAttribute('d',p());path.setAttribute('class','wire'+(k?' '+k:''));path.dataset.m=k==='main'?'url(#ahm)':'url(#ah)';path.setAttribute('marker-end',path.dataset.m);sv.appendChild(path);
+    const tx=document.createElementNS(NS,'text');tx.setAttribute('x',lx);tx.setAttribute('y',ly);tx.setAttribute('text-anchor','middle');tx.setAttribute('class','wlabel');tx.textContent=l;sv.appendChild(tx);return {path,tx,st};});
+  const nodes = Object.entries(N).map(([id,b])=>{const el=document.createElement('div');el.className='node k-'+b.k;el.style.cssText=`left:${b.x}px;top:${b.y}px;width:${b.w}px;min-height:${b.h}px`;
+    el.innerHTML=`<div class="t">${b.t}</div><div class="d">${b.d}</div>`+(b.ul?`<ul>${b.ul.map(x=>`<li>${x}</li>`).join('')}</ul>`:'')+(b.med?`<div class="med">${b.med.map(x=>`<span>${x}</span>`).join('')}</div>`:'');
+    const ob=document.createElement('span');ob.className='ordb';el.appendChild(ob);el.dataset.id=id;cv.appendChild(el);return {id,el,st:b.st,ob};});
+  STEPS.forEach((s)=>{const b=document.createElement('button');b.className='sb'+(s.s==='now'?' now':'');b.setAttribute('role','tab');b.dataset.step=s.n;b.setAttribute('aria-selected','false');
+    b.innerHTML=`<span class="sn">STEP ${s.n}</span><span class="st2">${s.t}</span>${s.s==='done'?'<span class="tg">완료</span>':s.s==='now'?'<span class="tg">지금</span>':''}`;bar.appendChild(b);});
+  function show(n){
+    bar.querySelectorAll('.sb').forEach(b=>b.setAttribute('aria-selected',String(+b.dataset.step===n)));
+    cv.classList.toggle('focus',n>0);
+    nodes.forEach(o=>{o.el.classList.toggle('on',o.st.includes(n));o.el.querySelectorAll('.badges i').forEach(i=>i.classList.toggle('cur',+i.dataset.n===n));});
+    wires.forEach(w=>{const on=w.st.includes(n);w.path.classList.toggle('on',on);w.tx.classList.toggle('on',on);w.path.setAttribute('marker-end',on?'url(#ahr)':w.path.dataset.m);});
+    if(n===0){nodes.forEach(o=>{o.ob.textContent='';});det.innerHTML=`<div class="dt-top"><div><h3>전체 구조</h3><p>사용자 → 웹(프론트 · 백엔드) → 데이터(Fabric) · AI(Foundry)</p></div><div class="nav"><button class="pri" data-go="1">STEP 1부터 보기</button></div></div><div class="flowline" style="grid-column:1/-1;margin-top:0"><div><b>① 로그인</b>사용자가 회사 계정으로 들어옴</div><div><b>② 업로드</b>파일은 Blob으로 바로, 정보는 API로</div><div><b>③ 자동 처리</b>API가 Fabric 파이프라인 실행</div><div><b>④ 결정 → Gold</b>AI 추천을 사람이 확정, Teams 알림</div></div>`;}
+    else{const s=STEPS[n-1],st=STORY[n]||[];
+      nodes.forEach(o=>{const k=st.findIndex(x=>x[0]===o.id);o.ob.textContent=k>=0?String(k+1):'';});
+      det.innerHTML=`<div class="dt-top"><div><h3>STEP ${n} · ${s.t} ${s.s==='done'?'<span class="chip">완료</span>':s.s==='now'?'<span class="chip now">지금 단계</span>':''}</h3><p>${s.d}</p></div>
+        <div class="nav"><button data-go="${n-1}">이전</button><button class="pri" data-go="${n<9?n+1:0}">${n<9?'다음 단계':'전체 보기'}</button></div></div>
+        <div class="story"><div class="cap">켜진 상자 ${st.length}개 · 실제로 일이 진행되는 순서</div>
+        ${st.map(([id,why,doing],k)=>{const b=N[id];return `<div class="sti" data-box="${id}"><span class="ord">${k+1}</span><div>
+          <div class="sth"><b>${b.t}</b><i class="${KN[b.k][0]}">${KN[b.k][1]}</i></div>
+          <div class="why-on">켜진 이유 · ${why}</div>
+          <p class="doing">${doing}</p>
+          <div class="gl"><div><em>이 상자는</em>${INFO[id][0]}</div><div><em>없으면</em>${INFO[id][1]}</div></div></div></div>`}).join('')}</div>`;}
+  }
+  bar.addEventListener('click',(e)=>{const b=e.target.closest('.sb');if(b)show(+b.dataset.step);});
+  cv.addEventListener('click',(e)=>{const el=e.target.closest('.node.on');if(!el||!cv.classList.contains('focus'))return;const it=det.querySelector(`.sti[data-box="${el.dataset.id}"]`);if(!it)return;det.querySelectorAll('.sti.hl').forEach(x=>x.classList.remove('hl'));it.classList.add('hl');it.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'});});
+  const pt=(id,on)=>{const o=nodes.find(x=>x.id===id);if(o)o.el.classList.toggle('pt',on);};
+  det.addEventListener('mouseover',(e)=>{const it=e.target.closest('.sti');nodes.forEach(o=>o.el.classList.remove('pt'));if(it)pt(it.dataset.box,true);});
+  det.addEventListener('mouseleave',()=>nodes.forEach(o=>o.el.classList.remove('pt')));
+  det.addEventListener('click',(e)=>{const b=e.target.closest('[data-go]');if(b)show(+b.dataset.go);});
+  /* ===== 2026-10-28 | Claude | 사용자 동작 재생: 버튼을 고르면 그림 위에서 요청이 점으로 이동했다가 화면으로 돌아옴 ===== */
+  const WMAP = {'user>fe':0,'fe>api':1,'user>entra':2,'fe>blob':3,'api>pipe':4,'api>sql':5,'blob>lake':6,'pipe>lake':7,'api>oai':8,'oai>srch':9,'api>teams':10,'pipe>tdb':13};
+  // [출발, 도착, 설명, go(요청) | back(응답) | self(상자 안에서 처리)]
+  const ACTS = [
+    // 2026-11-04(수) v0.9: 로그인 버튼을 요청사 · 관리자로 나누고 역할에 맞는 첫 화면으로 이동
+    {t:'로그인',seen:'요청사는 데이터 등록 화면, 관리자는 진행 현황 화면',m:[
+      ['user','fe','사용자가 MAPS 주소로 접속 → [요청사 로그인] 또는 [관리자 로그인]','go'],
+      ['fe','entra','회사 로그인 화면으로 이동','go'],
+      ['entra','entra','계정 확인, 요청사 · 관리자 · 조회자 그룹 확인','self'],
+      ['entra','fe','출입증(토큰)을 들고 MAPS로 돌아옴','back'],
+      ['fe','user','요청사: 데이터 등록 화면 (메뉴 · 알림 · 에이전트 표시 없음) / 관리자: 진행 현황, 조회자면 결정 버튼 잠금','back']]},
+    // 2026-11-03(화) v0.8: 전체 목록 표 · 등록 시 내려받기 비밀번호 · 삭제 처리 중 화면
+    {t:'회원사 등록 · 관리',seen:'전체 목록 표(검색 · 업종 · 정렬 · 더 보기) → 행을 눌러 상세, 등록할 때 내려받기 비밀번호 필수, 보관함 · 삭제는 처리 중 화면',m:[
+      ['user','fe','상단 메뉴 [회원사 관리] → 전체 목록 표에서 검색 · 업종 · 정렬','go'],
+      ['fe','api','회원사 목록 요청 (검색어 · 업종 · 정렬 · 한 번에 12곳)','go'],
+      ['api','sql','조건에 맞는 회원사 · 팀 수 · 진행 중 건 · 비밀번호 설정 여부 · 최근 업로드 조회','go'],
+      ['api','fe','목록 한 쪽 + 전체 수 ([더 보기])','back'],
+      ['user','fe','[회원사 등록] 또는 행을 눌러 상세 → 기본 정보 · 담당자 · 팀 및 브랜드 · 계약 및 데이터 보관 · 내려받기 비밀번호 입력','go'],
+      ['fe','fe','회사명 · 사업자번호 · 이메일 · 계약 기간 형식 확인, 비밀번호 8자 이상 · 영문과 숫자 포함 · 두 칸 일치','self'],
+      ['fe','api','등록 · 수정 요청','go'],
+      ['api','api','플랫폼 관리자 권한 확인','self'],
+      ['api','api','비밀번호를 해시로 바꿈 (원문은 저장하지 않음)','self'],
+      ['api','sql','member_company · member_team · member_contact · 비밀번호 해시 · 변경일 저장 (데이터 삭제 시점 포함)','go'],
+      ['api','sql','변경 이력 기록 (누가 · 언제 · 무엇을)','go'],
+      ['api','fe','저장 결과 · 최근 수정 시각','back'],
+      ['user','fe','보관 또는 삭제 (삭제 확인 팝업)','go'],
+      ['fe','api','보관 · 삭제 요청','go'],
+      ['fe','user','삭제는 처리 중 화면 (원천 파일 · Bronze · Silver · Gold · 격리 · 이전 버전 정리)','back'],
+      ['api','sql','보관: 상태 종료 + 보관 표시 / 삭제: 회원사 · 담당자 · 팀 삭제, 삭제 기록은 남김','go'],
+      ['fe','user','목록 갱신 (사용 중 · 보관함)','back']]},
+    // 2026-11-02(월) 회원사를 먼저 고른 뒤 파일을 올리도록 변경 (기존 파일 회원사 지정 워크플로 통합)
+    // 2026-11-02(월) v0.7: [워크플로 시작] 전에 적재 전 확인, 워크플로는 Bronze 적재 후 멈추고 사람이 확인
+    // 2026-11-04(수) v0.9: 요청사가 진행 · [워크플로 시작] → [데이터 업로드하기]
+    {t:'요청사: 회원사 고르고 파일 올려 Bronze 적재',seen:'① 회원사 검색 · 최근 사용으로 선택 → ② 파일 올리기 (음성 파일은 받지 않음) → [데이터 업로드하기] → 적재 전 확인(회원사 · 파일 수 · 원본 건수 · Bronze 테이블 수) → [적재 시작] → Bronze 적재 결과 화면',m:[
+      ['user','fe','데이터 등록 ① 회원사 검색창에 이름 입력 (입력 전에는 최근 사용 5개)','go'],
+      ['fe','api','검색어로 회원사 · 팀 찾기 요청','go'],
+      ['api','sql','활성 상태이고 팀이 있는 회원사 중 이름이 맞는 것만 조회 (최대 8개)','go'],
+      ['api','fe','회원사 › 팀 후보','back'],
+      ['user','fe','회원사 › 팀 선택 후 ② 파일을 끌어다 놓음 (선택 전에는 업로드 잠금)','go'],
+      ['fe','fe','파일 형식 확인: 음성 파일(WAV · MP3)은 받지 않음, 텍스트로 변환한 파일만','self'],
+      ['fe','api','업로드할 임시 주소 요청 (회원사 · 팀 ID 포함)','go'],
+      ['api','api','출입증 · 요청사 권한 · 회원사 활성 상태 확인','self'],
+      ['api','fe','10분짜리 임시 열쇠(SAS) 전달','back'],
+      ['fe','blob','파일을 Blob의 회원사별 경로(회원사/팀/작업 번호)로 직접 업로드 (API를 거치지 않음)','go'],
+      ['user','fe','[데이터 업로드하기] → 적재 전 확인 화면','go'],
+      ['fe','api','파일별 원본 미리보기 요청 (표 50행 · JSON 원문)','go'],
+      ['api','blob','파일 앞부분만 읽어 미리보기 생성 (전체를 내려받지 않음)','go'],
+      ['api','fe','파일 → 테이블 흐름 · 미리보기 전달','back'],
+      ['user','fe','회원사 · 파일 확인 후 [적재 시작]','go'],
+      ['fe','api','적재 시작 요청','go'],
+      ['api','sql','작업 기록 (회원사 · 팀 ID, 상태: 적재 중) + 결정 이력','go'],
+      ['api','pipe','Fabric 파이프라인 실행 요청 (Job Scheduler API, bronze_load만)','go'],
+      ['fe','user','처리 중 화면 (파일별 막대 · 남은 시간 · [닫고 계속 진행])','back'],
+      ['blob','lake','bronze_load가 Lakehouse Files의 바로가기로 Blob 파일을 읽음 (복사 없음)','go'],
+      ['pipe','lake','bronze 표 저장 (JSON은 대화 · 메시지로 펼침, 통화 텍스트는 그대로)','go'],
+      ['pipe','api','적재 완료 확인','back'],
+      ['api','sql','상태: 요청사 확인 필요','go'],
+      ['api','fe','SignalR로 "적재된 데이터를 확인해 주세요"','back'],
+      ['fe','user','Bronze 화면: 상태 카드 · 파일 → 테이블 그림 · 적재된 표 50행','back']]},
+    // 2026-11-04(수) v0.9: 요청사는 Bronze 적재 결과를 확인하고 제출하면 끝남
+    {t:'요청사: 적재 확인 · 제출 · Teams 알림',seen:'[확인 · 제출 마치기] → "감사합니다 · 관리자가 검토한 뒤 마이그레이션을 진행할게요" (회원사 · 파일 · 적재 건수 · 제출 시각) + Teams [관리자에게 알림] · [요청사에게 알림] → [메인 화면으로 이동]',m:[
+      ['user','fe','적재된 표를 확인하고 [확인 · 제출 마치기]','go'],
+      ['fe','api','제출 요청','go'],
+      ['api','api','요청사 권한 · 이 작업의 회원사인지 확인','self'],
+      ['api','sql','상태: 관리자 확인 대기 + 결정 이력 (요청사 제출 · 누가 · 언제)','go'],
+      ['api','fe','제출 완료','back'],
+      ['fe','user','종료 화면: 회원사 · 올린 파일 · Bronze 적재 · 제출 시각','back'],
+      ['user','fe','[관리자에게 알림] · [요청사에게 알림] (각각 한 번)','go'],
+      ['fe','api','Teams 알림 요청 (받는 사람: 관리자 / 요청사 담당자)','go'],
+      ['api','teams','"새 데이터가 제출됐어요" 알림 (보내는 방식은 미정)','go'],
+      ['api','sql','결정 이력: Teams 알림 (누가 · 누구에게 · 언제)','go'],
+      ['fe','user','버튼이 "보냄 · 시각"으로 바뀜 → [메인 화면으로 이동]','back']]},
+    // 2026-11-02(월) v0.7: Bronze 적재 확인 후 다음 단계로
+    {t:'관리자: Bronze 적재 확인 · 다음 단계로',seen:'진행 현황 "적재 확인 필요" → 적재된 표를 보고 [가릴 컬럼 선택] · [적재 확인 · 다음 단계로], 바로 처리 중 화면으로 이동',m:[
+      ['user','fe','진행 현황에서 제출된 작업을 열어 Bronze 화면에서 테이블을 골라 적재된 표 확인 (컬럼 찾기, 통화 텍스트는 화자별 대화 펼치기)','go'],
+      ['fe','api','테이블 행 요청 (50행씩)','go'],
+      ['api','lake','bronze 표 조회 (SQL 분석 엔드포인트)','go'],
+      ['api','fe','행 전달 (가릴 컬럼은 API에서 가림)','back'],
+      ['user','fe','[적재 확인 · 다음 단계로]','go'],
+      ['fe','api','적재 확인 전송','go'],
+      ['api','api','관리자 권한 확인','self'],
+      ['api','sql','결정 이력: Bronze 적재 확인 (누가 · 언제 · 테이블 6개 · 7,667건)','go'],
+      ['api','pipe','이어서 01_profiling_run · 02_dq_run 실행 요청 (파일별 · 동시 3개)','go'],
+      ['fe','user','처리 중 화면으로 이동','back']]},
+    // 2026-11-02(월) v0.7: 프로파일링 · DQ 검사 처리 중 화면 (파일별 진행 · 남은 시간 · 끝난 파일부터 리뷰)
+    {t:'프로파일링 · DQ 검사 진행 보기',seen:'전체 % · 남은 시간 · "5개 중 n개 완료", 파일별 막대 하나(프로파일링 | DQ 검사), 끝난 파일은 [결과] · [리뷰 시작], 다른 화면에서는 오른쪽 아래 진행 표시',m:[
+      ['pipe','pipe','파일별로 01_profiling_run → 02_dq_run 실행 (동시 3개)','self'],
+      ['pipe','lake','파일별 컬럼 프로파일(추정 형식 · 형식 일치율 · 대표값 · 고유값 · 범위) · silver_candidate · dq_quarantine 저장','go'],
+      ['pipe','sql','파일별 진행률 · 처리 건수 · 끝난 시각 기록 (run_file_status)','go'],
+      ['api','sql','파일별 진행률을 읽어 남은 시간 계산 (처리 속도 기반, 처음엔 "계산 중")','go'],
+      ['api','fe','SignalR로 파일별 진행 · 남은 시간 전달','back'],
+      ['fe','user','처리 중 화면 갱신, 다른 화면에서는 진행 표시만','back'],
+      ['api','oai','프로파일링이 끝난 파일부터 컬럼 구조로 AI 매핑 추천 미리 생성','go'],
+      ['api','sql','파일 DQ 검사 완료 → 해당 파일 DQ 리뷰 열림','go'],
+      ['api','fe','"민원 DQ 검사 완료 · 리뷰할 수 있어요" 알림 (종 · 화면 안내)','back'],
+      ['user','fe','프로파일링 화면: 파일을 골라 컬럼 전체 표 확인 (검색 · 형식 확인 필요만 · 일치율 낮은 순)','go'],
+      ['fe','api','파일별 컬럼 프로파일 요청','go'],
+      ['api','lake','컬럼 프로파일 조회 (SQL 분석 엔드포인트)','go'],
+      ['api','fe','컬럼 전체 (개인정보 대표값은 API에서 가려서 전달)','back'],
+      ['fe','user','프로파일링이 모두 끝나면 [DQ 검사로 이동], 검사가 끝난 파일이 있으면 [DQ 리뷰로 이동] (화면 이동이라 조회자도 사용)','back']]},
+    // 2026-11-02(월) 격리 데이터 보기 · 내려받기 (보기 전용, 처리는 회원사와 직접 협의)
+    {t:'격리 데이터 보기 · 내려받기',seen:'가운데 팝업: 사유별 건수, [미리보기]로 격리 행 확인, 개인정보 가리기, 회원사 비밀번호를 넣어 CSV(암호 ZIP) · 엑셀(열기 암호) 내려받기',m:[
+      ['user','fe','DQ 검사 또는 회원사 관리 › 데이터 · 파일 이력에서 [격리 데이터 보기]','go'],
+      ['fe','api','회차(작업 번호)별 격리 요약 요청','go'],
+      ['api','api','관리자 권한 확인','self'],
+      ['api','sql','사유별 격리 건수 · 원천 보관 여부 조회','go'],
+      ['api','fe','사유별 건수 (원천 삭제된 회차는 건수와 사유만)','back'],
+      ['user','fe','사유의 [미리보기] 클릭','go'],
+      ['fe','api','해당 사유의 격리 행 일부 요청','go'],
+      ['api','lake','dq_quarantine에서 회차 · 사유로 걸러 앞 N행 조회 (SQL 분석 엔드포인트)','go'],
+      ['api','fe','격리 행 전달 (개인정보 가리기를 켜면 API에서 가려서 전달)','back'],
+      ['user','fe','[CSV 내려받기] 또는 [엑셀 내려받기] → 회원사 내려받기 비밀번호 입력','go'],
+      ['fe','api','내려받기 요청 + 비밀번호 (HTTPS)','go'],
+      ['api','sql','회원사 비밀번호 해시와 비교 · 틀린 횟수 기록 (5번 틀리면 잠금 · 결정 이력에 기록)','go'],
+      ['api','lake','격리 행 전체 조회 → 파일 생성 (가리기 상태 반영), 엑셀은 열기 암호 · CSV는 암호 ZIP(AES-256)','go'],
+      ['api','blob','내려받기 파일 저장 + 짧은 SAS 주소 발급','go'],
+      ['api','sql','내려받기 기록 (누가 · 언제 · 회차 · 가림 여부 · 암호 적용)','go'],
+      ['fe','user','파일 내려받기 시작 · 처리 여부는 회원사와 직접 협의','back']]},
+    // 2026-11-02(월) 회원사별 데이터 · 파일 이력
+    {t:'회원사별 데이터 · 파일 이력',seen:'회원사 관리 › 데이터 · 파일 이력: 이관 횟수 · 받은 파일 · 이관 데이터 · 원천 보관 중, 회차별 행',m:[
+      ['user','fe','회원사 관리 › [데이터 · 파일 이력]','go'],
+      ['fe','api','회원사 이력 요청','go'],
+      ['api','sql','회차별 워크플로 기록 · 받은 파일 · 이관 건수 · 격리 건수 · 원천 보관/삭제 상태 조회','go'],
+      ['api','fe','요약 숫자 + 회차 목록','back'],
+      ['fe','user','회차를 누르면 받은 파일 목록과 [격리 데이터 보기] 표시','back'],
+      ['api','fe','진행 중인 회차는 SignalR로 상태 갱신 (등록 중 → 진행 중 → 완료)','back']]},
+    // 2026-10-29(목) 요구사항: 개인정보는 화면에서만 가리고 원본은 그대로 이관하는 워크플로 추가
+    // 2026-11-02(월) v0.7: 가릴 컬럼은 적재 전 확인 · Bronze 표의 [가릴 컬럼 선택]에서 고름 (추천은 표시만, 기본은 가리지 않음)
+    {t:'가릴 컬럼 지정 · 가린 값 보기',seen:'적재 전 확인 · Bronze 표에 "이*옥 · 010-****-8812", 머리글 "가림" 표시',m:[
+      ['user','fe','적재 전 확인 또는 Bronze 표에서 [가릴 컬럼 선택]','go'],
+      ['user','fe','가릴 컬럼 체크 (개인정보로 보이는 컬럼은 추천 표시만, 처음에는 아무것도 가리지 않음)','go'],
+      ['fe','api','가릴 컬럼 지정 전송','go'],
+      ['api','api','관리자 권한 확인','self'],
+      ['api','sql','masked_column(데이터셋 · 컬럼 · 방식 · 지정자) 저장 + 결정 이력 기록','go'],
+      ['fe','api','미리보기 · 샘플 데이터 요청','go'],
+      ['api','lake','원본 값 조회 (저장된 데이터는 바꾸지 않음)','go'],
+      ['api','api','지정된 컬럼만 방식대로 가림 (이종옥 → 이*옥)','self'],
+      ['api','fe','가린 값만 응답 (원본은 브라우저로 보내지 않음)','back'],
+      ['fe','user','가린 표 · AI 매핑 샘플 데이터 표시','back'],
+      ['user','fe','"원본 보기" (관리자만)','go'],
+      ['fe','api','원본 보기 요청','go'],
+      ['api','sql','누가 언제 원본을 봤는지 감사 기록','go'],
+      ['api','fe','원본 값 응답 (화면 표시만)','back'],
+      ['pipe','tdb','Bronze · Silver · Gold 저장과 대상 DB 이관은 원본 값 그대로 (가림 없음)','go']]},
+    // 2026-10-29(목) 대표 피드백: 분야 판별 · 에이전트 선택, 중단 후 이어하기 워크플로 추가
+    {t:'분야 판별 · 에이전트 선택',seen:'"이 데이터는 금융 데이터로 보여요" 카드, 고른 에이전트의 작동 중 배지 · 패널',m:[
+      ['pipe','lake','01_profiling_run 결과(컬럼 · 값 패턴) 저장','go'],
+      ['api','oai','컬럼 이름 · 값 패턴 · 파일 출처로 분야 추정 요청 (개인정보는 가린 뒤 전달)','go'],
+      ['oai','api','분야 = 금융, 신뢰도 0.89, 근거 3개','back'],
+      ['api','sql','추정 결과 저장','go'],
+      ['api','fe','판별 카드 표시 (SignalR)','back'],
+      ['fe','user','"이 데이터는 금융 데이터로 보여요" + [다른 에이전트 고르기]','back'],
+      ['user','fe','교육 에이전트로 직접 변경','go'],
+      ['fe','api','에이전트 선택 전송','go'],
+      ['api','sql','선택 · 변경 내용(AI 추천 금융 → 사용자 교육) 이력 저장','go'],
+      ['api','srch','이후 단계는 교육 표준 사전 · 규칙 묶음으로 검색','go'],
+      ['api','fe','작동 중 패널 · 단계 배지 표시','back']]},
+    // 2026-11-02(월) v0.7: 모든 파일을 파일 단위로 리뷰, 검사가 끝난 파일부터 시작 가능
+    {t:'DQ 리뷰 · Silver에 반영',seen:'파일 카드 5개(상담 이력 · 민원 · 통화 녹음 · 발신 목록 · 챗봇 대화 로그), 검사 중인 파일은 "검사 중", "Silver 반영됨" + 되돌리기',m:[
+      ['user','fe','검사가 끝난 파일을 확인하고 "Silver에 반영" 클릭 (나머지 파일은 검사 중이어도 가능)','go'],
+      ['fe','api','결정 전송 (출입증 포함)','go'],
+      ['api','api','관리자인지 확인','self'],
+      ['api','sql','결정 이력 기록 (누가 · 언제 · 어떤 배치)','go'],
+      ['api','fe','토스트 + 되돌리기 버튼 (6초)','back'],
+      ['api','pipe','되돌리기가 없으면 승인 배치 반영 실행','go'],
+      ['pipe','lake','승인된 배치만 silver_candidate → silver 로 옮겨 저장','go'],
+      ['pipe','api','반영 완료 확인','back'],
+      ['api','oai','모든 파일 결정이 끝나면 매핑 추천 확정 요청 (원본 컬럼 · 샘플 20행 포함)','go'],
+      ['oai','srch','표준 사전 · 공통 코드표 · 매핑 가이드에서 근거 검색','go'],
+      ['srch','oai','근거 전달','back'],
+      ['oai','api','추천 결과 (대상 컬럼 · 변환 방식 · 근거별 점수: 값 일치 · 표준 사전 · 이름)','back'],
+      ['api','api','근거별 점수로 신뢰도 계산 (값 일치 50% · 표준 사전 30% · 이름 20%), 0.85 미만은 확인 필요','self'],
+      ['api','sql','추천 · 근거 점수 · 샘플 변환 결과 저장 (mapping_suggestion)','go'],
+      ['api','fe','AI 매핑을 "지금 할 일"로 표시 (SignalR)','back'],
+      ['fe','user','파일 "Silver 반영됨", AI 매핑 배지 37','back']]},
+    // 2026-11-02(월) v0.7: AI 매핑 화면 교체 (브리핑 · 신뢰도 높은 순 연결선 · 사람이 승인/반려 · 근거 팝업)
+    // 2026-11-04(수) v0.9: 연결선 재생 애니메이션 제거 · 파일별 / 전체 [모두 승인]
+    {t:'AI 매핑 확인 · 승인/반려',seen:'AI 브리핑 "사람이 봐야 할 컬럼 9개" + [모두 승인], 테이블별 연결선(바로 표시) + [모두 승인], 근거 팝업(신뢰도 구성 · 값 분포 · 다른 후보)',m:[
+      ['user','fe','AI 매핑 화면 진입','go'],
+      ['fe','api','브리핑 · 테이블별 매핑 요청','go'],
+      ['api','sql','추천 · 근거 점수 · 결정 상태 조회, 확인 필요(0.85 미만 · 빈 칸)를 신뢰도 낮은 순으로 정렬','go'],
+      ['api','fe','브리핑 목록 + 연결선 데이터','back'],
+      ['fe','user','연결선을 바로 표시 (재생 애니메이션 없음), 확인 필요는 점선 · 번호','back'],
+      ['user','fe','카드를 눌러 근거 확인','go'],
+      ['fe','api','근거 요청 (컬럼 · 다른 후보)','go'],
+      ['api','lake','원본 샘플 20행으로 값 분포 · 변환 결과 계산 (바꿀 수 없는 값 표시)','go'],
+      ['api','fe','신뢰도 구성 · 값 분포 · 다른 후보 전달','back'],
+      ['user','fe','[승인] · [반려] · 다른 컬럼과 연결, 파일별 [모두 승인] · 브리핑의 [모두 승인](전체 파일) (결정은 사람만)','go'],
+      ['fe','api','결정 전송','go'],
+      ['api','api','관리자 권한 확인, 필수 칸을 반려하면 직접 연결 필요로 표시, 모두 승인 때 원본에 맞는 컬럼이 없는 칸은 비워 둠으로 기록','self'],
+      ['api','sql','매핑 규칙 + 결정 이력 저장 (누가 · 언제 · 승인/반려/직접 연결)','go'],
+      ['api','srch','결정 결과를 색인에 추가 (다음 추천의 근거)','go'],
+      ['fe','user','"승인함" 표시 · 실선, 모두 결정하면 Gold로 이동','back']]},
+    // 2026-11-02(월) v0.7: 매핑 도우미(RAG) — 대화로 근거 묻기 · 추천 · 반려 · 연결 바꾸기, 적용은 사람이
+    {t:'매핑 도우미(RAG)에게 묻고 적용',seen:'오른쪽 매핑 도우미: 답변 + 참고 문서 칩(공통 코드표 CD-014 등) + 제안 카드 [적용]',m:[
+      ['user','fe','"CNSL_STAT_CD의 Z9는 뭐야?"처럼 질문 (근거 팝업에서 열면 그 컬럼이 문맥)','go'],
+      ['fe','api','질문 + 문맥 컬럼 + 작업 번호 전송','go'],
+      ['api','api','출입증 · 권한 확인','self'],
+      ['api','sql','해당 컬럼 추천 · 근거 점수 · 결정 상태 조회','go'],
+      ['api','srch','표준 사전 · 공통 코드표 · 매핑 가이드 · 회원사 제공 문서에서 검색 (하이브리드 검색)','go'],
+      ['srch','api','관련 문단 + 출처','back'],
+      ['api','oai','질문 + 컬럼 정보 + 검색 결과 + 도구 정의(승인 · 반려 · 연결 바꾸기 · 코드 추가) 전달','go'],
+      ['oai','api','답변 + 출처 + 제안 동작 (예: Z9를 HOLD로 바꾸는 코드 추가)','back'],
+      ['api','api','제안 동작을 실제 컬럼 · 코드표로 검증 (없는 컬럼 · 코드는 버림)','self'],
+      ['api','sql','대화 이력 저장','go'],
+      ['api','fe','답변 · 참고 문서 칩 · 제안 카드 전달','back'],
+      ['user','fe','제안 카드 [적용] (적용하지 않으면 아무것도 바뀌지 않음)','go'],
+      ['fe','api','적용 전송','go'],
+      ['api','sql','매핑 규칙 · 코드 변환 + 결정 이력 저장 ("매핑 도우미 제안 적용")','go'],
+      ['fe','user','연결선 · 브리핑 갱신','back']]},
+    // 2026-11-04(수) v0.9: 완료 후 [요청사에게 Teams 알림]
+    {t:'Gold 반영 · 담당자에게 알림',seen:'"Gold 반영 완료 · 6,880건 · 격리 76건", 진행 현황 "마이그레이션을 모두 마쳤어요" + [요청사에게 Teams 알림] → "알림 보냄 · 시각"',m:[
+      ['api','lake','반영 전 검증 보고서 생성 (건수 · 합계 · 해시 · 구조 · 규칙 대조)','go'],
+      ['api','fe','검증 보고서 표시 (통과 7 · 경고 1), 경고 확인 전에는 반영 버튼 잠금','back'],
+      ['user','fe','경고 확인 체크 → "Gold에 반영" → 확인 팝업에서 "반영"','go'],
+      ['fe','api','반영 요청','go'],
+      ['api','sql','확정 매핑 규칙 읽기 + 이력 기록','go'],
+      ['api','pipe','Gold 변환 실행 (규칙 전달)','go'],
+      ['fe','user','처리 중 화면 (검증 규칙 실행 · 표준 테이블 변환 · Gold 테이블 쓰기)','back'],
+      ['pipe','lake','mapping_run · gold_validation_run이 silver를 변환 · 검증 → gold / gold_quarantine 저장','go'],
+      ['pipe','api','완료 상태 확인','back'],
+      ['api','sql','완료 결과 기록 (6,880건 · 격리 76건)','go'],
+      ['api','fe','완료 결과 전달 (SignalR)','back'],
+      ['fe','user','완료 화면과 완료 연출','back'],
+      ['api','teams','"Gold 반영 완료" 알림','go'],
+      ['user','fe','진행 현황 완료 배너의 [요청사에게 Teams 알림]','go'],
+      ['fe','api','완료 알림 요청','go'],
+      ['api','teams','요청사 담당자에게 완료 알림 (보내는 방식은 미정)','go'],
+      ['api','sql','결정 이력: 완료 알림 (누가 · 언제 · 회원사)','go'],
+      ['fe','user','버튼이 "요청사에게 Teams 알림 보냄 · 시각"으로 바뀜 (종료 화면의 요청사 알림과 같은 기록)','back']]},
+    // 2026-10-29(목) Gold 이후 대상 DB 내보내기 · 파일 내려받기 워크플로 추가
+    {t:'Gold 내보내기 · 내려받기',seen:'처리 중 화면 "[고른 DB]로 내보내고 있어요", 회원사 비밀번호를 넣어 암호 건 파일 내려받기, 결정 이력에 범위 · 건수 기록',m:[
+      ['user','fe','내보낼 범위(기간 · 유형 · 컬럼)와 대상 DB를 고르고 확인 팝업에서 "내보내기"','go'],
+      ['fe','api','내보내기 요청 (대상 연결 · 테이블 이름)','go'],
+      ['api','api','관리자 권한 확인, 관리자가 등록한 대상인지 확인','self'],
+      ['api','sql','내보내기 이력 기록','go'],
+      ['api','pipe','복사 작업 파이프라인 실행 (대상 연결을 매개변수로 전달)','go'],
+      ['fe','user','처리 중 화면 "PostgreSQL로 내보내고 있어요" (연결 확인 · 데이터 옮기기 · 건수 대조)','back'],
+      ['pipe','lake','조건에 맞는 행만 gold_export 스냅샷 테이블로 저장','go'],
+      ['pipe','tdb','대상 DB 임시 테이블에 적재 → 한 트랜잭션으로 실제 테이블에 반영 (중간 실패 시 일부만 들어가지 않음)','go'],
+      ['pipe','api','완료 상태 확인','back'],
+      ['api','fe','적재 완료 전달 (SignalR)','back'],
+      ['user','fe','"내려받기" 클릭 (격리 포함 여부 선택) → 회원사 내려받기 비밀번호 입력','go'],
+      ['fe','api','내려받기 요청 + 비밀번호 (HTTPS)','go'],
+      ['api','sql','회원사 비밀번호 해시와 비교 · 틀린 횟수 기록 (5번 틀리면 잠금 · 결정 이력에 기록)','go'],
+      ['fe','user','처리 중 화면 (Gold 데이터 모으기 · 파일 만들기 · 암호 걸기)','back'],
+      ['api','lake','SQL 분석 엔드포인트로 Gold 조회','go'],
+      ['api','api','엑셀은 열기 암호(AES), CSV(UTF-8 BOM)는 암호 ZIP(AES-256)으로 묶음 · 비밀번호는 메모리에서만 쓰고 버림','self'],
+      ['api','fe','암호 건 파일 응답','back'],
+      ['fe','user','파일 저장, 결정 이력에 기록','back']]},
+    // 2026-11-04(수) v0.9: 내보내기가 끝나면 종료 화면 · Teams 알림(관리자 · 요청사)
+    {t:'관리자: 마이그레이션 종료 · Teams 알림',seen:'"마이그레이션을 마쳤어요" (회원사 · Gold 반영 · 내보낸 곳 · 완료 시각) + Teams [관리자에게 알림] · [요청사에게 알림] → [진행 현황으로] · [결정 이력 보기]',m:[
+      ['pipe','api','대상 DB 내보내기 끝 (보낸 건수 = 받은 건수)','back'],
+      ['api','sql','상태: 마이그레이션 종료 + 결정 이력','go'],
+      ['api','fe','SignalR로 종료 알림','back'],
+      ['fe','user','종료 화면 (Gold 화면 오른쪽 위 [종료 화면 보기]로 다시 열 수 있음)','back'],
+      ['user','fe','[관리자에게 알림] · [요청사에게 알림] (각각 한 번)','go'],
+      ['fe','api','Teams 알림 요청','go'],
+      ['api','teams','"마이그레이션이 끝났어요 · Gold 6,880건" 알림 (보내는 방식은 미정)','go'],
+      ['api','sql','결정 이력: Teams 알림 (누가 · 누구에게 · 언제)','go'],
+      ['fe','user','버튼이 "보냄 · 시각"으로 바뀜','back']]},
+    {t:'마이그레이션 직후 데이터 삭제',seen:'이관 완료 후 회원사 원천 · 이관 데이터 삭제, 삭제 기록 확인',m:[
+      ['pipe','api','대상 DB 내보내기 완료','back'],
+      ['api','sql','회원사의 데이터 삭제 시점 조회 (마이그레이션 직후 삭제)','go'],
+      ['api','pipe','삭제 파이프라인 실행 (회원사 · 팀 ID 전달)','go'],
+      ['pipe','lake','Bronze · Silver · Gold · 격리 테이블 삭제 + 이전 버전 파일 정리','go'],
+      ['pipe','blob','업로드 원본 파일 삭제','go'],
+      ['pipe','api','삭제 완료 확인','back'],
+      ['api','sql','삭제 기록 저장 (대상 · 건수 · 시각 · 실행자). 회원사 정보 · 결정 이력은 보존','go'],
+      ['api','fe','삭제 완료 알림 (SignalR)','back'],
+      ['fe','user','"데이터를 삭제했어요" 확인','back']]},
+    {t:'중단 후 이어하기',seen:'"○○ 중 작업이 중단됐어요 · ○○까지 확정" 배너와 [이어서 하기]',m:[
+      ['pipe','pipe','DQ 검사 중 서버 중단 → 실행 실패','self'],
+      ['pipe','lake','Delta 테이블은 확정 전이라 반쯤 쓰인 데이터가 남지 않음','go'],
+      ['api','pipe','실행 상태 조회 → 실패 확인','go'],
+      ['api','sql','중단 지점 · 마지막으로 확정된 단계 기록','go'],
+      ['api','fe','중단 배너 표시','back'],
+      ['fe','user','"프로파일링까지 확정 · [이어서 하기]"','back'],
+      ['user','fe','이어서 하기 클릭','go'],
+      ['fe','api','재실행 요청','go'],
+      ['api','pipe','중단된 단계부터 실행 (확정된 단계는 건너뜀)','go'],
+      ['pipe','lake','같은 실행 ID로 저장 (다시 해도 중복 없음)','go'],
+      ['pipe','api','완료 확인','back'],
+      ['api','fe','진행 현황 갱신 (SignalR)','back']]}
+  ];
+
+  // 2026-11-09(월) [프론트 · 백엔드 진행 공유]를 위해 구간별 구현 상태 추가. 값은 ACTS 각 구간(hop) 순서와 같다.
+  // 2 = 필요한 쪽(프론트 · 백엔드)이 구현되고 연결됨 / 1 = 일부(화면만 있음 · API 골격만 있음 · 개발용 대체) / 0 = 미착수
+  // 기준: 저장소 코드 확인 + 로컬 실행 일부. 개발 사이트(Azure) 확인 전.
+  const PROG_DATE = '2026-11-09';
+  const PROG = [
+    [2,1,0,0,1],
+    [2,2,1,2,2,2,2,2,2,2,0,2,2,2,0,1,2],
+    [2,2,1,2,2,2,1,1,0,0,1,0,0,0,1,1,1,0,1,0,0,0,0,0,1],
+    [2,2,1,2,2,2,1,0,0,0,0],
+    [1,0,0,0,2,2,2,2,0,1],
+    [0,0,0,0,0,1,0,0,0,1,0,0,0,1],
+    [1,0,0,0,0,1,0,0,0,1,0,0,0,0,0,0],
+    [1,1,0,1,0,0],
+    [1,1,0,0,0,0,0,0,0,1,0,0,0,0,0],
+    [0,0,0,0,0,1,1,0,0,0,1],
+    [2,2,2,2,2,0,0,0,0,0,0,0,0,0,0,0],
+    [2,1,0,0,1,2,0,0,0,1,2,2,1,0,1],
+    [1,0,0,0,0,0,0,0,0,0,0,1,0,0,0],
+    [0,1,2,0,0,0,1,0,0,0,0,1,0,1,0,0,0,1],
+    [1,0,0,0,0,1,0,0,0,0,1,0,0,1,0,0,0,0],
+    [0,0,0,1,1,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,1,1,0,0,0,0,0]
+  ];
+  const st = (i,k) => (PROG[i] && PROG[i][k]) || 0;
+  const pct = (i) => { const n = ACTS[i].m.length; return Math.round(PROG[i].reduce((x,y)=>x+y,0) / (2*n) * 100); };
+  const actbar = document.getElementById('actbar');
+  actbar.querySelectorAll('.ab').forEach((e)=>e.remove());
+  ACTS.forEach((a,i)=>{const b=document.createElement('button');b.className='ab';b.dataset.a=i;b.setAttribute('aria-pressed','false');b.innerHTML=`<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>${a.t}<span class="pgb" title="프론트 · 백엔드 구현 진행률 (${PROG_DATE} 기준)">${pct(i)}%</span>`;actbar.appendChild(b);});
+  actbar.insertAdjacentHTML('afterend','<div class="progleg" aria-label="진행 표시 범례"><span><svg width="34" height="8" aria-hidden="true"><line x1="1" y1="4" x2="33" y2="4" stroke="var(--mark)" stroke-width="3" stroke-linecap="round"/><line x1="1" y1="4" x2="33" y2="4" stroke="var(--prog)" stroke-width="1.5" stroke-linecap="round"/></svg>노란 실선: 프론트 · 백엔드 구현 완료</span><span><svg width="34" height="8" aria-hidden="true"><line x1="1" y1="4" x2="33" y2="4" stroke="var(--mark)" stroke-width="3" stroke-linecap="round"/><line x1="1" y1="4" x2="33" y2="4" stroke="var(--prog)" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="3 5"/></svg>노란 점선: 일부 구현 (화면만 · API 골격만)</span><span>빨간선만: 미착수</span><span>기준일 '+PROG_DATE+'</span></div>');
+  const layer = document.createElementNS(NS,'g'); sv.appendChild(layer);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let P = null; // {i, k, playing, raf, tm}
+  function routeD(a,b){ const A=N[a],B=N[b];
+    if (B.x > A.x + A.w) { const y1=cy(A), y2=cy(B), mx=(A.x+A.w+B.x)/2; return `M${A.x+A.w} ${y1} H${mx} V${y2} H${B.x}`; }
+    if (B.x + B.w < A.x) { const y1=cy(A), y2=cy(B), mx=(B.x+B.w+A.x)/2; return `M${A.x} ${y1} H${mx} V${y2} H${B.x+B.w}`; }
+    return B.y > A.y ? `M${cx(A)} ${A.y+A.h} V${B.y}` : `M${cx(A)} ${A.y} V${B.y+B.h}`; }
+  function hopPath(a,b){ // {d, rev}
+    if (WMAP[a+'>'+b] != null) return { d: wires[WMAP[a+'>'+b]].path.getAttribute('d'), rev: false };
+    if (WMAP[b+'>'+a] != null) return { d: wires[WMAP[b+'>'+a]].path.getAttribute('d'), rev: true };
+    return { d: routeD(a,b), rev: false }; }
+  function clearLayer(){ layer.innerHTML=''; }
+  function mk(tag, attrs){ const e=document.createElementNS(NS,tag); Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v)); layer.appendChild(e); return e; }
+  function litUpTo(k){ const A=ACTS[P.i]; const on=new Set(); for(let j=0;j<=k&&j<A.m.length;j++){on.add(A.m[j][0]);on.add(A.m[j][1]);}
+    nodes.forEach(o=>{o.el.classList.toggle('on',on.has(o.id));o.el.classList.remove('pt','pulse');o.ob.textContent='';}); }
+  function drawTrail(k){ clearLayer(); const A=ACTS[P.i];
+    for(let j=0;j<k;j++){ const [a,b,,kind]=A.m[j]; if(a===b) continue; const h=hopPath(a,b); mk('path',{d:h.d,class:'trail'+(kind==='back'?' tb':'')}); const s1=st(P.i,j); if(s1) mk('path',{d:h.d,class:'prog p'+s1}); } }
+  function caption(){ const A=ACTS[P.i];
+    det.innerHTML=`<div class="dt-top"><div><h3>${A.t}</h3><p>단계를 누르면 그 위치로 이동합니다.</p></div>
+      <div class="nav"><button data-pc="restart">처음부터</button><button data-pc="prev" ${P.k<=0?'disabled':''}>이전</button><button class="pri" data-pc="toggle">${P.playing?'일시정지':'재생'}</button><button data-pc="next" ${P.k>=A.m.length-1?'disabled':''}>다음</button></div></div>
+      <div class="progsum">진행 ${pct(P.i)}% · 구현 완료 ${PROG[P.i].filter(v=>v===2).length} · 일부 ${PROG[P.i].filter(v=>v===1).length} · 미착수 ${PROG[P.i].filter(v=>v===0).length} / 전체 ${A.m.length}구간 (${PROG_DATE} 기준)</div>
+      <ol class="hops">${A.m.map(([a,b,t,kind],j)=>`<li class="${j<P.k?'done':j===P.k?'cur':''} ${kind}" data-k="${j}"><span class="hn">${j+1}</span><span class="hr">${a===b?N[a].t:kind==='back'?`${N[b].t} <em>⟵</em> ${N[a].t}`:`${N[a].t} <em>⟶</em> ${N[b].t}`}</span><span class="ht"><i class="hp p${st(P.i,j)}" title="${['미착수','일부 구현','구현 완료'][st(P.i,j)]}"></i>${t}</span></li>`).join('')}</ol>
+      <div class="seenbox"><b>사용자에게 보이는 것</b>${A.seen}</div>`; }
+  function runHop(k){ cancelAnimationFrame(P.raf); clearTimeout(P.tm); P.k=k; litUpTo(k); drawTrail(k); caption();
+    { const box=det.closest('.right'), li=det.querySelector('.hops li.cur'); if(box&&li&&box.scrollHeight>box.clientHeight){ const t=li.offsetTop-box.clientHeight/2; box.scrollTo({top:Math.max(0,t),behavior:reduce?'auto':'smooth'}); } }
+    const A=ACTS[P.i], [a,b,,kind]=A.m[k];
+    const cur=nodes.find(o=>o.id===b);
+    if (a===b) { cur.el.classList.add('pt','pulse'); P.tm=setTimeout(next, reduce?1400:1900); return; }
+    const h=hopPath(a,b), path=mk('path',{d:h.d,class:'hop'+(kind==='back'?' hb':'')}), yl=st(P.i,k)?mk('path',{d:h.d,class:'prog p'+st(P.i,k)}):null, dot=mk('circle',{r:7,class:'pdot'+(kind==='back'?' hb':'')});
+    const L=path.getTotalLength(), dur=reduce?1:Math.max(700, Math.min(1500, L*2.2)); const t0=performance.now();
+    nodes.find(o=>o.id===a).el.classList.add('pt');
+    const step=(now)=>{ const t=Math.min(1,(now-t0)/dur), e=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2, pt=path.getPointAtLength((h.rev?1-e:e)*L);
+      dot.setAttribute('cx',pt.x); dot.setAttribute('cy',pt.y);
+      if (t<1) P.raf=requestAnimationFrame(step); else { nodes.forEach(o=>o.el.classList.remove('pt')); cur.el.classList.add('pt'); P.tm=setTimeout(next, 900); } };
+    P.raf=requestAnimationFrame(step); }
+  function next(){ if(!P) return; const A=ACTS[P.i]; if (!P.playing) return; if (P.k < A.m.length-1) runHop(P.k+1); else { P.playing=false; caption(); } }
+  function startAct(i){ stopAct(true); P={i,k:0,playing:true,raf:0,tm:0};
+    bar.querySelectorAll('.sb').forEach(b=>b.setAttribute('aria-selected','false'));
+    actbar.querySelectorAll('.ab').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.a===i)));
+    cv.classList.add('focus'); wires.forEach(w=>{w.path.classList.remove('on');w.tx.classList.remove('on');w.path.setAttribute('marker-end',w.path.dataset.m);});
+    cv.classList.add('playing'); runHop(0); }
+  function stopAct(keep){ if(P){cancelAnimationFrame(P.raf);clearTimeout(P.tm);} P=null; clearLayer(); cv.classList.remove('playing');
+    nodes.forEach(o=>o.el.classList.remove('pt','pulse')); if(!keep) actbar.querySelectorAll('.ab').forEach(b=>b.setAttribute('aria-pressed','false')); }
+  actbar.addEventListener('click',(e)=>{const b=e.target.closest('.ab'); if(b) startAct(+b.dataset.a);});
+  bar.addEventListener('click',(e)=>{ if(e.target.closest('.sb')) stopAct(false); }, true);
+  det.addEventListener('click',(e)=>{ if(!P) return; const c=e.target.closest('[data-pc]'), li=e.target.closest('.hops li');
+    if (c) { const v=c.dataset.pc, A=ACTS[P.i];
+      if (v==='toggle') { P.playing=!P.playing; if (P.playing) { if (P.k>=A.m.length-1) runHop(0); else runHop(P.k); } else { cancelAnimationFrame(P.raf); clearTimeout(P.tm); caption(); } }
+      if (v==='restart') { P.playing=true; runHop(0); }
+      if (v==='prev' && P.k>0) { P.playing=false; runHop(P.k-1); }
+      if (v==='next' && P.k<A.m.length-1) { P.playing=false; runHop(P.k+1); } }
+    else if (li) { P.playing=false; runHop(+li.dataset.k); } });
+  // 2026-10-28 | Claude | 그림을 왼쪽 칸 폭에 맞게 축소 (CSS zoom) — ResizeObserver 대신 창 크기 변경에만 반응 (미리보기 오류 방지)
+  const fitBox = document.querySelector('.duo .left') || cv.parentElement;
+  let fitRaf = 0;
+  const fit = () => { cancelAnimationFrame(fitRaf); fitRaf = requestAnimationFrame(() => { const w = fitBox.getBoundingClientRect().width - 2; if (w > 0) cv.style.zoom = String(Math.min(1.6, Math.max(.5, w / 1250))); }); };
+  window.addEventListener('resize', fit); window.addEventListener('load', fit); fit();
+  show(0);
+})();
+</script>
+</body>
+</html>
