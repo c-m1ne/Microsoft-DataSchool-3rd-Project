@@ -10,6 +10,10 @@ export interface CompanyErrors {
   password?: string;
 }
 
+// 2026-11-09(월) [회사명이 저장소 폴더 이름으로 쓰여서] 한글 · 영문 · 숫자만 허용하는 규칙 추가 (데이터 팀 논의 후 넓힐 수 있게 한 곳에 둠)
+export const NAME_PATTERN = /^[가-힣A-Za-z0-9]+$/;
+export const NAME_HINT = '한글, 영문, 숫자만 쓸 수 있어요. 공백과 특수문자는 사용할 수 없어요';
+
 const BIZ = /^\d{3}-\d{2}-\d{5}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -23,6 +27,8 @@ export function validatePassword(pw: string, again: string): string | undefined 
 export function validateCompany(c: Company, all: Company[], isNew: boolean, pw: string, again: string): CompanyErrors {
   const e: CompanyErrors = {};
   if (!c.name.trim()) e.name = '회사명을 입력해 주세요';
+  // 2026-11-09(월) [회사명이 저장소 폴더 이름으로 쓰여서] 허용 문자 검사 추가
+  else if (!NAME_PATTERN.test(c.name.trim())) e.name = NAME_HINT;
   else if (all.some((x) => x.id !== c.id && x.name.trim() === c.name.trim())) e.name = '이미 있는 회사명이에요';
   if (c.bizNo && !BIZ.test(c.bizNo)) e.bizNo = '사업자번호는 000-00-00000 형식이에요';
   if (c.contacts.some((x) => !x.name.trim())) e.contact = '담당자 이름을 입력해 주세요';

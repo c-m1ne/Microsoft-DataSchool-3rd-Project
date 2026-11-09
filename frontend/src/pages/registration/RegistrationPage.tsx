@@ -160,9 +160,10 @@ export function RegistrationPage() {
             </span>
             <div style={{ fontSize: 17, fontWeight: 600, marginTop: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{ width: 24, height: 24, borderRadius: 12, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', fontSize: 13, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>2</span>
-              {member ? `${member.company} 파일을 여기로 끌어다 놓으세요` : '회원사를 먼저 선택해 주세요'}
+              {/* 2026-11-09(월) [문구가 더 자연스럽도록] 안내 문구를 "~ 회원사의 파일을 업로드해 주세요"로 수정 */}
+              {member ? `${member.company} 회원사의 파일을 업로드해 주세요` : '회원사를 먼저 선택해 주세요'}
             </div>
-            <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>상담 데이터, 표, 텍스트 파일 등 형식이 달라도 한 번에 올릴 수 있어요</div>
+            <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>상담 데이터, 표, 텍스트 파일 등 형식이 달라도 한 번에 올릴 수 있어요. 끌어다 놓아도 돼요</div>
             <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 2 }}>음성 파일은 텍스트로 변환한 파일만 올릴 수 있어요</div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', marginTop: 14 }}>
               {FORMATS.map((f) => (
