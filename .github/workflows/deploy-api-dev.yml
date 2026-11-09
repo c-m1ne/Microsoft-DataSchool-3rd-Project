@@ -1,0 +1,24 @@
+# 2026-11-09(월) [백엔드를 개발계 App Service에 자동 배포]하려고 워크플로 추가
+name: Deploy DEV - backend (App Service)
+
+on:
+  push:
+    branches: [develop]
+    paths: ['backend/**', '.github/workflows/deploy-api-dev.yml']
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet test backend --configuration Release
+      - run: dotnet publish backend/src/Maps.Api --configuration Release --output ./publish
+      - uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.API_APP_NAME_DEV }}
+          publish-profile: ${{ secrets.AZURE_API_PUBLISH_PROFILE_DEV }}
+          package: ./publish

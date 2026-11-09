@@ -20,7 +20,10 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      # 2026-11-09(월) [개발 사이트가 개발계 API를 호출]하도록 빌드에 API 주소 전달 추가
       - run: npm run build:dev
+        env:
+          VITE_API_BASE_URL: ${{ vars.API_BASE_URL_DEV }}
       - uses: Azure/static-web-apps-deploy@v1
         with:
           # 2026-11-04(수) [GitHub에 등록된 시크릿 이름(AZURE_FRONT_TOKEN_DEV)과 일치시키려고] 시크릿 이름 수정

@@ -1,0 +1,183 @@
+// 2026-11-04(수) [권한 정책 · 회원사 검증이 의도대로 동작하는지 확인]하려고 API 테스트 추가
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Maps.Api.Data;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Maps.Api.Tests;
+
+public class ApiTests : IClassFixture<ApiTests.Factory>
+{
+    public class Factory : WebApplicationFactory<Program>
+    {
+        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder b) =>
+            b.ConfigureServices(s =>
+            {
+                var d = s.Where(x => x.ServiceType.FullName!.Contains("DbContextOptions")).ToList();
+                foreach (var x in d) s.Remove(x);
+                s.AddDbContext<MapsDbContext>(o => o.UseInMemoryDatabase("t"));
+            });
+    }
+
+    readonly Factory f;
+    public ApiTests(Factory f) => this.f = f;
+
+    HttpClient As(string? role)
+    {
+        var c = f.CreateClient();
+        if (role != null) c.DefaultRequestHeaders.Add("X-Dev-Role", role);
+        return c;
+    }
+
+    static object Body(string name, string? pw = null, string? biz = null) => new
+    {
+        name, bizNo = biz, industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true,
+        contacts = new[] { new { name = "담당", role = "", email = "a@b.co", tel = "" } }, teams = new object[0], newPassword = pw,
+    };
+
+    [Fact] public async Task 로그인없이는_401() =>
+        Assert.Equal(HttpStatusCode.Unauthorized, (await As(null).GetAsync("/api/companies")).StatusCode);
+
+    [Fact] public async Task 요청사는_회원사_목록_403() =>
+        Assert.Equal(HttpStatusCode.Forbidden, (await As("requester").GetAsync("/api/companies")).StatusCode);
+
+    [Fact] public async Task 조회자는_보기만_가능()
+    {
+        Assert.Equal(HttpStatusCode.OK, (await As("viewer").GetAsync("/api/companies")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await As("viewer").PostAsJsonAsync("/api/companies", Body("조회자시도"))).StatusCode);
+    }
+
+    [Fact] public async Task 관리자_등록후_비밀번호는_내려가지_않는다()
+    {
+        var r = await As("admin").PostAsJsonAsync("/api/companies", Body("테스트사A", "abcd1234", "123-45-67890"));
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var json = await r.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("abcd1234", json);
+        Assert.DoesNotContain("hash", json, StringComparison.OrdinalIgnoreCase);
+        Assert.True(JsonDocument.Parse(json).RootElement.GetProperty("passwordSetAt").ValueKind != JsonValueKind.Null);
+    }
+
+    [Fact] public async Task 회사명_중복은_거절()
+    {
+        await As("admin").PostAsJsonAsync("/api/companies", Body("중복사"));
+        Assert.Equal(HttpStatusCode.BadRequest, (await As("admin").PostAsJsonAsync("/api/companies", Body("중복사"))).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("short1", null)]
+    [InlineData("onlyletters", null)]
+    [InlineData("abcd1234", "1234567890")]
+    public async Task 잘못된_입력은_400(string pw, string? biz) =>
+        Assert.Equal(HttpStatusCode.BadRequest, (await As("admin").PostAsJsonAsync("/api/companies", Body("검증사" + pw, pw, biz))).StatusCode);
+
+    // 2026-11-04(수) [SCR-004 회원사 선택 목록 규칙 확인]을 위해 테스트 추가
+    [Fact] public async Task 선택목록은_활성이고_팀있는_회원사만()
+    {
+        var withTeam = new { name = "선택사", industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0], teams = new[] { new { name = "마케팅팀", owner = "", description = "" } } };
+        Assert.Equal(HttpStatusCode.Created, (await As("admin").PostAsJsonAsync("/api/companies", withTeam)).StatusCode);
+        await As("admin").PostAsJsonAsync("/api/companies", Body("팀없는사"));
+        var json = await As("requester").GetStringAsync("/api/members/selectable");
+        Assert.Contains("선택사", json);
+        Assert.DoesNotContain("팀없는사", json);
+    }
+
+    // 2026-11-04(수) [배치 흐름(만들기 → 시작 → 제출 → 확인)과 파일 형식 규칙 확인]을 위해 테스트 추가
+    [Fact] public async Task 배치_흐름과_파일형식()
+    {
+        var co = new { name = "배치사", industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0], teams = new[] { new { name = "팀A", owner = "", description = "" } } };
+        await As("admin").PostAsJsonAsync("/api/companies", co);
+        var teams = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
+        var teamId = teams.EnumerateArray().First(t => t.GetProperty("company").GetString() == "배치사").GetProperty("id").GetString();
+
+        var r = As("requester");
+        var created = await r.PostAsJsonAsync("/api/batches", new { memberTeamId = teamId });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString();
+
+        Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "a.mp3", size = 1, source = "inbound", dataset = "consultation" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "my.csv", size = 1, source = "inbound", dataset = "consultation" } })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await r.PostAsync($"/api/batches/{id}/bronze/submit", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await r.PostAsync($"/api/batches/{id}/start", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await r.PostAsync($"/api/batches/{id}/bronze/submit", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await r.PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
+    }
+
+    // 2026-11-05(목) [ADLS 경로 규칙 · 같은 폴더 충돌 방지 확인]을 위해 테스트 추가
+    [Fact] public async Task 업로드_경로와_충돌_규칙()
+    {
+        var co = new { name = "경로사", industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0], teams = new[] { new { name = "팀P", owner = "", description = "" } } };
+        await As("admin").PostAsJsonAsync("/api/companies", co);
+        var teams = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
+        var teamId = teams.EnumerateArray().First(t => t.GetProperty("company").GetString() == "경로사").GetProperty("id").GetString();
+        var r = As("requester");
+        async Task<string> NewBatch() => JsonDocument.Parse(await (await r.PostAsJsonAsync("/api/batches", new { memberTeamId = teamId })).Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+        var a = await NewBatch(); var b = await NewBatch();
+
+        Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{a}/files/sas", new[] { new { name = "x.csv", size = 1, source = "unknown", dataset = "consultation" } })).StatusCode);
+
+        var ok = await r.PostAsJsonAsync($"/api/batches/{a}/files/sas", new[] { new { name = "원본 상담.CSV", size = 1, source = "salesforce", dataset = "case_log" } });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var path = JsonDocument.Parse(await ok.Content.ReadAsStringAsync()).RootElement[0].GetProperty("blobPath").GetString();
+        Assert.Matches(@"^_landing/salesforce/case_log/ingest_date=\d{4}-\d{2}-\d{2}/case_log\.csv$", path);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await r.PostAsJsonAsync($"/api/batches/{b}/files/sas", new[] { new { name = "y.csv", size = 1, source = "salesforce", dataset = "case_log" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await r.PostAsJsonAsync($"/api/batches/{b}/files/sas", new[] { new { name = "z.csv", size = 1, source = "outbound", dataset = "call_log" } })).StatusCode);
+    }
+
+    // 2026-11-05(목) [결정 저장 · 되돌리기(일괄 포함) · 이력 규칙 확인]을 위해 테스트 추가
+    async Task<string> MakeBatch(string company)
+    {
+        var co = new { name = company, industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0], teams = new[] { new { name = "팀D", owner = "", description = "" } } };
+        await As("admin").PostAsJsonAsync("/api/companies", co);
+        var teams = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
+        var teamId = teams.EnumerateArray().First(t => t.GetProperty("company").GetString() == company).GetProperty("id").GetString();
+        var res = await As("requester").PostAsJsonAsync("/api/batches", new { memberTeamId = teamId });
+        return JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+    }
+
+    [Fact] public async Task DQ리뷰_결정_되돌리기_이력()
+    {
+        var id = await MakeBatch("결정사A");
+        var a = As("admin");
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/api/batches/{id}/dq-review/decisions", new { fileIds = new[] { "f1", "f2" }, decision = "silver" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await a.PostAsJsonAsync($"/api/batches/{id}/dq-review/decisions", new { fileIds = new[] { "f1" }, decision = "reject" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await As("viewer").PostAsJsonAsync($"/api/batches/{id}/dq-review/decisions", new { fileIds = new[] { "f3" }, decision = "silver" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.PostAsJsonAsync($"/api/batches/{id}/dq-review/decisions", new { fileIds = new[] { "f3" }, decision = "x" })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/api/batches/{id}/dq-review/decisions/undo", new { fileIds = new[] { "f1", "f2" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await a.PostAsJsonAsync($"/api/batches/{id}/dq-review/decisions/undo", new { fileIds = new[] { "f1" } })).StatusCode);
+
+        var hist = JsonDocument.Parse(await As("viewer").GetStringAsync($"/api/batches/{id}/history")).RootElement;
+        Assert.Equal(4, hist.GetArrayLength());
+        Assert.Equal(2, hist.EnumerateArray().Count(h => h.GetProperty("reverted").GetBoolean()));
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/api/batches/{id}/dq-review/decisions", new { fileIds = new[] { "f1" }, decision = "reject" })).StatusCode);
+    }
+
+    [Fact] public async Task 매핑_일괄승인도_되돌릴_수_있다()
+    {
+        var id = await MakeBatch("결정사B");
+        var a = As("admin");
+        var bulk = await a.PostAsJsonAsync($"/api/batches/{id}/mapping/approve-sure", new { scope = "all" });
+        Assert.Equal(HttpStatusCode.OK, bulk.StatusCode);
+        var did = JsonDocument.Parse(await bulk.Content.ReadAsStringAsync()).RootElement.GetProperty("decisionId").GetString();
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsync($"/api/batches/{id}/decisions/{did}/undo", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await a.PostAsync($"/api/batches/{id}/decisions/{did}/undo", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/api/batches/{id}/mapping/t1/decision", new { decision = "approve" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await a.PostAsJsonAsync($"/api/batches/{id}/mapping/t1/decision", new { decision = "reject" })).StatusCode);
+    }
+
+    [Fact] public async Task 진행중_배치는_요청사_본인것만()
+    {
+        await MakeBatch("결정사C");
+        Assert.Equal(HttpStatusCode.OK, (await As("requester").GetAsync("/api/batches/active")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await As("admin").GetAsync("/api/batches/active")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await As(null).GetAsync("/api/batches/active")).StatusCode);
+    }
+}

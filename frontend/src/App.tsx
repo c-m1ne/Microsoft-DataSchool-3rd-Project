@@ -27,14 +27,27 @@ import { ProgressPage } from './pages/progress/ProgressPage';
 import { LandingPage } from './pages/landing/LandingPage';
 import { LoginPage } from './pages/login/LoginPage';
 import { ROUTES } from './routes';
-import { SessionProvider } from './session/SessionContext';
+import { SessionProvider, useSession } from './session/SessionContext';
+// 2026-11-04(수) [백엔드 연동]으로 API 데이터 제공자 선택 추가
+import { createApiProvider } from './data/ApiDataProvider';
+import { emptyProvider } from './data/DataProvider';
+import { useMemo, type ReactNode } from 'react';
 import { ThemeProvider } from './theme/ThemeContext';
+
+/** VITE_API_BASE_URL이 있고 로그인한 경우에만 API를 쓴다. 없으면 빈 값 */
+function ProviderBridge({ children }: { children: ReactNode }) {
+  const { session } = useSession();
+  const base = import.meta.env.VITE_API_BASE_URL as string | undefined;
+  const role = session?.role;
+  const provider = useMemo(() => (base && role ? createApiProvider(base, role) : emptyProvider), [base, role]);
+  return <DataProviderRoot provider={provider}>{children}</DataProviderRoot>;
+}
 
 export function App() {
   return (
     <ThemeProvider>
-      <DataProviderRoot>
       <SessionProvider>
+      <ProviderBridge>
         <ToastProvider>
         <MaskingProvider>
         <BrowserRouter>
@@ -60,8 +73,8 @@ export function App() {
         </BrowserRouter>
         </MaskingProvider>
         </ToastProvider>
+      </ProviderBridge>
       </SessionProvider>
-      </DataProviderRoot>
     </ThemeProvider>
   );
 }
