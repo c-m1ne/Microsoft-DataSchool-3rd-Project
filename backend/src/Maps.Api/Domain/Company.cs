@@ -1,3 +1,4 @@
+// 2026-11-09(월) [팀 개념을 없애고 회원사만 남기기로 해서] CompanyTeam 제거
 // 2026-11-04(수) [DB 스키마 3.1 회원사]에 맞춰 회원사 엔터티 추가
 namespace Maps.Api.Domain;
 
@@ -16,7 +17,6 @@ public class Company
     public bool Consent { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public List<CompanyContact> Contacts { get; set; } = new();
-    public List<CompanyTeam> Teams { get; set; } = new();
     public CompanyPassword? Password { get; set; }
 }
 
@@ -28,15 +28,6 @@ public class CompanyContact
     public string Role { get; set; } = "";
     public string Email { get; set; } = "";
     public string Tel { get; set; } = "";
-}
-
-public class CompanyTeam
-{
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid CompanyId { get; set; }
-    public string Name { get; set; } = "";
-    public string Owner { get; set; } = "";
-    public string Description { get; set; } = "";
 }
 
 public class CompanyPassword

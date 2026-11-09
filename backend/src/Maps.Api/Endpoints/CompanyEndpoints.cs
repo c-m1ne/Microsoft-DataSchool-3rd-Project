@@ -9,10 +9,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Maps.Api.Endpoints;
 
 public record ContactDto(string Name, string Role, string Email, string Tel);
-public record TeamDto(string Name, string Owner, string Description);
 public record CompanySave(
     string Name, string? BizNo, string Industry, string Status, string Memo,
-    List<ContactDto>? Contacts, List<TeamDto>? Teams,
+    List<ContactDto>? Contacts,
     DateOnly? ContractStart, DateOnly? ContractEnd, string Retention, bool Consent, string? NewPassword);
 
 public static partial class CompanyEndpoints
@@ -25,7 +24,7 @@ public static partial class CompanyEndpoints
         var g = app.MapGroup("/api/companies");
 
         g.MapGet("", async (MapsDbContext db) =>
-            (await db.Companies.AsNoTracking().Include(c => c.Contacts).Include(c => c.Teams).Include(c => c.Password)
+            (await db.Companies.AsNoTracking().Include(c => c.Contacts).Include(c => c.Password)
                 .OrderBy(c => c.Name).ToListAsync()).Select(ToView))
             .RequireAuthorization(Policies.AdminOrViewer);
 
@@ -58,16 +57,17 @@ public static partial class CompanyEndpoints
         g.MapPost("{id:guid}/restore", (Guid id, MapsDbContext db) => SetArchived(db, id, false)).RequireAuthorization(Policies.AdminOnly);
     }
 
-    // 2026-11-04(수) [SCR-004 회원사 선택]에 쓸 "활성 · 보관 아님 · 팀 있음" 목록 추가
+    // 2026-11-04(수) [SCR-004 회원사 선택]에 쓸 "활성 · 보관 아님" 목록 추가
+    // 2026-11-09(월) [팀 개념 제거]로 팀별 행이 아니라 회원사별 행을 내려주도록 수정
     public static void MapMembers(this IEndpointRouteBuilder app) =>
         app.MapGet("/api/members/selectable", async (MapsDbContext db) =>
-            (await db.Companies.AsNoTracking().Include(c => c.Teams)
+            (await db.Companies.AsNoTracking()
                 .Where(c => c.Status == "활성" && !c.Archived).OrderBy(c => c.Name).ToListAsync())
-            .SelectMany(c => c.Teams.Select(t => new { id = t.Id, company = c.Name, team = t.Name, industry = c.Industry })))
+            .Select(c => new { id = c.Id, company = c.Name, industry = c.Industry }))
             .RequireAuthorization(Policies.RequesterOnly);
 
     static Task<Company?> Load(MapsDbContext db, Guid id) =>
-        db.Companies.Include(c => c.Contacts).Include(c => c.Teams).Include(c => c.Password).FirstOrDefaultAsync(c => c.Id == id);
+        db.Companies.Include(c => c.Contacts).Include(c => c.Password).FirstOrDefaultAsync(c => c.Id == id);
 
     static async Task<IResult> SetArchived(MapsDbContext db, Guid id, bool archived)
     {
@@ -95,12 +95,9 @@ public static partial class CompanyEndpoints
         // 2026-11-09(월) [수정 저장 시 500(자식 행을 '기존 행'으로 오인해 UPDATE 0건)] 해결을 위해 새 자식 행을 Added로 명시하도록 수정
         c.Contacts.Clear();
         c.Contacts.AddRange((b.Contacts ?? []).Select(x => new CompanyContact { Name = x.Name, Role = x.Role, Email = x.Email, Tel = x.Tel }));
-        c.Teams.Clear();
-        c.Teams.AddRange((b.Teams ?? []).Select(x => new CompanyTeam { Name = x.Name, Owner = x.Owner, Description = x.Description }));
         if (!isNew)
         {
             foreach (var x in c.Contacts) db.Entry(x).State = EntityState.Added;
-            foreach (var x in c.Teams) db.Entry(x).State = EntityState.Added;
         }
 
         if (!string.IsNullOrEmpty(b.NewPassword))
@@ -136,7 +133,6 @@ public static partial class CompanyEndpoints
     {
         id = c.Id, name = c.Name, bizNo = c.BizNo, industry = c.Industry, status = c.Status, memo = c.Memo, archived = c.Archived,
         contacts = c.Contacts.Select(x => new { x.Name, x.Role, x.Email, x.Tel }),
-        teams = c.Teams.Select(x => new { id = x.Id, x.Name, x.Owner, x.Description }),
         contractStart = c.ContractStart, contractEnd = c.ContractEnd, retention = c.Retention, consent = c.Consent,
         updatedAt = c.UpdatedAt, passwordSetAt = c.Password?.SetAt, inProgressCount = 0, lastUpload = (DateTime?)null,
     };

@@ -1,6 +1,6 @@
 // 2026-11-04(수) [화면설계서 SCR-004 회원사 검색 선택 구현]로 회원사 선택 컴포넌트 추가
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { MemberTeam } from '../../data/types';
+import type { SelectableMember } from '../../data/types';
 
 const RECENT_KEY = 'maps-recent-teams';
 const MAX_HITS = 8;
@@ -23,11 +23,11 @@ function saveRecent(ids: string[]) {
 }
 
 interface Props {
-  members: MemberTeam[];
-  selected: MemberTeam | null;
+  members: SelectableMember[];
+  selected: SelectableMember | null;
   fileCount: number;
   locked?: boolean;
-  onSelect: (m: MemberTeam) => void;
+  onSelect: (m: SelectableMember) => void;
 }
 
 export function MemberPicker({ members, selected, fileCount, locked, onSelect }: Props) {
@@ -40,14 +40,14 @@ export function MemberPicker({ members, selected, fileCount, locked, onSelect }:
   const picking = !selected || editing;
   const q = query.trim().toLowerCase();
   const hits = useMemo(
-    () => (q ? members.filter((m) => `${m.company} ${m.team} ${m.industry}`.toLowerCase().includes(q)) : []),
+    () => (q ? members.filter((m) => `${m.company} ${m.industry}`.toLowerCase().includes(q)) : []),
     [members, q],
   );
-  const recentMembers = recent.map((id) => members.find((m) => m.id === id)).filter((m): m is MemberTeam => !!m);
+  const recentMembers = recent.map((id) => members.find((m) => m.id === id)).filter((m): m is SelectableMember => !!m);
 
   useEffect(() => setHi(0), [q]);
 
-  const pick = (m: MemberTeam) => {
+  const pick = (m: SelectableMember) => {
     const next = [m.id, ...recent.filter((x) => x !== m.id)].slice(0, 5);
     setRecent(next);
     saveRecent(next);
@@ -62,7 +62,7 @@ export function MemberPicker({ members, selected, fileCount, locked, onSelect }:
       ? fileCount > 0
         ? '회원사를 바꾸면 올린 파일을 비워요'
         : '올리는 파일은 모두 이 회원사의 데이터로 기록돼요'
-      : '파일을 받을 회원사와 팀을 먼저 고르세요';
+      : '파일을 받을 회원사를 먼저 고르세요';
 
   return (
     <section
@@ -83,7 +83,7 @@ export function MemberPicker({ members, selected, fileCount, locked, onSelect }:
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, minHeight: 56, padding: '6px 6px 6px 16px', borderRadius: 14, background: 'var(--bF5F5F7)' }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 12.5, color: 'var(--f6E6E73)' }}>{selected.industry}</div>
-            <div style={{ fontSize: 17, fontWeight: 600 }}>{selected.company} › {selected.team}</div>
+            <div style={{ fontSize: 17, fontWeight: 600 }}>{selected.company}</div>
           </div>
           {!locked && (
             <button
@@ -110,7 +110,7 @@ export function MemberPicker({ members, selected, fileCount, locked, onSelect }:
               aria-expanded={q.length > 0}
               aria-label="회원사 찾기"
               autoComplete="off"
-              placeholder="회원사나 팀 이름으로 찾기"
+              placeholder="회원사 이름으로 찾기"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -145,7 +145,7 @@ export function MemberPicker({ members, selected, fileCount, locked, onSelect }:
                     style={{ font: 'inherit', display: 'flex', alignItems: 'center', gap: 10, width: '100%', border: 0, borderRadius: 10, padding: '10px 12px', textAlign: 'left', cursor: 'pointer', background: i === hi ? 'var(--bF2F2F4)' : 'transparent', color: 'var(--f1D1D1F)' }}
                   >
                     <span style={{ flex: 1, minWidth: 0 }}>
-                      <b style={{ fontWeight: 600 }}>{m.company}</b> <span style={{ color: 'var(--fAEAEB2)' }}>›</span> {m.team}
+                      <b style={{ fontWeight: 600 }}>{m.company}</b>
                     </span>
                     <span style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>{m.industry}</span>
                   </button>
@@ -173,7 +173,7 @@ export function MemberPicker({ members, selected, fileCount, locked, onSelect }:
                     onClick={() => pick(m)}
                     style={{ font: 'inherit', fontSize: 13, fontWeight: 500, minHeight: 34, padding: '0 13px', borderRadius: 9, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}
                   >
-                    {m.company} › {m.team}
+                    {m.company}
                   </button>
                 ))}
               </>

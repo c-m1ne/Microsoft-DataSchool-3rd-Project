@@ -5,7 +5,8 @@ public class Batch
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string RunId { get; set; } = "";
-    public Guid CompanyTeamId { get; set; }
+    // 2026-11-09(월) [팀 개념 제거로 배치가 회원사에 직접 연결되어야 해서] CompanyTeamId를 CompanyId로 수정
+    public Guid CompanyId { get; set; }
     public string CreatedBy { get; set; } = "";
     // 2026-11-05(목) [ADLS ingest_date 폴더와 Fabric source_batch_id에 쓸 업로드 기준일(한국 시각)]이 필요해 IngestDate 추가
     public DateOnly IngestDate { get; set; }

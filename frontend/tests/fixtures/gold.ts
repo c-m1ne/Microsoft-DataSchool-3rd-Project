@@ -36,7 +36,6 @@ export function goldFixture(after: boolean): GoldResult {
 
 export const finishedFixture: FinishedSummary = {
   company: '태평양',
-  team: '고객센터팀',
   goldCount: 6880,
   quarantinedCount: 76,
   exportedTo: 'PostgreSQL · std_complaint · 6,880건',

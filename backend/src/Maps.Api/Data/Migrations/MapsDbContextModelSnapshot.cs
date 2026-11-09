@@ -28,7 +28,7 @@ namespace Maps.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<Guid>("CompanyTeamId")
+                    b.Property<Guid>("CompanyId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedAt")
@@ -238,34 +238,6 @@ namespace Maps.Api.Data.Migrations
                     b.ToTable("CompanyPasswords");
                 });
 
-            modelBuilder.Entity("Maps.Api.Domain.CompanyTeam", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("CompanyId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Description")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Owner")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CompanyId");
-
-                    b.ToTable("CompanyTeams");
-                });
-
             modelBuilder.Entity("Maps.Api.Domain.Decision", b =>
                 {
                     b.Property<Guid>("Id")
@@ -334,15 +306,6 @@ namespace Maps.Api.Data.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Maps.Api.Domain.CompanyTeam", b =>
-                {
-                    b.HasOne("Maps.Api.Domain.Company", null)
-                        .WithMany("Teams")
-                        .HasForeignKey("CompanyId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("Maps.Api.Domain.Batch", b =>
                 {
                     b.Navigation("Files");
@@ -353,8 +316,6 @@ namespace Maps.Api.Data.Migrations
                     b.Navigation("Contacts");
 
                     b.Navigation("Password");
-
-                    b.Navigation("Teams");
                 });
 #pragma warning restore 612, 618
         }

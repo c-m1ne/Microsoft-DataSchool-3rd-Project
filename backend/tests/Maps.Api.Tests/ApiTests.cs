@@ -36,7 +36,7 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
     static object Body(string name, string? pw = null, string? biz = null) => new
     {
         name, bizNo = biz, industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true,
-        contacts = new[] { new { name = "담당", role = "", email = "a@b.co", tel = "" } }, teams = new object[0], newPassword = pw,
+        contacts = new[] { new { name = "담당", role = "", email = "a@b.co", tel = "" } }, newPassword = pw,
     };
 
     [Fact] public async Task 로그인없이는_401() =>
@@ -75,26 +75,28 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
         Assert.Equal(HttpStatusCode.BadRequest, (await As("admin").PostAsJsonAsync("/api/companies", Body("검증사" + pw, pw, biz))).StatusCode);
 
     // 2026-11-04(수) [SCR-004 회원사 선택 목록 규칙 확인]을 위해 테스트 추가
-    [Fact] public async Task 선택목록은_활성이고_팀있는_회원사만()
+    // 2026-11-09(월) [팀 개념 제거]로 "활성인 회원사만" 보이는지 확인하도록 수정
+    [Fact] public async Task 선택목록은_활성_회원사만()
     {
-        var withTeam = new { name = "선택사", industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0], teams = new[] { new { name = "마케팅팀", owner = "", description = "" } } };
-        Assert.Equal(HttpStatusCode.Created, (await As("admin").PostAsJsonAsync("/api/companies", withTeam)).StatusCode);
-        await As("admin").PostAsJsonAsync("/api/companies", Body("팀없는사"));
+        var active = new { name = "선택사", industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0] };
+        var waiting = new { name = "대기사", industry = "금융", status = "계약 대기", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0] };
+        Assert.Equal(HttpStatusCode.Created, (await As("admin").PostAsJsonAsync("/api/companies", active)).StatusCode);
+        await As("admin").PostAsJsonAsync("/api/companies", waiting);
         var json = await As("requester").GetStringAsync("/api/members/selectable");
         Assert.Contains("선택사", json);
-        Assert.DoesNotContain("팀없는사", json);
+        Assert.DoesNotContain("대기사", json);
     }
 
     // 2026-11-04(수) [배치 흐름(만들기 → 시작 → 제출 → 확인)과 파일 형식 규칙 확인]을 위해 테스트 추가
     [Fact] public async Task 배치_흐름과_파일형식()
     {
-        var co = new { name = "배치사", industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0], teams = new[] { new { name = "팀A", owner = "", description = "" } } };
+        var co = new { name = "배치사", industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0] };
         await As("admin").PostAsJsonAsync("/api/companies", co);
         var teams = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
         var teamId = teams.EnumerateArray().First(t => t.GetProperty("company").GetString() == "배치사").GetProperty("id").GetString();
 
         var r = As("requester");
-        var created = await r.PostAsJsonAsync("/api/batches", new { memberTeamId = teamId });
+        var created = await r.PostAsJsonAsync("/api/batches", new { companyId = teamId });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString();
 
@@ -112,12 +114,12 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
     // 2026-11-05(목) [ADLS 경로 규칙 · 같은 폴더 충돌 방지 확인]을 위해 테스트 추가
     [Fact] public async Task 업로드_경로와_충돌_규칙()
     {
-        var co = new { name = "경로사", industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0], teams = new[] { new { name = "팀P", owner = "", description = "" } } };
+        var co = new { name = "경로사", industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0] };
         await As("admin").PostAsJsonAsync("/api/companies", co);
         var teams = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
         var teamId = teams.EnumerateArray().First(t => t.GetProperty("company").GetString() == "경로사").GetProperty("id").GetString();
         var r = As("requester");
-        async Task<string> NewBatch() => JsonDocument.Parse(await (await r.PostAsJsonAsync("/api/batches", new { memberTeamId = teamId })).Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+        async Task<string> NewBatch() => JsonDocument.Parse(await (await r.PostAsJsonAsync("/api/batches", new { companyId = teamId })).Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
         var a = await NewBatch(); var b = await NewBatch();
 
         Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{a}/files/sas", new[] { new { name = "x.csv", size = 1, source = "unknown", dataset = "consultation" } })).StatusCode);
@@ -134,11 +136,11 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
     // 2026-11-05(목) [결정 저장 · 되돌리기(일괄 포함) · 이력 규칙 확인]을 위해 테스트 추가
     async Task<string> MakeBatch(string company)
     {
-        var co = new { name = company, industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0], teams = new[] { new { name = "팀D", owner = "", description = "" } } };
+        var co = new { name = company, industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0] };
         await As("admin").PostAsJsonAsync("/api/companies", co);
         var teams = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
         var teamId = teams.EnumerateArray().First(t => t.GetProperty("company").GetString() == company).GetProperty("id").GetString();
-        var res = await As("requester").PostAsJsonAsync("/api/batches", new { memberTeamId = teamId });
+        var res = await As("requester").PostAsJsonAsync("/api/batches", new { companyId = teamId });
         return JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
     }
 

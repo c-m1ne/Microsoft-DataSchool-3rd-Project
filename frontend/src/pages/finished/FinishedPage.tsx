@@ -34,7 +34,7 @@ export function FinishedPage() {
     toast.show(`${t === 'admin' ? '관리자' : '요청사'}에게 Teams 알림을 보냈어요 · ${r.sentAt}`);
   };
   const rows = [
-    ['회원사', `${s.company} › ${s.team}`],
+    ['회원사', s.company],
     ['Gold 반영', `${s.goldCount.toLocaleString('ko-KR')}건 · 격리 ${s.quarantinedCount.toLocaleString('ko-KR')}건 보관`],
     ['내보낸 곳', s.exportedTo],
     ['완료 시각', s.finishedAt],
@@ -63,7 +63,7 @@ export function FinishedPage() {
         <div style={{ fontSize: 12, color: 'var(--f6E6E73)', marginBottom: 6 }}>Teams로 알리기</div>
         <div style={{ display: 'flex', gap: 8 }}>
           {notice('admin', '관리자에게 알림', '마이그레이션 관리자')}
-          {notice('requester', '요청사에게 알림', `${s.company} › ${s.team} 담당자`)}
+          {notice('requester', '요청사에게 알림', `${s.company} 담당자`)}
         </div>
       </div>
       <button type="button" onClick={() => navigate(ROUTES.progress)} style={{ font: 'inherit', width: '100%', marginTop: 14, minHeight: 48, borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', fontSize: 15, fontWeight: 500, cursor: 'pointer' }}>진행 현황으로</button>

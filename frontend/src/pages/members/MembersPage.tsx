@@ -23,7 +23,7 @@ const secondary = { font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 4
 
 // 2026-11-09(월) [서버가 시간대 없이 UTC로 내려줘 원문이 그대로 보여서] 한국 시간 표시 함수 추가
 const kst = (s?: string) => (s ? new Date(/[zZ]|[+-]\d\d:\d\d$/.test(s) ? s : s + 'Z').toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
-const blank = (): Company => ({ id: '', name: '', bizNo: '', industry: '기타', status: '계약 대기', memo: '', archived: false, contacts: [{ name: '', role: '', email: '', tel: '' }], teams: [], contractStart: '', contractEnd: '', retention: '마이그레이션 직후 삭제', consent: false, updatedAt: '', inProgressCount: 0 });
+const blank = (): Company => ({ id: '', name: '', bizNo: '', industry: '기타', status: '계약 대기', memo: '', archived: false, contacts: [{ name: '', role: '', email: '', tel: '' }], contractStart: '', contractEnd: '', retention: '마이그레이션 직후 삭제', consent: false, updatedAt: '', inProgressCount: 0 });
 
 /** ADM-001 회원사 관리 (관리자) */
 export function MembersPage() {
@@ -61,12 +61,13 @@ function ListView({ list, onOpen }: { list: Company[]; onOpen: (id: string) => v
 
   const rows = useMemo(() => {
     let r = list.filter((c) => c.archived === (tab === 'arch'));
-    if (q.trim()) r = r.filter((c) => `${c.name} ${c.teams.map((t) => t.name).join(' ')}`.toLowerCase().includes(q.trim().toLowerCase()));
+    if (q.trim()) r = r.filter((c) => c.name.toLowerCase().includes(q.trim().toLowerCase()));
     if (ind !== '전체') r = r.filter((c) => c.industry === ind);
     return [...r].sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name, 'ko') : sort === 'recent' ? (b.lastUpload ?? '').localeCompare(a.lastUpload ?? '') : b.inProgressCount - a.inProgressCount));
   }, [list, q, ind, tab, sort]);
 
-  const cols = 'minmax(0, 2fr) 80px 50px 70px 90px 110px 90px';
+  // 2026-11-09(월) [팀 개념 제거]로 팀 열을 없애도록 수정
+  const cols = 'minmax(0, 2fr) 80px 70px 90px 110px 90px';
   return (
     <main className="e-in e-pg" style={{ maxWidth: 1200, margin: '0 auto', padding: '32px 40px 110px' }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
@@ -77,7 +78,7 @@ function ListView({ list, onOpen }: { list: Company[]; onOpen: (id: string) => v
         <button type="button" onClick={() => onOpen('new')} style={{ ...primary(), marginLeft: 'auto' }}>회원사 등록</button>
       </div>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', margin: '20px 0 12px' }}>
-        <input type="search" aria-label="회원사 검색" placeholder="회사명 · 팀 검색" value={q} onChange={(e) => setQ(e.target.value)} className="e-field" style={{ ...field, flex: 1, minWidth: 200, maxWidth: 320, minHeight: 38, border: 0, background: 'var(--bF2F2F4)' }} />
+        <input type="search" aria-label="회원사 검색" placeholder="회원사 검색" value={q} onChange={(e) => setQ(e.target.value)} className="e-field" style={{ ...field, flex: 1, minWidth: 200, maxWidth: 320, minHeight: 38, border: 0, background: 'var(--bF2F2F4)' }} />
         <select aria-label="업종" value={ind} onChange={(e) => setInd(e.target.value)} style={{ ...field, width: 'auto', minHeight: 38, border: 0, background: 'var(--bF2F2F4)' }}>
           {['전체', ...INDUSTRIES].map((o) => <option key={o}>{o}</option>)}
         </select>
@@ -91,16 +92,15 @@ function ListView({ list, onOpen }: { list: Company[]; onOpen: (id: string) => v
       </div>
       <section style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '0 20px' }}>
         <div style={{ display: 'grid', gridTemplateColumns: cols, gap: 14, minHeight: 40, alignItems: 'center', fontSize: 12, color: 'var(--f6E6E73)', borderBottom: '1px solid var(--fE5E5EA)' }}>
-          <span>회사명 · 팀</span><span>업종</span><span>팀</span><span>진행 중</span><span>상태</span><span>내려받기 비밀번호</span><span>최근 업로드</span>
+          <span>회원사</span><span>업종</span><span>진행 중</span><span>상태</span><span>내려받기 비밀번호</span><span>최근 업로드</span>
         </div>
         {rows.length === 0 && <div style={{ padding: '40px 0', textAlign: 'center', fontSize: 14, color: 'var(--f6E6E73)' }}>{list.length === 0 ? '아직 등록한 회원사가 없어요. 오른쪽 위 [회원사 등록]으로 시작하세요.' : '맞는 회원사가 없어요'}</div>}
         {rows.slice(0, shown).map((c) => (
           <button key={c.id} type="button" onClick={() => onOpen(c.id)} style={{ font: 'inherit', display: 'grid', gridTemplateColumns: cols, gap: 14, width: '100%', minHeight: 56, alignItems: 'center', border: 0, borderBottom: '1px solid var(--fF0F0F2)', background: 'none', color: 'var(--f1D1D1F)', textAlign: 'left', cursor: 'pointer', fontSize: 13 }}>
             <span style={{ minWidth: 0 }}>
               <b style={{ display: 'block', fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</b>
-              <span style={{ display: 'block', fontSize: 11.5, color: 'var(--f6E6E73)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.teams.map((t) => t.name).join(' · ') || '팀 없음'}</span>
             </span>
-            <span>{c.industry}</span><span>{c.teams.length}</span><span>{c.inProgressCount}</span>
+            <span>{c.industry}</span><span>{c.inProgressCount}</span>
             <span><span style={{ fontSize: 12, fontWeight: 500, padding: '3px 8px', borderRadius: 6, background: c.status === '활성' ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)', color: c.status === '활성' ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', border: c.status === '활성' ? '0' : '1px solid var(--fC7C7CC)' }}>{c.status}</span></span>
             <span>{c.passwordSetAt ? `설정됨 · ${kst(c.passwordSetAt)}` : '없음'}</span>
             <span style={{ color: 'var(--f6E6E73)' }}>{c.lastUpload ?? '—'}</span>
@@ -223,7 +223,7 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
             {runs.map((r) => (
               <div key={r.runId} style={{ borderTop: '1px solid var(--fF0F0F2)' }}>
                 <button type="button" onClick={() => setOpen(open === r.runId ? null : r.runId)} style={{ font: 'inherit', width: '100%', display: 'grid', gridTemplateColumns: '90px 1fr 60px 90px 70px 80px 150px', gap: 10, minHeight: 52, alignItems: 'center', border: 0, background: 'none', color: 'var(--f1D1D1F)', textAlign: 'left', cursor: 'pointer', fontSize: 13 }}>
-                  <span>{r.date}</span><span><b style={{ display: 'block' }}>{r.team}</b><span style={{ fontSize: 11, color: 'var(--f6E6E73)' }}>{r.runId}</span></span><span>{r.fileCount}개</span><span>{r.rows.toLocaleString('ko-KR')}건</span><span>{r.quarantined}</span><span>{r.status}</span><span style={{ color: 'var(--f6E6E73)' }}>{r.sourceState}</span>
+                  <span>{r.date}</span><span><b style={{ display: 'block' }}>{r.runId}</b></span><span>{r.fileCount}개</span><span>{r.rows.toLocaleString('ko-KR')}건</span><span>{r.quarantined}</span><span>{r.status}</span><span style={{ color: 'var(--f6E6E73)' }}>{r.sourceState}</span>
                 </button>
                 {open === r.runId && r.files.map((f) => <div key={f.name} style={{ display: 'flex', gap: 14, padding: '6px 12px', fontSize: 13, color: 'var(--f3A3A3C)' }}><span style={{ flex: 1 }}>{f.name}</span><span>{f.kind}</span><span>{f.rows.toLocaleString('ko-KR')}건</span></div>)}
               </div>
@@ -252,16 +252,6 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
                 </div>
               ))}
               {errors.contact && <Err t={errors.contact} />}{errors.email && <Err t={errors.email} />}
-            </section>
-
-            <section style={card}>
-              <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}><h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>팀 및 브랜드</h2><button type="button" disabled={ro} onClick={() => set('teams', [...c.teams, { name: '', owner: '', description: '' }])} style={{ ...secondary, minHeight: 32, fontSize: 13, marginLeft: 'auto' }}>추가</button></div>
-              {c.teams.map((t, i) => (
-                <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.4fr 36px', gap: 10, marginBottom: 8 }}>
-                  {(['name', 'owner', 'description'] as const).map((k) => <input key={k} aria-label={`팀 ${k}`} disabled={ro} placeholder={{ name: '팀명', owner: '담당자', description: '설명' }[k]} value={t[k]} onChange={(e) => set('teams', c.teams.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} style={field} />)}
-                  <button type="button" disabled={ro} aria-label="팀 삭제" onClick={() => set('teams', c.teams.filter((_, j) => j !== i))} style={{ ...secondary, minHeight: 44, padding: 0 }}>×</button>
-                </div>
-              ))}
             </section>
 
             <section style={card}>
@@ -300,7 +290,7 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
       {confirmDel && (
         <Modal label="회원사 삭제 확인" width={420} onClose={() => setConfirmDel(false)}>
           <div style={{ fontSize: 16, fontWeight: 600 }}>{c.name}을(를) 삭제할까요?</div>
-          <p style={{ fontSize: 13, color: 'var(--f3A3A3C)', lineHeight: 1.5 }}>회원사 · 담당자 · 팀 정보가 삭제되고 되돌릴 수 없어요. 기록이 필요하면 보관을 사용하세요.</p>
+          <p style={{ fontSize: 13, color: 'var(--f3A3A3C)', lineHeight: 1.5 }}>회원사와 담당자 정보가 삭제되고 되돌릴 수 없어요. 기록이 필요하면 보관을 사용하세요.</p>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <button type="button" onClick={() => setConfirmDel(false)} style={secondary}>취소</button>
             <button type="button" onClick={async () => { await provider.deleteCompany?.(c.id); setConfirmDel(false); toast.show(`${c.name} 삭제했어요`); await onChanged(); onBack(); }} style={primary()}>삭제</button>
