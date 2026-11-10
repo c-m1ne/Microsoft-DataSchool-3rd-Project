@@ -1,8 +1,10 @@
 // 2026-11-04(수) [화면설계서 SCR-004 구현]로 데이터 등록 화면(파일 올리기 · 오류 위치) 추가
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { SelectableMember } from '../../data/types';
+import { DATASET_LABEL, DATASETS, type DatasetCode, type UploadEvent } from '../../data/upload';
 import { StageFrame, type StageStep } from '../../layout/StageFrame';
 import { classifyFile, KIND_LABEL, type FileKind, type UploadFile } from './classify';
 import { MemberPicker } from './MemberPicker';
@@ -40,6 +42,10 @@ export function RegistrationPage() {
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [drag, setDrag] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  // 2026-11-10(화) [업로드를 저장소로 연결]하려고 올리는 중 · 중복 팝업 · 배치 번호 상태 추가
+  const [uploading, setUploading] = useState(false);
+  const [dupOpen, setDupOpen] = useState(false);
+  const batchRef = useRef<string | null>(null);
   const nextId = useRef(1);
 
   useEffect(() => {
@@ -52,7 +58,11 @@ export function RegistrationPage() {
 
   const errCount = files.filter((f) => f.kind === 'error').length;
   const okCount = files.length - errCount;
-  const canStart = !!member && files.length > 0 && errCount === 0;
+  // 2026-11-10(화) [협의서에서 파일명을 데이터 종류로 정해서] 종류를 모두 골라야 시작하도록 수정
+  const typed = files.filter((f) => f.kind !== 'error');
+  const allTyped = typed.every((f) => f.dataset);
+  const sameType = new Set(typed.map((f) => f.dataset).filter(Boolean)).size !== typed.filter((f) => f.dataset).length;
+  const canStart = !!member && files.length > 0 && errCount === 0 && allTyped && !sameType && !uploading;
   const preview = files.find((f) => f.id === previewId) ?? null;
 
   const addFiles = useCallback(
@@ -71,6 +81,7 @@ export function RegistrationPage() {
     const prevFiles = files;
     const prevMember = member;
     setMember(m);
+    batchRef.current = null;
     setFiles([]);
     setPreviewId(null);
     toast.show(
@@ -94,7 +105,55 @@ export function RegistrationPage() {
       ? '파일을 1개 이상 올리면 업로드할 수 있어요'
       : errCount
         ? `오류 파일 ${errCount}개를 빼야 시작할 수 있어요`
-        : '준비됐어요. 오른쪽 위의 데이터 업로드하기를 누르세요';
+        : !allTyped
+          ? '파일마다 데이터 종류를 골라 주세요'
+          : sameType
+            ? '같은 데이터 종류는 파일 하나만 올릴 수 있어요'
+            : uploading
+              ? '저장소로 올리는 중이에요. 잠시만 기다려 주세요'
+              : '준비됐어요. 오른쪽 위의 데이터 업로드하기를 누르세요';
+
+  const setDataset = (id: number, dataset: DatasetCode | undefined) =>
+    setFiles((p) => p.map((f) => (f.id === id ? { ...f, dataset } : f)));
+
+  // 2026-11-10(화) [업로드를 저장소로 연결]하려고 데이터 업로드하기를 누르면 실제로 올리도록 수정
+  const startUpload = async () => {
+    if (!member) return;
+    if (!provider.uploadFiles) {
+      setReviewing(true);
+      return;
+    }
+    const todo = files.filter((f) => f.kind !== 'error' && f.upload?.state !== 'done');
+    const ids = new Set(todo.map((f) => f.id));
+    const last = new Map<number, UploadEvent>();
+    const apply = (e: UploadEvent) => {
+      last.set(e.key, e);
+      setFiles((p) =>
+        p.map((f) =>
+          f.id !== e.key
+            ? f
+            : { ...f, upload: e.state === 'uploading' ? { state: 'uploading', ratio: e.ratio } : e.state === 'failed' ? { state: 'failed', message: e.message } : { state: e.state } },
+        ),
+      );
+    };
+    setUploading(true);
+    setFiles((p) => p.map((f) => (ids.has(f.id) ? { ...f, upload: { state: 'uploading', ratio: 0 } } : f)));
+    try {
+      const res = await provider.uploadFiles(member.id, todo.map((f) => ({ key: f.id, file: f.file, dataset: f.dataset! })), apply, batchRef.current);
+      batchRef.current = res.batchId;
+    } catch {
+      todo.forEach((f) => apply({ key: f.id, state: 'failed', message: '서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요' }));
+    } finally {
+      setUploading(false);
+    }
+    const states = [...last.values()].map((e) => e.state);
+    if (states.includes('exists')) setDupOpen(true);
+    else if (states.includes('failed')) toast.show(`${states.filter((s) => s === 'failed').length}개 파일을 올리지 못했어요. 파일 옆 안내를 확인해 주세요`);
+    else {
+      toast.show('파일을 저장소에 올렸어요');
+      setReviewing(true);
+    }
+  };
 
   const actions = reviewing ? (
     <>
@@ -109,10 +168,10 @@ export function RegistrationPage() {
     <button
       type="button"
       disabled={!canStart}
-      onClick={() => setReviewing(true)}
+      onClick={() => void startUpload()}
       style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: canStart ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: canStart ? 'pointer' : 'not-allowed', whiteSpace: 'nowrap' }}
     >
-      데이터 업로드하기
+      {uploading ? '올리는 중…' : '데이터 업로드하기'}
     </button>
   );
 
@@ -209,7 +268,7 @@ export function RegistrationPage() {
                 <div
                   key={f.id}
                   className="e-it"
-                  style={{ display: 'grid', gridTemplateColumns: '40px minmax(0, 1fr) 110px 96px 44px', gap: 14, alignItems: 'center', minHeight: 68, borderBottom: '1px solid var(--fF0F0F2)', background: f.id === previewId ? 'var(--bF5F5F7)' : 'transparent', margin: '0 -24px', padding: '0 24px' }}
+                  style={{ display: 'grid', gridTemplateColumns: '40px minmax(0, 1fr) 150px 110px 44px', gap: 14, alignItems: 'center', minHeight: 68, borderBottom: '1px solid var(--fF0F0F2)', background: f.id === previewId ? 'var(--bF5F5F7)' : 'transparent', margin: '0 -24px', padding: '0 24px' }}
                 >
                   <span style={{ width: 40, height: 40, borderRadius: 10, background: err ? 'var(--b1D1D1F)' : 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <Svg d={ICON[f.kind]} size={20} sw={1.75} stroke={err ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)'} />
@@ -222,16 +281,46 @@ export function RegistrationPage() {
                   >
                     <span style={{ display: 'block', fontSize: 15, fontWeight: err ? 600 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: err ? 'underline' : 'none', textUnderlineOffset: 3 }}>{f.name}</span>
                     <span style={{ display: 'block', fontSize: 13, color: err ? 'var(--f3A3A3C)' : 'var(--f6E6E73)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {err ? `${f.size} · ${f.note}` : [KIND_LABEL[f.kind], f.fmt, f.size, f.note].filter(Boolean).join(' · ')}
+                      {err
+                        ? `${f.size} · ${f.note}`
+                        : f.upload?.state === 'failed'
+                          ? f.upload.message
+                          : [KIND_LABEL[f.kind], f.fmt, f.size, f.note, f.dataset && `저장 이름 ${f.dataset}.${f.name.split('.').pop()?.toLowerCase()}`].filter(Boolean).join(' · ')}
                     </span>
                   </button>
-                  <span style={{ fontSize: 15, textAlign: 'right' }}>{err ? '—' : '적재 후 확인'}</span>
-                  <span style={{ justifySelf: 'end', fontSize: 12, fontWeight: 500, padding: '3px 8px', borderRadius: 6, background: err ? 'var(--b1D1D1F)' : 'var(--bF2F2F4)', color: err ? 'var(--fFFFFFF)' : 'var(--f3A3A3C)' }}>
-                    {err ? '오류' : '확인 완료'}
+                  {err ? (
+                    <span style={{ fontSize: 15, textAlign: 'right' }}>—</span>
+                  ) : (
+                    <select
+                      aria-label={`${f.name} 데이터 종류`}
+                      value={f.dataset ?? ''}
+                      disabled={uploading || f.upload?.state === 'done'}
+                      onChange={(e) => setDataset(f.id, (e.target.value || undefined) as DatasetCode | undefined)}
+                      style={{ font: 'inherit', fontSize: 14, minHeight: 36, padding: '0 8px', borderRadius: 10, border: '1px solid var(--fC7C7CC)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' }}
+                    >
+                      <option value="">데이터 종류</option>
+                      {DATASETS.map((d) => (
+                        <option key={d} value={d}>{DATASET_LABEL[d]}</option>
+                      ))}
+                    </select>
+                  )}
+                  <span style={{ justifySelf: 'end', fontSize: 12, fontWeight: 500, padding: '3px 8px', borderRadius: 6, background: err || f.upload?.state === 'failed' || f.upload?.state === 'exists' ? 'var(--b1D1D1F)' : 'var(--bF2F2F4)', color: err || f.upload?.state === 'failed' || f.upload?.state === 'exists' ? 'var(--fFFFFFF)' : 'var(--f3A3A3C)', whiteSpace: 'nowrap' }}>
+                    {err
+                      ? '오류'
+                      : f.upload?.state === 'uploading'
+                        ? `올리는 중 ${Math.round((f.upload.ratio ?? 0) * 100)}%`
+                        : f.upload?.state === 'done'
+                          ? '올렸어요'
+                          : f.upload?.state === 'exists'
+                            ? '이미 있어요'
+                            : f.upload?.state === 'failed'
+                              ? '실패'
+                              : '확인 완료'}
                   </span>
                   <button
                     type="button"
                     aria-label={`${f.name} 빼기`}
+                    disabled={uploading || f.upload?.state === 'done'}
                     onClick={() => {
                       setFiles((p) => p.filter((x) => x.id !== f.id));
                       if (previewId === f.id) setPreviewId(null);
@@ -251,6 +340,32 @@ export function RegistrationPage() {
 
           {preview && <ErrorPreview file={preview} onClose={() => setPreviewId(null)} />}
         </>
+      )}
+      {dupOpen && (
+        <Modal label="이미 올라간 데이터" width={440} onClose={() => setDupOpen(false)}>
+          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>이미 같은 데이터가 올라가 있어요</h2>
+          <p style={{ margin: '10px 0 14px', fontSize: 14, color: 'var(--f6E6E73)', lineHeight: 1.5 }}>같은 날짜에 같은 회원사의 같은 데이터 종류는 한 번만 올릴 수 있어요. 아래 파일을 빼고 다시 올려 주세요.</p>
+          <ul style={{ margin: 0, padding: '10px 14px 10px 30px', borderRadius: 12, background: 'var(--bF5F5F7)', fontSize: 14 }}>
+            {files.filter((f) => f.upload?.state === 'exists').map((f) => (
+              <li key={f.id}>{f.name}</li>
+            ))}
+          </ul>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
+            <button type="button" onClick={() => setDupOpen(false)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: '1px solid var(--fC7C7CC)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
+              닫기
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFiles((p) => p.filter((f) => f.upload?.state !== 'exists'));
+                setDupOpen(false);
+              }}
+              style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}
+            >
+              해당 파일 빼기
+            </button>
+          </div>
+        </Modal>
       )}
     </StageFrame>
   );

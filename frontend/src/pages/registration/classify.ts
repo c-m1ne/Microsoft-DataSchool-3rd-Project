@@ -1,4 +1,5 @@
 // 2026-11-04(수) [화면설계서 SCR-004 형식 판별과 MSG-30 구현]로 파일 형식 판별 추가
+import type { DatasetCode } from '../../data/upload';
 export type FileKind = 'table' | 'json' | 'text' | 'archive' | 'error';
 
 export interface UploadFile {
@@ -11,6 +12,9 @@ export interface UploadFile {
   /** 오류 파일의 문제 위치 주변 줄 (JSON 구문 오류일 때만) */
   errorContext?: { line: number; lines: Array<{ no: number; text: string; bad: boolean }> };
   file: File;
+  // 2026-11-10(화) [업로드를 저장소로 연결]하려고 데이터 종류와 올리기 상태 추가
+  dataset?: DatasetCode;
+  upload?: { state: 'uploading' | 'done' | 'exists' | 'failed'; ratio?: number; message?: string };
 }
 
 export const KIND_LABEL: Record<FileKind, string> = {
