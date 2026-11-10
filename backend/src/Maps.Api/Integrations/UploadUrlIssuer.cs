@@ -1,6 +1,7 @@
 // 2026-11-04(수) [Blob 저장소 구성 미정]이라 업로드 URL 발급을 인터페이스 뒤에 둠
 // 2026-11-05(목) [ADLS 경로 규칙 확정]으로 발급 인자를 파일 이름에서 저장 경로로 수정
 // 2026-11-09(월) [사용자 위임 키로 SAS를 만들려면 저장소를 호출해야 해서] 발급을 비동기로 수정하고 Blob 구현 추가
+// 2026-11-10(화) [같은 경로에 같은 데이터가 있는지 미리 확인해야 해서] 경로 접두어 존재 확인 추가
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Azure.Storage.Sas;
@@ -11,11 +12,15 @@ public interface IUploadUrlIssuer
 {
     /// <summary>파일별 업로드 URL(SAS)을 만든다. 저장소가 없으면 null.</summary>
     Task<(string Url, DateTime ExpiresAt, string BlobPath)?> IssueAsync(Guid batchId, Guid fileId, string blobPath);
+
+    /// <summary>해당 접두어로 시작하는 파일이 저장소에 이미 있는지 확인한다. 저장소가 없으면 false.</summary>
+    Task<bool> ExistsWithPrefixAsync(string pathPrefix);
 }
 
 public class NotConfiguredUploadUrlIssuer : IUploadUrlIssuer
 {
     public Task<(string Url, DateTime ExpiresAt, string BlobPath)?> IssueAsync(Guid batchId, Guid fileId, string blobPath) => Task.FromResult<(string, DateTime, string)?>(null);
+    public Task<bool> ExistsWithPrefixAsync(string pathPrefix) => Task.FromResult(false);
 }
 
 /// <summary>관리 ID로 받은 사용자 위임 키로, 파일 한 개만 쓸 수 있는 짧은 SAS 주소를 만든다.</summary>
@@ -39,6 +44,12 @@ public class BlobUploadUrlIssuer(BlobServiceClient service, string container) : 
         };
         var uri = new BlobUriBuilder(blob.Uri) { Sas = sas.ToSasQueryParameters(key, service.AccountName) }.ToUri();
         return (uri.ToString(), expires.UtcDateTime, blobPath);
+    }
+
+    public async Task<bool> ExistsWithPrefixAsync(string pathPrefix)
+    {
+        await foreach (var _ in service.GetBlobContainerClient(container).GetBlobsAsync(prefix: pathPrefix)) return true;
+        return false;
     }
 
     // 위임 키는 한 번 받으면 여러 요청에 쓸 수 있어서 만료가 가까워지면 다시 받는다

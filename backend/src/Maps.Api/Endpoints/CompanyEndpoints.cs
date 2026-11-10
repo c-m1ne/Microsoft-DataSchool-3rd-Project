@@ -21,6 +21,9 @@ public static partial class CompanyEndpoints
     // 2026-11-09(월) [회사명이 저장소 폴더 이름으로 쓰여서] 한글 · 영문 · 숫자만 허용하는 규칙 추가 (데이터 팀 논의 후 넓힐 수 있게 한 곳에 둠)
     [GeneratedRegex(@"^[가-힣A-Za-z0-9]+$")] private static partial Regex NameRx();
 
+    // 2026-11-10(화) [업로드 경로에도 같은 이름 규칙이 필요해서] 회사명 규칙 확인 함수 공개
+    public static bool IsValidName(string name) => NameRx().IsMatch(name);
+
     public static void MapCompanies(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/companies");

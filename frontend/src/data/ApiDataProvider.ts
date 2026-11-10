@@ -21,6 +21,28 @@ function toCompany(r: Record<string, unknown>): Company {
  * 백엔드에 실제로 있는 것(회원사 관리 · 회원사 선택)만 API로 받는다.
  * Fabric · AI에 기대는 화면은 연동 전이라 빈 값 그대로 둔다 (emptyProvider).
  */
+// 2026-11-10(화) [저장소로 직접 올릴 때 진행률이 필요해서] XMLHttpRequest로 올리는 함수 추가. 덮어쓰지 않도록 If-None-Match를 붙인다
+function putBlob(url: string, file: File, onRatio: (r: number) => void): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', url);
+    xhr.setRequestHeader('x-ms-blob-type', 'BlockBlob');
+    xhr.setRequestHeader('If-None-Match', '*');
+    xhr.upload.onprogress = (e) => e.lengthComputable && onRatio(e.loaded / e.total);
+    xhr.onload = () => resolve(xhr.status);
+    xhr.onerror = () => reject(new Error('저장소에 연결하지 못했어요'));
+    xhr.send(file);
+  });
+}
+
+function parseBody(err: unknown): { code?: string; message?: string; files?: string[] } {
+  try {
+    return JSON.parse((err as Error).message);
+  } catch {
+    return {};
+  }
+}
+
 export function createApiProvider(baseUrl: string, role: Role): DataProvider {
   // 2026-11-04(수) [Entra ID 연결 전]이라 개발용 역할 헤더로 인증
   // 2026-11-09(월) [백엔드 응답 확인 팝업]을 위해 호출 결과(성공 · 실패 · 연결 오류)를 기록하도록 수정
@@ -91,5 +113,47 @@ export function createApiProvider(baseUrl: string, role: Role): DataProvider {
     decideMapping: (targetId, decision) => withBatch((id) => post(`/api/batches/${id}/mapping/${encodeURIComponent(targetId)}/decision`, { decision })),
     approveSureMappings: (scope, tableId) => withBatch((id) => post(`/api/batches/${id}/mapping/approve-sure`, { scope, tableId })),
     getCompanyRuns: (id) => call<CompanyRun[]>(`/api/companies/${id}/runs`),
+    // 2026-11-10(화) [업로드를 저장소로 연결]하려고 배치 생성 → 업로드 주소 요청 → 저장소 올리기 추가
+    uploadFiles: async (companyId, items, onEvent, existingBatchId) => {
+      const batchId = existingBatchId ?? (await call<{ id: string }>('/api/batches', { method: 'POST', body: JSON.stringify({ companyId }) })).id;
+      const failAll = (message: string) => items.forEach((i) => onEvent({ key: i.key, state: 'failed', message }));
+      let issued: Array<{ uploadUrl: string | null; blobPath: string }>;
+      try {
+        issued = await call(`/api/batches/${batchId}/files/sas`, {
+          method: 'POST',
+          body: JSON.stringify(items.map((i) => ({ name: i.file.name, size: i.file.size, dataset: i.dataset }))),
+        });
+      } catch (err) {
+        const body = parseBody(err);
+        if (body.code === 'ALREADY_EXISTS') {
+          items.filter((i) => body.files?.includes(i.file.name)).forEach((i) => onEvent({ key: i.key, state: 'exists' }));
+          items.filter((i) => !body.files?.includes(i.file.name)).forEach((i) => onEvent({ key: i.key, state: 'failed', message: '같이 올리려던 파일 때문에 멈췄어요. 다시 눌러 주세요' }));
+        } else {
+          failAll(body.message ?? '업로드 주소를 받지 못했어요');
+        }
+        return { batchId };
+      }
+      if (issued.some((x) => !x.uploadUrl)) {
+        failAll('저장소가 아직 준비되지 않았어요. 관리자에게 알려 주세요');
+        return { batchId };
+      }
+      await Promise.all(
+        items.map(async (item, n) => {
+          const target = issued[n];
+          const started = performance.now();
+          try {
+            const status = await putBlob(target.uploadUrl!, item.file, (ratio) => onEvent({ key: item.key, state: 'uploading', ratio }));
+            apiLog.add({ method: 'PUT', path: target.blobPath, status, ms: Math.round(performance.now() - started), response: `저장소 응답 ${status}` });
+            if (status === 201 || status === 200) onEvent({ key: item.key, state: 'done' });
+            else if (status === 409 || status === 412) onEvent({ key: item.key, state: 'exists' });
+            else onEvent({ key: item.key, state: 'failed', message: `저장소가 올리기를 거절했어요 (${status})` });
+          } catch (err) {
+            apiLog.add({ method: 'PUT', path: target.blobPath, status: null, ms: Math.round(performance.now() - started), response: `${String(err)}. 저장소 CORS 설정과 연결을 확인해 주세요.` });
+            onEvent({ key: item.key, state: 'failed', message: '저장소에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요' });
+          }
+        }),
+      );
+      return { batchId };
+    },
   };
 }
