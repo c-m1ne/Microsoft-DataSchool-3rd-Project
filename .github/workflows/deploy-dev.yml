@@ -24,6 +24,9 @@ jobs:
       - run: npm run build:dev
         env:
           VITE_API_BASE_URL: ${{ vars.API_BASE_URL_DEV }}
+          # 2026-11-11(수) [개발계에서 Entra ID 로그인 사용]으로 로그인 앱 정보 전달 추가 (비밀값 아님, 비워 두면 개발용 역할 선택)
+          VITE_ENTRA_CLIENT_ID: ${{ vars.ENTRA_CLIENT_ID_DEV }}
+          VITE_ENTRA_TENANT_ID: ${{ vars.ENTRA_TENANT_ID_DEV }}
       - uses: Azure/static-web-apps-deploy@v1
         with:
           # 2026-11-04(수) [GitHub에 등록된 시크릿 이름(AZURE_FRONT_TOKEN_DEV)과 일치시키려고] 시크릿 이름 수정

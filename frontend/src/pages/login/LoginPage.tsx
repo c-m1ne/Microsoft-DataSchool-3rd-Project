@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../../routes';
+import { storedRole } from '../../session/entra';
 import { useSession } from '../../session/SessionContext';
 import { ROLE_LABEL, type Role } from '../../session/types';
 import { FLOW, ICON } from '../landing/landingContent';
@@ -9,7 +10,8 @@ import { FLOW, ICON } from '../landing/landingContent';
 const FONT =
   "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
 
-type Stage = 'select' | 'redirect' | 'done';
+// 2026-11-11(수) [개발계에서 Entra ID 로그인 사용]으로 역할 없는 계정 안내 단계(denied) 추가
+type Stage = 'select' | 'redirect' | 'done' | 'denied';
 
 const CHOICES: ReadonlyArray<{ role: Extract<Role, 'requester' | 'admin'>; title: string; desc: string; icon: string }> = [
   { role: 'requester', title: '요청사 로그인', desc: '회원사 담당자 · 데이터를 올리고 적재까지', icon: ICON.reg },
@@ -36,12 +38,21 @@ const BRAND = (
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const { signInAs, session } = useSession();
+  const { signInAs, session, entra, ready, accountRoles, accountName, startLogin, signOut } = useSession();
   const [stage, setStage] = useState<Stage>('select');
   const [role, setRole] = useState<Role>('requester');
   const timer = useRef<number>();
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  // 2026-11-11(수) [Entra ID 로그인 후 이 화면으로 돌아오므로] 고른 역할이 계정에 있는지 확인해 이어서 진행
+  useEffect(() => {
+    if (!entra || !ready || !accountRoles) return;
+    const picked = storedRole();
+    if (!picked) return;
+    setRole(picked);
+    setStage(accountRoles.includes(picked) ? 'done' : 'denied');
+  }, [entra, ready, accountRoles]);
 
   const back = () => {
     window.clearTimeout(timer.current);
@@ -50,6 +61,16 @@ export function LoginPage() {
 
   const choose = (r: Role) => {
     setRole(r);
+    // 2026-11-11(수) [개발계에서 Entra ID 로그인 사용]으로 Entra 사용 시 실제 로그인으로 이동 (이미 로그인했으면 역할만 확인)
+    if (entra) {
+      if (accountRoles) {
+        setStage(accountRoles.includes(r) ? 'done' : 'denied');
+      } else {
+        setStage('redirect');
+        void startLogin(r);
+      }
+      return;
+    }
     setStage('redirect');
     window.clearTimeout(timer.current);
     // 2026-11-04(수) Entra ID 이동 연출은 개발용 로그인에서만 1.8초 보여줌 (Entra 연결 시 실제 이동으로 교체)
@@ -62,7 +83,7 @@ export function LoginPage() {
     navigate(role === 'requester' ? ROUTES.dataRegistration : ROUTES.progress);
   };
 
-  const name = session?.displayName ?? '개발용 계정';
+  const name = (entra ? accountName : session?.displayName) ?? '개발용 계정';
 
   return (
     <div className="l6-root" style={{ fontFamily: FONT, fontVariantNumeric: 'tabular-nums', WebkitFontSmoothing: 'antialiased', color: 'var(--f1D1D1F)', background: 'var(--bFFFFFF)', minHeight: '100vh' }}>
@@ -135,6 +156,7 @@ export function LoginPage() {
                       <button
                         key={c.role}
                         type="button"
+                        disabled={entra && !ready}
                         aria-label={c.title}
                         onClick={() => choose(c.role)}
                         style={{
@@ -174,7 +196,7 @@ export function LoginPage() {
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ stroke: 'var(--f1D1D1F)', flex: 'none' }}>
                         <path d={ICON.dq.split(' M9')[0]} />
                       </svg>
-                      실제 서비스에서는 Entra ID 계정 권한으로 역할이 정해져요
+                      {entra ? '계정에 부여된 Entra ID 권한으로 역할이 정해져요' : '실제 서비스에서는 Entra ID 계정 권한으로 역할이 정해져요'}
                     </div>
                     <div style={{ display: 'flex', gap: 12 }}>
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ stroke: 'var(--f1D1D1F)', flex: 'none' }}>
@@ -190,6 +212,29 @@ export function LoginPage() {
                   <div className="l6-spin" style={{ width: 32, height: 32, borderRadius: '50%', border: '3px solid var(--fE5E5EA)', borderTopColor: 'var(--f1D1D1F)', boxSizing: 'border-box', marginBottom: 24 }} />
                   <h2 style={{ margin: '0 0 8px', fontSize: 24, fontWeight: 600 }}>Microsoft Entra ID로 이동하는 중</h2>
                   <p style={{ margin: 0, fontSize: 17, color: 'var(--f6E6E73)' }}>조직의 로그인 화면에서 계정을 확인합니다</p>
+                </>
+              )}
+              {stage === 'denied' && (
+                <>
+                  <h2 style={{ margin: '0 0 8px', fontSize: 28, fontWeight: 600 }}>접근 권한이 없어요</h2>
+                  <p style={{ margin: '0 0 28px', fontSize: 17, lineHeight: 1.55, color: 'var(--f6E6E73)' }}>
+                    {name} 계정에는 {ROLE_LABEL[role]} 권한이 없어요. 관리자에게 권한을 요청해 주세요.
+                  </p>
+                  <button
+                    type="button"
+                    className="l6-btn"
+                    onClick={() => setStage('select')}
+                    style={{ font: 'inherit', width: '100%', fontSize: 17, minHeight: 50, borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}
+                  >
+                    다른 역할로 로그인
+                  </button>
+                  <button
+                    type="button"
+                    onClick={signOut}
+                    style={{ font: 'inherit', width: '100%', fontSize: 15, minHeight: 44, marginTop: 8, borderRadius: 12, border: 0, background: 'none', color: 'var(--f6E6E73)', cursor: 'pointer' }}
+                  >
+                    다른 계정으로 로그인
+                  </button>
                 </>
               )}
               {stage === 'done' && (

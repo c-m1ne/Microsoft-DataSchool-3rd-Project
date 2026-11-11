@@ -32,6 +32,7 @@ import { SessionProvider, useSession } from './session/SessionContext';
 import { createApiProvider } from './data/ApiDataProvider';
 import { emptyProvider } from './data/DataProvider';
 import { useMemo, type ReactNode } from 'react';
+import { entraEnabled, getApiAuthHeaders } from './session/entra';
 import { ThemeProvider } from './theme/ThemeContext';
 
 /** VITE_API_BASE_URL이 있고 로그인한 경우에만 API를 쓴다. 없으면 빈 값 */
@@ -39,7 +40,11 @@ function ProviderBridge({ children }: { children: ReactNode }) {
   const { session } = useSession();
   const base = import.meta.env.VITE_API_BASE_URL as string | undefined;
   const role = session?.role;
-  const provider = useMemo(() => (base && role ? createApiProvider(base, role) : emptyProvider), [base, role]);
+  // 2026-11-11(수) [개발계에서 Entra ID 로그인 사용]으로 Entra 사용 시 토큰 헤더로 API 호출하도록 수정
+  const provider = useMemo(
+    () => (base && role ? createApiProvider(base, role, entraEnabled ? getApiAuthHeaders : undefined) : emptyProvider),
+    [base, role],
+  );
   return <DataProviderRoot provider={provider}>{children}</DataProviderRoot>;
 }
 

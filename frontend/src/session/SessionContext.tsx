@@ -1,5 +1,6 @@
 // 2026-11-04(수) [Entra ID 연결 전 개발용 역할 로그인 필요]로 세션 컨텍스트 추가
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { endEntraSession, entraEnabled, initEntra, rolesOf, startEntraLogin, storedRole } from './entra';
 import type { Role, Session } from './types';
 
 interface SessionValue {
@@ -7,6 +8,14 @@ interface SessionValue {
   /** 2026-11-04(수) Entra ID 로그인이 개발 마지막이라 개발용 역할 선택으로 로그인 */
   signInAs: (role: Role) => void;
   signOut: () => void;
+  // 2026-11-11(수) [개발계에서 Entra ID 로그인 사용]으로 Entra 로그인 상태와 시작 함수 추가
+  entra: boolean;
+  /** Entra 초기화(로그인 복귀 처리)가 끝났는지. Entra를 안 쓰면 항상 true */
+  ready: boolean;
+  /** Entra로 로그인한 계정의 역할. 로그인 전이면 null */
+  accountRoles: Role[] | null;
+  accountName: string | null;
+  startLogin: (role: Role) => Promise<void>;
 }
 
 const Ctx = createContext<SessionValue | null>(null);
@@ -14,13 +23,41 @@ const Ctx = createContext<SessionValue | null>(null);
 /** initial은 테스트 하네스에서 로그인된 상태로 시작할 때만 쓴다 */
 export function SessionProvider({ children, initial = null }: { children: ReactNode; initial?: Session | null }) {
   const [session, setSession] = useState<Session | null>(initial);
+  const [ready, setReady] = useState(!entraEnabled);
+  const [account, setAccount] = useState<{ name: string; roles: Role[] } | null>(null);
+
+  useEffect(() => {
+    if (!entraEnabled) return;
+    let alive = true;
+    initEntra().then((acc) => {
+      if (!alive) return;
+      const info = acc ? { name: acc.name ?? acc.username, roles: rolesOf(acc) } : null;
+      setAccount(info);
+      // 새로고침해도 로그인 때 고른 역할로 이어가되, 계정에 그 역할이 있을 때만 복원한다
+      const role = storedRole();
+      if (info && role && info.roles.includes(role)) setSession({ role, displayName: info.name });
+      setReady(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const value = useMemo<SessionValue>(
     () => ({
       session,
-      signInAs: (role) => setSession({ role, displayName: '개발용 계정' }),
-      signOut: () => setSession(null),
+      signInAs: (role) => setSession({ role, displayName: account?.name ?? '개발용 계정' }),
+      signOut: () => {
+        setSession(null);
+        if (entraEnabled) void endEntraSession();
+      },
+      entra: entraEnabled,
+      ready,
+      accountRoles: account?.roles ?? null,
+      accountName: account?.name ?? null,
+      startLogin: startEntraLogin,
     }),
-    [session],
+    [session, ready, account],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
