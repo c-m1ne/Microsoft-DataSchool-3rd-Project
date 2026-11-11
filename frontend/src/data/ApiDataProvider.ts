@@ -43,7 +43,12 @@ function parseBody(err: unknown): { code?: string; message?: string; files?: str
   }
 }
 
-export function createApiProvider(baseUrl: string, role: Role): DataProvider {
+// 2026-11-11(수) [개발계에서 Entra ID 로그인 사용]으로 인증 헤더를 바깥에서 받도록 수정 (없으면 개발용 역할 헤더)
+export function createApiProvider(
+  baseUrl: string,
+  role: Role,
+  authHeaders: () => Promise<Record<string, string>> = async () => ({ 'X-Dev-Role': role }),
+): DataProvider {
   // 2026-11-04(수) [Entra ID 연결 전]이라 개발용 역할 헤더로 인증
   // 2026-11-09(월) [백엔드 응답 확인 팝업]을 위해 호출 결과(성공 · 실패 · 연결 오류)를 기록하도록 수정
   const call = async <T>(path: string, init?: RequestInit): Promise<T> => {
@@ -54,7 +59,7 @@ export function createApiProvider(baseUrl: string, role: Role): DataProvider {
     try {
       res = await fetch(baseUrl + path, {
         ...init,
-        headers: { 'Content-Type': 'application/json', 'X-Dev-Role': role, ...init?.headers },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders()), ...init?.headers },
       });
     } catch (err) {
       apiLog.add({ method, path, status: null, ms: Math.round(performance.now() - started), request, response: `서버에 연결하지 못했어요 (${String(err)}). 주소 · CORS · 서버 상태를 확인해 주세요.` });
@@ -68,7 +73,7 @@ export function createApiProvider(baseUrl: string, role: Role): DataProvider {
 
   // 2026-11-05(목) [결정 저장 API 연결]로 현재 진행 중인 배치를 서버에서 찾는 함수 추가 (없으면 null)
   const activeBatchId = async (): Promise<string | null> => {
-    const res = await fetch(baseUrl + '/api/batches/active', { headers: { 'X-Dev-Role': role } });
+    const res = await fetch(baseUrl + '/api/batches/active', { headers: await authHeaders() });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(await res.text());
     return ((await res.json()) as { id: string }).id;

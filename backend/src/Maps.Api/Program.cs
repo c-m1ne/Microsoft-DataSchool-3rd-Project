@@ -17,7 +17,13 @@ builder.Services.AddDbContext<MapsDbContext>(o =>
     else o.UseSqlServer(conn);
 });
 
-builder.Services.AddAuthentication(DevAuthHandler.SchemeName).AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, DevAuthHandler>(DevAuthHandler.SchemeName, null);
+// 2026-11-11(수) [개발계에서 Entra ID 로그인 사용]으로 Entra:TenantId · ClientId 설정이 있으면 JWT 검증, 없으면 개발용 헤더 인증 사용
+var entraTenant = builder.Configuration["Entra:TenantId"];
+var entraClient = builder.Configuration["Entra:ClientId"];
+if (!string.IsNullOrWhiteSpace(entraTenant) && !string.IsNullOrWhiteSpace(entraClient))
+    builder.Services.AddEntraAuth(entraTenant, entraClient);
+else
+    builder.Services.AddAuthentication(DevAuthHandler.SchemeName).AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, DevAuthHandler>(DevAuthHandler.SchemeName, null);
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy(Policies.AdminOnly, p => p.RequireRole(Roles.Admin))
     .AddPolicy(Policies.AdminOrViewer, p => p.RequireRole(Roles.Admin, Roles.Viewer))
@@ -52,8 +58,14 @@ app.MapMembers();
 app.MapBatches();
 app.MapDecisions();
 // 2026-11-04(수) [화면이 로그인 역할을 확인할 필요]로 현재 사용자 조회 추가
+// 2026-11-11(수) [Entra ID 토큰은 roles 클레임으로 역할이 오므로] 두 형식 모두 읽도록 수정
 app.MapGet("/api/me", (System.Security.Claims.ClaimsPrincipal u) =>
-    Results.Ok(new { name = u.Identity?.Name, role = u.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value }))
+    Results.Ok(new
+    {
+        name = u.Identity?.Name,
+        role = u.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? u.FindFirst("roles")?.Value,
+        roles = u.FindAll(System.Security.Claims.ClaimTypes.Role).Concat(u.FindAll("roles")).Select(c => c.Value).Distinct(),
+    }))
     .RequireAuthorization();
 
 app.Run();
