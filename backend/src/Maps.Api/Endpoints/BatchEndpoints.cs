@@ -11,13 +11,12 @@ namespace Maps.Api.Endpoints;
 // 2026-11-09(월) [팀 개념 제거]로 요청을 팀 ID에서 회원사 ID로 수정
 public record CreateBatch(Guid CompanyId);
 // 2026-11-10(화) [데이터 팀 협의서 경로 규칙에 소스가 없어서] 요청에서 Source를 빼고 Dataset(consultation, code, customer)만 받도록 수정
-public record FileRequest(string Name, long Size, string Dataset);
+// 2026-11-12(목) [데이터 팀 요청으로 원본 파일명 그대로 저장]해서 요청에서 Dataset을 제거
+public record FileRequest(string Name, long Size);
 
 public static class BatchEndpoints
 {
     static readonly HashSet<string> Allowed = ["csv", "xlsx", "json", "txt", "zip"];
-    // 2026-11-10(화) [데이터 팀 협의서 ST-02]에 맞춰 허용 데이터셋을 3종으로 수정
-    static readonly HashSet<string> Datasets = ["consultation", "code", "customer"];
     static readonly HashSet<string> Audio = ["mp3", "wav", "m4a", "aac", "flac", "ogg", "wma"];
 
     public static void MapBatches(this IEndpointRouteBuilder app)
@@ -40,6 +39,7 @@ public static class BatchEndpoints
         }).RequireAuthorization(Policies.RequesterOnly);
 
         // 2026-11-10(화) [데이터 팀 협의서 ST-01 · ST-04]에 맞춰 경로를 _landing/[접두어/]ingest_date/customer_id/customer_name/{데이터셋}.{확장자}로 바꾸고 중복 업로드를 거부하도록 수정
+        // 2026-11-12(목) [데이터 팀 요청]으로 경로에 batch_id를 넣고, 파일은 원본 이름 그대로 저장하며, 중복은 같은 배치의 같은 파일명만 거부하도록 수정
         g.MapPost("{batchId:guid}/files/sas", async (Guid batchId, List<FileRequest> files, MapsDbContext db, IUploadUrlIssuer issuer, IConfiguration cfg) =>
         {
             if (await db.Batches.FindAsync(batchId) is not { } batch) return Results.NotFound();
@@ -47,41 +47,36 @@ public static class BatchEndpoints
             if (bad.Count > 0)
                 return Results.UnprocessableEntity(new { code = "MSG-30", message = Audio.Contains(Ext(bad[0].Name)) ? "음성 파일은 올릴 수 없어요." : "지원하지 않는 형식이에요.", files = bad.Select(f => f.Name) });
 
-            var invalid = files.Where(f => !Datasets.Contains(f.Dataset ?? "")).ToList();
-            if (invalid.Count > 0)
-                return Results.UnprocessableEntity(new { code = "DATASET", message = "데이터 종류를 골라 주세요.", files = invalid.Select(f => f.Name) });
-            if (files.GroupBy(f => f.Dataset).Any(g => g.Count() > 1))
-                return Results.UnprocessableEntity(new { code = "DUPLICATE", message = "같은 데이터 종류의 파일은 하나만 올릴 수 있어요." });
+            var badName = files.Where(f => !IsValidFileName(f.Name)).ToList();
+            if (badName.Count > 0)
+                return Results.UnprocessableEntity(new { code = "FILENAME", message = "파일 이름에 쓸 수 없는 문자가 있어요.", files = badName.Select(f => f.Name) });
+            if (files.GroupBy(f => f.Name, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1))
+                return Results.UnprocessableEntity(new { code = "DUPLICATE", message = "같은 이름의 파일은 하나만 올릴 수 있어요." });
 
             var company = await db.Companies.FindAsync(batch.CompanyId);
             if (company is null || !CompanyEndpoints.IsValidName(company.Name))
                 return Results.UnprocessableEntity(new { code = "NAME", message = "회원사 이름에 쓸 수 없는 문자가 있어요. 회원사 관리에서 이름을 고쳐 주세요." });
 
             var prefix = (cfg["Storage:PathPrefix"] ?? "").Trim('/');
-            var dir = $"_landing/{(prefix.Length > 0 ? prefix + "/" : "")}ingest_date={batch.IngestDate:yyyy-MM-dd}/customer_id={company.Id}/customer_name={company.Name}";
-            var plan = files.Select(f => (File: f, Ext: Ext(f.Name), Stem: $"{dir}/{f.Dataset}.")).ToList();
+            var dir = $"_landing/{(prefix.Length > 0 ? prefix + "/" : "")}ingest_date={batch.IngestDate:yyyy-MM-dd}/batch_id={batch.Id}/customer_id={company.Id}/customer_name={company.Name}";
+            var plan = files.Select(f => (File: f, Ext: Ext(f.Name), Path: $"{dir}/{f.Name}")).ToList();
 
-            // 같은 날짜 · 회원사 · 데이터 종류가 이미 있으면(확장자가 달라도) 덮어쓰지 않고 거부한다
+            // 같은 배치 폴더에 같은 이름의 파일이 이미 저장소에 있으면 덮어쓰지 않고 거부한다 (배치마다 폴더가 달라 다른 배치와는 겹치지 않는다)
             var exists = new List<string>();
             foreach (var p in plan)
-            {
-                var inOtherBatch = await db.BatchFiles.AnyAsync(x => x.BatchId != batchId && x.BlobPath.StartsWith(p.Stem));
-                if (inOtherBatch || await issuer.ExistsWithPrefixAsync(p.Stem)) exists.Add(p.File.Name);
-            }
+                if (await issuer.ExistsWithPrefixAsync(p.Path)) exists.Add(p.File.Name);
             if (exists.Count > 0)
-                return Results.Conflict(new { code = "ALREADY_EXISTS", message = "이미 같은 데이터가 올라가 있어요.", files = exists });
+                return Results.Conflict(new { code = "ALREADY_EXISTS", message = "이미 같은 이름의 파일이 올라가 있어요.", files = exists });
 
             var result = new List<object>();
             foreach (var p in plan)
             {
                 // 같은 배치에서 다시 요청하면(재시도) 이전 요청 기록을 새로 바꾼다
-                db.BatchFiles.RemoveRange(db.BatchFiles.Where(x => x.BatchId == batchId && x.BlobPath.StartsWith(p.Stem)));
-                var name = $"{p.File.Dataset}.{p.Ext}";
-                var path = $"{dir}/{name}";
-                var file = new BatchFile { BatchId = batchId, Dataset = p.File.Dataset, OriginalName = p.File.Name, Name = name, Format = p.Ext.ToUpperInvariant(), SizeBytes = p.File.Size, BlobPath = path };
-                var issued = await issuer.IssueAsync(batchId, file.Id, path);
+                db.BatchFiles.RemoveRange(db.BatchFiles.Where(x => x.BatchId == batchId && x.BlobPath == p.Path));
+                var file = new BatchFile { BatchId = batchId, OriginalName = p.File.Name, Name = p.File.Name, Format = p.Ext.ToUpperInvariant(), SizeBytes = p.File.Size, BlobPath = p.Path };
+                var issued = await issuer.IssueAsync(batchId, file.Id, p.Path);
                 db.BatchFiles.Add(file);
-                result.Add(new { fileId = file.Id, uploadUrl = issued?.Url, blobPath = path, expiresAt = issued?.ExpiresAt });
+                result.Add(new { fileId = file.Id, uploadUrl = issued?.Url, blobPath = p.Path, expiresAt = issued?.ExpiresAt });
             }
             await db.SaveChangesAsync();
             return Results.Ok(result);
@@ -108,6 +103,11 @@ public static class BatchEndpoints
                 b => b.ReviewedAt = DateTime.UtcNow, b => new { reviewedAt = b.ReviewedAt }, accepted: true))
             .RequireAuthorization(Policies.AdminOnly);
     }
+
+    // 2026-11-12(목) [원본 파일명을 그대로 저장 경로에 쓰므로] 경로 구분자 · 제어 문자 · 끝의 점과 공백 · 과도한 길이를 거부하는 검사 추가
+    static bool IsValidFileName(string name) =>
+        !string.IsNullOrWhiteSpace(name) && name.Length <= 200 && name == name.Trim() && !name.EndsWith('.')
+        && !name.Any(c => c is '/' or '\\' || char.IsControl(c)) && name != "." && name != "..";
 
     static string Ext(string name) => Path.GetExtension(name).TrimStart('.').ToLowerInvariant();
 

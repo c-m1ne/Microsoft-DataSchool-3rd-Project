@@ -1,18 +1,8 @@
 // 2026-11-10(화) [업로드를 저장소로 연결]하려고 데이터 종류와 업로드 호출 타입 추가
-export type DatasetCode = 'consultation' | 'code' | 'customer';
-
-export const DATASETS: DatasetCode[] = ['consultation', 'code', 'customer'];
-
-export const DATASET_LABEL: Record<DatasetCode, string> = {
-  consultation: '상담 데이터',
-  code: '코드 데이터',
-  customer: '고객 데이터',
-};
-
+// 2026-11-12(목) [데이터 팀 요청으로 원본 파일명 그대로 저장]해서 데이터 종류를 제거
 export interface UploadItem {
   key: number;
   file: File;
-  dataset: DatasetCode;
 }
 
 export type UploadEvent =

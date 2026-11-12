@@ -26,6 +26,7 @@ public class BatchFile
     // 2026-11-05(목) [ADLS _landing/{소스}/{데이터셋}/ingest_date=날짜/ 구조]에 맞춰 Source · Dataset · OriginalName 추가
     // 2026-11-10(화) [협의서 경로에 소스가 없어서] Source는 더 쓰지 않고 빈 값으로 둠 (DB 변경을 피하려고 열은 남김)
     public string Source { get; set; } = "";
+    // 2026-11-12(목) [원본 파일명 그대로 저장하기로 해서] Dataset은 더 쓰지 않고 빈 값으로 둠 (DB 변경을 피하려고 열은 남김)
     public string Dataset { get; set; } = "";
     public string OriginalName { get; set; } = "";
     public string Name { get; set; } = "";

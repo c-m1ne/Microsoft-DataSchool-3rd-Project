@@ -118,6 +118,7 @@ export function createApiProvider(
     decideMapping: (targetId, decision) => withBatch((id) => post(`/api/batches/${id}/mapping/${encodeURIComponent(targetId)}/decision`, { decision })),
     approveSureMappings: (scope, tableId) => withBatch((id) => post(`/api/batches/${id}/mapping/approve-sure`, { scope, tableId })),
     getCompanyRuns: (id) => call<CompanyRun[]>(`/api/companies/${id}/runs`),
+    // 2026-11-12(목) [원본 파일명 그대로 저장]하도록 업로드 주소 요청에서 데이터 종류를 제거
     // 2026-11-10(화) [업로드를 저장소로 연결]하려고 배치 생성 → 업로드 주소 요청 → 저장소 올리기 추가
     uploadFiles: async (companyId, items, onEvent, existingBatchId) => {
       const batchId = existingBatchId ?? (await call<{ id: string }>('/api/batches', { method: 'POST', body: JSON.stringify({ companyId }) })).id;
@@ -126,7 +127,7 @@ export function createApiProvider(
       try {
         issued = await call(`/api/batches/${batchId}/files/sas`, {
           method: 'POST',
-          body: JSON.stringify(items.map((i) => ({ name: i.file.name, size: i.file.size, dataset: i.dataset }))),
+          body: JSON.stringify(items.map((i) => ({ name: i.file.name, size: i.file.size }))),
         });
       } catch (err) {
         const body = parseBody(err);
