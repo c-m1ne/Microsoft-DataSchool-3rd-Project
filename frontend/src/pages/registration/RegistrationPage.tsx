@@ -4,7 +4,7 @@ import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { SelectableMember } from '../../data/types';
-import { DATASET_LABEL, DATASETS, type DatasetCode, type UploadEvent } from '../../data/upload';
+import type { UploadEvent } from '../../data/upload';
 import { StageFrame, type StageStep } from '../../layout/StageFrame';
 import { classifyFile, KIND_LABEL, type FileKind, type UploadFile } from './classify';
 import { MemberPicker } from './MemberPicker';
@@ -45,6 +45,9 @@ export function RegistrationPage() {
   // 2026-11-10(화) [업로드를 저장소로 연결]하려고 올리는 중 · 중복 팝업 · 배치 번호 상태 추가
   const [uploading, setUploading] = useState(false);
   const [dupOpen, setDupOpen] = useState(false);
+  // 2026-11-12(목) [CSV를 올리기 전에 검사]하므로 검사 중 개수와 오류 팝업 상태 추가
+  const [checking, setChecking] = useState(0);
+  const [csvPopup, setCsvPopup] = useState<UploadFile[] | null>(null);
   const batchRef = useRef<string | null>(null);
   const nextId = useRef(1);
 
@@ -58,20 +61,27 @@ export function RegistrationPage() {
 
   const errCount = files.filter((f) => f.kind === 'error').length;
   const okCount = files.length - errCount;
-  // 2026-11-10(화) [협의서에서 파일명을 데이터 종류로 정해서] 종류를 모두 골라야 시작하도록 수정
-  const typed = files.filter((f) => f.kind !== 'error');
-  const allTyped = typed.every((f) => f.dataset);
-  const sameType = new Set(typed.map((f) => f.dataset).filter(Boolean)).size !== typed.filter((f) => f.dataset).length;
-  const canStart = !!member && files.length > 0 && errCount === 0 && allTyped && !sameType && !uploading;
+  // 2026-11-12(목) [원본 파일명 그대로 저장]해서 데이터 종류 선택 대신 같은 이름의 파일이 없어야 시작하도록 수정
+  const names = files.filter((f) => f.kind !== 'error').map((f) => f.name.toLowerCase());
+  const sameName = new Set(names).size !== names.length;
+  const canStart = !!member && files.length > 0 && errCount === 0 && !sameName && !uploading && checking === 0;
   const preview = files.find((f) => f.id === previewId) ?? null;
 
   const addFiles = useCallback(
     async (list: File[]) => {
       if (!member || list.length === 0) return;
-      const added = await Promise.all(list.map((f) => classifyFile(f, nextId.current++)));
+      setChecking((c) => c + list.length);
+      let added: UploadFile[];
+      try {
+        added = await Promise.all(list.map((f) => classifyFile(f, nextId.current++)));
+      } finally {
+        setChecking((c) => c - list.length);
+      }
       setFiles((prev) => [...prev, ...added]);
       const bad = added.filter((f) => f.kind === 'error').length;
       toast.show(`${added.length - bad}개 파일을 올렸어요${bad ? ` · 오류 ${bad}개` : ''}`);
+      const badCsv = added.filter((f) => f.issues && f.issues.length > 0);
+      if (badCsv.length > 0) setCsvPopup(badCsv);
     },
     [member, toast],
   );
@@ -101,20 +111,17 @@ export function RegistrationPage() {
 
   const startMsg = !member
     ? '회원사를 먼저 선택해 주세요'
-    : files.length === 0
-      ? '파일을 1개 이상 올리면 업로드할 수 있어요'
-      : errCount
-        ? `오류 파일 ${errCount}개를 빼야 시작할 수 있어요`
-        : !allTyped
-          ? '파일마다 데이터 종류를 골라 주세요'
-          : sameType
-            ? '같은 데이터 종류는 파일 하나만 올릴 수 있어요'
+    : checking > 0
+      ? '파일을 검사하고 있어요'
+      : files.length === 0
+        ? '파일을 1개 이상 올리면 업로드할 수 있어요'
+        : errCount
+          ? `오류 파일 ${errCount}개를 빼야 시작할 수 있어요`
+          : sameName
+            ? '같은 이름의 파일이 있어요. 하나만 남겨 주세요'
             : uploading
               ? '저장소로 올리는 중이에요. 잠시만 기다려 주세요'
               : '준비됐어요. 오른쪽 위의 데이터 업로드하기를 누르세요';
-
-  const setDataset = (id: number, dataset: DatasetCode | undefined) =>
-    setFiles((p) => p.map((f) => (f.id === id ? { ...f, dataset } : f)));
 
   // 2026-11-10(화) [업로드를 저장소로 연결]하려고 데이터 업로드하기를 누르면 실제로 올리도록 수정
   const startUpload = async () => {
@@ -139,7 +146,7 @@ export function RegistrationPage() {
     setUploading(true);
     setFiles((p) => p.map((f) => (ids.has(f.id) ? { ...f, upload: { state: 'uploading', ratio: 0 } } : f)));
     try {
-      const res = await provider.uploadFiles(member.id, todo.map((f) => ({ key: f.id, file: f.file, dataset: f.dataset! })), apply, batchRef.current);
+      const res = await provider.uploadFiles(member.id, todo.map((f) => ({ key: f.id, file: f.file })), apply, batchRef.current);
       batchRef.current = res.batchId;
     } catch {
       todo.forEach((f) => apply({ key: f.id, state: 'failed', message: '서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요' }));
@@ -224,6 +231,18 @@ export function RegistrationPage() {
             </div>
             <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>상담 데이터, 표, 텍스트 파일 등 형식이 달라도 한 번에 올릴 수 있어요. 끌어다 놓아도 돼요</div>
             <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 2 }}>음성 파일은 텍스트로 변환한 파일만 올릴 수 있어요</div>
+            {/* 2026-11-12(목) [CSV를 올리기 전에 검사하므로 사용자가 기준을 알 수 있게] CSV 올리기 기준 안내 추가 */}
+            <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 2 }}>CSV는 UTF-8, 콤마(,) 구분, 첫 줄 헤더 형식이어야 해요</div>
+            <details style={{ marginTop: 8, fontSize: 13, color: 'var(--f3A3A3C)', maxWidth: 520, textAlign: 'left' }}>
+              <summary style={{ cursor: 'pointer', textAlign: 'center', fontWeight: 500, minHeight: 28 }}>CSV 올리기 기준 자세히 보기</summary>
+              <ul style={{ margin: '8px 0 0', padding: '12px 16px 12px 32px', borderRadius: 12, background: 'var(--bF5F5F7)', lineHeight: 1.6 }}>
+                <li>UTF-8로 저장하고 콤마(,)로 구분해요. 엑셀에서는 "CSV UTF-8(쉼표로 분리)"로 저장해요</li>
+                <li>첫 줄은 헤더예요. 첫 줄이 비어 있거나 숫자뿐인 칸이 있으면 헤더가 없는 것으로 봐요</li>
+                <li>헤더 칸이 비어 있거나 이름이 겹치면 안 돼요. 대소문자만 달라도 겹친 것으로 봐요</li>
+                <li>모든 줄의 칸 수가 헤더와 같아야 해요. 값 안에 콤마가 있으면 "값, 값"처럼 따옴표로 감싸 주세요</li>
+                <li>따옴표(")는 열었으면 닫아야 해요</li>
+              </ul>
+            </details>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', marginTop: 14 }}>
               {FORMATS.map((f) => (
                 <span key={f} style={{ fontSize: 12, fontWeight: 500, padding: '4px 9px', borderRadius: 6, background: 'var(--bF2F2F4)', color: 'var(--f3A3A3C)' }}>{f}</span>
@@ -256,7 +275,13 @@ export function RegistrationPage() {
                 </span>
               )}
             </div>
-            {files.length === 0 && (
+            {checking > 0 && (
+              <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 52, borderBottom: '1px solid var(--fF0F0F2)', fontSize: 14, color: 'var(--f6E6E73)' }}>
+                <Svg d="M12 6v6l4 2 M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0" size={16} />
+                파일 {checking}개를 검사하고 있어요
+              </div>
+            )}
+            {files.length === 0 && checking === 0 && (
               <div style={{ padding: '36px 0 40px', textAlign: 'center' }}>
                 <div style={{ fontSize: 15, fontWeight: 500 }}>아직 올린 파일이 없어요</div>
                 <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>파일을 선택하거나 끌어다 놓아 주세요.</div>
@@ -268,7 +293,7 @@ export function RegistrationPage() {
                 <div
                   key={f.id}
                   className="e-it"
-                  style={{ display: 'grid', gridTemplateColumns: '40px minmax(0, 1fr) 150px 110px 44px', gap: 14, alignItems: 'center', minHeight: 68, borderBottom: '1px solid var(--fF0F0F2)', background: f.id === previewId ? 'var(--bF5F5F7)' : 'transparent', margin: '0 -24px', padding: '0 24px' }}
+                  style={{ display: 'grid', gridTemplateColumns: '40px minmax(0, 1fr) 110px 44px', gap: 14, alignItems: 'center', minHeight: 68, borderBottom: '1px solid var(--fF0F0F2)', background: f.id === previewId ? 'var(--bF5F5F7)' : 'transparent', margin: '0 -24px', padding: '0 24px' }}
                 >
                   <span style={{ width: 40, height: 40, borderRadius: 10, background: err ? 'var(--b1D1D1F)' : 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <Svg d={ICON[f.kind]} size={20} sw={1.75} stroke={err ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)'} />
@@ -285,25 +310,9 @@ export function RegistrationPage() {
                         ? `${f.size} · ${f.note}`
                         : f.upload?.state === 'failed'
                           ? f.upload.message
-                          : [KIND_LABEL[f.kind], f.fmt, f.size, f.note, f.dataset && `저장 이름 ${f.dataset}.${f.name.split('.').pop()?.toLowerCase()}`].filter(Boolean).join(' · ')}
+                          : [KIND_LABEL[f.kind], f.fmt, f.size, f.note].filter(Boolean).join(' · ')}
                     </span>
                   </button>
-                  {err ? (
-                    <span style={{ fontSize: 15, textAlign: 'right' }}>—</span>
-                  ) : (
-                    <select
-                      aria-label={`${f.name} 데이터 종류`}
-                      value={f.dataset ?? ''}
-                      disabled={uploading || f.upload?.state === 'done'}
-                      onChange={(e) => setDataset(f.id, (e.target.value || undefined) as DatasetCode | undefined)}
-                      style={{ font: 'inherit', fontSize: 14, minHeight: 36, padding: '0 8px', borderRadius: 10, border: '1px solid var(--fC7C7CC)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' }}
-                    >
-                      <option value="">데이터 종류</option>
-                      {DATASETS.map((d) => (
-                        <option key={d} value={d}>{DATASET_LABEL[d]}</option>
-                      ))}
-                    </select>
-                  )}
                   <span style={{ justifySelf: 'end', fontSize: 12, fontWeight: 500, padding: '3px 8px', borderRadius: 6, background: err || f.upload?.state === 'failed' || f.upload?.state === 'exists' ? 'var(--b1D1D1F)' : 'var(--bF2F2F4)', color: err || f.upload?.state === 'failed' || f.upload?.state === 'exists' ? 'var(--fFFFFFF)' : 'var(--f3A3A3C)', whiteSpace: 'nowrap' }}>
                     {err
                       ? '오류'
@@ -341,10 +350,34 @@ export function RegistrationPage() {
           {preview && <ErrorPreview file={preview} onClose={() => setPreviewId(null)} />}
         </>
       )}
+      {/* 2026-11-12(목) [CSV 검사에서 문제가 있으면 올릴 수 없다고 알려야 해서] 오류 팝업 추가 */}
+      {csvPopup && (
+        <Modal label="CSV 파일 오류" width={520} onClose={() => setCsvPopup(null)}>
+          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>CSV 파일에 문제가 있어 올릴 수 없어요</h2>
+          <p style={{ margin: '10px 0 14px', fontSize: 14, color: 'var(--f6E6E73)', lineHeight: 1.5 }}>파일을 고친 뒤 다시 올려 주세요. 문제가 있는 파일은 목록에 오류로 표시돼요.</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 320, overflowY: 'auto' }}>
+            {csvPopup.map((f) => (
+              <div key={f.id} style={{ padding: '10px 14px', borderRadius: 12, background: 'var(--bF5F5F7)', fontSize: 14 }}>
+                <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</div>
+                <ul style={{ margin: '6px 0 0', paddingLeft: 18, lineHeight: 1.6 }}>
+                  {(f.issues ?? []).map((i, n) => (
+                    <li key={n}>{i.line > 0 ? `${i.line.toLocaleString('ko-KR')}번째 줄: ` : ''}{i.message}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
+            <button type="button" onClick={() => setCsvPopup(null)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
+              확인
+            </button>
+          </div>
+        </Modal>
+      )}
       {dupOpen && (
         <Modal label="이미 올라간 데이터" width={440} onClose={() => setDupOpen(false)}>
           <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>이미 같은 데이터가 올라가 있어요</h2>
-          <p style={{ margin: '10px 0 14px', fontSize: 14, color: 'var(--f6E6E73)', lineHeight: 1.5 }}>같은 날짜에 같은 회원사의 같은 데이터 종류는 한 번만 올릴 수 있어요. 아래 파일을 빼고 다시 올려 주세요.</p>
+          <p style={{ margin: '10px 0 14px', fontSize: 14, color: 'var(--f6E6E73)', lineHeight: 1.5 }}>같은 배치에 같은 이름의 파일이 이미 올라가 있어요. 아래 파일을 빼거나 이름을 바꿔서 다시 올려 주세요.</p>
           <ul style={{ margin: 0, padding: '10px 14px 10px 30px', borderRadius: 12, background: 'var(--bF5F5F7)', fontSize: 14 }}>
             {files.filter((f) => f.upload?.state === 'exists').map((f) => (
               <li key={f.id}>{f.name}</li>
@@ -378,11 +411,18 @@ function ErrorPreview({ file, onClose }: { file: UploadFile; onClose: () => void
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
         <span style={{ fontSize: 17, fontWeight: 600 }}>미리보기</span>
         <span style={{ fontSize: 14, color: 'var(--f6E6E73)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file.name}</span>
-        <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--f6E6E73)', whiteSpace: 'nowrap' }}>{ctx && ctx.lines.length ? '오류 위치 주변' : '오류 안내'}</span>
+        <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--f6E6E73)', whiteSpace: 'nowrap' }}>{ctx && ctx.lines.length ? '오류 위치 주변' : file.issues ? '문제 목록' : '오류 안내'}</span>
         <button type="button" onClick={onClose} aria-label="미리보기 닫기" style={{ width: 36, height: 36, border: 0, borderRadius: 9, background: 'var(--bF2F2F4)', cursor: 'pointer', color: 'var(--f1D1D1F)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Svg d="M18 6 6 18 M6 6l12 12" size={16} />
         </button>
       </div>
+      {file.issues && file.issues.length > 0 && (
+        <ul style={{ margin: 0, padding: '12px 16px 12px 32px', borderRadius: 12, background: 'var(--bF5F5F7)', fontSize: 14, lineHeight: 1.6 }}>
+          {file.issues.map((i, n) => (
+            <li key={n}>{i.line > 0 ? `${i.line.toLocaleString('ko-KR')}번째 줄: ` : ''}{i.message}</li>
+          ))}
+        </ul>
+      )}
       {ctx && ctx.lines.length > 0 && (
         <pre style={{ margin: 0, padding: 14, borderRadius: 12, background: 'var(--bF5F5F7)', fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 13, overflowX: 'auto' }}>
           {ctx.lines.map((l) => (
@@ -395,7 +435,7 @@ function ErrorPreview({ file, onClose }: { file: UploadFile; onClose: () => void
       )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, fontSize: 14 }}>
         <Svg d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 8v4 M12 16h.01" size={16} />
-        {file.note}. 고친 파일을 다시 올려 주세요.
+        {file.issues && file.issues.length > 0 ? '고친 파일을 다시 올려 주세요.' : `${file.note}. 고친 파일을 다시 올려 주세요.`}
       </div>
     </section>
   );

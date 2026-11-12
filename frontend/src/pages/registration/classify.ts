@@ -1,5 +1,5 @@
 // 2026-11-04(수) [화면설계서 SCR-004 형식 판별과 MSG-30 구현]로 파일 형식 판별 추가
-import type { DatasetCode } from '../../data/upload';
+import { checkCsv, type CsvIssue } from './csvCheck';
 export type FileKind = 'table' | 'json' | 'text' | 'archive' | 'error';
 
 export interface UploadFile {
@@ -11,9 +11,11 @@ export interface UploadFile {
   note: string;
   /** 오류 파일의 문제 위치 주변 줄 (JSON 구문 오류일 때만) */
   errorContext?: { line: number; lines: Array<{ no: number; text: string; bad: boolean }> };
+  /** CSV 검사에서 찾은 문제 (2026-11-12 추가) */
+  issues?: CsvIssue[];
   file: File;
   // 2026-11-10(화) [업로드를 저장소로 연결]하려고 데이터 종류와 올리기 상태 추가
-  dataset?: DatasetCode;
+  // 2026-11-12(목) [원본 파일명 그대로 저장]해서 데이터 종류를 제거
   upload?: { state: 'uploading' | 'done' | 'exists' | 'failed'; ratio?: number; message?: string };
 }
 
@@ -69,6 +71,17 @@ export async function classifyFile(file: File, id: number): Promise<UploadFile> 
   const ext = (file.name.split('.').pop() ?? '').toLowerCase();
   const base = { id, name: file.name, fmt: ext.toUpperCase(), size: fmtSize(file.size), file };
   if (file.size === 0) return { ...base, kind: 'error', note: '빈 파일이에요' };
+  // 2026-11-12(목) [데이터 팀 요청으로 CSV 업로드 전 검사]를 하려고 헤더 · 열 개수 · 따옴표 · UTF-8 검사 추가
+  if (ext === 'csv') {
+    const r = await checkCsv(file);
+    if (r.issues.length > 0) {
+      const first = r.issues[0];
+      const rest = r.issues.length - 1;
+      const where = first.line > 0 ? `${first.line.toLocaleString('ko-KR')}번째 줄: ` : '';
+      const extra = r.more ? ' 외 문제가 더 있어요' : rest > 0 ? ` 외 ${rest}곳` : '';
+      return { ...base, kind: 'error', note: `${where}${first.message}${extra}`, issues: r.issues };
+    }
+  }
   if (TABLE.includes(ext)) return { ...base, kind: 'table', note: '행 수는 적재 후 확인' };
   if (AUDIO.includes(ext)) {
     return { ...base, kind: 'error', note: '음성 파일은 받지 않아요 · 텍스트로 변환한 파일(CSV · JSON · TXT)을 올려 주세요' };
