@@ -17,6 +17,8 @@ const ICON: Record<FileKind, string> = {
   error: 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 8v4 M12 16h.01',
 };
 
+const CHECK_MIN_MS = 1500;
+
 const FORMATS = ['표 · CSV, XLSX', 'JSON', '텍스트 · TXT', '압축 · ZIP'];
 
 const STEPS: StageStep[] = [
@@ -73,7 +75,11 @@ export function RegistrationPage() {
       setChecking((c) => c + list.length);
       let added: UploadFile[];
       try {
-        added = await Promise.all(list.map((f) => classifyFile(f, nextId.current++)));
+        // 2026-11-12(목) [작은 파일은 검사가 너무 빨리 끝나 안내가 보이지 않아서] 검사 중 안내를 최소 1.5초 유지하도록 수정
+        [added] = await Promise.all([
+          Promise.all(list.map((f) => classifyFile(f, nextId.current++))),
+          new Promise<void>((r) => setTimeout(r, CHECK_MIN_MS)),
+        ]);
       } finally {
         setChecking((c) => c - list.length);
       }
