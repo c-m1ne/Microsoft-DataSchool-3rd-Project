@@ -209,3 +209,63 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
         Assert.Equal(HttpStatusCode.Unauthorized, (await As(null).GetAsync("/api/batches/active")).StatusCode);
     }
 }
+
+// 2026-11-12(목) [회원사 이력에 실제로 올라간 파일만 보여주는지 확인]하려고 저장소를 흉내 내는 테스트 추가
+public class HistoryTests : IClassFixture<HistoryTests.Factory>
+{
+    public class FakeStorage : Maps.Api.Integrations.IUploadUrlIssuer
+    {
+        public HashSet<string> Present { get; } = new();
+        public Task<(string Url, DateTime ExpiresAt, string BlobPath)?> IssueAsync(Guid batchId, Guid fileId, string blobPath) =>
+            Task.FromResult<(string, DateTime, string)?>(("https://x/" + blobPath, DateTime.UtcNow.AddMinutes(15), blobPath));
+        public Task<bool> ExistsWithPrefixAsync(string pathPrefix) => Task.FromResult(Present.Any(p => p.StartsWith(pathPrefix)));
+        public Task<HashSet<string>> ListPathsAsync(string pathPrefix) => Task.FromResult(Present.Where(p => p.StartsWith(pathPrefix)).ToHashSet());
+    }
+
+    public class Factory : WebApplicationFactory<Program>
+    {
+        public FakeStorage Storage { get; } = new();
+        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder b) =>
+            b.ConfigureServices(s =>
+            {
+                foreach (var x in s.Where(x => x.ServiceType.FullName!.Contains("DbContextOptions")).ToList()) s.Remove(x);
+                s.AddDbContext<MapsDbContext>(o => o.UseInMemoryDatabase("h"));
+                s.AddSingleton<Maps.Api.Integrations.IUploadUrlIssuer>(Storage);
+            });
+    }
+
+    readonly Factory f;
+    public HistoryTests(Factory f) => this.f = f;
+
+    HttpClient As(string role)
+    {
+        var c = f.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Dev-Role", role);
+        return c;
+    }
+
+    [Fact] public async Task 이력은_저장소에_실제로_올라간_파일만_보여준다()
+    {
+        var co = new { name = "이력사", industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0] };
+        await As("admin").PostAsJsonAsync("/api/companies", co);
+        var members = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
+        var companyId = members.EnumerateArray().First(t => t.GetProperty("company").GetString() == "이력사").GetProperty("id").GetString();
+        var r = As("requester");
+        var batch = JsonDocument.Parse(await (await r.PostAsJsonAsync("/api/batches", new { companyId })).Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString();
+        var sas = await r.PostAsJsonAsync($"/api/batches/{batch}/files/sas", new[] { new { name = "올림.csv", size = 1 }, new { name = "실패.csv", size = 1 } });
+        var paths = JsonDocument.Parse(await sas.Content.ReadAsStringAsync()).RootElement.EnumerateArray().Select(e => e.GetProperty("blobPath").GetString()!).ToList();
+
+        // 저장소에 아직 아무것도 없으면 이력이 비어 있다
+        var empty = JsonDocument.Parse(await As("admin").GetStringAsync($"/api/companies/{companyId}/runs")).RootElement;
+        Assert.Equal(0, empty.GetArrayLength());
+
+        // 한 파일만 올라가면 그 파일만 보이고, 건수는 null이다
+        f.Storage.Present.Add(paths[0]);
+        var runs = JsonDocument.Parse(await As("admin").GetStringAsync($"/api/companies/{companyId}/runs")).RootElement;
+        Assert.Equal(1, runs.GetArrayLength());
+        Assert.Equal(1, runs[0].GetProperty("fileCount").GetInt32());
+        Assert.Equal("등록 중", runs[0].GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, runs[0].GetProperty("rows").ValueKind);
+        Assert.Equal("올림.csv", runs[0].GetProperty("files")[0].GetProperty("name").GetString());
+    }
+}

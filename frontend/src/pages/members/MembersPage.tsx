@@ -220,12 +220,13 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
         {view === 'runs' ? (
           <section style={card}>
             {runs.length === 0 && <div style={{ fontSize: 14, color: 'var(--f6E6E73)' }}>아직 받은 데이터가 없어요. 데이터 등록에서 이 회원사를 선택하고 파일을 올리면 여기에 쌓여요.</div>}
+            {/* 2026-11-12(목) [건수와 격리 수는 Fabric 적재 후에만 알 수 있어서] 값이 없으면 —로 표시하도록 수정 */}
             {runs.map((r) => (
               <div key={r.runId} style={{ borderTop: '1px solid var(--fF0F0F2)' }}>
                 <button type="button" onClick={() => setOpen(open === r.runId ? null : r.runId)} style={{ font: 'inherit', width: '100%', display: 'grid', gridTemplateColumns: '90px 1fr 60px 90px 70px 80px 150px', gap: 10, minHeight: 52, alignItems: 'center', border: 0, background: 'none', color: 'var(--f1D1D1F)', textAlign: 'left', cursor: 'pointer', fontSize: 13 }}>
-                  <span>{r.date}</span><span><b style={{ display: 'block' }}>{r.runId}</b></span><span>{r.fileCount}개</span><span>{r.rows.toLocaleString('ko-KR')}건</span><span>{r.quarantined}</span><span>{r.status}</span><span style={{ color: 'var(--f6E6E73)' }}>{r.sourceState}</span>
+                  <span>{r.date}</span><span><b style={{ display: 'block' }}>{r.runId}</b></span><span>{r.fileCount}개</span><span>{r.rows === null ? '—' : `${r.rows.toLocaleString('ko-KR')}건`}</span><span>{r.quarantined ?? '—'}</span><span>{r.status}</span><span style={{ color: 'var(--f6E6E73)' }}>{r.sourceState}</span>
                 </button>
-                {open === r.runId && r.files.map((f) => <div key={f.name} style={{ display: 'flex', gap: 14, padding: '6px 12px', fontSize: 13, color: 'var(--f3A3A3C)' }}><span style={{ flex: 1 }}>{f.name}</span><span>{f.kind}</span><span>{f.rows.toLocaleString('ko-KR')}건</span></div>)}
+                {open === r.runId && r.files.map((f) => <div key={f.name} style={{ display: 'flex', gap: 14, padding: '6px 12px', fontSize: 13, color: 'var(--f3A3A3C)' }}><span style={{ flex: 1 }}>{f.name}</span><span>{f.kind}</span><span>{f.rows === null ? '적재 후 확인' : `${f.rows.toLocaleString('ko-KR')}건`}</span></div>)}
               </div>
             ))}
           </section>

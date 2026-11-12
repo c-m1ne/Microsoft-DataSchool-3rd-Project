@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Maps.Api.Auth;
 using Maps.Api.Data;
 using Maps.Api.Domain;
+using Maps.Api.Integrations;
 using Maps.Api.Security;
 using Microsoft.EntityFrameworkCore;
 
@@ -56,7 +57,28 @@ public static partial class CompanyEndpoints
         }).RequireAuthorization(Policies.AdminOnly);
 
         // 2026-11-04(수) [데이터 · 파일 이력은 Fabric 연동 전]이라 빈 목록을 돌려줌
-        g.MapGet("{id:guid}/runs", (Guid id) => Results.Ok(Array.Empty<object>())).RequireAuthorization(Policies.AdminOrViewer);
+        // 2026-11-12(목) [업로드한 파일이 이력에 보이지 않아서] 배치와 저장소에 실제로 올라간 파일로 이력을 채우도록 수정 (건수와 격리 수는 Fabric 연동 전이라 null)
+        g.MapGet("{id:guid}/runs", async (Guid id, MapsDbContext db, IUploadUrlIssuer issuer) =>
+        {
+            var batches = await db.Batches.AsNoTracking().Include(b => b.Files)
+                .Where(b => b.CompanyId == id).OrderByDescending(b => b.CreatedAt).Take(30).ToListAsync();
+            var runs = await Task.WhenAll(batches.Select(async b =>
+            {
+                var sample = b.Files.FirstOrDefault()?.BlobPath;
+                var cut = sample?.IndexOf("/customer_id=", StringComparison.Ordinal) ?? -1;
+                if (sample is null || cut < 0) return null;
+                var present = await issuer.ListPathsAsync(sample[..(cut + 1)]);
+                var files = b.Files.Where(f => present.Contains(f.BlobPath)).OrderBy(f => f.Name).ToList();
+                if (files.Count == 0) return null;
+                return new
+                {
+                    date = b.IngestDate.ToString("yyyy-MM-dd"), runId = b.RunId, fileCount = files.Count,
+                    rows = (int?)null, quarantined = (int?)null, status = "등록 중", sourceState = "—",
+                    files = files.Select(f => new { name = f.Name, kind = f.Format, rows = (int?)null }).ToList(),
+                };
+            }));
+            return Results.Ok(runs.Where(r => r is not null));
+        }).RequireAuthorization(Policies.AdminOrViewer);
 
         g.MapPost("{id:guid}/archive", (Guid id, MapsDbContext db) => SetArchived(db, id, true)).RequireAuthorization(Policies.AdminOnly);
         g.MapPost("{id:guid}/restore", (Guid id, MapsDbContext db) => SetArchived(db, id, false)).RequireAuthorization(Policies.AdminOnly);

@@ -403,12 +403,13 @@ export interface CompanyRun {
   date: string;
   runId: string;
   fileCount: number;
-  rows: number;
-  quarantined: number;
+  // 2026-11-12(목) [건수와 격리 수는 Fabric 적재 후에만 알 수 있어서] null을 허용
+  rows: number | null;
+  quarantined: number | null;
   status: '등록 중' | '진행 중' | '완료';
   /** 원천 데이터 보관 · 삭제 상태 (예: "보관 중 · 11-19 삭제") */
   sourceState: string;
-  files: Array<{ name: string; kind: string; rows: number }>;
+  files: Array<{ name: string; kind: string; rows: number | null }>;
 }
 
 // 2026-11-04(수) [CMN-007 구현]으로 3초 넘는 작업의 처리 중 화면 타입 추가
