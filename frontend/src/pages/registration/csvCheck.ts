@@ -1,12 +1,22 @@
 // 2026-11-12(목) [데이터 팀 요청으로 CSV 업로드 전 검사]를 하려고 헤더 · 열 개수 · 따옴표 · UTF-8 검사 추가
+// 2026-11-12(목) [어디가 문제인지 알기 어렵다는 피드백]으로 문제 줄 원문 · 해결 방법 · 헤더 줄 추가
 export interface CsvIssue {
   /** 문제가 시작된 줄 번호 (1부터). 0이면 특정 줄이 아님 */
   line: number;
   message: string;
+  /** 고치는 방법 */
+  hint?: string;
+  /** 칸 수 오류라서 헤더 줄과 비교해 보여 줘야 한다 */
+  kind?: 'cols';
+  /** 문제 줄의 원문 (300자까지) */
+  text?: string;
 }
 
 export interface CsvResult {
   issues: CsvIssue[];
+  /** 헤더 줄 번호와 원문 (헤더를 읽었을 때만) */
+  headerLine?: number;
+  headerText?: string;
   /** 문제가 더 있지만 5개까지만 모으고 멈췄다 */
   more: boolean;
 }
@@ -18,14 +28,15 @@ const NUMERIC = /^[+-]?(\d+\.?\d*|\.\d+)$/;
 export async function scanCsv(chunks: AsyncIterable<string>): Promise<CsvResult> {
   const issues: CsvIssue[] = [];
   let more = false;
-  const add = (line: number, message: string) => {
+  const add = (line: number, message: string, hint?: string, kind?: 'cols') => {
     if (issues.length >= MAX_ISSUES) {
       more = true;
       return false;
     }
-    issues.push({ line, message });
+    issues.push({ line, message, hint, kind });
     return true;
   };
+  let headerLine: number | undefined;
 
   let q = 0; // 0 따옴표 밖, 1 따옴표 안, 2 따옴표 안에서 따옴표를 하나 만난 직후
   let line = 1;
@@ -53,9 +64,9 @@ export async function scanCsv(chunks: AsyncIterable<string>): Promise<CsvResult>
   const checkHeader = (cells: string[], at: number) => {
     const trimmed = cells.map((c) => c.trim());
     const empty = trimmed.map((c, i) => (c === '' ? i + 1 : 0)).filter(Boolean);
-    if (empty.length > 0 && !add(at, `헤더가 비어 있는 칸이 있어요 (${empty.slice(0, 3).map((n) => `${n}번째`).join(', ')}${empty.length > 3 ? ' 등' : ''})`)) return;
+    if (empty.length > 0 && !add(at, `헤더가 비어 있는 칸이 있어요 (${empty.slice(0, 3).map((n) => `${n}번째`).join(', ')}${empty.length > 3 ? ' 등' : ''})`, '헤더 칸마다 열 이름을 적어 주세요')) return;
     const num = trimmed.findIndex((c) => NUMERIC.test(c));
-    if (num >= 0 && !add(at, `첫 줄에 숫자뿐인 칸이 있어 헤더가 없는 것으로 보여요 (${num + 1}번째 칸: ${trimmed[num]})`)) return;
+    if (num >= 0 && !add(at, `첫 줄에 숫자뿐인 칸이 있어 헤더가 없는 것으로 보여요 (${num + 1}번째 칸: ${trimmed[num]})`, '첫 줄이 데이터라면 맨 위에 헤더(열 이름) 줄을 추가해 주세요')) return;
     const seen = new Map<string, number[]>();
     trimmed.forEach((c, i) => {
       if (c === '') return;
@@ -63,22 +74,23 @@ export async function scanCsv(chunks: AsyncIterable<string>): Promise<CsvResult>
       seen.set(k, [...(seen.get(k) ?? []), i + 1]);
     });
     for (const [, at2] of seen) {
-      if (at2.length > 1 && !add(at, `헤더 이름이 겹쳐요 (${at2.map((n) => `${n}번째`).join(', ')} 칸: ${trimmed[at2[0] - 1]})`)) return;
+      if (at2.length > 1 && !add(at, `헤더 이름이 겹쳐요 (${at2.map((n) => `${n}번째`).join(', ')} 칸: ${trimmed[at2[0] - 1]})`, '겹치는 이름 중 하나를 바꿔 주세요. 대소문자만 달라도 겹친 것으로 봐요')) return;
     }
   };
 
   const endRecord = (eof: boolean) => {
     const blank = cols === 0 && fieldLen === 0 && !quotedField;
     if (blank) {
-      if (headers === null && rowLine === 1 && !eof) add(1, '첫 줄이 비어 있어요');
+      if (headers === null && rowLine === 1 && !eof) add(1, '첫 줄이 비어 있어요', '맨 위의 빈 줄을 지워 주세요');
       return;
     }
     endField();
     if (headers === null) {
       headers = cur.slice();
+      headerLine = rowLine;
       checkHeader(headers, rowLine);
     } else if (cols !== headers.length) {
-      add(rowLine, `칸 수가 헤더와 달라요 (헤더 ${headers.length}칸, 이 줄 ${cols}칸)`);
+      add(rowLine, `이 줄은 ${cols}칸인데 헤더는 ${headers.length}칸이에요`, '값 안에 콤마가 있으면 "값, 값"처럼 따옴표로 감싸 주세요. 콤마가 빠졌거나 더 들어가지 않았는지도 확인해 주세요', 'cols');
     }
     cols = 0;
   };
@@ -124,7 +136,7 @@ export async function scanCsv(chunks: AsyncIterable<string>): Promise<CsvResult>
         endField();
       } else if (c === 10 || c === 13) {
         endRecord(false);
-        if (issues.length >= MAX_ISSUES && more) return { issues, more };
+        if (issues.length >= MAX_ISSUES && more) return { issues, more, headerLine };
         line++;
         rowLine = line;
         if (c === 13) skipLF = true;
@@ -134,16 +146,16 @@ export async function scanCsv(chunks: AsyncIterable<string>): Promise<CsvResult>
         if (headers === null) text += s[i];
       }
     }
-    if (more) return { issues, more };
+    if (more) return { issues, more, headerLine };
   }
 
   if (q === 1) {
-    add(openLine, '따옴표(")를 열고 닫지 않았어요');
+    add(openLine, '따옴표(")를 열고 닫지 않았어요', '이 줄에서 연 따옴표를 닫아 주세요. 값 안에 따옴표를 쓰려면 ""처럼 두 번 써요');
   } else {
     endRecord(true);
   }
   if (headers === null && issues.length === 0) add(1, '첫 줄이 비어 있어요');
-  return { issues, more };
+  return { issues, more, headerLine };
 }
 
 async function* decode(file: File): AsyncGenerator<string> {
@@ -158,14 +170,65 @@ async function* decode(file: File): AsyncGenerator<string> {
   if (tail) yield tail;
 }
 
+const LINE_CAP = 300;
+
+/** 지정한 줄 번호들의 원문을 읽는다 (줄 번호는 1부터, \r\n \n \r 모두 줄바꿈으로 본다) */
+async function readLines(file: File, wanted: Set<number>): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  const last = Math.max(...wanted);
+  let line = 1;
+  let cur = '';
+  let skipLF = false;
+  let first = true;
+  for await (let chunk of decode(file)) {
+    if (first) {
+      first = false;
+      if (chunk.charCodeAt(0) === 0xfeff) chunk = chunk.slice(1);
+    }
+    for (let i = 0; i < chunk.length; i++) {
+      const c = chunk.charCodeAt(i);
+      if (skipLF) {
+        skipLF = false;
+        if (c === 10) continue;
+      }
+      if (c === 10 || c === 13) {
+        if (wanted.has(line)) out.set(line, cur.length > LINE_CAP ? `${cur.slice(0, LINE_CAP)}…` : cur);
+        cur = '';
+        line++;
+        if (c === 13) skipLF = true;
+        if (line > last) return out;
+      } else if (wanted.has(line) && cur.length <= LINE_CAP) {
+        cur += chunk[i];
+      }
+    }
+  }
+  if (wanted.has(line)) out.set(line, cur.length > LINE_CAP ? `${cur.slice(0, LINE_CAP)}…` : cur);
+  return out;
+}
+
 /** 브라우저에서 CSV 파일을 검사한다. 문제가 없으면 issues가 비어 있다. */
 export async function checkCsv(file: File): Promise<CsvResult> {
+  let r: CsvResult;
   try {
-    return await scanCsv(decode(file));
+    r = await scanCsv(decode(file));
   } catch (e) {
     if (e instanceof TypeError) {
-      return { issues: [{ line: 0, message: 'UTF-8로 저장된 파일이 아니에요. 엑셀에서는 "CSV UTF-8(쉼표로 분리)"로 저장해 주세요' }], more: false };
+      return { issues: [{ line: 0, message: 'UTF-8로 저장된 파일이 아니에요', hint: '엑셀에서는 "CSV UTF-8(쉼표로 분리)"로 저장해 주세요' }], more: false };
     }
     throw e;
   }
+  if (r.issues.length === 0) return r;
+  // 문제 줄의 원문을 한 번 더 읽어 붙인다. 실패해도 검사 결과는 그대로 쓴다
+  try {
+    const wanted = new Set(r.issues.map((i) => i.line).filter((n) => n > 0));
+    if (r.headerLine && r.issues.some((i) => i.kind === 'cols')) wanted.add(r.headerLine);
+    if (wanted.size > 0) {
+      const lines = await readLines(file, wanted);
+      for (const i of r.issues) if (i.line > 0) i.text = lines.get(i.line);
+      if (r.headerLine) r.headerText = lines.get(r.headerLine);
+    }
+  } catch {
+    /* 원문 없이 보여 준다 */
+  }
+  return r;
 }

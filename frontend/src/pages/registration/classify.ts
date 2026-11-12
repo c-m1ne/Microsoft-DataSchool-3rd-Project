@@ -13,6 +13,9 @@ export interface UploadFile {
   errorContext?: { line: number; lines: Array<{ no: number; text: string; bad: boolean }> };
   /** CSV 검사에서 찾은 문제 (2026-11-12 추가) */
   issues?: CsvIssue[];
+  issuesMore?: boolean;
+  headerLine?: number;
+  headerText?: string;
   file: File;
   // 2026-11-10(화) [업로드를 저장소로 연결]하려고 데이터 종류와 올리기 상태 추가
   // 2026-11-12(목) [원본 파일명 그대로 저장]해서 데이터 종류를 제거
@@ -79,7 +82,7 @@ export async function classifyFile(file: File, id: number): Promise<UploadFile> 
       const rest = r.issues.length - 1;
       const where = first.line > 0 ? `${first.line.toLocaleString('ko-KR')}번째 줄: ` : '';
       const extra = r.more ? ' 외 문제가 더 있어요' : rest > 0 ? ` 외 ${rest}곳` : '';
-      return { ...base, kind: 'error', note: `${where}${first.message}${extra}`, issues: r.issues };
+      return { ...base, kind: 'error', note: `${where}${first.message}${extra}`, issues: r.issues, issuesMore: r.more, headerLine: r.headerLine, headerText: r.headerText };
     }
   }
   if (TABLE.includes(ext)) return { ...base, kind: 'table', note: '행 수는 적재 후 확인' };
