@@ -132,3 +132,6 @@ a{color:var(--f1D1D1F)}a:hover{color:var(--f6E6E73)}
 @keyframes am-ping{0%,100%{border-color:var(--fE5E5EA)}40%{border-color:var(--f1D1D1F)}}
 @keyframes am-flash{0%,60%{box-shadow:0 0 0 4px rgba(var(--ink-rgb),.18)}100%{box-shadow:none}}
 @media (prefers-reduced-motion: reduce){.am-play .am-sc,.am-play .am-tc,.am-play path.am-draw,.am-tc.am-flash{animation:none;opacity:1;stroke-dashoffset:0}}
+/* 2026-11-12(목) [CSV 검사 중 팝업의 돌아가는 표시]를 위해 스피너 클래스 추가 */
+.e-spin{animation:espin .9s linear infinite}
+@media (prefers-reduced-motion: reduce){.e-spin{animation:none!important}}

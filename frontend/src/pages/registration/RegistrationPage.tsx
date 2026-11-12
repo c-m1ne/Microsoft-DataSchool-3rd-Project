@@ -50,6 +50,9 @@ export function RegistrationPage() {
   const [dupOpen, setDupOpen] = useState(false);
   // 2026-11-12(목) [CSV를 올리기 전에 검사]하므로 검사 중 개수와 오류 팝업 상태 추가
   const [checking, setChecking] = useState(0);
+  // 2026-11-12(목) [검사 중 안내가 아래쪽 한 줄이라 눈에 띄지 않아서] CSV를 검사하는 동안 팝업을 띄우도록 검사 중인 CSV 목록 상태 추가
+  const [csvChecking, setCsvChecking] = useState<Array<{ batch: number; name: string }>>([]);
+  const checkBatch = useRef(0);
   const [csvPopup, setCsvPopup] = useState<UploadFile[] | null>(null);
   const batchRef = useRef<string | null>(null);
   const nextId = useRef(1);
@@ -74,15 +77,19 @@ export function RegistrationPage() {
     async (list: File[]) => {
       if (!member || list.length === 0) return;
       setChecking((c) => c + list.length);
+      const batch = ++checkBatch.current;
+      const csvNames = list.filter((f) => f.name.toLowerCase().endsWith('.csv')).map((f) => f.name);
+      if (csvNames.length > 0) setCsvChecking((p) => [...p, ...csvNames.map((name) => ({ batch, name }))]);
       let added: UploadFile[];
       try {
-        // 2026-11-12(목) [작은 파일은 검사가 너무 빨리 끝나 안내가 보이지 않아서] 검사 중 안내를 최소 1.5초 유지하도록 수정
+        // 2026-11-12(목) [작은 파일은 검사가 너무 빨리 끝나 안내가 보이지 않아서] 검사 중 안내를 최소 1.5초 유지하도록 수정 (CSV가 있을 때만)
         [added] = await Promise.all([
           Promise.all(list.map((f) => classifyFile(f, nextId.current++))),
-          new Promise<void>((r) => setTimeout(r, CHECK_MIN_MS)),
+          new Promise<void>((r) => setTimeout(r, csvNames.length > 0 ? CHECK_MIN_MS : 0)),
         ]);
       } finally {
         setChecking((c) => c - list.length);
+        setCsvChecking((p) => p.filter((x) => x.batch !== batch));
       }
       setFiles((prev) => [...prev, ...added]);
       const bad = added.filter((f) => f.kind === 'error').length;
@@ -282,12 +289,6 @@ export function RegistrationPage() {
                 </span>
               )}
             </div>
-            {checking > 0 && (
-              <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 52, borderBottom: '1px solid var(--fF0F0F2)', fontSize: 14, color: 'var(--f6E6E73)' }}>
-                <Svg d="M12 6v6l4 2 M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0" size={16} />
-                파일 {checking}개를 검사하고 있어요
-              </div>
-            )}
             {files.length === 0 && checking === 0 && (
               <div style={{ padding: '36px 0 40px', textAlign: 'center' }}>
                 <div style={{ fontSize: 15, fontWeight: 500 }}>아직 올린 파일이 없어요</div>
@@ -356,6 +357,21 @@ export function RegistrationPage() {
 
           {preview && <ErrorPreview file={preview} onClose={() => setPreviewId(null)} />}
         </>
+      )}
+      {/* 2026-11-12(목) [검사 중 안내가 눈에 띄지 않아서] CSV 검사 중 팝업 추가 */}
+      {csvChecking.length > 0 && (
+        <Modal label="파일 검사 중" width={400} onClose={() => {}}>
+          <div role="status" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', padding: '12px 0 8px' }}>
+            <svg className="e-spin" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--f1D1D1F)" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-6.2-8.56" />
+            </svg>
+            <h2 style={{ margin: '18px 0 0', fontSize: 20, fontWeight: 700 }}>파일을 검사하고 있어요</h2>
+            <p style={{ margin: '8px 0 0', fontSize: 14, color: 'var(--f6E6E73)', lineHeight: 1.5 }}>CSV 형식을 확인하는 중이에요. 잠시만 기다려 주세요</p>
+            <div style={{ marginTop: 14, maxWidth: '100%', padding: '8px 14px', borderRadius: 10, background: 'var(--bF5F5F7)', fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {csvChecking[0].name}{csvChecking.length > 1 ? ` 외 ${csvChecking.length - 1}개` : ''}
+            </div>
+          </div>
+        </Modal>
       )}
       {/* 2026-11-12(목) [CSV 검사에서 문제가 있으면 올릴 수 없다고 알려야 해서] 오류 팝업 추가 */}
       {csvPopup && (
