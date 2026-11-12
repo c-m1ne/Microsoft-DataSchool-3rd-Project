@@ -7,6 +7,7 @@ import type { SelectableMember } from '../../data/types';
 import type { UploadEvent } from '../../data/upload';
 import { StageFrame, type StageStep } from '../../layout/StageFrame';
 import { classifyFile, KIND_LABEL, type FileKind, type UploadFile } from './classify';
+import { CsvIssueList } from './CsvIssueList';
 import { MemberPicker } from './MemberPicker';
 
 const ICON: Record<FileKind, string> = {
@@ -352,18 +353,14 @@ export function RegistrationPage() {
       )}
       {/* 2026-11-12(목) [CSV 검사에서 문제가 있으면 올릴 수 없다고 알려야 해서] 오류 팝업 추가 */}
       {csvPopup && (
-        <Modal label="CSV 파일 오류" width={520} onClose={() => setCsvPopup(null)}>
+        <Modal label="CSV 파일 오류" width={760} onClose={() => setCsvPopup(null)}>
           <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>CSV 파일에 문제가 있어 올릴 수 없어요</h2>
-          <p style={{ margin: '10px 0 14px', fontSize: 14, color: 'var(--f6E6E73)', lineHeight: 1.5 }}>파일을 고친 뒤 다시 올려 주세요. 문제가 있는 파일은 목록에 오류로 표시돼요.</p>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 320, overflowY: 'auto' }}>
+          <p style={{ margin: '10px 0 16px', fontSize: 14, color: 'var(--f6E6E73)', lineHeight: 1.5 }}>아래 줄을 고친 뒤 다시 올려 주세요. 문제가 있는 파일은 목록에 오류로 표시돼요.</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxHeight: '60vh', overflowY: 'auto' }}>
             {csvPopup.map((f) => (
-              <div key={f.id} style={{ padding: '10px 14px', borderRadius: 12, background: 'var(--bF5F5F7)', fontSize: 14 }}>
-                <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</div>
-                <ul style={{ margin: '6px 0 0', paddingLeft: 18, lineHeight: 1.6 }}>
-                  {(f.issues ?? []).map((i, n) => (
-                    <li key={n}>{i.line > 0 ? `${i.line.toLocaleString('ko-KR')}번째 줄: ` : ''}{i.message}</li>
-                  ))}
-                </ul>
+              <div key={f.id}>
+                <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</div>
+                <CsvIssueList file={f} />
               </div>
             ))}
           </div>
@@ -416,13 +413,7 @@ function ErrorPreview({ file, onClose }: { file: UploadFile; onClose: () => void
           <Svg d="M18 6 6 18 M6 6l12 12" size={16} />
         </button>
       </div>
-      {file.issues && file.issues.length > 0 && (
-        <ul style={{ margin: 0, padding: '12px 16px 12px 32px', borderRadius: 12, background: 'var(--bF5F5F7)', fontSize: 14, lineHeight: 1.6 }}>
-          {file.issues.map((i, n) => (
-            <li key={n}>{i.line > 0 ? `${i.line.toLocaleString('ko-KR')}번째 줄: ` : ''}{i.message}</li>
-          ))}
-        </ul>
-      )}
+      {file.issues && file.issues.length > 0 && <CsvIssueList file={file} />}
       {ctx && ctx.lines.length > 0 && (
         <pre style={{ margin: 0, padding: 14, borderRadius: 12, background: 'var(--bF5F5F7)', fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace", fontSize: 13, overflowX: 'auto' }}>
           {ctx.lines.map((l) => (
