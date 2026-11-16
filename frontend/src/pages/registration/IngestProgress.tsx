@@ -55,7 +55,7 @@ export function IngestProgress({ phase, run, stale, onNext }: Props) {
   return (
     <section aria-label="Bronze 적재 진행" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '24px 28px', marginBottom: 14 }}>
       {waiting ? (
-        <CenterLoading title={text.title} description={desc} minHeight={220} />
+        <CenterLoading title={text.title} description={desc} minHeight={0} />
       ) : (
       <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
         <span style={{ width: 52, height: 52, borderRadius: 16, background: 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', color: 'var(--f1D1D1F)' }}>

@@ -1,10 +1,13 @@
 // 2026-11-16(월) [적재 · 결과 대기가 길어 지루하지 않도록] 고양이 점프 미니게임 추가
+// 2026-11-16(월) [게임을 좌우로 넓게 보이게 해달라는 요청으로] 화면 폭에 맞춰 게임판 가로 길이를 늘리도록 수정
 import { useEffect, useRef, useState } from 'react';
 import { CAT_SPRITES } from './catSprites';
 
 export type GameStatus = 'idle' | 'run' | 'over';
 
-const W = 576;
+const DEFAULT_W = 576;
+/** 화면에 보이는 크기가 일정하도록 게임 좌표 1칸이 화면 몇 픽셀인지 */
+const PX = 1.25;
 const H = 208;
 const G = 176;
 const CS = 2;
@@ -76,6 +79,7 @@ const btnGhost = { ...btnSolid, background: 'transparent', color: '#1D1D1F', bor
 /** 고양이 점프 미니게임. 스페이스 · 위쪽 화살표 · 화면 터치로 점프한다 */
 export function MiniGame({ onClose, onStatus, nextLabel, onNext }: Props) {
   const cvRef = useRef<HTMLCanvasElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   const scoreRef = useRef<HTMLSpanElement>(null);
   const [status, setStatus] = useState<GameStatus>('idle');
   const [paused, setPaused] = useState(false);
@@ -101,6 +105,7 @@ export function MiniGame({ onClose, onStatus, nextLabel, onNext }: Props) {
     const cx = cv.getContext('2d')!;
     const imgs = { run1: loadImage(CAT_SPRITES.run1), run2: loadImage(CAT_SPRITES.run2), jump: loadImage(CAT_SPRITES.jump) };
     const cacti = RECTS.map(makeCactus);
+    let W = DEFAULT_W;
     let raf = 0;
     let last = 0;
     let cat = { y: 0, vy: 0 };
@@ -224,6 +229,16 @@ export function MiniGame({ onClose, onStatus, nextLabel, onNext }: Props) {
         set('idle');
       }
     };
+    const fit = () => {
+      const w = Math.min(1200, Math.max(480, Math.round((boxRef.current?.clientWidth ?? DEFAULT_W * PX) / PX)));
+      if (w === W) return;
+      W = w;
+      cv.width = W;
+      draw();
+    };
+    const ro = new ResizeObserver(fit);
+    if (boxRef.current) ro.observe(boxRef.current);
+    fit();
     document.addEventListener('keydown', onKey);
     document.addEventListener('visibilitychange', onVis);
     reset();
@@ -231,6 +246,7 @@ export function MiniGame({ onClose, onStatus, nextLabel, onNext }: Props) {
     void ready;
     return () => {
       cancelAnimationFrame(raf);
+      ro.disconnect();
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('visibilitychange', onVis);
     };
@@ -266,13 +282,14 @@ export function MiniGame({ onClose, onStatus, nextLabel, onNext }: Props) {
 
   return (
     <div
+      ref={boxRef}
       onPointerDown={(e) => {
         if ((e.target as HTMLElement).closest('button')) return;
         if (statusRef.current !== 'over') api.current.jump();
       }}
       style={{ position: 'relative', background: '#F7F3EA', borderRadius: 14, overflow: 'hidden', border: '1px solid var(--fE5E5EA)', touchAction: 'manipulation', userSelect: 'none', WebkitUserSelect: 'none', color: '#1D1D1F' }}
     >
-      <canvas ref={cvRef} width={W} height={H} style={{ display: 'block', width: '100%', height: 'auto', imageRendering: 'pixelated' }} aria-label="고양이 점프 게임" />
+      <canvas ref={cvRef} width={DEFAULT_W} height={H} style={{ display: 'block', width: '100%', height: 'auto', imageRendering: 'pixelated' }} aria-label="고양이 점프 게임" />
       <div style={{ position: 'absolute', top: 12, left: 16, right: 12, display: 'flex', alignItems: 'center', gap: 14, fontSize: 13, color: '#6E6E73', pointerEvents: 'none' }}>
         <span>
           점수 <b ref={scoreRef} style={{ color: '#1D1D1F', fontVariantNumeric: 'tabular-nums' }}>0</b>
