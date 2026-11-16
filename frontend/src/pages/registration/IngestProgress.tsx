@@ -1,6 +1,8 @@
 // 2026-11-16(월) [적재 시작 후 Fabric 진행 상태를 보여주려고] 적재 진행 · 완료 · 실패 카드 추가
 // 2026-11-16(월) [적재 중임을 한눈에 보이게] 진행 중 아이콘을 돌아가는 스피너로 수정
+// 2026-11-16(월) [적재 대기가 길어 지루하지 않도록] 대기 중 고양이 게임을 붙이고 완료 후에도 게임이 끝날 때까지 유지하도록 수정
 import { CenterLoading, Spinner } from '../../components/WaitingCard';
+import { WaitCompanion } from '../../components/WaitCompanion';
 import type { IngestRun, IngestStep } from '../../data/types';
 
 export type IngestPhase = 'starting' | 'running' | 'succeeded' | 'failed' | 'unknown';
@@ -39,10 +41,12 @@ interface Props {
   run?: IngestRun;
   /** 상태를 몇 번 읽지 못했을 때 */
   stale?: boolean;
+  /** 적재가 끝났을 때 게임 오버 화면에서 쓸 [결과 확인하기] 동작 */
+  onNext?: () => void;
 }
 
 /** 적재 진행 상태 (SCR-004 적재 시작 후) */
-export function IngestProgress({ phase, run, stale }: Props) {
+export function IngestProgress({ phase, run, stale, onNext }: Props) {
   const text = TEXT[phase];
   const steps = run?.steps ?? [];
   // 2026-11-16(월) [적재 중 로딩이 화면 가운데에 보이도록] 시작 · 진행 중일 때는 가운데 로딩 표시로 수정
@@ -51,7 +55,7 @@ export function IngestProgress({ phase, run, stale }: Props) {
   return (
     <section aria-label="Bronze 적재 진행" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '24px 28px', marginBottom: 14 }}>
       {waiting ? (
-        <CenterLoading title={text.title} description={desc} />
+        <CenterLoading title={text.title} description={desc} minHeight={220} />
       ) : (
       <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
         <span style={{ width: 52, height: 52, borderRadius: 16, background: 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', color: 'var(--f1D1D1F)' }}>
@@ -78,6 +82,7 @@ export function IngestProgress({ phase, run, stale }: Props) {
       )}
       {phase === 'running' && steps.length === 0 && <div style={{ marginTop: 18, fontSize: 14, color: 'var(--f6E6E73)' }}>단계 정보를 불러오는 중이에요</div>}
       {stale && <div style={{ marginTop: 14, fontSize: 13, color: 'var(--f6E6E73)' }}>진행 상태를 읽지 못하고 있어요. 계속 다시 시도하고 있어요</div>}
+      <WaitCompanion done={!waiting} nextLabel="결과 확인하기" onNext={phase === 'succeeded' ? onNext : undefined} />
     </section>
   );
 }

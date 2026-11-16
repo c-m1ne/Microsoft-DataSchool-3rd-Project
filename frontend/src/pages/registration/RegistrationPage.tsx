@@ -60,6 +60,7 @@ export function RegistrationPage() {
   const [csvPopup, setCsvPopup] = useState<UploadFile[] | null>(null);
   const batchRef = useRef<string | null>(null);
   const nextId = useRef(1);
+  // 2026-11-16(월) [적재 대기 중 게임에서 바로 넘어갈 수 있도록] 적재 진행 카드에 [결과 확인하기] 이동 동작을 넘기도록 수정
   // 2026-11-16(월) [적재 시작을 Fabric 파이프라인 실행으로 연결]하려고 적재 진행 상태와 시작 · 상태 조회 추가
   const navigate = useNavigate();
   const [ingest, setIngest] = useState<{ phase: IngestPhase; run?: IngestRun; stale?: boolean } | null>(null);
@@ -280,7 +281,7 @@ export function RegistrationPage() {
       actions={actions}
     >
       {reviewing && member ? (
-        ingest ? <IngestProgress phase={ingest.phase} run={ingest.run} stale={ingest.stale} /> : <ReviewSection member={member} okCount={okCount} />
+        ingest ? <IngestProgress phase={ingest.phase} run={ingest.run} stale={ingest.stale} onNext={() => navigate(ROUTES.bronze)} /> : <ReviewSection member={member} okCount={okCount} />
       ) : (
         <>
           <MemberPicker members={members} selected={member} fileCount={files.length} onSelect={selectMember} />
