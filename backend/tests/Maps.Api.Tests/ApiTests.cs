@@ -118,6 +118,8 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
         var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString();
 
         Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "a.mp3", size = 1 } })).StatusCode);
+        // 2026-11-16(월) [지금은 CSV만 받아서] CSV가 아닌 형식은 거부하는지 확인
+        Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "a.xlsx", size = 1 } })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "my.csv", size = 1 } })).StatusCode);
 
         Assert.Equal(HttpStatusCode.Conflict, (await r.PostAsync($"/api/batches/{id}/bronze/submit", null)).StatusCode);
