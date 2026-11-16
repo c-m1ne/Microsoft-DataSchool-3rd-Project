@@ -1,5 +1,6 @@
 // 2026-11-16(월) [적재 · 결과 대기가 길어 지루하지 않도록] 대기 중 고양이 게임 초대 문구와 게임 영역 추가
-import { useEffect, useState } from 'react';
+// 2026-11-16(월) [게임을 하려고 스크롤을 내려야 하는 불편을 줄이려고] 위쪽 간격을 줄이고 게임을 열면 게임 영역이 보이도록 스크롤하게 수정
+import { useEffect, useRef, useState } from 'react';
 import { CAT_SPRITES } from './catSprites';
 import { MiniGame, type GameStatus } from './MiniGame';
 
@@ -16,6 +17,13 @@ export function WaitCompanion({ done, nextLabel, onNext, onActiveChange }: Props
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<GameStatus>('idle');
   const active = open && status !== 'idle';
+  const gameRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    gameRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' });
+  }, [open]);
 
   useEffect(() => {
     onActiveChange?.(active);
@@ -23,7 +31,7 @@ export function WaitCompanion({ done, nextLabel, onNext, onActiveChange }: Props
 
   if (done && !active) return null;
   return (
-    <div style={{ marginTop: 40, textAlign: 'left' }}>
+    <div style={{ marginTop: 16, textAlign: 'left' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18, flexWrap: 'wrap' }}>
         <img src={CAT_SPRITES.sit} width={72} height={69} alt="" style={{ imageRendering: 'pixelated', flex: 'none' }} />
         <div style={{ minWidth: 0 }}>
@@ -37,7 +45,7 @@ export function WaitCompanion({ done, nextLabel, onNext, onActiveChange }: Props
         )}
       </div>
       {open && (
-        <div style={{ marginTop: 20, maxWidth: 720, marginLeft: 'auto', marginRight: 'auto' }}>
+        <div ref={gameRef} style={{ marginTop: 12 }}>
           <MiniGame
             onStatus={setStatus}
             onClose={() => {

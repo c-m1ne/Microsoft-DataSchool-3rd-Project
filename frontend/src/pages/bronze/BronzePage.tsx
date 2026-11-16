@@ -112,7 +112,7 @@ export function BronzePage() {
         <WaitingCard
           title={result === undefined ? '적재 결과를 불러오는 중이에요' : '적재 결과가 준비됐어요'}
           description={result === undefined ? '잠시만 기다려 주세요. 보통 1분 안에 끝나요' : '게임을 마친 뒤 결과를 확인해 주세요'}
-          minHeight={220}
+          minHeight={0}
           done={result !== undefined}
           action={
             result !== undefined ? (
