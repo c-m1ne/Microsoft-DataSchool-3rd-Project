@@ -1,5 +1,5 @@
 // 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
-import type { BronzeResult, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
+import type { BronzeResult, IngestRun, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
 import type { UploadFilesFn } from './upload';
 
 /**
@@ -60,6 +60,11 @@ export interface DataProvider {
   exportGold?(targetId: string): Promise<void>;
   // 2026-11-10(화) [파일을 저장소로 올려야 해서] 배치 생성 · 업로드 주소 요청 · 저장소 올리기를 한 번에 하는 함수 추가. 연동 전에는 없다
   uploadFiles?: UploadFilesFn;
+  // 2026-11-16(월) [적재 시작을 Fabric 파이프라인 실행으로 연결]하려고 적재 시작 · 진행 상태 조회 함수 추가. 연동 전에는 없다
+  /** 업로드를 마친 배치의 Bronze 적재를 시작한다. fabricRunId가 없으면 Fabric 연결이 설정되지 않은 것이다 */
+  startIngest?(batchId: string): Promise<{ fabricRunId: string | null }>;
+  /** 적재 진행 상태와 단계 목록 */
+  getIngestRun?(batchId: string): Promise<IngestRun>;
   /** 회원사 비밀번호로 암호 건 파일 내려받기 (방식 미정, 연동 전에는 없다) */
   downloadGold?(format: 'csv' | 'xlsx', includeQuarantine: boolean, password: string): Promise<DownloadAttempt>;
   /** 마이그레이션 종료 요약 (SCR-013). 없으면 null */

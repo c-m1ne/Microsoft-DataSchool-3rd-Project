@@ -1,14 +1,17 @@
 // 2026-11-04(수) [화면설계서 SCR-004 구현]로 데이터 등록 화면(파일 올리기 · 오류 위치) 추가
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { useDataProvider } from '../../data/DataProviderContext';
-import type { SelectableMember } from '../../data/types';
+import type { IngestRun, SelectableMember } from '../../data/types';
 import type { UploadEvent } from '../../data/upload';
 import { StageFrame, type StageStep } from '../../layout/StageFrame';
 import { classifyFile, KIND_LABEL, type FileKind, type UploadFile } from './classify';
 import { CsvIssueList } from './CsvIssueList';
+import { IngestProgress, type IngestPhase } from './IngestProgress';
 import { MemberPicker } from './MemberPicker';
+import { ROUTES } from '../../routes';
 
 const ICON: Record<FileKind, string> = {
   table: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M3 9h18 M3 15h18 M12 3v18',
@@ -56,6 +59,55 @@ export function RegistrationPage() {
   const [csvPopup, setCsvPopup] = useState<UploadFile[] | null>(null);
   const batchRef = useRef<string | null>(null);
   const nextId = useRef(1);
+  // 2026-11-16(월) [적재 시작을 Fabric 파이프라인 실행으로 연결]하려고 적재 진행 상태와 시작 · 상태 조회 추가
+  const navigate = useNavigate();
+  const [ingest, setIngest] = useState<{ phase: IngestPhase; run?: IngestRun; stale?: boolean } | null>(null);
+
+  const startIngest = async () => {
+    const id = batchRef.current;
+    if (!id || !provider.startIngest || ingest) return;
+    setIngest({ phase: 'starting' });
+    try {
+      const res = await provider.startIngest(id);
+      setIngest({ phase: res.fabricRunId ? 'running' : 'unknown' });
+    } catch {
+      setIngest(null);
+      toast.show('적재를 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요');
+    }
+  };
+
+  const ingestPhase = ingest?.phase;
+  useEffect(() => {
+    const id = batchRef.current;
+    if (ingestPhase !== 'running' || !id || !provider.getIngestRun) return;
+    const getRun = provider.getIngestRun;
+    let alive = true;
+    let fails = 0;
+    const tick = async () => {
+      try {
+        const run = await getRun(id);
+        if (!alive) return;
+        fails = 0;
+        setIngest({ phase: run.status === 'succeeded' ? 'succeeded' : run.status === 'failed' ? 'failed' : run.status === 'running' ? 'running' : 'unknown', run });
+      } catch {
+        fails += 1;
+        if (alive && fails >= 3) setIngest((p) => (p ? { ...p, stale: true } : p));
+      }
+    };
+    void tick();
+    const timer = setInterval(() => void tick(), 5000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [ingestPhase, provider]);
+
+  const resetAll = () => {
+    setIngest(null);
+    setReviewing(false);
+    setFiles([]);
+    batchRef.current = null;
+  };
 
   useEffect(() => {
     let alive = true;
@@ -176,12 +228,32 @@ export function RegistrationPage() {
     }
   };
 
-  const actions = reviewing ? (
+  // 2026-11-16(월) [적재 시작을 Fabric 파이프라인 실행으로 연결]하려고 적재 시작 버튼을 활성화하고 진행 중 · 완료 · 실패 버튼으로 바꾸도록 수정
+  const ghost = { font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: '1px solid var(--fC7C7CC)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' } as const;
+  const solid = { font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer', whiteSpace: 'nowrap' } as const;
+  const canIngest = !!provider.startIngest && !!batchRef.current;
+  const actions = ingest ? (
+    ingest.phase === 'succeeded' ? (
+      <button type="button" onClick={() => navigate(ROUTES.bronze)} style={solid}>
+        결과 확인하기
+      </button>
+    ) : ingest.phase === 'failed' || ingest.phase === 'unknown' ? (
+      <button type="button" onClick={resetAll} style={ghost}>
+        새로 올리기
+      </button>
+    ) : null
+  ) : reviewing ? (
     <>
-      <button type="button" onClick={() => setReviewing(false)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: '1px solid var(--fC7C7CC)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
+      <button type="button" onClick={() => setReviewing(false)} style={ghost}>
         이전
       </button>
-      <button type="button" disabled title="백엔드 연동 후 사용할 수 있어요" style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: 'not-allowed' }}>
+      <button
+        type="button"
+        disabled={!canIngest}
+        onClick={() => void startIngest()}
+        title={canIngest ? undefined : '백엔드 연동 후 사용할 수 있어요'}
+        style={canIngest ? solid : { ...solid, background: 'var(--bAEAEB2)', cursor: 'not-allowed' }}
+      >
         적재 시작
       </button>
     </>
@@ -198,16 +270,16 @@ export function RegistrationPage() {
 
   return (
     <StageFrame
-      steps={STEPS}
-      current={0}
+      steps={ingest ? [{ title: '데이터 등록', state: 'done' }, { title: 'Bronze 적재', state: ingest.phase === 'succeeded' ? 'done' : ingest.phase === 'failed' ? 'err' : 'run' }] : STEPS}
+      current={ingest ? 1 : 0}
       narrow
-      kicker="1단계 · 파일 올리기"
-      chip="지금 할 일"
-      title="데이터 등록"
+      kicker={ingest ? '2단계 · Bronze 적재' : '1단계 · 파일 올리기'}
+      chip={ingest ? (ingest.phase === 'succeeded' ? '완료' : ingest.phase === 'failed' || ingest.phase === 'unknown' ? '확인 필요' : '진행 중') : '지금 할 일'}
+      title={ingest ? 'Bronze 적재' : '데이터 등록'}
       actions={actions}
     >
       {reviewing && member ? (
-        <ReviewSection member={member} okCount={okCount} />
+        ingest ? <IngestProgress phase={ingest.phase} run={ingest.run} stale={ingest.stale} /> : <ReviewSection member={member} okCount={okCount} />
       ) : (
         <>
           <MemberPicker members={members} selected={member} fileCount={files.length} onSelect={selectMember} />

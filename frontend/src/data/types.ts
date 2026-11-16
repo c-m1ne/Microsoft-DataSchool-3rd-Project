@@ -75,6 +75,21 @@ export interface BronzeFile {
   tables: BronzeTable[];
 }
 
+// 2026-11-16(월) [적재 시작 후 진행 상태를 보여주려고] Fabric 적재 진행 상태 타입 추가
+export interface IngestStep {
+  name: string;
+  status: 'running' | 'succeeded' | 'failed' | 'unknown';
+}
+
+export interface IngestRun {
+  status: 'notStarted' | 'running' | 'succeeded' | 'failed' | 'unknown';
+  startedAt?: string;
+  endedAt?: string;
+  /** 실패 안내 문구. Fabric 오류 원문은 오지 않는다 */
+  message?: string | null;
+  steps: IngestStep[];
+}
+
 /** Bronze 적재 결과 (SCR-005, SCR-012) */
 export interface BronzeResult {
   company: string;
