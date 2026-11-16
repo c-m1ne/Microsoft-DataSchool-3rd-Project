@@ -21,13 +21,13 @@ public class NotConfiguredTeamsNotifier : ITeamsNotifier
 }
 
 /// <summary>채널마다 Workflows 웹후크 주소가 있다. 주소는 비밀 값이라 로그나 예외 메시지에 넣지 않는다.</summary>
-public class TeamsWebhookNotifier(HttpClient http, string? adminUrl, string? requesterUrl) : ITeamsNotifier
+public class TeamsWebhookNotifier(HttpClient http, string? adminUrl, string? requesterUrl, string? siteUrl = null) : ITeamsNotifier
 {
     string? UrlOf(string target) => target switch { "admin" => adminUrl, "requester" => requesterUrl, _ => null };
 
     public bool IsConfigured(string target) => !string.IsNullOrWhiteSpace(UrlOf(target));
 
-    public static object BuildCardMessage(string text) => new
+    public static object BuildCardMessage(string text, string? buttonTitle = null, string? buttonUrl = null) => new
     {
         type = "message",
         attachments = new[]
@@ -42,6 +42,9 @@ public class TeamsWebhookNotifier(HttpClient http, string? adminUrl, string? req
                     ["type"] = "AdaptiveCard",
                     ["version"] = "1.4",
                     ["body"] = new object[] { new { type = "TextBlock", text, wrap = true } },
+                    ["actions"] = string.IsNullOrWhiteSpace(buttonUrl) || string.IsNullOrWhiteSpace(buttonTitle)
+                        ? Array.Empty<object>()
+                        : new object[] { new { type = "Action.OpenUrl", title = buttonTitle, url = buttonUrl } },
                 },
             },
         },
@@ -54,7 +57,9 @@ public class TeamsWebhookNotifier(HttpClient http, string? adminUrl, string? req
         try
         {
             // 2026-11-16(월) [{"text"} 본문은 접수만 되고 채널에 글이 올라오지 않아서] Workflows 웹후크가 받는 Adaptive Card 메시지 형식으로 수정
-            using var res = await http.PostAsJsonAsync(url, BuildCardMessage(text), ct);
+            // 2026-11-16(월) [Teams 메시지에서 바로 사이트로 들어가도록] 사이트 주소가 있으면 채널별 문구의 열기 버튼을 카드에 추가
+            var button = target == "admin" ? "관리자 페이지 열기" : "요청사 페이지 열기";
+            using var res = await http.PostAsJsonAsync(url, BuildCardMessage(text, button, siteUrl), ct);
             if (!res.IsSuccessStatusCode) throw new TeamsSendException("Teams가 알림을 받지 않았어요.", (int)res.StatusCode);
         }
         catch (HttpRequestException ex)

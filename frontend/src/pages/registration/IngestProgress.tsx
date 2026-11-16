@@ -1,6 +1,6 @@
 // 2026-11-16(월) [적재 시작 후 Fabric 진행 상태를 보여주려고] 적재 진행 · 완료 · 실패 카드 추가
 // 2026-11-16(월) [적재 중임을 한눈에 보이게] 진행 중 아이콘을 돌아가는 스피너로 수정
-import { Spinner } from '../../components/WaitingCard';
+import { CenterLoading, Spinner } from '../../components/WaitingCard';
 import type { IngestRun, IngestStep } from '../../data/types';
 
 export type IngestPhase = 'starting' | 'running' | 'succeeded' | 'failed' | 'unknown';
@@ -45,18 +45,24 @@ interface Props {
 export function IngestProgress({ phase, run, stale }: Props) {
   const text = TEXT[phase];
   const steps = run?.steps ?? [];
+  // 2026-11-16(월) [적재 중 로딩이 화면 가운데에 보이도록] 시작 · 진행 중일 때는 가운데 로딩 표시로 수정
+  const waiting = phase === 'starting' || phase === 'running';
   const desc = phase === 'failed' ? run?.message || '관리자에게 문의해 주세요' : text.desc;
   return (
     <section aria-label="Bronze 적재 진행" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '24px 28px', marginBottom: 14 }}>
+      {waiting ? (
+        <CenterLoading title={text.title} description={desc} />
+      ) : (
       <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
         <span style={{ width: 52, height: 52, borderRadius: 16, background: 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', color: 'var(--f1D1D1F)' }}>
-          {phase === 'starting' || phase === 'running' ? <Spinner /> : <Svg d={phase === 'succeeded' ? ICON.done : phase === 'failed' ? ICON.fail : ICON.wait} size={24} />}
+          {waiting ? <Spinner /> : <Svg d={phase === 'succeeded' ? ICON.done : phase === 'failed' ? ICON.fail : ICON.wait} size={24} />}
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 25, fontWeight: 700, letterSpacing: -0.4 }}>{text.title}</div>
           <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>{desc}</div>
         </div>
       </div>
+      )}
       {steps.length > 0 && (
         <ol style={{ listStyle: 'none', margin: '20px 0 0', padding: 0, display: 'grid', gap: 8 }}>
           {steps.map((s, i) => (
