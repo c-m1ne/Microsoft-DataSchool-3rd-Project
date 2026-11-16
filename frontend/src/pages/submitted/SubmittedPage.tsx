@@ -20,7 +20,8 @@ export function SubmittedPage() {
 
   useEffect(() => {
     let alive = true;
-    provider.getBronzeResult().then((r) => alive && setResult(r));
+    // 2026-11-16(월) [적재 결과 조회가 실패해도 화면이 계속 로딩 중으로 남지 않도록] 실패하면 빈 상태로 표시하도록 수정
+    provider.getBronzeResult().then((r) => alive && setResult(r)).catch(() => alive && setResult(null));
     return () => {
       alive = false;
     };

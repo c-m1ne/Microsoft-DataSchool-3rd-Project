@@ -42,5 +42,13 @@ dotnet user-secrets set "Fabric:PipelineId" "<파이프라인 ID>"
 ```
 - 파이프라인 매개 변수는 `ingest_date` · `batch_id` · `customer_id` · `customer_name`이며 ADLS 경로 값과 같다.
 - `GET /api/batches/{id}/run`이 상태(`notStarted` · `running` · `succeeded` · `failed` · `unknown`)와 단계 목록을 준다. Fabric 오류 원문은 화면에 주지 않고 서버 로그에만 남긴다.
-- 실행 매개 변수 전달 형식(`executionData.parameters`)과 단계 조회 응답 형태는 문서로 확인하지 못해, 개발계 호출 시험으로 확인해야 한다(확인 안 됨).
+- 2026-11-16(월) 개발계 시험에서 실행 매개 변수 전달(`executionData.parameters`)과 단계 조회(`Bronze_Load`)가 동작하는 것을 확인했다.
+- 관리 ID로 실행하려면 파이프라인의 마지막 수정자가 그 ID여야 한다. 사람이 Fabric에서 파이프라인을 저장하면 `unable to acquire user token`으로 시작이 실패할 수 있어(확인 안 됨), 저장한 뒤에는 관리 ID로 설명을 한 번 수정(PATCH `dataPipelines/{id}`)해 소유자를 되돌린다.
 - 마이그레이션 `AddBatchFabricRunId`는 `Batches.FabricRunId`를 추가한다. 개발 DB에는 `dotnet ef database update`로 반영한다.
+
+## Bronze 적재 결과 읽기 (2026-11-16(월) [적재 결과 화면에 실제 데이터를 보여주려고] 추가)
+`Fabric:SqlEndpoint`(레이크하우스 SQL 분석 엔드포인트 서버 주소)와 `Fabric:BronzeDatabase`(레이크하우스 이름, 예: `LH_MAPS_Bronze`)가 모두 있으면 `GET /api/batches/{id}/bronze`가 실제 값을 주고, 없으면 404(빈 구현)다. 인증은 `Active Directory Default`(App Service는 관리 ID, 로컬은 `az login`)다.
+- 테이블 이름의 해시를 웹이 계산할 수 없어, `__maps_meta_batch_id` 열이 이 배치 ID와 같은 `bronze_file_*` 테이블을 찾는다. 테이블 이름은 `bronze_file_` + 영숫자 32자만 쿼리에 쓴다.
+- 적재 실행이 `succeeded`일 때만 준다. 엔드포인트에 테이블이 아직 안 보이면 404다.
+- 적재 오류 건수는 읽을 곳이 없어 0으로 준다(가정값).
+- 관리 ID가 SQL 분석 엔드포인트에 접속할 수 있는지는 개발계에서 확인해야 한다(확인 안 됨).
