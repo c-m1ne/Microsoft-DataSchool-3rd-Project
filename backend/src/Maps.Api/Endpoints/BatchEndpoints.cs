@@ -82,16 +82,60 @@ public static class BatchEndpoints
             return Results.Ok(result);
         }).RequireAuthorization(Policies.RequesterOnly);
 
-        g.MapPost("{batchId:guid}/start", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, CancellationToken ct) =>
+        // 2026-11-16(월) [적재 시작을 실제 Fabric 파이프라인 실행으로 연결]하려고 실행 요청 후 FabricRunId를 저장하고, 실패하면 시작하지 않은 상태로 두도록 수정
+        g.MapPost("{batchId:guid}/start", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, ILogger<Program> log, CancellationToken ct) =>
         {
-            if (await db.Batches.FindAsync(batchId) is not { } b) return Results.NotFound();
+            if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
             if (b.StartedAt is not null) return Results.Conflict(new { message = "이미 시작했어요." });
+            var company = await db.Companies.FindAsync([b.CompanyId], ct);
+            if (company is null) return Results.NotFound();
+
+            string? fabricRunId;
+            try
+            {
+                fabricRunId = await fabric.StartPipelineAsync(
+                    new PipelineStartRequest(b.IngestDate.ToString("yyyy-MM-dd"), b.Id.ToString(), company.Id.ToString(), company.Name), ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogError(ex, "Fabric 적재 시작에 실패했어요. batch={BatchId}", batchId);
+                return Results.Json(new { message = "적재를 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+            }
+
             b.StartedAt = DateTime.UtcNow;
+            b.FabricRunId = fabricRunId;
             await db.SaveChangesAsync(ct);
-            // Fabric 연동 전에는 null → 작업 번호 없이 접수만 한다
-            var fabricRunId = await fabric.StartPipelineAsync(b.RunId, "bronze", ct);
+            // Fabric 설정이 없으면 null → 작업 번호 없이 접수만 한다
             return Results.Accepted($"/api/batches/{batchId}", new { taskId = (Guid?)null, fabricRunId });
         }).RequireAuthorization(Policies.RequesterOnly);
+
+        // 2026-11-16(월) [화면이 적재 진행 상태를 보여주려고] Fabric 실행 상태 조회 추가 (Fabric 오류 원문은 개인정보가 섞일 수 있어 화면에 주지 않고 로그에만 남김)
+        g.MapGet("{batchId:guid}/run", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, ILogger<Program> log, CancellationToken ct) =>
+        {
+            if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
+            if (b.StartedAt is null) return Results.Ok(new { status = "notStarted", steps = Array.Empty<object>() });
+            if (b.FabricRunId is null) return Results.Ok(new { status = "unknown", startedAt = b.StartedAt, steps = Array.Empty<object>() });
+
+            try
+            {
+                var run = await fabric.GetRunAsync(b.FabricRunId, ct);
+                if (run is null) return Results.Ok(new { status = "unknown", startedAt = b.StartedAt, steps = Array.Empty<object>() });
+                if (run.FailureReason is not null) log.LogWarning("Fabric 실행 실패 batch={BatchId} reason={Reason}", batchId, run.FailureReason);
+                return Results.Ok(new
+                {
+                    status = run.Status,
+                    startedAt = run.StartedAt ?? b.StartedAt,
+                    endedAt = run.EndedAt,
+                    message = run.Status == "failed" ? "적재하지 못했어요. 관리자에게 문의해 주세요." : null,
+                    steps = run.Steps.Select(x => new { name = x.Name, status = x.Status }),
+                });
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogError(ex, "Fabric 상태 조회에 실패했어요. batch={BatchId}", batchId);
+                return Results.Json(new { message = "적재 상태를 읽지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+            }
+        }).RequireAuthorization();
 
         g.MapPost("{batchId:guid}/bronze/submit", (Guid batchId, MapsDbContext db, ClaimsPrincipal u) =>
             Advance(db, batchId, u, "Bronze 적재", "제출", b => b.SubmittedAt is not null ? "이미 제출했어요." : b.StartedAt is null ? "적재를 먼저 시작해 주세요." : null,

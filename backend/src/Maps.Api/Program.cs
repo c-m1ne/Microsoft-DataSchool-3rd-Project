@@ -29,7 +29,20 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(Policies.AdminOrViewer, p => p.RequireRole(Roles.Admin, Roles.Viewer))
     .AddPolicy(Policies.RequesterOnly, p => p.RequireRole(Roles.Requester));
 
-builder.Services.AddScoped<IFabricGateway, NotConfiguredFabricGateway>();
+// 2026-11-16(월) [적재 시작을 실제 Fabric 파이프라인 실행으로 연결]하려고 Fabric:WorkspaceId · PipelineId 설정이 있으면 실제 게이트웨이를 쓰도록 수정
+var fabricWorkspace = builder.Configuration["Fabric:WorkspaceId"];
+var fabricPipeline = builder.Configuration["Fabric:PipelineId"];
+if (string.IsNullOrWhiteSpace(fabricWorkspace) || string.IsNullOrWhiteSpace(fabricPipeline))
+    builder.Services.AddScoped<IFabricGateway, NotConfiguredFabricGateway>();
+else
+{
+    builder.Services.AddHttpClient("fabric", c => c.BaseAddress = new Uri("https://api.fabric.microsoft.com/"));
+    builder.Services.AddSingleton<Azure.Core.TokenCredential>(_ => new Azure.Identity.DefaultAzureCredential());
+    builder.Services.AddScoped<IFabricGateway>(sp => new FabricGateway(
+        sp.GetRequiredService<IHttpClientFactory>().CreateClient("fabric"),
+        sp.GetRequiredService<Azure.Core.TokenCredential>(),
+        fabricWorkspace, fabricPipeline, sp.GetRequiredService<ILogger<FabricGateway>>()));
+}
 // 2026-11-09(월) [stmapspoc01 권한이 준비되어] Storage:AccountName 설정이 있으면 Blob 업로드 주소 발급을 쓰도록 수정
 var storageAccount = builder.Configuration["Storage:AccountName"];
 if (string.IsNullOrWhiteSpace(storageAccount))
