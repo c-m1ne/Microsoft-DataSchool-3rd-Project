@@ -32,9 +32,14 @@ export function SubmittedPage() {
 
   const send = async (target: Target) => {
     if (!provider.sendTeamsNotice || sent[target]) return;
-    const r = await provider.sendTeamsNotice(target);
-    setSent((p) => ({ ...p, [target]: r.sentAt }));
-    toast.show(`${target === 'admin' ? '관리자' : '요청사'}에게 Teams 알림을 보냈어요 · ${r.sentAt}`);
+    // 2026-11-16(월) [Teams 알림 API 연결]로 보내기에 실패하면 서버 안내 문구를 토스트로 보여주도록 수정
+    try {
+      const r = await provider.sendTeamsNotice(target);
+      setSent((p) => ({ ...p, [target]: r.sentAt }));
+      toast.show(`${target === 'admin' ? '관리자' : '요청사'}에게 Teams 알림을 보냈어요 · ${r.sentAt}`);
+    } catch (err) {
+      toast.show((err as Error).message);
+    }
   };
 
   const rows = [

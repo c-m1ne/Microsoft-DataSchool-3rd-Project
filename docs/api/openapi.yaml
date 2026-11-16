@@ -378,10 +378,16 @@ paths:
   /api/notifications/teams:
     post:
       tags: [알림 · 작업]
-      summary: Teams 알림 보내기 (제출 완료 · 종료 화면). 방식(웹훅 · Graph API)과 받는 사람은 미정
+      summary: Teams 알림 보내기 (제출 완료 화면). Workflows 웹후크로 채널(관리자 · 요청사)마다 보낸다. 대상마다 배치당 한 번만 보낸다. 종료 화면(SCR-013)은 아직 연결 전
       x-roles: [requester, admin]
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [target, batchId], properties: { target: { type: string, enum: [admin, requester] }, batchId: { type: string } } } } } }
-      responses: { '200': { description: 보냄, content: { application/json: { schema: { type: object, properties: { sentAt: { type: string } } } } } } }
+      responses:
+        '200': { description: 보냄, content: { application/json: { schema: { type: object, properties: { sentAt: { type: string, description: 'yyyy-MM-dd HH:mm (KST)' } } } } } }
+        '400': { description: 알림 대상이 올바르지 않아요 }
+        '404': { description: 배치 없음 }
+        '409': { description: 제출 전이거나 이미 알렸거나 적재 결과를 아직 읽을 수 없어요 }
+        '502': { description: Teams로 보내지 못했어요 }
+        '503': { description: Teams 웹후크 주소가 설정되지 않았어요 (Teams__AdminWebhookUrl, Teams__RequesterWebhookUrl) }
 
 components:
   securitySchemes:

@@ -50,6 +50,15 @@ if (string.IsNullOrWhiteSpace(fabricSqlEndpoint) || string.IsNullOrWhiteSpace(fa
     builder.Services.AddSingleton<IBronzeReader, NotConfiguredBronzeReader>();
 else
     builder.Services.AddSingleton<IBronzeReader>(new FabricBronzeReader(FabricBronzeReader.BuildConnectionString(fabricSqlEndpoint, fabricBronzeDb)));
+// 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]을 보내려고 Teams 웹후크 주소가 있으면 전송기를 쓰도록 추가 (적재 결과는 같은 건수를 쓰도록 캐시 서비스 등록)
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<BronzeSnapshotService>();
+var teamsAdminUrl = builder.Configuration["Teams:AdminWebhookUrl"];
+var teamsRequesterUrl = builder.Configuration["Teams:RequesterWebhookUrl"];
+if (string.IsNullOrWhiteSpace(teamsAdminUrl) && string.IsNullOrWhiteSpace(teamsRequesterUrl))
+    builder.Services.AddSingleton<ITeamsNotifier, NotConfiguredTeamsNotifier>();
+else
+    builder.Services.AddSingleton<ITeamsNotifier>(_ => new TeamsWebhookNotifier(new HttpClient { Timeout = TimeSpan.FromSeconds(15) }, teamsAdminUrl, teamsRequesterUrl));
 // 2026-11-09(월) [stmapspoc01 권한이 준비되어] Storage:AccountName 설정이 있으면 Blob 업로드 주소 발급을 쓰도록 수정
 var storageAccount = builder.Configuration["Storage:AccountName"];
 if (string.IsNullOrWhiteSpace(storageAccount))
@@ -77,6 +86,8 @@ app.MapCompanies();
 app.MapMembers();
 app.MapBatches();
 app.MapDecisions();
+// 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]을 보내려고 알림 엔드포인트 연결
+app.MapNotifications();
 // 2026-11-04(수) [화면이 로그인 역할을 확인할 필요]로 현재 사용자 조회 추가
 // 2026-11-11(수) [Entra ID 토큰은 roles 클레임으로 역할이 오므로] 두 형식 모두 읽도록 수정
 app.MapGet("/api/me", (System.Security.Claims.ClaimsPrincipal u) =>

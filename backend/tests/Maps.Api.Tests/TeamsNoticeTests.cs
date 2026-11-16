@@ -1,0 +1,128 @@
+// 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]이 규칙대로 보내지는지 확인하려고 가짜 전송기로 테스트 추가
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Maps.Api.Data;
+using Maps.Api.Integrations;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Maps.Api.Tests;
+
+public class TeamsNoticeTests : IClassFixture<TeamsNoticeTests.Factory>
+{
+    public class FakeTeams : ITeamsNotifier
+    {
+        public List<(string Target, string Text)> Sent { get; } = [];
+        public bool Configured { get; set; } = true;
+        public bool Fail { get; set; }
+        public bool IsConfigured(string target) => Configured;
+        public Task SendAsync(string target, string text, CancellationToken ct)
+        {
+            if (Fail) throw new TeamsSendException("fail", 500);
+            Sent.Add((target, text));
+            return Task.CompletedTask;
+        }
+    }
+
+    public class Factory : WebApplicationFactory<Program>
+    {
+        public FabricStartTests.FakeFabric Fabric { get; } = new();
+        public BronzeResultTests.FakeBronze Bronze { get; } = new();
+        public FakeTeams Teams { get; } = new();
+        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder b) =>
+            b.ConfigureServices(s =>
+            {
+                foreach (var x in s.Where(x => x.ServiceType.FullName!.Contains("DbContextOptions")).ToList()) s.Remove(x);
+                s.AddDbContext<MapsDbContext>(o => o.UseInMemoryDatabase("teams-notice"));
+                s.AddSingleton<IFabricGateway>(Fabric);
+                s.AddSingleton<IBronzeReader>(Bronze);
+                s.AddSingleton<ITeamsNotifier>(Teams);
+            });
+    }
+
+    readonly Factory f;
+    public TeamsNoticeTests(Factory f) => this.f = f;
+
+    HttpClient As(string role)
+    {
+        var c = f.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Dev-Role", role);
+        return c;
+    }
+
+    async Task<string> Batch(string name, bool submit)
+    {
+        await As("admin").PostAsJsonAsync("/api/companies", new { name, industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0] });
+        var members = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
+        var companyId = members.EnumerateArray().First(t => t.GetProperty("company").GetString() == name).GetProperty("id").GetString()!;
+        var created = await As("requester").PostAsJsonAsync("/api/batches", new { companyId });
+        var batch = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+        await As("requester").PostAsync($"/api/batches/{batch}/start", null);
+        f.Fabric.Run = new("succeeded", DateTime.UtcNow.AddSeconds(-30), DateTime.UtcNow, null, []);
+        f.Bronze.Tables = [new("bronze_file_" + new string('c', 32), "a.csv", 1234, ["x"])];
+        if (submit) await As("requester").PostAsync($"/api/batches/{batch}/bronze/submit", null);
+        return batch;
+    }
+
+    Task<HttpResponseMessage> Send(string role, string target, string batch) =>
+        As(role).PostAsJsonAsync("/api/notifications/teams", new { target, batchId = batch });
+
+    [Fact] public async Task 제출한_뒤_관리자에게_보내면_회원사_이름과_건수가_담긴다()
+    {
+        var batch = await Batch("알림사A", true);
+        var res = await Send("requester", "admin", batch);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Matches(@"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$", JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("sentAt").GetString()!);
+        var sent = f.Teams.Sent.Last();
+        Assert.Equal("admin", sent.Target);
+        Assert.Contains("알림사A 회원사가", sent.Text);
+        Assert.Contains("1,234건", sent.Text);
+    }
+
+    [Fact] public async Task 같은_대상에는_한_번만_보낸다()
+    {
+        var batch = await Batch("알림사B", true);
+        Assert.Equal(HttpStatusCode.OK, (await Send("requester", "requester", batch)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send("requester", "requester", batch)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Send("requester", "admin", batch)).StatusCode);
+    }
+
+    [Fact] public async Task 제출하기_전에는_409()
+    {
+        var batch = await Batch("알림사C", false);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send("requester", "admin", batch)).StatusCode);
+    }
+
+    [Fact] public async Task 조회자는_보낼_수_없다()
+    {
+        var batch = await Batch("알림사D", true);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send("viewer", "admin", batch)).StatusCode);
+    }
+
+    [Fact] public async Task 대상이_틀리면_400_배치가_없으면_404()
+    {
+        var batch = await Batch("알림사E", true);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send("requester", "all", batch)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send("requester", "admin", Guid.NewGuid().ToString())).StatusCode);
+    }
+
+    [Fact] public async Task 설정이_없으면_503()
+    {
+        var batch = await Batch("알림사F", true);
+        f.Teams.Configured = false;
+        try { Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Send("requester", "admin", batch)).StatusCode); }
+        finally { f.Teams.Configured = true; }
+    }
+
+    [Fact] public async Task 전송에_실패하면_502이고_기록하지_않아_다시_보낼_수_있다()
+    {
+        var batch = await Batch("알림사G", true);
+        f.Teams.Fail = true;
+        try { Assert.Equal(HttpStatusCode.BadGateway, (await Send("requester", "admin", batch)).StatusCode); }
+        finally { f.Teams.Fail = false; }
+        Assert.Equal(HttpStatusCode.OK, (await Send("requester", "admin", batch)).StatusCode);
+    }
+}

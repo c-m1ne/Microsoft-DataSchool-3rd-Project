@@ -124,6 +124,21 @@ export function createApiProvider(
       return { fabricRunId: res?.fabricRunId ?? null };
     },
     getIngestRun: (batchId) => call<IngestRun>(`/api/batches/${batchId}/run`),
+    // 2026-11-16(월) [제출 완료 화면(SCR-012)의 Teams 알림]을 보내려고 알림 API 연결 (서버가 준 안내 문구를 오류 메시지로 쓴다)
+    sendTeamsNotice: (target) =>
+      withBatch(async (id) => {
+        try {
+          return await call<{ sentAt: string }>('/api/notifications/teams', { method: 'POST', body: JSON.stringify({ target, batchId: id }) });
+        } catch (err) {
+          let message = 'Teams로 보내지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+          try {
+            message = (JSON.parse((err as Error).message) as { message?: string }).message ?? message;
+          } catch {
+            /* 서버가 JSON이 아닌 본문을 준 경우 기본 문구를 쓴다 */
+          }
+          throw new Error(message);
+        }
+      }),
     // 2026-11-16(월) [적재 결과 화면(SCR-005 · SCR-012)에 실제 Bronze 결과를 보여주려고] 진행 중인 배치의 적재 결과 조회 연결 (적재 전 · 읽기 전이면 404 → 빈 상태)
     getBronzeResult: async () => {
       const id = await activeBatchId();

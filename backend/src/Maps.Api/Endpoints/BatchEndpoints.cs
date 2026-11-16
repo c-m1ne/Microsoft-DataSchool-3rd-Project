@@ -138,19 +138,18 @@ public static class BatchEndpoints
         }).RequireAuthorization();
 
         // 2026-11-16(월) [적재 결과 화면(SCR-005 · SCR-012)에 실제 데이터를 보여주려고] 배치 ID로 Bronze 적재 결과를 읽는 조회 추가 (적재가 성공하기 전에는 부분 건수를 주지 않는다)
-        g.MapGet("{batchId:guid}/bronze", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, IBronzeReader bronze, ILogger<Program> log, CancellationToken ct) =>
+        g.MapGet("{batchId:guid}/bronze", async (Guid batchId, MapsDbContext db, BronzeSnapshotService snapshots, ILogger<Program> log, CancellationToken ct) =>
         {
             if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
-            if (b.StartedAt is null) return Results.NotFound(new { message = "아직 적재하지 않았어요." });
             try
             {
-                var run = b.FabricRunId is null ? null : await fabric.GetRunAsync(b.FabricRunId, ct);
-                if (run is null || run.Status != "succeeded") return Results.NotFound(new { message = "적재가 아직 끝나지 않았어요." });
-                var tables = await bronze.GetTablesAsync(batchId, ct);
-                if (tables is null || tables.Count == 0) return Results.NotFound(new { message = "적재 결과를 아직 읽을 수 없어요. 잠시 뒤 다시 확인해 주세요." });
+                var (status, snap) = await snapshots.GetAsync(b, ct);
+                if (status == BronzeLookup.NotStarted) return Results.NotFound(new { message = "아직 적재하지 않았어요." });
+                if (status == BronzeLookup.NotFinished) return Results.NotFound(new { message = "적재가 아직 끝나지 않았어요." });
+                if (status == BronzeLookup.NotVisible || snap is null) return Results.NotFound(new { message = "적재 결과를 아직 읽을 수 없어요. 잠시 뒤 다시 확인해 주세요." });
 
                 var company = await db.Companies.FindAsync([b.CompanyId], ct);
-                var files = tables.Select(t =>
+                var files = snap.Tables.Select(t =>
                 {
                     var label = Path.GetFileNameWithoutExtension(t.SourceFileName);
                     return new
@@ -163,16 +162,14 @@ public static class BatchEndpoints
                         tables = new[] { new { label, name = t.Name, rowCount = t.RowCount, columns = t.Columns } },
                     };
                 }).ToList();
-                var elapsed = run.StartedAt is { } s && run.EndedAt is { } e ? Elapsed(e - s) : "";
                 return Results.Ok(new
                 {
                     company = company?.Name ?? "",
-                    fileCount = files.Count,
-                    originalRows = tables.Sum(t => t.RowCount),
-                    tableCount = tables.Count,
-                    // 적재 오류 건수는 아직 읽을 곳이 없어 성공한 실행이면 0으로 둔다 (가정값)
-                    errorCount = 0,
-                    elapsed,
+                    fileCount = snap.FileCount,
+                    originalRows = snap.OriginalRows,
+                    tableCount = snap.Tables.Count,
+                    errorCount = snap.ErrorCount,
+                    elapsed = snap.Elapsed,
                     files,
                     submittedAt = b.SubmittedAt is { } sub ? sub.AddHours(9).ToString("yyyy-MM-dd HH:mm") : null,
                     reviewedAt = b.ReviewedAt is { } rev ? rev.AddHours(9).ToString("yyyy-MM-dd HH:mm") : null,
@@ -202,13 +199,6 @@ public static class BatchEndpoints
         && !name.Any(c => c is '/' or '\\' || char.IsControl(c)) && name != "." && name != "..";
 
     static string Ext(string name) => Path.GetExtension(name).TrimStart('.').ToLowerInvariant();
-
-    // 2026-11-16(월) [적재 결과 화면의 소요 시간 문구]를 "4분 12초" 형태로 만드는 함수 추가
-    static string Elapsed(TimeSpan t)
-    {
-        var s = (int)Math.Max(0, t.TotalSeconds);
-        return s >= 3600 ? $"{s / 3600}시간 {s % 3600 / 60}분" : s >= 60 ? $"{s / 60}분 {s % 60}초" : $"{s}초";
-    }
 
     // 단계 전환과 결정 이력 기록을 한 번에 한다 (이력은 지우지 않는다)
     static async Task<IResult> Advance(MapsDbContext db, Guid id, ClaimsPrincipal u, string stage, string action,
