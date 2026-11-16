@@ -1,6 +1,6 @@
 // 2026-11-04(수) [백엔드 골격이 생겨 회원사 · 회원사 선택을 실제 API로 받을 필요]로 API 데이터 제공자 추가
 import { emptyProvider, type DataProvider } from './DataProvider';
-import type { Company, CompanyRun, HistoryEntry, SelectableMember } from './types';
+import type { Company, CompanyRun, HistoryEntry, IngestRun, SelectableMember } from './types';
 import type { Role } from '../session/types';
 // 2026-11-09(월) [백엔드 응답 확인 팝업]을 위해 호출 기록 연결
 import { apiLog, redact } from './apiLog';
@@ -117,6 +117,12 @@ export function createApiProvider(
     undoDqReview: (fileIds) => withBatch((id) => post(`/api/batches/${id}/dq-review/decisions/undo`, { fileIds })),
     decideMapping: (targetId, decision) => withBatch((id) => post(`/api/batches/${id}/mapping/${encodeURIComponent(targetId)}/decision`, { decision })),
     approveSureMappings: (scope, tableId) => withBatch((id) => post(`/api/batches/${id}/mapping/approve-sure`, { scope, tableId })),
+    // 2026-11-16(월) [적재 시작을 Fabric 파이프라인 실행으로 연결]하려고 적재 시작 · 진행 상태 조회 연결
+    startIngest: async (batchId) => {
+      const res = await call<{ fabricRunId?: string | null }>(`/api/batches/${batchId}/start`, { method: 'POST' });
+      return { fabricRunId: res?.fabricRunId ?? null };
+    },
+    getIngestRun: (batchId) => call<IngestRun>(`/api/batches/${batchId}/run`),
     getCompanyRuns: (id) => call<CompanyRun[]>(`/api/companies/${id}/runs`),
     // 2026-11-12(목) [원본 파일명 그대로 저장]하도록 업로드 주소 요청에서 데이터 종류를 제거
     // 2026-11-10(화) [업로드를 저장소로 연결]하려고 배치 생성 → 업로드 주소 요청 → 저장소 올리기 추가
