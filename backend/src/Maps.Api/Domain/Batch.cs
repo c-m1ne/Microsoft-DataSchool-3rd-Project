@@ -16,6 +16,8 @@ public class Batch
     public DateTime? ReviewedAt { get; set; }
     public DateTime? FinishedAt { get; set; }
     public string? Domain { get; set; }
+    // 2026-11-16(월) [적재 시작 후 새로고침해도 같은 Fabric 실행을 이어서 보려고] FabricRunId 추가
+    public string? FabricRunId { get; set; }
     public List<BatchFile> Files { get; set; } = new();
 }
 

@@ -152,6 +152,15 @@ paths:
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
       responses: { '202': { description: 작업 접수, content: { application/json: { schema: { $ref: '#/components/schemas/TaskRef' } } } } }
 
+  /api/batches/{batchId}/run:
+    get:
+      tags: [데이터 등록 (SCR-004)]
+      summary: 적재 진행 상태 (Fabric 실행 상태와 단계 목록). 2026-11-16(월) [화면이 적재 진행 상태를 보여주려고] 추가
+      x-roles: [requester, admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses:
+        '200': { description: "status는 notStarted · running · succeeded · failed · unknown. 실패 시 message에 안내 문구만 담고 Fabric 오류 원문은 주지 않는다", content: { application/json: { schema: { $ref: '#/components/schemas/BatchRun' } } } }
+        '502': { description: Fabric 상태를 읽지 못함 }
   /api/batches/{batchId}/bronze:
     get:
       tags: [Bronze 적재 (SCR-005 · 012)]
@@ -381,7 +390,15 @@ components:
     BatchId: { name: batchId, in: path, required: true, schema: { type: string } }
   schemas:
     Me: { type: object, properties: { displayName: { type: string }, role: { type: string, enum: [requester, admin, viewer] } } }
-    TaskRef: { type: object, properties: { taskId: { type: string } } }
+    TaskRef: { type: object, properties: { taskId: { type: string }, fabricRunId: { type: string, nullable: true } } }
+    BatchRun:
+      type: object
+      properties:
+        status: { type: string, enum: [notStarted, running, succeeded, failed, unknown] }
+        startedAt: { type: string, format: date-time, nullable: true }
+        endedAt: { type: string, format: date-time, nullable: true }
+        message: { type: string, nullable: true }
+        steps: { type: array, items: { type: object, properties: { name: { type: string }, status: { type: string, enum: [running, succeeded, failed, unknown] } } } }
     BatchRef: { type: object, properties: { batchId: { type: string }, runId: { type: string } } }
     MemberTeam: { type: object, properties: { id: { type: string }, company: { type: string }, team: { type: string }, industry: { type: string } } }
     CompanyContact: { type: object, properties: { name: { type: string }, role: { type: string }, email: { type: string }, tel: { type: string } } }

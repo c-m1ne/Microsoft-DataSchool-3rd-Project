@@ -30,6 +30,8 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
         {
             e.HasIndex(x => x.RunId).IsUnique();
             e.Property(x => x.RunId).HasMaxLength(30).IsUnicode(false);
+            // 2026-11-16(월) [Fabric 실행 ID(GUID)를 저장하려고] FabricRunId 열 길이 지정
+            e.Property(x => x.FabricRunId).HasMaxLength(64).IsUnicode(false);
             e.HasMany(x => x.Files).WithOne().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<Decision>().HasIndex(x => x.BatchId);

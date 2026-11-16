@@ -1,0 +1,109 @@
+// 2026-11-16(월) [사이트에서 Fabric 파이프라인을 실행하고 상태를 읽어야 해서] Fabric REST 호출 게이트웨이 추가
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Azure.Core;
+
+namespace Maps.Api.Integrations;
+
+public class FabricGateway(HttpClient http, TokenCredential credential, string workspaceId, string pipelineId, ILogger<FabricGateway> log) : IFabricGateway
+{
+    static readonly string[] Scope = ["https://api.fabric.microsoft.com/.default"];
+
+    public async Task<string?> StartPipelineAsync(PipelineStartRequest request, CancellationToken ct)
+    {
+        // 매개 변수 전달 형식(executionData.parameters)은 문서로 확인하지 못해 호출 시험으로 확인한다
+        var body = new
+        {
+            executionData = new
+            {
+                parameters = new Dictionary<string, string>
+                {
+                    ["ingest_date"] = request.IngestDate,
+                    ["batch_id"] = request.BatchId,
+                    ["customer_id"] = request.CustomerId,
+                    ["customer_name"] = request.CustomerName,
+                },
+            },
+        };
+        using var res = await SendAsync(HttpMethod.Post, $"v1/workspaces/{workspaceId}/items/{pipelineId}/jobs/instances?jobType=Pipeline", body, ct);
+        if (res.StatusCode != HttpStatusCode.Accepted)
+            throw new HttpRequestException($"Fabric 실행 요청이 거부됐어요. {(int)res.StatusCode} {Trim(await res.Content.ReadAsStringAsync(ct))}");
+
+        // 202 응답의 Location 마지막 구간이 실행 ID다
+        var id = res.Headers.Location?.AbsolutePath.TrimEnd('/').Split('/').LastOrDefault();
+        if (!Guid.TryParse(id, out _)) throw new HttpRequestException("Fabric 응답에서 실행 ID를 찾지 못했어요.");
+        return id;
+    }
+
+    public async Task<FabricRunInfo?> GetRunAsync(string fabricRunId, CancellationToken ct)
+    {
+        using var res = await SendAsync(HttpMethod.Get, $"v1/workspaces/{workspaceId}/items/{pipelineId}/jobs/instances/{fabricRunId}", null, ct);
+        if (!res.IsSuccessStatusCode)
+            throw new HttpRequestException($"Fabric 상태 조회가 실패했어요. {(int)res.StatusCode} {Trim(await res.Content.ReadAsStringAsync(ct))}");
+
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
+        var root = doc.RootElement;
+        var status = Str(root, "status") switch
+        {
+            "Completed" => "succeeded",
+            "Failed" or "Cancelled" => "failed",
+            "NotStarted" or "InProgress" => "running",
+            _ => "unknown",
+        };
+        var reason = root.TryGetProperty("failureReason", out var fr) && fr.ValueKind == JsonValueKind.Object ? fr.GetRawText() : null;
+        return new FabricRunInfo(status, Time(root, "startTimeUtc"), Time(root, "endTimeUtc"), reason, await GetStepsAsync(fabricRunId, ct));
+    }
+
+    // 단계 조회 응답 형태는 문서로 확인하지 못해, 읽지 못하면 단계 없이 상태만 돌려준다
+    async Task<IReadOnlyList<FabricStep>> GetStepsAsync(string fabricRunId, CancellationToken ct)
+    {
+        try
+        {
+            var body = new
+            {
+                filters = Array.Empty<object>(),
+                orderBy = new[] { new { orderBy = "ActivityRunStart", order = "ASC" } },
+                lastUpdatedAfter = DateTime.UtcNow.AddDays(-2).ToString("O"),
+                lastUpdatedBefore = DateTime.UtcNow.AddDays(1).ToString("O"),
+            };
+            using var res = await SendAsync(HttpMethod.Post, $"v1/workspaces/{workspaceId}/datapipelines/pipelineruns/{fabricRunId}/queryactivityruns", body, ct);
+            if (!res.IsSuccessStatusCode) return [];
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
+            if (!doc.RootElement.TryGetProperty("value", out var items) || items.ValueKind != JsonValueKind.Array) return [];
+            return items.EnumerateArray()
+                .Select(a => new FabricStep(Str(a, "activityName") ?? "", Str(a, "status") switch
+                {
+                    "Succeeded" => "succeeded",
+                    "Failed" or "Cancelled" => "failed",
+                    "InProgress" or "Queued" => "running",
+                    _ => "unknown",
+                }))
+                .Where(s => s.Name.Length > 0)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogWarning(ex, "Fabric 단계 조회를 읽지 못했어요.");
+            return [];
+        }
+    }
+
+    async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body, CancellationToken ct)
+    {
+        var token = await credential.GetTokenAsync(new TokenRequestContext(Scope), ct);
+        var req = new HttpRequestMessage(method, path);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+        if (body is not null) req.Content = JsonContent.Create(body);
+        return await http.SendAsync(req, ct);
+    }
+
+    static string? Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    static DateTime? Time(JsonElement e, string name) =>
+        Str(e, name) is { } s && DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var t) ? t : null;
+
+    static string Trim(string s) => s.Length > 300 ? s[..300] : s;
+}

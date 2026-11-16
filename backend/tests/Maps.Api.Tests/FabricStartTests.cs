@@ -1,0 +1,102 @@
+// 2026-11-16(월) [적재 시작이 Fabric 파이프라인 실행과 상태 조회로 이어지는지 확인]하려고 Fabric 게이트웨이를 흉내 내는 테스트 추가
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Maps.Api.Data;
+using Maps.Api.Integrations;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Maps.Api.Tests;
+
+public class FabricStartTests : IClassFixture<FabricStartTests.Factory>
+{
+    public class FakeFabric : IFabricGateway
+    {
+        public PipelineStartRequest? Last { get; private set; }
+        public bool Fail { get; set; }
+        public FabricRunInfo Run { get; set; } = new("running", null, null, null, []);
+        public Task<string?> StartPipelineAsync(PipelineStartRequest request, CancellationToken ct)
+        {
+            if (Fail) throw new HttpRequestException("boom");
+            Last = request;
+            return Task.FromResult<string?>("11111111-2222-3333-4444-555555555555");
+        }
+        public Task<FabricRunInfo?> GetRunAsync(string fabricRunId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(Run);
+    }
+
+    public class Factory : WebApplicationFactory<Program>
+    {
+        public FakeFabric Fabric { get; } = new();
+        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder b) =>
+            b.ConfigureServices(s =>
+            {
+                foreach (var x in s.Where(x => x.ServiceType.FullName!.Contains("DbContextOptions")).ToList()) s.Remove(x);
+                s.AddDbContext<MapsDbContext>(o => o.UseInMemoryDatabase("fabric"));
+                s.AddSingleton<IFabricGateway>(Fabric);
+            });
+    }
+
+    readonly Factory f;
+    public FabricStartTests(Factory f) => this.f = f;
+
+    HttpClient As(string role)
+    {
+        var c = f.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Dev-Role", role);
+        return c;
+    }
+
+    async Task<(string Batch, string Company)> MakeBatch(string name)
+    {
+        await As("admin").PostAsJsonAsync("/api/companies", new { name, industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0] });
+        var members = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
+        var companyId = members.EnumerateArray().First(t => t.GetProperty("company").GetString() == name).GetProperty("id").GetString()!;
+        var created = await As("requester").PostAsJsonAsync("/api/batches", new { companyId });
+        return (JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!, companyId);
+    }
+
+    [Fact] public async Task 적재_시작은_경로와_같은_값을_넘기고_실행_ID를_저장한다()
+    {
+        var (batch, company) = await MakeBatch("패브릭사A");
+        var res = await As("requester").PostAsync($"/api/batches/{batch}/start", null);
+        Assert.Equal(HttpStatusCode.Accepted, res.StatusCode);
+        Assert.Equal("11111111-2222-3333-4444-555555555555", JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("fabricRunId").GetString());
+
+        var sent = f.Fabric.Last!;
+        Assert.Equal(batch, sent.BatchId);
+        Assert.Equal(company, sent.CustomerId);
+        Assert.Equal("패브릭사A", sent.CustomerName);
+        Assert.Matches(@"^\d{4}-\d{2}-\d{2}$", sent.IngestDate);
+
+        f.Fabric.Run = new("succeeded", DateTime.UtcNow, DateTime.UtcNow, null, [new("Bronze_Load", "succeeded")]);
+        var run = JsonDocument.Parse(await As("requester").GetStringAsync($"/api/batches/{batch}/run")).RootElement;
+        Assert.Equal("succeeded", run.GetProperty("status").GetString());
+        Assert.Equal("Bronze_Load", run.GetProperty("steps")[0].GetProperty("name").GetString());
+    }
+
+    [Fact] public async Task 시작이_실패하면_시작하지_않은_상태로_두고_다시_시작할_수_있다()
+    {
+        var (batch, _) = await MakeBatch("패브릭사B");
+        f.Fabric.Fail = true;
+        Assert.Equal(HttpStatusCode.BadGateway, (await As("requester").PostAsync($"/api/batches/{batch}/start", null)).StatusCode);
+        var run = JsonDocument.Parse(await As("requester").GetStringAsync($"/api/batches/{batch}/run")).RootElement;
+        Assert.Equal("notStarted", run.GetProperty("status").GetString());
+
+        f.Fabric.Fail = false;
+        Assert.Equal(HttpStatusCode.Accepted, (await As("requester").PostAsync($"/api/batches/{batch}/start", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await As("requester").PostAsync($"/api/batches/{batch}/start", null)).StatusCode);
+    }
+
+    [Fact] public async Task 실패한_실행은_원문_없이_안내_문구만_준다()
+    {
+        var (batch, _) = await MakeBatch("패브릭사C");
+        await As("requester").PostAsync($"/api/batches/{batch}/start", null);
+        f.Fabric.Run = new("failed", DateTime.UtcNow, DateTime.UtcNow, "{\"message\":\"홍길동 행에서 오류\"}", []);
+        var text = await As("requester").GetStringAsync($"/api/batches/{batch}/run");
+        Assert.DoesNotContain("홍길동", text);
+        Assert.Contains("failed", text);
+    }
+}
