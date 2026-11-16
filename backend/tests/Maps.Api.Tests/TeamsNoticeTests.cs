@@ -149,4 +149,21 @@ public class TeamsCardTests
         Assert.Equal("application/vnd.microsoft.card.adaptive", att.GetProperty("contentType").GetString());
         Assert.Equal("안녕하세요", att.GetProperty("content").GetProperty("body")[0].GetProperty("text").GetString());
     }
+
+    [Fact] public async Task 사이트_주소가_있으면_채널별_열기_버튼이_들어간다()
+    {
+        var h = new Capture();
+        await new TeamsWebhookNotifier(new HttpClient(h), "https://example.test/a", "https://example.test/r", "https://site.test").SendAsync("requester", "안녕", CancellationToken.None);
+        var action = JsonDocument.Parse(h.Body!).RootElement.GetProperty("attachments")[0].GetProperty("content").GetProperty("actions")[0];
+        Assert.Equal("Action.OpenUrl", action.GetProperty("type").GetString());
+        Assert.Equal("요청사 페이지 열기", action.GetProperty("title").GetString());
+        Assert.Equal("https://site.test", action.GetProperty("url").GetString());
+    }
+
+    [Fact] public async Task 사이트_주소가_없으면_버튼이_없다()
+    {
+        var h = new Capture();
+        await new TeamsWebhookNotifier(new HttpClient(h), "https://example.test/a", null).SendAsync("admin", "안녕", CancellationToken.None);
+        Assert.Equal(0, JsonDocument.Parse(h.Body!).RootElement.GetProperty("attachments")[0].GetProperty("content").GetProperty("actions").GetArrayLength());
+    }
 }

@@ -1,25 +1,29 @@
 // 2026-11-16(월) [적재 결과가 늦게 보여도 오류로 느끼지 않도록] 돌아가는 아이콘과 안내 문구를 보여주는 대기 카드 추가
-export function Spinner({ size = 24 }: { size?: number }) {
+// 2026-11-16(월) [로딩이 화면 가운데에 크게 보이길 원해서] 스피너를 키우고 화면 가운데에 놓도록 수정
+export function Spinner({ size = 24, stroke = 2 }: { size?: number; stroke?: number }) {
   return (
-    <svg className="e-spin" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+    <svg className="e-spin" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" aria-hidden="true">
       <path d="M21 12a9 9 0 1 1-6.2-8.55" />
     </svg>
   );
 }
 
-/** 결과를 불러오는 동안 보여주는 카드 */
-export function WaitingCard({ title, description }: { title: string; description?: string }) {
+/** 화면 가운데에 보여주는 큰 로딩 표시 */
+export function CenterLoading({ title, description, fill = false }: { title: string; description?: string; fill?: boolean }) {
   return (
-    <section aria-label={title} style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '24px 28px' }}>
-      <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
-        <span style={{ width: 52, height: 52, borderRadius: 16, background: 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', color: 'var(--f1D1D1F)' }}>
-          <Spinner />
-        </span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 25, fontWeight: 700, letterSpacing: -0.4 }}>{title}</div>
-          {description && <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>{description}</div>}
-        </div>
-      </div>
+    <div role="status" aria-live="polite" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', gap: 6, minHeight: fill ? '70vh' : 360, padding: '32px 24px', color: 'var(--f1D1D1F)' }}>
+      <Spinner size={56} stroke={1.8} />
+      <div style={{ fontSize: 24, fontWeight: 700, letterSpacing: -0.4, marginTop: 18 }}>{title}</div>
+      {description && <div style={{ fontSize: 14, color: 'var(--f6E6E73)' }}>{description}</div>}
+    </div>
+  );
+}
+
+/** 결과를 불러오는 동안 보여주는 카드 */
+export function WaitingCard({ title, description, fill = false }: { title: string; description?: string; fill?: boolean }) {
+  return (
+    <section aria-label={title} style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20 }}>
+      <CenterLoading title={title} description={description} fill={fill} />
     </section>
   );
 }

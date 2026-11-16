@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useToast } from '../../components/Toast';
-import { WaitingCard } from '../../components/WaitingCard';
+import { CenterLoading } from '../../components/WaitingCard';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { BronzeResult } from '../../data/types';
 import { ROUTES } from '../../routes';
@@ -34,8 +34,8 @@ export function SubmittedPage() {
   // 2026-11-16(월) [제출 완료 화면 진입 시 결과를 읽는 동안 빈 화면으로 보이지 않도록] 대기 카드 표시
   if (result === undefined)
     return (
-      <main className="e-in" style={{ maxWidth: 460, margin: '0 auto', padding: '80px 24px 64px' }}>
-        <WaitingCard title="제출 내용을 불러오는 중이에요" description="잠시만 기다려 주세요" />
+      <main className="e-in" style={{ maxWidth: 460, margin: '0 auto', padding: '0 24px' }}>
+        <CenterLoading fill title="제출 내용을 불러오는 중이에요" description="잠시만 기다려 주세요" />
       </main>
     );
   if (!result || !result.submittedAt) return <Navigate to={ROUTES.dataRegistration} replace />;

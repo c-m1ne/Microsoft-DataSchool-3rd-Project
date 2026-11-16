@@ -67,7 +67,12 @@ var teamsRequesterUrl = builder.Configuration["Teams:RequesterWebhookUrl"];
 if (string.IsNullOrWhiteSpace(teamsAdminUrl) && string.IsNullOrWhiteSpace(teamsRequesterUrl))
     builder.Services.AddSingleton<ITeamsNotifier, NotConfiguredTeamsNotifier>();
 else
-    builder.Services.AddSingleton<ITeamsNotifier>(_ => new TeamsWebhookNotifier(new HttpClient { Timeout = TimeSpan.FromSeconds(15) }, teamsAdminUrl, teamsRequesterUrl));
+{
+    // 2026-11-16(월) [Teams 메시지에서 바로 사이트로 들어가도록] Teams:SiteUrl이 https 주소일 때만 열기 버튼에 쓰도록 추가
+    var teamsSiteUrl = builder.Configuration["Teams:SiteUrl"];
+    if (!Uri.TryCreate(teamsSiteUrl, UriKind.Absolute, out var siteUri) || siteUri.Scheme != Uri.UriSchemeHttps) teamsSiteUrl = null;
+    builder.Services.AddSingleton<ITeamsNotifier>(_ => new TeamsWebhookNotifier(new HttpClient { Timeout = TimeSpan.FromSeconds(15) }, teamsAdminUrl, teamsRequesterUrl, teamsSiteUrl));
+}
 // 2026-11-09(월) [stmapspoc01 권한이 준비되어] Storage:AccountName 설정이 있으면 Blob 업로드 주소 발급을 쓰도록 수정
 var storageAccount = builder.Configuration["Storage:AccountName"];
 if (string.IsNullOrWhiteSpace(storageAccount))

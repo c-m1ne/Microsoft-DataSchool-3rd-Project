@@ -60,6 +60,7 @@ dotnet user-secrets set "Fabric:PipelineId" "<파이프라인 ID>"
 |---|---|
 | `Teams__AdminWebhookUrl` | 개발계 관리자 |
 | `Teams__RequesterWebhookUrl` | 개발계 요청사 |
+| `Teams__SiteUrl` (선택) | 카드의 "관리자 페이지 열기" · "요청사 페이지 열기" 버튼이 여는 사이트 주소(https). 없으면 버튼 없이 보낸다 |
 
 - 둘 다 없으면 `POST /api/notifications/teams`는 503을 돌려주고 화면은 안내 문구를 보여준다.
 - 대상(관리자 · 요청사)마다 배치당 한 번만 보내고, 보낸 기록은 결정 이력(단계 "알림")에 남는다. 전송에 실패하면 기록하지 않아 다시 보낼 수 있다.
