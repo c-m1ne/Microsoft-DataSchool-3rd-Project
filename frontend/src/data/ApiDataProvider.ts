@@ -1,6 +1,6 @@
 // 2026-11-04(수) [백엔드 골격이 생겨 회원사 · 회원사 선택을 실제 API로 받을 필요]로 API 데이터 제공자 추가
 import { emptyProvider, type DataProvider } from './DataProvider';
-import type { Company, CompanyRun, HistoryEntry, IngestRun, SelectableMember } from './types';
+import type { BronzeResult, Company, CompanyRun, HistoryEntry, IngestRun, SelectableMember } from './types';
 import type { Role } from '../session/types';
 // 2026-11-09(월) [백엔드 응답 확인 팝업]을 위해 호출 기록 연결
 import { apiLog, redact } from './apiLog';
@@ -67,7 +67,8 @@ export function createApiProvider(
     }
     const text = await res.text();
     apiLog.add({ method, path, status: res.status, ms: Math.round(performance.now() - started), request, response: text || '(본문 없음)' });
-    if (!res.ok) throw new Error(text);
+    // 2026-11-16(월) [적재 결과가 아직 없을 때(404)를 빈 상태로 구분하려고] 오류에 응답 상태 코드를 붙이도록 수정
+    if (!res.ok) throw Object.assign(new Error(text), { status: res.status });
     return (res.status === 204 || !text ? undefined : JSON.parse(text)) as T;
   };
 
@@ -123,6 +124,17 @@ export function createApiProvider(
       return { fabricRunId: res?.fabricRunId ?? null };
     },
     getIngestRun: (batchId) => call<IngestRun>(`/api/batches/${batchId}/run`),
+    // 2026-11-16(월) [적재 결과 화면(SCR-005 · SCR-012)에 실제 Bronze 결과를 보여주려고] 진행 중인 배치의 적재 결과 조회 연결 (적재 전 · 읽기 전이면 404 → 빈 상태)
+    getBronzeResult: async () => {
+      const id = await activeBatchId();
+      if (!id) return null;
+      try {
+        return await call<BronzeResult>(`/api/batches/${id}/bronze`);
+      } catch (err) {
+        if ((err as { status?: number }).status === 404) return null;
+        throw err;
+      }
+    },
     getCompanyRuns: (id) => call<CompanyRun[]>(`/api/companies/${id}/runs`),
     // 2026-11-12(목) [원본 파일명 그대로 저장]하도록 업로드 주소 요청에서 데이터 종류를 제거
     // 2026-11-10(화) [업로드를 저장소로 연결]하려고 배치 생성 → 업로드 주소 요청 → 저장소 올리기 추가

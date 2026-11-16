@@ -164,10 +164,11 @@ paths:
   /api/batches/{batchId}/bronze:
     get:
       tags: [Bronze 적재 (SCR-005 · 012)]
-      summary: Bronze 적재 결과 (파일 → 테이블)
+      summary: Bronze 적재 결과 (파일 → 테이블). 2026-11-16(월) [적재 결과 화면에 실제 데이터를 보여주려고] Fabric SQL 분석 엔드포인트를 읽는 구현으로 수정
+      description: 적재 실행이 succeeded일 때만 준다. 테이블은 각 Bronze 테이블의 `__maps_meta_batch_id` 열이 이 배치 ID와 같은 것으로 찾는다. 오류 건수는 읽을 곳이 없어 0으로 둔다(가정값).
       x-roles: [requester, admin, viewer]
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
-      responses: { '200': { description: 결과, content: { application/json: { schema: { $ref: '#/components/schemas/BronzeResult' } } } }, '404': { description: 적재 전 } }
+      responses: { '200': { description: 결과, content: { application/json: { schema: { $ref: '#/components/schemas/BronzeResult' } } } }, '404': { description: 적재 전이거나 아직 끝나지 않았거나 테이블이 아직 보이지 않음 }, '502': { description: Fabric 읽기 실패 } }
   /api/batches/{batchId}/preview/{kind}/rows:
     get:
       tags: [Bronze 적재 (SCR-005 · 012)]

@@ -43,6 +43,13 @@ else
         sp.GetRequiredService<Azure.Core.TokenCredential>(),
         fabricWorkspace, fabricPipeline, sp.GetRequiredService<ILogger<FabricGateway>>()));
 }
+// 2026-11-16(월) [적재 결과 화면에 실제 Bronze 건수를 보여주려고] Fabric:SqlEndpoint · BronzeDatabase 설정이 있으면 SQL 분석 엔드포인트 읽기를 쓰도록 추가
+var fabricSqlEndpoint = builder.Configuration["Fabric:SqlEndpoint"];
+var fabricBronzeDb = builder.Configuration["Fabric:BronzeDatabase"];
+if (string.IsNullOrWhiteSpace(fabricSqlEndpoint) || string.IsNullOrWhiteSpace(fabricBronzeDb))
+    builder.Services.AddSingleton<IBronzeReader, NotConfiguredBronzeReader>();
+else
+    builder.Services.AddSingleton<IBronzeReader>(new FabricBronzeReader(FabricBronzeReader.BuildConnectionString(fabricSqlEndpoint, fabricBronzeDb)));
 // 2026-11-09(월) [stmapspoc01 권한이 준비되어] Storage:AccountName 설정이 있으면 Blob 업로드 주소 발급을 쓰도록 수정
 var storageAccount = builder.Configuration["Storage:AccountName"];
 if (string.IsNullOrWhiteSpace(storageAccount))
