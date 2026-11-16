@@ -1,8 +1,10 @@
 // 2026-11-04(수) [화면설계서 SCR-005 구현]로 Bronze 적재 화면(요청사 확인 · 관리자 확인) 추가
+// 2026-11-16(월) [결과를 기다리는 동안 지루하지 않도록] 대기 중 고양이 게임을 붙이고 결과가 준비돼도 게임이 끝날 때까지 알림과 버튼만 보여주도록 수정
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
 import { useToast } from '../../components/Toast';
+import { WaitCompanion } from '../../components/WaitCompanion';
 import { WaitingCard } from '../../components/WaitingCard';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { BronzeFile, BronzeResult } from '../../data/types';
@@ -32,6 +34,9 @@ export function BronzePage() {
   const toast = useToast();
   const [result, setResult] = useState<BronzeResult | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [gameActive, setGameActive] = useState(false);
+  const [released, setReleased] = useState(false);
+  const holding = result !== undefined && gameActive && !released;
 
   useEffect(() => {
     let alive = true;
@@ -77,7 +82,7 @@ export function BronzePage() {
   };
 
   const actLabel = requester ? '확인 · 제출 마치기' : '적재 확인 · 다음 단계로';
-  const actions = result ? (
+  const actions = result && !holding ? (
     <button
       type="button"
       disabled={!hold || !canAct || busy}
@@ -103,8 +108,22 @@ export function BronzePage() {
       actions={actions}
     >
       {/* 2026-11-16(월) [적재 직후 결과가 늦게 보여도 빈 화면으로 보이지 않도록] 불러오는 동안 대기 카드 표시 */}
-      {result === undefined ? (
-        <WaitingCard title="적재 결과를 불러오는 중이에요" description="잠시만 기다려 주세요. 보통 1분 안에 끝나요" />
+      {result === undefined || holding ? (
+        <WaitingCard
+          title={result === undefined ? '적재 결과를 불러오는 중이에요' : '적재 결과가 준비됐어요'}
+          description={result === undefined ? '잠시만 기다려 주세요. 보통 1분 안에 끝나요' : '게임을 마친 뒤 결과를 확인해 주세요'}
+          minHeight={220}
+          done={result !== undefined}
+          action={
+            result !== undefined ? (
+              <button type="button" onClick={() => setReleased(true)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 22px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
+                결과 보기
+              </button>
+            ) : undefined
+          }
+        >
+          <WaitCompanion done={result !== undefined} nextLabel="결과 보기" onNext={() => setReleased(true)} onActiveChange={setGameActive} />
+        </WaitingCard>
       ) : result === null ? (
         <EmptyStage
           icon={INBOX_ICON}

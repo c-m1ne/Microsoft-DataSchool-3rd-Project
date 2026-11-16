@@ -1,0 +1,54 @@
+// 2026-11-16(월) [적재 · 결과 대기가 길어 지루하지 않도록] 대기 중 고양이 게임 초대 문구와 게임 영역 추가
+import { useEffect, useState } from 'react';
+import { CAT_SPRITES } from './catSprites';
+import { MiniGame, type GameStatus } from './MiniGame';
+
+interface Props {
+  /** 기다리던 일이 끝났을 때. 게임 중이면 게임이 끝날 때까지 남겨 둔다 */
+  done: boolean;
+  nextLabel?: string;
+  onNext?: () => void;
+  /** 게임이 진행 중인지(열려 있고 시작한 상태) 알려준다 */
+  onActiveChange?: (active: boolean) => void;
+}
+
+export function WaitCompanion({ done, nextLabel, onNext, onActiveChange }: Props) {
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState<GameStatus>('idle');
+  const active = open && status !== 'idle';
+
+  useEffect(() => {
+    onActiveChange?.(active);
+  }, [active, onActiveChange]);
+
+  if (done && !active) return null;
+  return (
+    <div style={{ marginTop: 40, textAlign: 'left' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18, flexWrap: 'wrap' }}>
+        <img src={CAT_SPRITES.sit} width={72} height={69} alt="" style={{ imageRendering: 'pixelated', flex: 'none' }} />
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 16, fontWeight: 700 }}>기다리는 동안 냥이랑 놀아요</div>
+          <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 2 }}>적재가 끝나면 알려드릴게요.</div>
+        </div>
+        {!open && (
+          <button type="button" onClick={() => setOpen(true)} style={{ font: 'inherit', fontSize: 14, fontWeight: 600, minHeight: 40, padding: '0 18px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+            게임 시작
+          </button>
+        )}
+      </div>
+      {open && (
+        <div style={{ marginTop: 20, maxWidth: 720, marginLeft: 'auto', marginRight: 'auto' }}>
+          <MiniGame
+            onStatus={setStatus}
+            onClose={() => {
+              setStatus('idle');
+              setOpen(false);
+            }}
+            nextLabel={done ? nextLabel : undefined}
+            onNext={done ? onNext : undefined}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
