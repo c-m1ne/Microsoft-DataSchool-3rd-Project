@@ -14,7 +14,7 @@ public record BronzeSnapshot(IReadOnlyList<BronzeTableInfo> Tables, string Elaps
 
 public enum BronzeLookup { NotStarted, NotFinished, NotVisible, Ok }
 
-public class BronzeSnapshotService(IFabricGateway fabric, IBronzeReader bronze, IMemoryCache cache)
+public class BronzeSnapshotService(IFabricGateway fabric, IBronzeReader bronze, ISqlEndpointRefresher refresher, IMemoryCache cache, ILogger<BronzeSnapshotService> log)
 {
     // 적재가 성공한 배치의 결과는 바뀌지 않으므로 잠시 기억해 두고 다시 읽지 않는다
     static readonly TimeSpan Keep = TimeSpan.FromMinutes(30);
@@ -28,6 +28,20 @@ public class BronzeSnapshotService(IFabricGateway fabric, IBronzeReader bronze, 
         var run = b.FabricRunId is null ? null : await fabric.GetRunAsync(b.FabricRunId, ct);
         if (run is null || run.Status != "succeeded") return (BronzeLookup.NotFinished, null);
         var tables = await bronze.GetTablesAsync(b.Id, ct);
+        if (tables is { Count: 0 })
+        {
+            // 2026-11-16(월) [적재 직후 SQL 엔드포인트에 새 테이블이 늦게 보이는 지연]을 줄이려고 안 보이면 메타데이터 새로고침 후 한 번 더 읽도록 수정 (배치당 30초에 한 번만)
+            var refreshKey = $"bronze-refresh:{b.Id}";
+            var refreshed = !cache.TryGetValue(refreshKey, out _);
+            if (refreshed)
+            {
+                cache.Set(refreshKey, true, TimeSpan.FromSeconds(30));
+                await refresher.RefreshAsync(ct);
+                tables = await bronze.GetTablesAsync(b.Id, ct);
+            }
+            if (tables is { Count: 0 })
+                log.LogInformation("Bronze 적재는 성공했지만 테이블이 아직 보이지 않아요. batch={BatchId} refreshed={Refreshed}", b.Id, refreshed);
+        }
         if (tables is null || tables.Count == 0) return (BronzeLookup.NotVisible, null);
 
         var snapshot = new BronzeSnapshot(tables, run.StartedAt is { } s && run.EndedAt is { } e ? Elapsed(e - s) : "");

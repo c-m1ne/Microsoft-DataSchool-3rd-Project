@@ -27,13 +27,34 @@ public class TeamsWebhookNotifier(HttpClient http, string? adminUrl, string? req
 
     public bool IsConfigured(string target) => !string.IsNullOrWhiteSpace(UrlOf(target));
 
+    public static object BuildCardMessage(string text) => new
+    {
+        type = "message",
+        attachments = new[]
+        {
+            new
+            {
+                contentType = "application/vnd.microsoft.card.adaptive",
+                contentUrl = (string?)null,
+                content = new Dictionary<string, object>
+                {
+                    ["$schema"] = "http://adaptivecards.io/schemas/adaptive-card.json",
+                    ["type"] = "AdaptiveCard",
+                    ["version"] = "1.4",
+                    ["body"] = new object[] { new { type = "TextBlock", text, wrap = true } },
+                },
+            },
+        },
+    };
+
     public async Task SendAsync(string target, string text, CancellationToken ct)
     {
         var url = UrlOf(target);
         if (string.IsNullOrWhiteSpace(url)) throw new TeamsSendException("Teams 웹후크가 설정되지 않았어요.");
         try
         {
-            using var res = await http.PostAsJsonAsync(url, new { text }, ct);
+            // 2026-11-16(월) [{"text"} 본문은 접수만 되고 채널에 글이 올라오지 않아서] Workflows 웹후크가 받는 Adaptive Card 메시지 형식으로 수정
+            using var res = await http.PostAsJsonAsync(url, BuildCardMessage(text), ct);
             if (!res.IsSuccessStatusCode) throw new TeamsSendException("Teams가 알림을 받지 않았어요.", (int)res.StatusCode);
         }
         catch (HttpRequestException ex)
