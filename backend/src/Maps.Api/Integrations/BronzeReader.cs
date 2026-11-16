@@ -17,7 +17,7 @@ public class NotConfiguredBronzeReader : IBronzeReader
     public Task<IReadOnlyList<BronzeTableInfo>?> GetTablesAsync(Guid batchId, CancellationToken ct) => Task.FromResult<IReadOnlyList<BronzeTableInfo>?>(null);
 }
 
-public partial class FabricBronzeReader(string connectionString) : IBronzeReader
+public partial class FabricBronzeReader(string connectionString, ILogger<FabricBronzeReader>? log = null) : IBronzeReader
 {
     const string MetaBatch = "__maps_meta_batch_id";
     const string MetaSource = "__maps_meta_source_file_name";
@@ -47,6 +47,8 @@ public partial class FabricBronzeReader(string connectionString) : IBronzeReader
             }
 
         var candidates = columns.Where(t => t.Value.Contains(MetaBatch) && t.Value.Contains(MetaSource)).Select(t => t.Key).ToList();
+        // 2026-11-16(월) [적재 직후 테이블이 안 보이는 원인을 로그로 구분]하려고 엔드포인트가 본 Bronze 테이블 수와 후보 수 기록 추가
+        log?.LogInformation("Bronze 테이블 조회: 엔드포인트가 본 테이블 {Seen}개, 메타 컬럼을 가진 후보 {Candidates}개. batch={BatchId}", columns.Count, candidates.Count, batchId);
         if (candidates.Count == 0) return [];
 
         var sql = string.Join(" UNION ALL ", candidates.Select(t =>

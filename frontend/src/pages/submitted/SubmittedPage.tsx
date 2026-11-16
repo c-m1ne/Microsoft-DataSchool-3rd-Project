@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useToast } from '../../components/Toast';
+import { WaitingCard } from '../../components/WaitingCard';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { BronzeResult } from '../../data/types';
 import { ROUTES } from '../../routes';
@@ -21,13 +22,22 @@ export function SubmittedPage() {
   useEffect(() => {
     let alive = true;
     // 2026-11-16(월) [적재 결과 조회가 실패해도 화면이 계속 로딩 중으로 남지 않도록] 실패하면 빈 상태로 표시하도록 수정
-    provider.getBronzeResult().then((r) => alive && setResult(r)).catch(() => alive && setResult(null));
+    // 2026-11-16(월) [적재 결과가 늦게 보일 때 계속 기다리다 화면을 떠나면 조회를 멈추도록] 중단 신호를 넘기도록 수정
+    const ctrl = new AbortController();
+    provider.getBronzeResult(ctrl.signal).then((r) => alive && setResult(r)).catch(() => alive && setResult(null));
     return () => {
       alive = false;
+      ctrl.abort();
     };
   }, [provider]);
 
-  if (result === undefined) return null;
+  // 2026-11-16(월) [제출 완료 화면 진입 시 결과를 읽는 동안 빈 화면으로 보이지 않도록] 대기 카드 표시
+  if (result === undefined)
+    return (
+      <main className="e-in" style={{ maxWidth: 460, margin: '0 auto', padding: '80px 24px 64px' }}>
+        <WaitingCard title="제출 내용을 불러오는 중이에요" description="잠시만 기다려 주세요" />
+      </main>
+    );
   if (!result || !result.submittedAt) return <Navigate to={ROUTES.dataRegistration} replace />;
 
   const send = async (target: Target) => {

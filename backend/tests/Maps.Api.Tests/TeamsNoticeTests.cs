@@ -126,3 +126,27 @@ public class TeamsNoticeTests : IClassFixture<TeamsNoticeTests.Factory>
         Assert.Equal(HttpStatusCode.OK, (await Send("requester", "admin", batch)).StatusCode);
     }
 }
+
+public class TeamsCardTests
+{
+    class Capture : HttpMessageHandler
+    {
+        public string? Body { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Body = await request.Content!.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.Accepted);
+        }
+    }
+
+    [Fact] public async Task 웹후크에_Adaptive_Card_메시지로_보낸다()
+    {
+        var h = new Capture();
+        await new TeamsWebhookNotifier(new HttpClient(h), "https://example.test/a", null).SendAsync("admin", "안녕하세요", CancellationToken.None);
+        var root = JsonDocument.Parse(h.Body!).RootElement;
+        Assert.Equal("message", root.GetProperty("type").GetString());
+        var att = root.GetProperty("attachments")[0];
+        Assert.Equal("application/vnd.microsoft.card.adaptive", att.GetProperty("contentType").GetString());
+        Assert.Equal("안녕하세요", att.GetProperty("content").GetProperty("body")[0].GetProperty("text").GetString());
+    }
+}

@@ -139,15 +139,26 @@ export function createApiProvider(
           throw new Error(message);
         }
       }),
-    // 2026-11-16(월) [적재 결과 화면(SCR-005 · SCR-012)에 실제 Bronze 결과를 보여주려고] 진행 중인 배치의 적재 결과 조회 연결 (적재 전 · 읽기 전이면 404 → 빈 상태)
-    getBronzeResult: async () => {
+    // 2026-11-16(월) [적재 직후 SQL 엔드포인트 동기화가 늦어 결과가 잠시 안 보이는 경우]를 기다리려고 서버가 retry를 알리면 최대 2분까지 4초 간격으로 다시 조회하도록 수정
+    getBronzeResult: async (signal) => {
       const id = await activeBatchId();
       if (!id) return null;
-      try {
-        return await call<BronzeResult>(`/api/batches/${id}/bronze`);
-      } catch (err) {
-        if ((err as { status?: number }).status === 404) return null;
-        throw err;
+      const deadline = Date.now() + 120_000;
+      for (;;) {
+        try {
+          return await call<BronzeResult>(`/api/batches/${id}/bronze`);
+        } catch (err) {
+          if ((err as { status?: number }).status !== 404) throw err;
+          let retry = false;
+          try {
+            retry = (JSON.parse((err as Error).message) as { retry?: boolean }).retry === true;
+          } catch {
+            /* 본문이 JSON이 아니면 기다리지 않는다 */
+          }
+          if (!retry || Date.now() >= deadline || signal?.aborted) return null;
+          await new Promise((r) => setTimeout(r, 4000));
+          if (signal?.aborted) return null;
+        }
       }
     },
     getCompanyRuns: (id) => call<CompanyRun[]>(`/api/companies/${id}/runs`),

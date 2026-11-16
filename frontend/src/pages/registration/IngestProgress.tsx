@@ -1,4 +1,6 @@
 // 2026-11-16(월) [적재 시작 후 Fabric 진행 상태를 보여주려고] 적재 진행 · 완료 · 실패 카드 추가
+// 2026-11-16(월) [적재 중임을 한눈에 보이게] 진행 중 아이콘을 돌아가는 스피너로 수정
+import { Spinner } from '../../components/WaitingCard';
 import type { IngestRun, IngestStep } from '../../data/types';
 
 export type IngestPhase = 'starting' | 'running' | 'succeeded' | 'failed' | 'unknown';
@@ -48,7 +50,7 @@ export function IngestProgress({ phase, run, stale }: Props) {
     <section aria-label="Bronze 적재 진행" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '24px 28px', marginBottom: 14 }}>
       <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
         <span style={{ width: 52, height: 52, borderRadius: 16, background: 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', color: 'var(--f1D1D1F)' }}>
-          <Svg d={phase === 'succeeded' ? ICON.done : phase === 'failed' ? ICON.fail : ICON.wait} size={24} />
+          {phase === 'starting' || phase === 'running' ? <Spinner /> : <Svg d={phase === 'succeeded' ? ICON.done : phase === 'failed' ? ICON.fail : ICON.wait} size={24} />}
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 25, fontWeight: 700, letterSpacing: -0.4 }}>{text.title}</div>
@@ -60,7 +62,7 @@ export function IngestProgress({ phase, run, stale }: Props) {
           {steps.map((s, i) => (
             <li key={`${s.name}-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--bF5F5F7)', borderRadius: 14, padding: '12px 16px', fontSize: 15 }}>
               <span style={{ width: 24, display: 'flex', justifyContent: 'center', color: 'var(--f1D1D1F)' }}>
-                <Svg d={s.status === 'succeeded' ? ICON.done : s.status === 'failed' ? ICON.fail : ICON.wait} />
+                {s.status === 'running' ? <Spinner size={16} /> : <Svg d={s.status === 'succeeded' ? ICON.done : s.status === 'failed' ? ICON.fail : ICON.wait} />}
               </span>
               <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</span>
               <span style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>{STEP_LABEL[s.status]}</span>

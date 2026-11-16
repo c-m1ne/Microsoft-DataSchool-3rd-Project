@@ -16,7 +16,7 @@ export interface DataProvider {
   getSelectableMembers(): Promise<SelectableMember[]>;
   // 2026-11-04(수) [SCR-005 구현]으로 Bronze 결과 · 제출 · 확인 · Teams 알림 함수 자리 추가
   /** Bronze 적재 결과. 아직 적재 전이면 null */
-  getBronzeResult(): Promise<BronzeResult | null>;
+  getBronzeResult(signal?: AbortSignal): Promise<BronzeResult | null>;
   // 2026-11-04(수) [SCR-006 구현]으로 프로파일링 결과 · 에이전트 선택 함수 자리 추가
   /** 프로파일링 결과. 아직 없으면 null */
   getProfiling(): Promise<ProfilingResult | null>;

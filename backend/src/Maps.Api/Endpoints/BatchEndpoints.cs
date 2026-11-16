@@ -145,8 +145,9 @@ public static class BatchEndpoints
             {
                 var (status, snap) = await snapshots.GetAsync(b, ct);
                 if (status == BronzeLookup.NotStarted) return Results.NotFound(new { message = "아직 적재하지 않았어요." });
-                if (status == BronzeLookup.NotFinished) return Results.NotFound(new { message = "적재가 아직 끝나지 않았어요." });
-                if (status == BronzeLookup.NotVisible || snap is null) return Results.NotFound(new { message = "적재 결과를 아직 읽을 수 없어요. 잠시 뒤 다시 확인해 주세요." });
+                // 2026-11-16(월) [적재 직후 결과가 늦게 보이는 경우를 화면이 기다리게] 아직 끝나지 않았거나 안 보일 때는 retry 표시 추가
+                if (status == BronzeLookup.NotFinished) return Results.NotFound(new { message = "적재가 아직 끝나지 않았어요.", retry = true });
+                if (status == BronzeLookup.NotVisible || snap is null) return Results.NotFound(new { message = "적재 결과를 아직 읽을 수 없어요. 잠시 뒤 다시 확인해 주세요.", retry = true });
 
                 var company = await db.Companies.FindAsync([b.CompanyId], ct);
                 var files = snap.Tables.Select(t =>

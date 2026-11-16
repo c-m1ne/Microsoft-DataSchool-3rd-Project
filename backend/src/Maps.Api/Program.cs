@@ -43,13 +43,22 @@ else
         sp.GetRequiredService<Azure.Core.TokenCredential>(),
         fabricWorkspace, fabricPipeline, sp.GetRequiredService<ILogger<FabricGateway>>()));
 }
+// 2026-11-16(월) [SQL 엔드포인트 동기화 지연]을 줄이려고 Fabric:SqlEndpointId 설정이 있으면 메타데이터 새로고침을 쓰도록 추가
+var fabricSqlEndpointId = builder.Configuration["Fabric:SqlEndpointId"];
+if (string.IsNullOrWhiteSpace(fabricWorkspace) || string.IsNullOrWhiteSpace(fabricPipeline) || string.IsNullOrWhiteSpace(fabricSqlEndpointId))
+    builder.Services.AddSingleton<ISqlEndpointRefresher, NotConfiguredSqlEndpointRefresher>();
+else
+    builder.Services.AddSingleton<ISqlEndpointRefresher>(sp => new FabricSqlEndpointRefresher(
+        sp.GetRequiredService<IHttpClientFactory>().CreateClient("fabric"),
+        sp.GetRequiredService<Azure.Core.TokenCredential>(),
+        fabricWorkspace, fabricSqlEndpointId, sp.GetRequiredService<ILogger<FabricSqlEndpointRefresher>>()));
 // 2026-11-16(월) [적재 결과 화면에 실제 Bronze 건수를 보여주려고] Fabric:SqlEndpoint · BronzeDatabase 설정이 있으면 SQL 분석 엔드포인트 읽기를 쓰도록 추가
 var fabricSqlEndpoint = builder.Configuration["Fabric:SqlEndpoint"];
 var fabricBronzeDb = builder.Configuration["Fabric:BronzeDatabase"];
 if (string.IsNullOrWhiteSpace(fabricSqlEndpoint) || string.IsNullOrWhiteSpace(fabricBronzeDb))
     builder.Services.AddSingleton<IBronzeReader, NotConfiguredBronzeReader>();
 else
-    builder.Services.AddSingleton<IBronzeReader>(new FabricBronzeReader(FabricBronzeReader.BuildConnectionString(fabricSqlEndpoint, fabricBronzeDb)));
+    builder.Services.AddSingleton<IBronzeReader>(sp => new FabricBronzeReader(FabricBronzeReader.BuildConnectionString(fabricSqlEndpoint, fabricBronzeDb), sp.GetRequiredService<ILogger<FabricBronzeReader>>()));
 // 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]을 보내려고 Teams 웹후크 주소가 있으면 전송기를 쓰도록 추가 (적재 결과는 같은 건수를 쓰도록 캐시 서비스 등록)
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<BronzeSnapshotService>();

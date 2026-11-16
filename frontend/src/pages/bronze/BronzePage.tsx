@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
 import { useToast } from '../../components/Toast';
+import { WaitingCard } from '../../components/WaitingCard';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { BronzeFile, BronzeResult } from '../../data/types';
 import { StageFrame, type StageStep } from '../../layout/StageFrame';
@@ -35,9 +36,12 @@ export function BronzePage() {
   useEffect(() => {
     let alive = true;
     // 2026-11-16(월) [적재 결과 조회가 실패해도 화면이 계속 로딩 중으로 남지 않도록] 실패하면 빈 상태로 표시하도록 수정
-    provider.getBronzeResult().then((r) => alive && setResult(r)).catch(() => alive && setResult(null));
+    // 2026-11-16(월) [적재 결과가 늦게 보일 때 계속 기다리다 화면을 떠나면 조회를 멈추도록] 중단 신호를 넘기도록 수정
+    const ctrl = new AbortController();
+    provider.getBronzeResult(ctrl.signal).then((r) => alive && setResult(r)).catch(() => alive && setResult(null));
     return () => {
       alive = false;
+      ctrl.abort();
     };
   }, [provider]);
 
@@ -98,7 +102,10 @@ export function BronzePage() {
       title="Bronze 적재"
       actions={actions}
     >
-      {result === undefined ? null : result === null ? (
+      {/* 2026-11-16(월) [적재 직후 결과가 늦게 보여도 빈 화면으로 보이지 않도록] 불러오는 동안 대기 카드 표시 */}
+      {result === undefined ? (
+        <WaitingCard title="적재 결과를 불러오는 중이에요" description="잠시만 기다려 주세요. 보통 1분 안에 끝나요" />
+      ) : result === null ? (
         <EmptyStage
           icon={INBOX_ICON}
           title={requester ? '아직 등록된 데이터가 없어요' : '아직 받은 데이터가 없어요'}
