@@ -69,11 +69,18 @@ async function checkJson(file: File): Promise<UploadFile['errorContext'] | 'ok' 
   }
 }
 
+// 2026-11-16(월) [데이터 팀 노트북이 CSV만 읽고 다른 형식이 섞이면 배치 전체가 실패]해서 지금은 CSV만 받도록 허용 확장자 제한. 다른 형식을 다시 받을 때는 이 목록만 넓힌다
+const UPLOAD_ALLOWED = ['csv'];
+
 /** 확장자와 내용으로 파일 형식을 판별한다 (화면설계서 SCR-004 · MSG-30) */
 export async function classifyFile(file: File, id: number): Promise<UploadFile> {
   const ext = (file.name.split('.').pop() ?? '').toLowerCase();
   const base = { id, name: file.name, fmt: ext.toUpperCase(), size: fmtSize(file.size), file };
   if (file.size === 0) return { ...base, kind: 'error', note: '빈 파일이에요' };
+  // 2026-11-16(월) [CSV만 받도록 제한]하려고 CSV가 아닌 파일은 오류로 처리
+  if (!UPLOAD_ALLOWED.includes(ext)) {
+    return { ...base, kind: 'error', note: AUDIO.includes(ext) ? '음성 파일은 받지 않아요 · 텍스트로 변환한 CSV 파일을 올려 주세요' : '지금은 CSV 파일만 올릴 수 있어요' };
+  }
   // 2026-11-12(목) [데이터 팀 요청으로 CSV 업로드 전 검사]를 하려고 헤더 · 열 개수 · 따옴표 · UTF-8 검사 추가
   if (ext === 'csv') {
     const r = await checkCsv(file);

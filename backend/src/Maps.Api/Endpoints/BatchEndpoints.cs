@@ -16,7 +16,8 @@ public record FileRequest(string Name, long Size);
 
 public static class BatchEndpoints
 {
-    static readonly HashSet<string> Allowed = ["csv", "xlsx", "json", "txt", "zip"];
+    // 2026-11-16(월) [데이터 팀 노트북이 CSV만 읽고 다른 형식이 섞이면 배치 전체가 실패]해서 지금은 CSV만 받도록 허용 확장자 제한
+    static readonly HashSet<string> Allowed = ["csv"];
     static readonly HashSet<string> Audio = ["mp3", "wav", "m4a", "aac", "flac", "ogg", "wma"];
 
     public static void MapBatches(this IEndpointRouteBuilder app)
@@ -45,7 +46,7 @@ public static class BatchEndpoints
             if (await db.Batches.FindAsync(batchId) is not { } batch) return Results.NotFound();
             var bad = files.Where(f => !Allowed.Contains(Ext(f.Name))).ToList();
             if (bad.Count > 0)
-                return Results.UnprocessableEntity(new { code = "MSG-30", message = Audio.Contains(Ext(bad[0].Name)) ? "음성 파일은 올릴 수 없어요." : "지원하지 않는 형식이에요.", files = bad.Select(f => f.Name) });
+                return Results.UnprocessableEntity(new { code = "MSG-30", message = Audio.Contains(Ext(bad[0].Name)) ? "음성 파일은 올릴 수 없어요." : "지금은 CSV 파일만 올릴 수 있어요.", files = bad.Select(f => f.Name) });
 
             var badName = files.Where(f => !IsValidFileName(f.Name)).ToList();
             if (badName.Count > 0)

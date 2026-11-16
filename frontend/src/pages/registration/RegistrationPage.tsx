@@ -23,7 +23,8 @@ const ICON: Record<FileKind, string> = {
 
 const CHECK_MIN_MS = 1500;
 
-const FORMATS = ['표 · CSV, XLSX', 'JSON', '텍스트 · TXT', '압축 · ZIP'];
+// 2026-11-16(월) [지금은 CSV만 받아서] 형식 칩을 CSV 하나로 수정
+const FORMATS = ['CSV'];
 
 const STEPS: StageStep[] = [
   { title: '데이터 등록', state: 'now' },
@@ -315,8 +316,9 @@ export function RegistrationPage() {
               {/* 2026-11-09(월) [문구가 더 자연스럽도록] 안내 문구를 "~ 회원사의 파일을 업로드해 주세요"로 수정 */}
               {member ? `${member.company} 회원사의 파일을 업로드해 주세요` : '회원사를 먼저 선택해 주세요'}
             </div>
-            <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>상담 데이터, 표, 텍스트 파일 등 형식이 달라도 한 번에 올릴 수 있어요. 끌어다 놓아도 돼요</div>
-            <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 2 }}>음성 파일은 텍스트로 변환한 파일만 올릴 수 있어요</div>
+            {/* 2026-11-16(월) [지금은 CSV만 받아서] 안내 문구를 CSV 기준으로 수정 */}
+            <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>CSV 파일을 여러 개 한 번에 올릴 수 있어요. 끌어다 놓아도 돼요</div>
+            <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 2 }}>음성 파일은 텍스트로 변환한 CSV만 올릴 수 있어요</div>
             {/* 2026-11-12(목) [CSV를 올리기 전에 검사하므로 사용자가 기준을 알 수 있게] CSV 올리기 기준 안내 추가 */}
             <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 2 }}>CSV는 UTF-8, 콤마(,) 구분, 첫 줄 헤더 형식이어야 해요</div>
             <details style={{ marginTop: 8, fontSize: 13, color: 'var(--f3A3A3C)', maxWidth: 520, textAlign: 'left' }}>
