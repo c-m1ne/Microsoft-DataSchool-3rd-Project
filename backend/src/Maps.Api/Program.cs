@@ -14,8 +14,17 @@ if (string.IsNullOrWhiteSpace(conn) && !builder.Environment.IsDevelopment())
 builder.Services.AddDbContext<MapsDbContext>(o =>
 {
     if (string.IsNullOrWhiteSpace(conn)) o.UseInMemoryDatabase("maps-dev");
-    else o.UseSqlServer(conn);
+    // 2026-11-17(화) [서버리스 DB가 멈춰 있다 깨어날 때 첫 요청이 연결 시간 초과로 실패해서] 연결 시간을 60초로 늘리고 일시 오류 재시도 추가
+    else o.UseSqlServer(WithConnectTimeout(conn), sql => sql.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(10), errorNumbersToAdd: null));
 });
+
+// 2026-11-17(화) [연결 문자열에 시간 제한이 없으면 기본 15초라 DB가 깨어나기 전에 끊겨서] 지정하지 않았을 때만 60초로 설정
+static string WithConnectTimeout(string conn)
+{
+    var b = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(conn);
+    if (!b.ContainsKey("Connect Timeout") && !b.ContainsKey("Connection Timeout")) b.ConnectTimeout = 60;
+    return b.ConnectionString;
+}
 
 // 2026-11-11(수) [개발계에서 Entra ID 로그인 사용]으로 Entra:TenantId · ClientId 설정이 있으면 JWT 검증, 없으면 개발용 헤더 인증 사용
 var entraTenant = builder.Configuration["Entra:TenantId"];

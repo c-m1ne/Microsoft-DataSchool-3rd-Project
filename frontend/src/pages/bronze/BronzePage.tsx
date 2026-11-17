@@ -36,6 +36,9 @@ export function BronzePage() {
   const [busy, setBusy] = useState(false);
   const [gameActive, setGameActive] = useState(false);
   const [released, setReleased] = useState(false);
+  // 2026-11-17(화) [결과를 끝내 못 읽었을 때 "등록된 데이터 없음"과 구분하려고] 조회 실패 상태와 다시 불러오기 횟수 추가
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const holding = result !== undefined && gameActive && !released;
 
   useEffect(() => {
@@ -43,12 +46,14 @@ export function BronzePage() {
     // 2026-11-16(월) [적재 결과 조회가 실패해도 화면이 계속 로딩 중으로 남지 않도록] 실패하면 빈 상태로 표시하도록 수정
     // 2026-11-16(월) [적재 결과가 늦게 보일 때 계속 기다리다 화면을 떠나면 조회를 멈추도록] 중단 신호를 넘기도록 수정
     const ctrl = new AbortController();
-    provider.getBronzeResult(ctrl.signal).then((r) => alive && setResult(r)).catch(() => alive && setResult(null));
+    setFailed(false);
+    setResult(undefined);
+    provider.getBronzeResult(ctrl.signal).then((r) => alive && setResult(r)).catch(() => alive && setFailed(true));
     return () => {
       alive = false;
       ctrl.abort();
     };
-  }, [provider]);
+  }, [provider, attempt]);
 
   const requester = session?.role === 'requester';
   const viewer = session?.role === 'viewer';
@@ -108,10 +113,21 @@ export function BronzePage() {
       actions={actions}
     >
       {/* 2026-11-16(월) [적재 직후 결과가 늦게 보여도 빈 화면으로 보이지 않도록] 불러오는 동안 대기 카드 표시 */}
-      {result === undefined || holding ? (
+      {failed ? (
+        <EmptyStage
+          icon={INBOX_ICON}
+          title="적재 결과를 아직 불러오지 못했어요"
+          description="적재는 계속 진행 중일 수 있어요. 잠시 뒤 다시 불러와 주세요."
+          actions={
+            <button type="button" onClick={() => setAttempt((n) => n + 1)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 22px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
+              다시 불러오기
+            </button>
+          }
+        />
+      ) : result === undefined || holding ? (
         <WaitingCard
           title={result === undefined ? '적재 결과를 불러오는 중이에요' : '적재 결과가 준비됐어요'}
-          description={result === undefined ? '잠시만 기다려 주세요. 보통 1분 안에 끝나요' : '게임을 마친 뒤 결과를 확인해 주세요'}
+          description={result === undefined ? '잠시만 기다려 주세요. 보통 1분 안에 끝나요, 길어지면 최대 5분까지 기다려요' : '게임을 마친 뒤 결과를 확인해 주세요'}
           minHeight={0}
           done={result !== undefined}
           action={
