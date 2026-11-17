@@ -1,0 +1,61 @@
+/* Keep the SCR-004 and business preparation layout within the existing MAPS theme. */
+.reg-hub{max-width:1360px;margin:0 auto;padding:22px 40px 20px;box-sizing:border-box}
+.reg-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.reg-header p{margin:0 0 18px;color:var(--f6E6E73);font-size:13px}
+.reg-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.reg-hub .reg-material-card{min-height:150px;text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:22px 20px;border:1px solid var(--fD1D1D6);border-radius:10px;background:var(--bFFFFFF);color:var(--f1D1D1F);transition:border-color .15s,background .15s}
+.reg-hub .reg-material-card[aria-pressed=true]{border:2px solid var(--f1D1D1F);background:var(--bF2F2F4);box-shadow:none;padding:21px 19px}
+.reg-material-card strong{font-size:17px;font-weight:650}
+.reg-material-card span{font-size:13px;color:var(--f5E5E5E)}
+.reg-material-card small{font-size:12px;color:var(--f6E6E73);margin-top:auto;padding-top:16px}
+.reg-template-grid{margin-top:12px}
+.reg-template-card{padding:17px 16px 12px;border:1px solid var(--fE5E5EA);border-radius:10px;background:var(--bF5F5F7);min-height:120px}
+.reg-template-card h2{font-size:13px;font-weight:650;margin:0 0 10px}
+.reg-hub .reg-inline-actions{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.reg-hub .reg-inline-actions button{background:var(--bFFFFFF);font-size:12px;min-height:32px;padding:6px 10px}
+.reg-template-card p{font-size:12px;line-height:1.5;margin:9px 0 0;color:var(--f6E6E73)}
+.reg-template-downloads{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.reg-download-link{border:1px solid var(--fD1D1D6);padding:8px 12px;border-radius:8px;background:var(--bFFFFFF);font-size:12px;text-decoration:none;color:var(--f1D1D1F)}
+.reg-template-downloads span{font-size:12px;color:var(--f6E6E73)}
+.reg-empty{border:1px dashed var(--fD1D1D6);border-radius:9px;background:var(--bFFFFFF);padding:22px 14px;color:var(--f6E6E73);font-size:13px}
+.reg-detail-panel{background:var(--bFFFFFF);border:1px solid var(--fE5E5EA);border-radius:12px;padding:22px;margin-top:14px}
+.reg-detail-heading{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:14px}
+.reg-detail-heading h2{font-size:18px;margin:0;font-weight:650}
+.reg-hub .reg-detail-heading button{font-size:12px;background:var(--bFFFFFF)}
+.reg-detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px}
+.reg-inner-box{border:1px solid var(--fE5E5EA);border-radius:10px;background:var(--bF5F5F7);padding:18px;min-height:200px}
+.reg-hub h3{font-size:14px;font-weight:650;margin:2px 0 12px}
+.reg-muted{color:var(--f6E6E73);font-size:12px!important;line-height:1.65}
+.reg-hub .reg-upload-zone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px 12px;margin:10px 0;border:1px dashed var(--fC7C7CC);border-radius:8px;background:var(--bFFFFFF);font-size:13px;cursor:pointer;min-height:95px}
+.reg-upload-zone input[type=file]{max-width:100%;min-height:36px;padding:6px;background:var(--bFFFFFF);border:0;font-size:12px}
+.reg-choice-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:13px}
+.reg-hub .reg-choice-row button{min-height:36px;padding:7px 12px;background:var(--bFFFFFF)}
+.reg-hub .reg-choice-row button[aria-pressed=true]{background:var(--b1D1D1F);border-color:var(--b1D1D1F);color:var(--on-strong);box-shadow:none}
+.reg-file-note,.reg-state-note{font-size:12px;line-height:1.7;overflow-wrap:anywhere;border-radius:7px;padding:10px 12px;background:var(--bFFFFFF);color:var(--f5E5E5E)}
+.reg-state-note{margin-top:12px}
+.reg-content-details{margin:16px 0;border:1px solid var(--fE5E5EA);border-radius:8px}
+.reg-content-details summary{padding:12px 14px;cursor:pointer;font-size:13px;font-weight:600}
+.reg-content-body{padding:16px;border:1px solid var(--fE5E5EA);border-radius:10px;background:var(--bF5F5F7);margin:13px 0;display:flex;flex-direction:column;gap:12px;font-size:13px}
+.reg-content-details .reg-content-body{border:0;border-top:1px solid var(--fE5E5EA);border-radius:0;margin:0}
+.reg-hub .reg-field{display:flex;flex-direction:column;gap:7px;font-size:13px}
+.reg-hub .reg-field input,.reg-hub .reg-field textarea{width:100%}
+.reg-hub .reg-field textarea{min-height:120px;resize:vertical}
+.reg-hub .reg-field select{display:block;margin-top:6px}
+.reg-hub .reg-file-picker{padding:10px;border:1px solid var(--fE5E5EA);border-radius:9px;display:flex;gap:6px;flex-wrap:wrap}
+.reg-file-picker h3{width:100%;margin:2px 0 4px}
+.reg-hub .reg-file-picker button{font-size:12px;overflow-wrap:anywhere;text-align:left}
+.reg-file-picker button[aria-pressed=true]{border-color:var(--f1D1D1F);box-shadow:none;background:var(--bFFFFFF)}
+.reg-column-area{border-top:1px solid var(--fD1D1D6);padding-top:12px}
+.reg-column-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.reg-column-grid label{font-size:12px;min-width:0}
+.reg-column-grid select{display:block;width:100%;margin-top:6px}
+.reg-preview-box{background:var(--bF5F5F7);border:1px solid var(--fE5E5EA);border-radius:10px;padding:16px;margin:14px 0}
+.reg-preview-box pre{font-size:12px;line-height:1.65;white-space:pre-wrap;word-break:break-word;max-height:340px;overflow:auto;margin:8px 0 14px}
+.reg-status{font-size:13px;color:var(--f5E5E5E);background:var(--bF5F5F7);border-radius:7px;padding:11px 14px}
+.reg-target-status{margin-top:16px;padding:16px;border:1px solid var(--fE5E5EA);border-radius:9px}
+.reg-target-status p{font-size:12px;color:var(--f6E6E73)}
+.reg-footer-actions{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-top:16px;border-top:1px solid var(--fE5E5EA)}
+.reg-footer-actions p{font-size:12px;color:var(--f6E6E73);margin:0}
+@media(max-width:860px){.reg-card-grid{grid-template-columns:1fr}.reg-detail-grid,.reg-column-grid{grid-template-columns:1fr}.reg-material-card{min-height:110px!important}.reg-detail-panel{padding:16px}.reg-hub{padding-top:16px}}
+
+@media(max-width:640px){.reg-hub{padding:16px 20px}}

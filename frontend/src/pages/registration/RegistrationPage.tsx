@@ -1,4 +1,3 @@
-import { CustomerMaterialUpload } from './CustomerMaterialUpload';
 // 2026-11-04(수) [화면설계서 SCR-004 구현]로 데이터 등록 화면(파일 올리기 · 오류 위치) 추가
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -286,7 +285,6 @@ export function RegistrationPage() {
       ) : (
         <>
           <MemberPicker members={members} selected={member} fileCount={files.length} onSelect={selectMember} />
-      <details><summary>고객 메타데이터·업무개념 자료 등록</summary><CustomerMaterialUpload key={member?.id ?? "none"} companyId={member?.id ?? null} /></details>
           <section
             aria-disabled={!member}
             aria-label="파일 올리기"

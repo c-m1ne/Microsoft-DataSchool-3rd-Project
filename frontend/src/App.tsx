@@ -4,6 +4,7 @@ import { AppShell } from './layout/AppShell';
 import { DataProviderRoot } from './data/DataProviderContext';
 import { ToastProvider } from './components/Toast';
 import { RegistrationPage } from './pages/registration/RegistrationPage';
+import { RegistrationHub } from './pages/registration/RegistrationHub';
 import { BronzePage } from './pages/bronze/BronzePage';
 import { SubmittedPage } from './pages/submitted/SubmittedPage';
 // 2026-11-04(수) [SCR-007 구현]으로 DQ 검사 화면 · 가림 설정 제공자 연결 추가
@@ -61,7 +62,7 @@ export function App() {
             <Route path={ROUTES.landing} element={<LandingPage />} />
             <Route path={ROUTES.login} element={<LoginPage />} />
             <Route element={<AppShell />}>
-              <Route path={ROUTES.dataRegistration} element={<RegistrationPage />} />
+              <Route path={ROUTES.dataRegistration} element={<RegistrationHub><RegistrationPage /></RegistrationHub>} />
               <Route path={ROUTES.progress} element={<ProgressPage />} />
               <Route path={ROUTES.bronze} element={<BronzePage />} />
               <Route path={ROUTES.submitted} element={<SubmittedPage />} />

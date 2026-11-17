@@ -10,8 +10,8 @@ export interface StageStep {
 interface Props {
   steps: StageStep[];
   current: number;
-  /** 요청사는 2단계만 가운데에 표시 (화면설계서 SCR-004) */
   narrow?: boolean;
+  hideSteps?: boolean;
   onStep?: (index: number) => void;
   kicker: string;
   chip: string;
@@ -21,10 +21,10 @@ interface Props {
 }
 
 /** 단계 화면 공통 틀: 단계 내비 + 단계 제목줄 */
-export function StageFrame({ steps, current, narrow, onStep, kicker, chip, title, actions, children }: Props) {
+export function StageFrame({ steps, current, narrow, hideSteps = false, onStep, kicker, chip, title, actions, children }: Props) {
   return (
     <>
-      <div style={{ background: 'var(--bFFFFFF)', borderBottom: '1px solid var(--fE5E5EA)' }}>
+      {!hideSteps && <div style={{ background: 'var(--bFFFFFF)', borderBottom: '1px solid var(--fE5E5EA)' }}>
         <div style={{ maxWidth: 1360, margin: '0 auto', padding: '8px 40px', display: 'flex', alignItems: 'center', gap: 16 }}>
           <nav aria-label="단계" style={{ flex: 1, maxWidth: narrow ? 520 : 'none', margin: narrow ? '0 auto' : 0, display: 'flex', alignItems: 'center' }}>
             {steps.map((s, i) => {
@@ -79,7 +79,7 @@ export function StageFrame({ steps, current, narrow, onStep, kicker, chip, title
             })}
           </nav>
         </div>
-      </div>
+      </div>}
       <main className="e-in e-pg" style={{ maxWidth: 1360, margin: '0 auto', padding: '32px 40px 64px' }}>
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: 24, flexWrap: 'wrap', marginBottom: 24 }}>
           <div>
