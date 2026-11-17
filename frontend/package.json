@@ -9,7 +9,8 @@
     "build:prod": "tsc --noEmit && vite build --mode production",
     "build": "npm run build:prod",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:materials": "node --test tests/customerMaterials.test.mjs"
   },
   "dependencies": {
     "@azure/msal-browser": "^5.29.0",

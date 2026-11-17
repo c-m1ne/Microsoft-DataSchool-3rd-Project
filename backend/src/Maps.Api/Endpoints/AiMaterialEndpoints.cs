@@ -10,6 +10,19 @@ public static class AiMaterialEndpoints
 {
     public static void MapAiMaterialUploads(this IEndpointRouteBuilder app)
     {
+        app.MapGet("/api/ai-materials/batches", async (Guid companyId, MapsDbContext db, ClaimsPrincipal user,
+            HttpResponse response, CancellationToken ct) =>
+        {
+            response.Headers.CacheControl = "no-store";
+            var admin = user.IsInRole(Roles.Admin);
+            var owner = user.Identity?.Name;
+            return Results.Ok(await db.Batches.AsNoTracking()
+                .Where(b => b.CompanyId == companyId && (admin || (b.CreatedBy != "" && b.CreatedBy == owner)))
+                .OrderByDescending(b => b.CreatedAt).Take(100)
+                .Select(b => new { id = b.Id, runId = b.RunId }).ToArrayAsync(ct));
+        })
+            .WithTags("AI Customer Materials")
+            .RequireAuthorization(policy => policy.RequireRole(Roles.Admin, Roles.Requester));
         var group = app.MapGroup("/api/batches/{batchId:guid}/ai-materials").WithTags("AI Customer Materials");
         group.RequireAuthorization(policy => policy.RequireRole(Roles.Admin, Roles.Requester));
         group.MapPost("", (Guid batchId, AiMaterialRequest body, MapsDbContext db, ClaimsPrincipal user,

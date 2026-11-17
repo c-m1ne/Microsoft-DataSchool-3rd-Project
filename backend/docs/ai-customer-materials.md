@@ -13,6 +13,11 @@ All routes are under `/api/batches/{batchId}/ai-materials`:
 | `GET /{uploadId}` | Return pending/completed status and, when completed, an AI notification. |
 | `GET /{uploadId}/receipt` | Return the stored receipt for an authorized AI integration. Admin only. |
 
+`GET /api/ai-materials/batches?companyId=...` lists up to 100 recent batches for
+the selected company. Requester sees only its own batches; Admin sees that company's
+batches. The UI requires an explicit batch choice and does not select the globally
+active batch or create a new batch during reference upload. Listing reads no files.
+
 Registration accepts `requestId` (nonempty UUID used as the upload ID),
 `materialKind` (`customer_metadata` or `business_concept`), `format` (`csv`,
 `json`, `xlsx`), and `size` (1 through 5 MiB). No column heading, template or
@@ -56,8 +61,16 @@ storage is introduced. Completion receipts match the Python completed-upload
 processing input: the notification carries scoped IDs and a canonical receipt
 fingerprint; the protected receipt endpoint supplies the pinned object reference.
 
+The registration UI now calls the material APIs independently of raw ingestion,
+without mandatory local header parsing. It sends original bytes directly to the
+single-object Azure URL, then calls server completion. Neither the SAS response
+nor file content is recorded in the UI API inspector. Blob requests omit API
+authorization headers and credentials and reject redirects and non-Azure destinations.
+Exact retries retain the same upload ID; a previous 409/412 upload response still
+requires server completion verification before showing success.
+
 `processingStarted` remains false. There is no production queue, automatic trigger,
-Python HTTP resolver, live model call, or frontend integration in this change.
+Python HTTP resolver, or live model call in this change.
 Completion is upload verification, not AI interpretation, approval or migration.
 Local tests use synthetic data and in-memory storage/HTTP transports; production
 cloud access, SAS delegation, ACLs, and deployed durability are not validated.

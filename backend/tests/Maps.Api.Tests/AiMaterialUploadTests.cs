@@ -235,4 +235,33 @@ public sealed class AiMaterialUploadTests
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
         Assert.DoesNotContain("synthetic-sensitive-storage-detail", await response.Content.ReadAsStringAsync());
     }
+
+    [Fact] public async Task Batch_picker_returns_only_the_selected_company_and_requester_owned_batches()
+    {
+        await using var factory = new Factory(); await factory.InitializeAsync();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            db.Batches.Add(new Maps.Api.Domain.Batch { CompanyId = factory.Binding.CompanyId, RunId = "OTHER-OWNER", CreatedBy = "different-owner" });
+            db.Batches.Add(new Maps.Api.Domain.Batch { CompanyId = Guid.NewGuid(), RunId = "OTHER-COMPANY", CreatedBy = "dev-requester" });
+            await db.SaveChangesAsync();
+        }
+        var url = $"/api/ai-materials/batches?companyId={factory.Binding.CompanyId}";
+        var response = await factory.Client("requester").GetAsync(url);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+        var rows = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, rows.GetArrayLength());
+        Assert.Equal(factory.Binding.BatchId.ToString(), rows[0].GetProperty("id").GetString());
+        var admin = await factory.Client("admin").GetFromJsonAsync<JsonElement>(url);
+        Assert.Equal(2, admin.GetArrayLength());
+        Assert.Empty(factory.Store.Values);
+    }
+
+    [Theory]
+    [InlineData(null, HttpStatusCode.Unauthorized)][InlineData("viewer", HttpStatusCode.Forbidden)]
+    public async Task Batch_picker_requires_upload_role(string? role, HttpStatusCode expected)
+    {
+        await using var factory = new Factory(); await factory.InitializeAsync();
+        Assert.Equal(expected, (await factory.Client(role).GetAsync($"/api/ai-materials/batches?companyId={factory.Binding.CompanyId}")).StatusCode);
+    }
 }
