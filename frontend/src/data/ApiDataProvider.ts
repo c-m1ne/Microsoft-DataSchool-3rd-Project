@@ -139,26 +139,36 @@ export function createApiProvider(
           throw new Error(message);
         }
       }),
-    // 2026-11-16(월) [적재 직후 SQL 엔드포인트 동기화가 늦어 결과가 잠시 안 보이는 경우]를 기다리려고 서버가 retry를 알리면 최대 2분까지 4초 간격으로 다시 조회하도록 수정
+    // 2026-11-16(월) [적재 직후 SQL 엔드포인트 동기화가 늦어 결과가 잠시 안 보이는 경우]를 기다리려고 서버가 retry를 알리면 4초 간격으로 다시 조회하도록 수정
+    // 2026-11-17(화) [DB가 깨어나는 동안 결과 조회가 실패하는 경우]를 넘기려고 502 · 503 · 연결 실패도 다시 조회하고, 기다리는 시간을 2분에서 5분으로 늘리도록 수정
+    // 2026-11-17(화) [시간이 지나도 못 읽었을 때 "등록된 데이터 없음"으로 보이지 않도록] 끝내 못 읽으면 null이 아니라 오류를 던지도록 수정
     getBronzeResult: async (signal) => {
-      const id = await activeBatchId();
-      if (!id) return null;
-      const deadline = Date.now() + 120_000;
+      const deadline = Date.now() + 300_000;
       for (;;) {
+        let retry = false;
         try {
+          const id = await activeBatchId();
+          if (!id) return null;
           return await call<BronzeResult>(`/api/batches/${id}/bronze`);
         } catch (err) {
-          if ((err as { status?: number }).status !== 404) throw err;
-          let retry = false;
-          try {
-            retry = (JSON.parse((err as Error).message) as { retry?: boolean }).retry === true;
-          } catch {
-            /* 본문이 JSON이 아니면 기다리지 않는다 */
+          const status = (err as { status?: number }).status;
+          if (status === 404) {
+            try {
+              retry = (JSON.parse((err as Error).message) as { retry?: boolean }).retry === true;
+            } catch {
+              /* 본문이 JSON이 아니면 기다리지 않는다 */
+            }
+            if (!retry) return null;
+          } else if (status === undefined || status === 502 || status === 503 || status === 504) {
+            retry = true;
+          } else {
+            throw err;
           }
-          if (!retry || Date.now() >= deadline || signal?.aborted) return null;
-          await new Promise((r) => setTimeout(r, 4000));
           if (signal?.aborted) return null;
+          if (Date.now() >= deadline) throw err;
         }
+        await new Promise((r) => setTimeout(r, 4000));
+        if (signal?.aborted) return null;
       }
     },
     getCompanyRuns: (id) => call<CompanyRun[]>(`/api/companies/${id}/runs`),
