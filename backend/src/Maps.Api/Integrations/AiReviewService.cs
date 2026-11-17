@@ -71,6 +71,8 @@ public static class AiReviewRegistration
             return new AzureAiPreviewObjectReader(new BlobContainerClient(uri, new DefaultAzureCredential()), options.Prefix);
         });
         services.AddScoped<AiReviewService>();
+        services.AddSingleton<IAiWorkflowStateProvider, UnconfiguredAiWorkflowStateProvider>();
+        services.AddScoped<AiWorkflowReadinessService>();
         return services;
     }
 }

@@ -20,6 +20,7 @@ public class AiReviewEndpointTests
         public AiReviewBinding Binding { get; } = AiPreviewReaderTests.Binding();
         public AiPreviewReaderTests.Reader Reader { get; } = new();
         public AiReviewOptions Options { get; } = new() { Enabled = true };
+        public AiWorkflowReadinessTests.Provider Workflow { get; } = new();
 
         public Factory() => Options.Bindings = [Binding];
 
@@ -39,6 +40,7 @@ public class AiReviewEndpointTests
                 services.AddDbContext<MapsDbContext>(o => o.UseInMemoryDatabase("ai-review-" + Binding.BatchId));
                 services.AddSingleton<IAiPreviewObjectReader>(Reader);
                 services.AddSingleton<IOptionsSnapshot<AiReviewOptions>>(new AiPreviewReaderTests.Snapshot(Options));
+                services.AddSingleton<IAiWorkflowStateProvider>(Workflow);
             });
         }
 
