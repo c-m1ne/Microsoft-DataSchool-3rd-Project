@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import ts from 'typescript';
+
+const source = readFileSync(new URL('../src/data/aiReviewReadonly.ts', import.meta.url), 'utf8');
+const compiled = ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+});
+const moduleUrl = `data:text/javascript;base64,${Buffer.from(compiled.outputText).toString('base64')}`;
+const { parseAiReviewSnapshot, fetchAiReviewSnapshot, measuredScore } = await import(moduleUrl);
+
+function snapshot() {
+  const score = { status: 'not_measured', validated: false, value: null };
+  return {
+    schemaVersion: '1.0', batchId: '00000000-0000-4000-8000-000000000001',
+    revision: 'a'.repeat(64), mode: 'live',
+    capabilities: { recommendations: true, decisions: false, publish: false },
+    preparation: { silver: 'unknown', dq: 'unknown' },
+    standardization: [{ id: 'col-1', tableId: 'table-1', sourceName: 'STATUS_CD', state: 'held',
+      candidates: [{ id: 'candidate-1', basis: 'project', logicalName: 'Status code', version: 'v1',
+        confidence: { publicStandard: score, businessConcept: score } }] }],
+  };
+}
+
+test('parse verified preview without manufacturing confidence', () => {
+  const result = parseAiReviewSnapshot(snapshot());
+  assert.equal(result.standardization[0].sourceName, 'STATUS_CD');
+  assert.equal(result.capabilities.decisions, false);
+  assert.equal(measuredScore(result.standardization[0].candidates[0].confidence.publicStandard), '미측정');
+});
+
+test('unconfigured results retain an explicit disabled mode', () => {
+  const value = snapshot();
+  value.mode = 'unconfigured';
+  value.capabilities.recommendations = false;
+  value.standardization = [];
+  assert.equal(parseAiReviewSnapshot(value).mode, 'unconfigured');
+});
+
+test('malformed response and repeated columns fail closed', () => {
+  assert.throws(() => parseAiReviewSnapshot({ schemaVersion: '2.0' }));
+  const value = snapshot();
+  value.standardization.push(structuredClone(value.standardization[0]));
+  assert.throws(() => parseAiReviewSnapshot(value));
+});
+
+test('invalid or unverified score is not promoted to measured confidence', () => {
+  assert.equal(measuredScore({ status: 'measured', validated: false, value: .99 }), '미측정');
+  const value = snapshot();
+  value.standardization[0].candidates[0].confidence.publicStandard.value = 1.5;
+  assert.throws(() => parseAiReviewSnapshot(value));
+});
+
+test('authenticated read never logs or mutates the AI result', async () => {
+  const seen = [];
+  const result = await fetchAiReviewSnapshot('https://api.example.test',
+    async () => ({ Authorization: 'Bearer synthetic-token' }), 'synthetic-batch',
+    async (url, init) => {
+      seen.push({ url, init });
+      return { ok: true, status: 200, json: async () => snapshot() };
+    });
+  assert.equal(result.mode, 'live');
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, 'https://api.example.test/api/batches/synthetic-batch/ai-review');
+  assert.equal(seen[0].init.method, 'GET');
+  assert.equal(seen[0].init.cache, 'no-store');
+});
+
+test('failure does not show backend response body', async () => {
+  await assert.rejects(fetchAiReviewSnapshot('https://api.example.test', async () => ({}),
+    'synthetic-batch', async () => ({ status: 502, ok: false, text: async () => 'secret-in-error' })),
+  error => error.message === 'AI review result could not be verified');
+});

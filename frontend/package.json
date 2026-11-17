@@ -10,7 +10,8 @@
     "build": "npm run build:prod",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test:materials": "node --test tests/customerMaterials.test.mjs"
+    "test:materials": "node --test tests/customerMaterials.test.mjs",
+    "test:ai-review": "node --test tests/aiReviewReadonly.test.mjs"
   },
   "dependencies": {
     "@azure/msal-browser": "^5.29.0",

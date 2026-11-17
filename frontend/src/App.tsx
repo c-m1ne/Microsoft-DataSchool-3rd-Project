@@ -19,6 +19,7 @@ import { HistoryPage } from './pages/history/HistoryPage';
 import { GoldPage } from './pages/gold/GoldPage';
 import { FinishedPage } from './pages/finished/FinishedPage';
 import { MappingPage } from './pages/mapping/MappingPage';
+import { AiRecommendationReadOnlyPage } from './pages/ai/AiRecommendationReadOnlyPage';
 import { DqReviewPage } from './pages/dqreview/DqReviewPage';
 import { DqCheckPage } from './pages/dq/DqCheckPage';
 import { MaskingProvider } from './masking/MaskingContext';
@@ -68,6 +69,7 @@ export function App() {
               <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
               <Route path={ROUTES.dqReview} element={<DqReviewPage />} />
               <Route path={ROUTES.aiMapping} element={<MappingPage />} />
+              <Route path={ROUTES.aiReview} element={<AiRecommendationReadOnlyPage />} />
               <Route path={ROUTES.gold} element={<GoldPage />} />
               <Route path={ROUTES.finished} element={<FinishedPage />} />
               <Route path={ROUTES.processing} element={<ProcessingPage />} />

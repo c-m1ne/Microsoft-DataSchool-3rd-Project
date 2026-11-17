@@ -1,4 +1,5 @@
 import type { MaterialApi } from './customerMaterials';
+import type { AiReviewReadonlySnapshot } from './aiReviewReadonly';
 // 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
 import type { BronzeResult, IngestRun, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
 import type { UploadFilesFn } from './upload';
@@ -10,6 +11,7 @@ import type { UploadFilesFn } from './upload';
  */
 export interface DataProvider {
   readonly aiMaterials?: MaterialApi;
+  getAiReviewPreview?(): Promise<AiReviewReadonlySnapshot | null>;
   readonly kind: 'empty' | 'api';
   /** 진행 현황 (SCR-003). 데이터가 아직 없으면 null */
   getProgress(): Promise<ProgressSnapshot | null>;
