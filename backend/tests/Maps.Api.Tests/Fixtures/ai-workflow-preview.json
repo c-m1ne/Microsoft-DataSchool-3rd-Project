@@ -1,0 +1,195 @@
+{
+  "result": {
+    "schema_version": "maps-recommendation-workflow-preview-1",
+    "request_id": "review-1",
+    "scope": {
+      "customer_id": "tenant-a",
+      "project_id": "project-a"
+    },
+    "source_identity": {
+      "system_id": "sys-1",
+      "table_id": "claims",
+      "schema_snapshot_id": "snap-1"
+    },
+    "source_batch_id": "batch-1",
+    "input_fingerprint": "52002687908fce051fa50761c36b874c2877cf8083c7b89840e05e541b29c931",
+    "source_snapshot_fingerprint": "bcd3c1e4ea2f42413ee0e12d2702e2259dba631499a4a53c5eff1f671e614116",
+    "binding_fingerprint": "2cb0369d6a85183a1d51c519c51ebf8ce52224d19ab120ebab26fc7ce12010e6",
+    "reference_fingerprints": {
+      "project": "a2e81a65eaf5c5ce641b4830d2054d8d0cd86fddee6f2783758fdfee60da8320",
+      "public": null
+    },
+    "standardization": [
+      {
+        "column_id": "col-1",
+        "column_name": "STAT_CD",
+        "project_word_candidates": [
+          {
+            "reference_id": "project-word-1",
+            "name": "Status",
+            "origin": "historical_project_standard",
+            "reference_version": "project-v1",
+            "matched_aliases": [
+              "STAT"
+            ],
+            "linked_domain": null,
+            "hold_reasons": [
+              "business_meaning_not_validated",
+              "code_scope_not_declared",
+              "current_project_approval_not_verified"
+            ],
+            "confidence": null,
+            "approval_eligible": false,
+            "business_lexical_evidence": {
+              "explicit_concept_label_match": false,
+              "description_exact_label_mention": false,
+              "semantic_verified": false,
+              "context_supplied": true
+            },
+            "execution_eligible": false,
+            "review_priority": 3,
+            "review_order": 1,
+            "auto_approve_eligible": false,
+            "customer_metadata_lexical_evidence": {
+              "explicit_concept_label_match": false,
+              "description_exact_label_mention": false,
+              "semantic_verified": false,
+              "context_supplied": true,
+              "source_version": "meta-v1"
+            },
+            "context_matches": []
+          }
+        ],
+        "project_term_candidates": [
+          {
+            "reference_id": "project-term-1",
+            "name": "상태코드",
+            "origin": "historical_project_standard",
+            "reference_version": "project-v1",
+            "matched_aliases": [
+              "STAT_CD"
+            ],
+            "linked_domain": "TEXT",
+            "hold_reasons": [
+              "business_meaning_not_validated",
+              "code_scope_not_declared",
+              "current_project_approval_not_verified"
+            ],
+            "confidence": null,
+            "approval_eligible": false,
+            "business_lexical_evidence": {
+              "explicit_concept_label_match": true,
+              "description_exact_label_mention": true,
+              "semantic_verified": false,
+              "context_supplied": true
+            },
+            "execution_eligible": false,
+            "review_priority": 1,
+            "review_order": 1,
+            "auto_approve_eligible": false,
+            "customer_metadata_lexical_evidence": {
+              "explicit_concept_label_match": true,
+              "description_exact_label_mention": true,
+              "semantic_verified": false,
+              "context_supplied": true,
+              "source_version": "meta-v1"
+            },
+            "context_matches": [
+              {
+                "source_kind": "customer_business_concept",
+                "source_version": "business-v1"
+              },
+              {
+                "source_kind": "customer_metadata",
+                "source_version": "meta-v1"
+              }
+            ]
+          }
+        ],
+        "public_term_candidates": [],
+        "public_reference_loaded": false,
+        "project_reference_version": "project-v1",
+        "public_reference_version": null,
+        "new_standard_needed": false,
+        "review_status": "not_reviewed",
+        "approval_eligible": false,
+        "execution_eligible": false,
+        "scores": {
+          "project_standard": null,
+          "public_standard": null,
+          "business_concept": null
+        },
+        "model_used": false,
+        "mapping_candidates": [],
+        "public_word_candidates": [],
+        "business_context_version": "business-v1",
+        "business_context_provided": true,
+        "context_ranking_method": "explicit_two_source_lexical_mentions_only",
+        "business_semantics_verified": false,
+        "needsReview": true,
+        "reviewReason": "independent_business_review_required",
+        "semantic_review_status": "independent_business_review_required",
+        "semantic_evidence_fingerprint": "8d0e561e5b3f54e48b54eec1080543d242d96b1d6b628e0d94658aefbdf740fd",
+        "semantic_conflict_evidence": [],
+        "semantic_hold_reasons": [
+          "code_scope_not_declared"
+        ],
+        "auto_approve_eligible": false,
+        "customer_metadata_version": "meta-v1",
+        "customer_metadata_context_provided": true
+      },
+      {
+        "column_id": "col-2",
+        "column_name": "AMOUNT",
+        "project_word_candidates": [],
+        "project_term_candidates": [],
+        "public_term_candidates": [],
+        "public_reference_loaded": false,
+        "project_reference_version": "project-v1",
+        "public_reference_version": null,
+        "new_standard_needed": true,
+        "review_status": "not_reviewed",
+        "approval_eligible": false,
+        "execution_eligible": false,
+        "scores": {
+          "project_standard": null,
+          "public_standard": null,
+          "business_concept": null
+        },
+        "model_used": false,
+        "mapping_candidates": [],
+        "public_word_candidates": [],
+        "business_context_version": "business-v1",
+        "business_context_provided": false,
+        "context_ranking_method": "explicit_two_source_lexical_mentions_only",
+        "business_semantics_verified": false,
+        "needsReview": true,
+        "reviewReason": "independent_business_review_required",
+        "semantic_review_status": "independent_business_review_required",
+        "semantic_evidence_fingerprint": "22792e0178a060a58142ee0aa434cb969be6b139c76f83ec3879992cb0caf160",
+        "semantic_conflict_evidence": [],
+        "semantic_hold_reasons": [
+          "code_scope_not_declared"
+        ],
+        "auto_approve_eligible": false,
+        "customer_metadata_version": "meta-v1",
+        "customer_metadata_context_provided": false
+      }
+    ],
+    "unresolved": [],
+    "needsReview": true,
+    "approval_eligible": false,
+    "execution_allowed": false,
+    "model_used": false,
+    "remote_state_verified": false,
+    "status": "recommendations_prepared_not_authorized",
+    "blockers": [
+      "source_binding_authority_not_verified",
+      "reference_usage_authority_not_verified",
+      "independent_review_required",
+      "web_api_not_connected",
+      "target_and_mapping_workflow_not_connected"
+    ]
+  },
+  "revision": "1e205118a521e2bc8cfbc26773c9f82e1db9e66a031e47d07901f2d29661b97c"
+}

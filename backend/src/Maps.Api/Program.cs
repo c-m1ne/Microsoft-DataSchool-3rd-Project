@@ -91,6 +91,7 @@ else
         new Azure.Storage.Blobs.BlobServiceClient(new Uri($"https://{storageAccount}.blob.core.windows.net"), new Azure.Identity.DefaultAzureCredential()),
         builder.Configuration["Storage:Container"] ?? "data"));
 builder.Services.AddScoped<IAiMappingService, NotConfiguredAiMappingService>();
+builder.Services.AddAiReviewResults(builder.Configuration);
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])
     .AllowAnyHeader().AllowAnyMethod()));
@@ -109,6 +110,7 @@ app.MapCompanies();
 app.MapMembers();
 app.MapBatches();
 app.MapDecisions();
+app.MapAiReviewResults();
 // 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]을 보내려고 알림 엔드포인트 연결
 app.MapNotifications();
 // 2026-11-04(수) [화면이 로그인 역할을 확인할 필요]로 현재 사용자 조회 추가
