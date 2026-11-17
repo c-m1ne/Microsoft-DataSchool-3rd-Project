@@ -21,6 +21,7 @@ public class AiReviewEndpointTests
         public AiPreviewReaderTests.Reader Reader { get; } = new();
         public AiReviewOptions Options { get; } = new() { Enabled = true };
         public AiWorkflowReadinessTests.Provider Workflow { get; } = new();
+        public IAiTargetDesignStore Designs { get; set; } = new UnconfiguredAiTargetDesignStore();
 
         public Factory() => Options.Bindings = [Binding];
 
@@ -41,6 +42,7 @@ public class AiReviewEndpointTests
                 services.AddSingleton<IAiPreviewObjectReader>(Reader);
                 services.AddSingleton<IOptionsSnapshot<AiReviewOptions>>(new AiPreviewReaderTests.Snapshot(Options));
                 services.AddSingleton<IAiWorkflowStateProvider>(Workflow);
+                services.AddSingleton<IAiTargetDesignStore>(_ => Designs);
             });
         }
 

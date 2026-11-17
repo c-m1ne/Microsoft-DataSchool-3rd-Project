@@ -71,8 +71,17 @@ public static class AiReviewRegistration
             return new AzureAiPreviewObjectReader(new BlobContainerClient(uri, new DefaultAzureCredential()), options.Prefix);
         });
         services.AddScoped<AiReviewService>();
-        services.AddSingleton<IAiWorkflowStateProvider, UnconfiguredAiWorkflowStateProvider>();
+        services.AddSingleton<IAiWorkflowStateProvider>(_ =>
+            config["AiWorkflow:Provider"] == "pinned-local"
+                ? new PinnedLocalAiWorkflowStateProvider(config["AiWorkflow:LocalSnapshotPath"] ?? "",
+                    config["AiWorkflow:SnapshotFingerprint"] ?? "")
+                : new UnconfiguredAiWorkflowStateProvider());
         services.AddScoped<AiWorkflowReadinessService>();
+        services.AddSingleton<IAiTargetDesignStore>(_ =>
+            config.GetValue<bool>("AiTargetDesigns:Enabled") && config["AiTargetDesigns:Backend"] == "local"
+                ? new LocalAiTargetDesignStore(config["AiTargetDesigns:LocalRoot"] ?? "")
+                : new UnconfiguredAiTargetDesignStore());
+        services.AddScoped<AiTargetDesignService>();
         return services;
     }
 }

@@ -5,8 +5,8 @@ snapshot. Optional `targetId` selects one declared Target. The existing
 `AdminOrViewer` policy applies. Responses are not cached and contain no raw data.
 
 The default `IAiWorkflowStateProvider` is unconfigured: every readiness check is
-false. There is no live Fabric reader, browser-state importer, persistence command
-or pipeline activation in this change. A host adapter must independently obtain
+false. There is no live Fabric reader, browser-state importer or pipeline
+activation in this check. A host adapter must independently obtain
 and authorize the source snapshot before providing it. The provider interface is
 not a definition of upstream identifiers, paths or Fabric delivery timing.
 
@@ -61,6 +61,7 @@ set, and selecting Targets individually for Mapping. Saving a design is distinct
 from completing the whole design set; it does not activate Mapping.
 
 The current UI API contract and its independent Target demo are preserved.
+The separate Target-design persistence API can supply saved designs to this check.
 Browser `loaded`, `approved-preview`, DQ and design-finalization flags are not
 accepted as remote execution evidence. Wiring the live state provider and frontend
 readiness display remains separate work.

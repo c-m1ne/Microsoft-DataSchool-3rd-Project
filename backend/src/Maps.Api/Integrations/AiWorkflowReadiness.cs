@@ -6,9 +6,10 @@ namespace Maps.Api.Integrations;
 public record AiExpectedSchema(string SourceId, string SchemaId, string SnapshotFingerprint);
 public record AiObservedSchema(string SourceId, string SchemaId, string SnapshotFingerprint,
     string SourceBatchId, string Status);
-public record AiTargetColumn(string ColumnId, string PhysicalName, string PhysicalType);
+public record AiTargetColumn(string ColumnId, string PhysicalName, string PhysicalType,
+    string? LogicalName = null, string? Definition = null);
 public record AiTargetDesign(string TargetId, string Version, string PhysicalName, string Status,
-    string SourceSetFingerprint, AiTargetColumn[] Columns);
+    string SourceSetFingerprint, AiTargetColumn[] Columns, string? LogicalName = null);
 public record AiWorkflowState(Guid BatchId, Guid CompanyId, string SourceBatchId,
     string SchemaManifestVersion, AiExpectedSchema[] ExpectedSchemas,
     AiObservedSchema[] ObservedSchemas, string DqStatus, string? DqSourceSetFingerprint,
@@ -47,9 +48,11 @@ public static class AiWorkflowChecks
         schemas = state.ExpectedSchemas.OrderBy(s => s.SourceId, StringComparer.Ordinal).ToArray(),
     });
 
-    public static string TargetFingerprint(AiWorkflowState state) => Hash(new {
-        sourceSetFingerprint = SourceFingerprint(state),
-        targets = state.Targets.OrderBy(t => t.TargetId, StringComparer.Ordinal).ToArray(),
+    public static string TargetFingerprint(AiWorkflowState state) => TargetFingerprint(SourceFingerprint(state), state.Targets);
+
+    public static string TargetFingerprint(string sourceSetFingerprint, AiTargetDesign[] targets) => Hash(new {
+        sourceSetFingerprint,
+        targets = targets.OrderBy(t => t.TargetId, StringComparer.Ordinal).ToArray(),
     });
 
     public static AiWorkflowReadiness Evaluate(AiWorkflowState state, string? selectedTargetId = null)
@@ -152,7 +155,7 @@ public sealed class UnconfiguredAiWorkflowStateProvider : IAiWorkflowStateProvid
         Task.FromResult<AiWorkflowState?>(null);
 }
 
-public sealed class AiWorkflowReadinessService(IAiWorkflowStateProvider provider)
+public sealed class AiWorkflowReadinessService(IAiWorkflowStateProvider provider, IAiTargetDesignStore? designs = null)
 {
     public async Task<AiWorkflowReadiness> ReadAsync(Guid batchId, Guid companyId, string? targetId, CancellationToken ct)
     {
@@ -160,6 +163,12 @@ public sealed class AiWorkflowReadinessService(IAiWorkflowStateProvider provider
         if (state is null) return AiWorkflowReadiness.Unconfigured(batchId);
         AiPreviewValidator.Check(state.BatchId == batchId && state.CompanyId == companyId,
             "Workflow snapshot scope mismatch");
+        if (designs?.Configured is true)
+        {
+            var saved = await designs.ReadAsync(batchId, companyId, ct);
+            state = state with { Targets = saved?.Targets ?? [],
+                CompletedTargetSetFingerprint = saved?.CompletedTargetSetFingerprint };
+        }
         return AiWorkflowChecks.Evaluate(state, targetId);
     }
 }
