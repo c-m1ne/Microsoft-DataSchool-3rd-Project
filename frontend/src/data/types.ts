@@ -448,6 +448,9 @@ interface QueueBase {
   companyId: string;
   company: string;
   fileCount: number;
+  // 2026-11-18(수) [같은 이름의 테스트 파일을 저장소와 대조하도록] 파일 이름 목록과 저장소 폴더 경로(컨테이너 기준) 추가
+  files: string[];
+  folder: string;
   canReject: boolean;
 }
 

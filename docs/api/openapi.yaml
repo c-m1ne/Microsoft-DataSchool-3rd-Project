@@ -509,6 +509,8 @@ components:
         companyId: { type: string }
         company: { type: string }
         fileCount: { type: integer }
+        files: { type: array, items: { type: string }, description: '파일 이름 목록 (이름순). 2026-11-18(수) 추가' }
+        folder: { type: string, description: '저장소 컨테이너 기준 배치 폴더 경로 (_landing/[접두어/]ingest_date=…/batch_id=…). 반려하면 이 폴더를 지운다. 2026-11-18(수) 추가' }
         submittedAt: { type: string, description: 'yyyy-MM-dd HH:mm (KST). 제출 완료 목록에만 있다' }
         uploadedAt: { type: string, description: 'yyyy-MM-dd HH:mm (KST). 제출 전 목록에만 있다' }
         stage: { type: string, enum: [review, working, uploaded, loading, failed, unknown] }

@@ -194,6 +194,18 @@ export function createApiProvider(
         throw new Error(messageOf(err, '종료하지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
       }
     },
+    // 2026-11-18(수) [상태 줄이 서버 연결을 실제로 보여주도록] 인증 없이 열리는 /api/health를 5초 안에 부르는 확인 추가 (호출 기록에는 남기지 않는다)
+    checkConnection: async () => {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 5000);
+      try {
+        return (await fetch(baseUrl + '/api/health', { cache: 'no-store', signal: ctl.signal })).ok;
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     getCancelledBatch: async () => {
       try {
         return await call<CancelledBatch>('/api/batches/mine/latest');

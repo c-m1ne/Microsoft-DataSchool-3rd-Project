@@ -1,8 +1,9 @@
 // 2026-11-04(수) [화면설계서 CMN-006 구현]로 보안 · 에이전트 · 연결 상태 줄 추가
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 // 2026-11-04(수) [개인정보 가림 해제 버튼을 모든 화면에 둘 필요]로 가림 설정 연결 추가
 import { useMasking } from '../masking/MaskingContext';
 import { useBatchPicker } from '../components/BatchPicker';
+import { useDataProvider } from '../data/DataProviderContext';
 import { useSelectedBatch } from '../session/selectedBatch';
 import { useSession } from '../session/SessionContext';
 import { BotIcon, ChevronDownIcon, LockIcon, WifiOffIcon } from './icons';
@@ -21,12 +22,11 @@ export interface StatusInfo {
   latencyMs?: number;
 }
 
-type Net = 'ok' | 'off';
+// 2026-11-18(수) [연결됨이 회원사 선택과 상관없는 인터넷 상태인데 구분이 안 되고 색도 없어서] 연결 상태를 서버 확인까지 보고 초록(연결됨) · 빨강(연결 안 됨) · 회색(확인 중)으로 표시하도록 수정
+type Net = 'ok' | 'off' | 'checking';
 
-const NET_TEXT: Record<Net, { title: string; dot: string; border: string }> = {
-  ok: { title: '연결됨', dot: 'var(--f1D1D1F)', border: '0' },
-  off: { title: '오프라인', dot: 'transparent', border: '1.5px dashed var(--f6E6E73)' },
-};
+const NET_COLOR: Record<Net, string> = { ok: 'var(--success)', off: 'var(--danger)', checking: 'var(--fAEAEB2)' };
+const CHECK_EVERY_MS = 30_000;
 
 const btn: CSSProperties = {
   font: 'inherit',
@@ -48,11 +48,14 @@ export function StatusBar({ info }: { info: StatusInfo }) {
   const picker = useBatchPicker();
   const selected = useSelectedBatch();
   const [secOpen, setSecOpen] = useState(false);
-  const [net, setNet] = useState<Net>(() => (navigator.onLine ? 'ok' : 'off'));
+  const provider = useDataProvider();
+  const check = provider.checkConnection;
+  const [browserOnline, setBrowserOnline] = useState(() => navigator.onLine);
+  const [server, setServer] = useState<{ ok: boolean; ms: number } | null>(null);
 
   useEffect(() => {
-    const on = () => setNet('ok');
-    const off = () => setNet('off');
+    const on = () => setBrowserOnline(true);
+    const off = () => setBrowserOnline(false);
     window.addEventListener('online', on);
     window.addEventListener('offline', off);
     return () => {
@@ -61,13 +64,36 @@ export function StatusBar({ info }: { info: StatusInfo }) {
     };
   }, []);
 
+  const probe = useCallback(async () => {
+    if (!check) return;
+    const started = performance.now();
+    const ok = await check();
+    setServer({ ok, ms: Math.round(performance.now() - started) });
+  }, [check]);
+
+  useEffect(() => {
+    if (!check) return;
+    void probe();
+    const timer = setInterval(() => void probe(), CHECK_EVERY_MS);
+    const again = () => document.visibilityState !== 'hidden' && void probe();
+    window.addEventListener('online', again);
+    window.addEventListener('focus', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('online', again);
+      window.removeEventListener('focus', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [check, probe]);
+
   if (!session) return null;
   const isRequester = session.role === 'requester';
   const sec = info.security;
   const agent = info.agent;
-  const n = NET_TEXT[net];
-  const netDetail =
-    net === 'off' ? '인터넷 연결 없음' : info.latencyMs !== undefined ? `${info.latencyMs}ms · 실시간 연결 유지` : '';
+  const net: Net = !browserOnline ? 'off' : !check ? 'ok' : server === null ? 'checking' : server.ok ? 'ok' : 'off';
+  const netTitle = !browserOnline ? '인터넷 연결 안 됨' : !check ? '인터넷 연결됨' : net === 'checking' ? '서버 확인 중' : net === 'ok' ? '서버 연결됨' : '서버 연결 안 됨';
+  const netDetail = net === 'ok' && server?.ok ? `응답 ${server.ms}ms` : '';
 
   return (
     <>
@@ -139,19 +165,19 @@ export function StatusBar({ info }: { info: StatusInfo }) {
                 <span style={{ color: 'var(--f6E6E73)' }}>해제</span>
               </button>
             )}
-            <span role="status" aria-label="인터넷 연결 상태" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+            <span role="status" aria-label="연결 상태" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
               <span
+                aria-hidden="true"
                 style={{
                   width: 8,
                   height: 8,
                   borderRadius: '50%',
                   boxSizing: 'border-box',
-                  background: n.dot,
-                  border: n.border,
+                  background: NET_COLOR[net],
                 }}
               />
-              <b style={{ fontWeight: 600 }}>{n.title}</b>
-              <span style={{ color: 'var(--f6E6E73)' }}>{netDetail}</span>
+              <b style={{ fontWeight: 600, color: net === 'checking' ? 'var(--f6E6E73)' : NET_COLOR[net] }}>{netTitle}</b>
+              {netDetail && <span style={{ color: 'var(--f6E6E73)' }}>{netDetail}</span>}
             </span>
           </div>
 
@@ -227,7 +253,9 @@ export function StatusBar({ info }: { info: StatusInfo }) {
             }}
           >
             <WifiOffIcon size={16} />
-            인터넷 연결이 끊겼어요. 마이그레이션은 서버에서 계속 진행되고, 연결되면 최신 상태로 바뀌어요.
+            {browserOnline
+              ? '서버에 연결하지 못했어요. 잠시 뒤 다시 확인할게요. 서버에서 진행 중인 작업은 계속돼요.'
+              : '인터넷 연결이 끊겼어요. 마이그레이션은 서버에서 계속 진행되고, 연결되면 최신 상태로 바뀌어요.'}
           </div>
         </div>
       )}

@@ -222,6 +222,19 @@ public class RejectTests : IClassFixture<RejectTests.Factory>
         Assert.Equal(HttpStatusCode.Forbidden, (await As("requester").GetAsync("/api/batches/queue")).StatusCode);
     }
 
+    // 2026-11-18(수) [같은 이름의 테스트 파일을 저장소와 대조하도록] 목록에 파일 이름과 폴더 경로가 함께 오는지 확인
+    [Fact] public async Task 선택_목록은_파일_이름과_저장소_폴더_경로를_함께_준다()
+    {
+        var co = await MakeCompany("경로목록사");
+        var id = await NewBatch(co);
+        Assert.Equal(HttpStatusCode.OK, (await As("requester").PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "b.csv", size = 1 }, new { name = "A.csv", size = 1 } })).StatusCode);
+
+        var q = JsonDocument.Parse(await As("admin").GetStringAsync("/api/batches/queue")).RootElement;
+        var item = q.GetProperty("notSubmitted").EnumerateArray().First(x => Str(x, "id") == id);
+        Assert.Equal(new[] { "A.csv", "b.csv" }, item.GetProperty("files").EnumerateArray().Select(x => x.GetString()).ToArray());
+        Assert.Matches($@"^_landing/(.+/)?ingest_date=\d{{4}}-\d{{2}}-\d{{2}}/batch_id={id}$", Str(item, "folder"));
+    }
+
     [Fact] public async Task 회원사_화면에는_제출_용어_관리자_화면에는_적재_용어로_알려준다()
     {
         var id = await Started(await MakeCompany("용어사A"));
