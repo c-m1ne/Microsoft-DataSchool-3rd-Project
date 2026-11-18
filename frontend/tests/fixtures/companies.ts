@@ -23,7 +23,7 @@ const mk = (id: string, name: string, industry: string, status: Company['status'
 });
 
 export const companiesFixture: Company[] = [
-  mk('c1', '태평양', '화장품', '활성', { inProgressCount: 1 }),
+  mk('c1', '태평양', '화장품', '활성', { inProgressCount: 1, entraUpn: 'taepyeongyang@contoso.onmicrosoft.com', entraLinked: true }),
   mk('c2', 'MAPS손해보험', '보험', '활성', { inProgressCount: 1, lastUpload: '10-29' }),
   mk('c3', '누리의료재단', '의료', '계약 대기', { passwordSetAt: undefined, lastUpload: undefined }),
   mk('c4', '한빛유통', '유통', '종료', { archived: true }),

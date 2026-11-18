@@ -1,4 +1,5 @@
 // 2026-11-04(수) [OpenAPI 회원사 관리(ADM-001)]에 맞춰 회원사 엔드포인트 추가
+using System.Security.Claims;
 using System.Text.RegularExpressions;
 using Maps.Api.Auth;
 using Maps.Api.Data;
@@ -13,7 +14,9 @@ public record ContactDto(string Name, string Role, string Email, string Tel);
 public record CompanySave(
     string Name, string? BizNo, string Industry, string Status, string Memo,
     List<ContactDto>? Contacts,
-    DateOnly? ContractStart, DateOnly? ContractEnd, string Retention, bool Consent, string? NewPassword);
+    DateOnly? ContractStart, DateOnly? ContractEnd, string Retention, bool Consent, string? NewPassword,
+    // 2026-11-18(수) [회원사 계정으로 로그인하면 회원사를 자동으로 정하려고] 연결할 Entra 로그인 계정(UPN). 보내지 않으면 그대로 두고, 빈 문자열이면 연결을 해제한다
+    string? EntraUpn = null);
 
 public static partial class CompanyEndpoints
 {
@@ -38,14 +41,14 @@ public static partial class CompanyEndpoints
             await Load(db, id) is { } c ? Results.Ok(ToView(c)) : Results.NotFound())
             .RequireAuthorization(Policies.AdminOrViewer);
 
-        g.MapPost("", async (CompanySave body, MapsDbContext db) =>
+        g.MapPost("", async (CompanySave body, MapsDbContext db, IEntraDirectory entra, CancellationToken ct) =>
         {
             var c = new Company();
-            return await Save(db, c, body, isNew: true);
+            return await Save(db, entra, c, body, isNew: true, ct);
         }).RequireAuthorization(Policies.AdminOnly);
 
-        g.MapPut("{id:guid}", async (Guid id, CompanySave body, MapsDbContext db) =>
-            await Load(db, id) is { } c ? await Save(db, c, body, isNew: false) : Results.NotFound())
+        g.MapPut("{id:guid}", async (Guid id, CompanySave body, MapsDbContext db, IEntraDirectory entra, CancellationToken ct) =>
+            await Load(db, id) is { } c ? await Save(db, entra, c, body, isNew: false, ct) : Results.NotFound())
             .RequireAuthorization(Policies.AdminOnly);
 
         g.MapDelete("{id:guid}", async (Guid id, MapsDbContext db) =>
@@ -86,12 +89,30 @@ public static partial class CompanyEndpoints
 
     // 2026-11-04(수) [SCR-004 회원사 선택]에 쓸 "활성 · 보관 아님" 목록 추가
     // 2026-11-09(월) [팀 개념 제거]로 팀별 행이 아니라 회원사별 행을 내려주도록 수정
-    public static void MapMembers(this IEndpointRouteBuilder app) =>
-        app.MapGet("/api/members/selectable", async (MapsDbContext db) =>
-            (await db.Companies.AsNoTracking()
-                .Where(c => c.Status == "활성" && !c.Archived).OrderBy(c => c.Name).ToListAsync())
-            .Select(c => new { id = c.Id, company = c.Name, industry = c.Industry }))
-            .RequireAuthorization(Policies.RequesterOnly);
+    // 2026-11-18(수) [회원사 계정에는 연결된 회원사만 보여주려고] Entra로 로그인한 요청사에게는 자기 회원사 하나만 내려주고, 연결이 없으면 403으로 알리도록 수정 (개발용 가짜 로그인은 기존처럼 전체)
+    public static void MapMembers(this IEndpointRouteBuilder app)
+    {
+        app.MapGet("/api/members/selectable", async (MapsDbContext db, ClaimsPrincipal u, CancellationToken ct) =>
+        {
+            var (access, mine) = await CompanyAccess.ResolveAsync(u, db, ct);
+            if (access is CompanyLookup.NoCompany or CompanyLookup.Inactive) return CompanyAccess.Denied(access);
+            var q = db.Companies.AsNoTracking().Where(c => c.Status == "활성" && !c.Archived);
+            if (access == CompanyLookup.Found) q = q.Where(c => c.Id == mine!.Id);
+            return Results.Ok((await q.OrderBy(c => c.Name).ToListAsync(ct)).Select(c => new { id = c.Id, company = c.Name, industry = c.Industry }));
+        }).RequireAuthorization(Policies.RequesterOnly);
+
+        // 2026-11-18(수) [로그인한 계정의 회원사를 화면이 자동으로 정하려고] 내 회원사 조회 추가: fixed는 연결된 회원사 고정, select는 계정에 연결 개념이 없는 개발용 로그인(화면에서 고름)
+        app.MapGet("/api/members/me", async (MapsDbContext db, ClaimsPrincipal u, CancellationToken ct) =>
+        {
+            var (access, c) = await CompanyAccess.ResolveAsync(u, db, ct);
+            return access switch
+            {
+                CompanyLookup.NotApplicable => Results.Ok(new { mode = "select" }),
+                CompanyLookup.Found => Results.Ok(new { mode = "fixed", company = new { id = c!.Id, company = c.Name, industry = c.Industry } }),
+                _ => CompanyAccess.Denied(access),
+            };
+        }).RequireAuthorization(Policies.RequesterOnly);
+    }
 
     static Task<Company?> Load(MapsDbContext db, Guid id) =>
         db.Companies.Include(c => c.Contacts).Include(c => c.Password).FirstOrDefaultAsync(c => c.Id == id);
@@ -105,12 +126,39 @@ public static partial class CompanyEndpoints
         return Results.NoContent();
     }
 
-    static async Task<IResult> Save(MapsDbContext db, Company c, CompanySave b, bool isNew)
+    // 2026-11-18(수) [회원사 등록 때 Entra 계정을 확인하려고] 입력한 계정(UPN)을 Graph로 조회해 object id를 저장하는 처리 추가
+    static async Task<IResult?> ApplyEntraAsync(MapsDbContext db, IEntraDirectory entra, Company c, string? input, CancellationToken ct)
+    {
+        if (input is null) return null;
+        var upn = input.Trim();
+        if (upn.Length == 0) { c.EntraUpn = null; c.EntraObjectId = null; return null; }
+        static IResult Invalid(string message) => Results.ValidationProblem(new Dictionary<string, string[]> { ["entraUpn"] = [message] });
+        if (upn.Length > 256 || !EmailRx().IsMatch(upn)) return Invalid("로그인 계정은 이메일 형식(UPN)으로 입력해 주세요.");
+        // 이미 확인해 둔 같은 계정이면 다시 조회하지 않는다
+        if (c.EntraObjectId is not null && string.Equals(c.EntraUpn, upn, StringComparison.OrdinalIgnoreCase)) return null;
+
+        EntraUser? user;
+        try { user = await entra.FindUserAsync(upn, ct); }
+        catch (EntraDirectoryException ex) { return Results.Json(new { code = ex.Permission ? "ENTRA_PERMISSION" : "ENTRA_UNAVAILABLE", message = ex.Message }, statusCode: StatusCodes.Status502BadGateway); }
+
+        if (user is null) return Invalid("Entra에서 계정을 찾지 못했어요. 로그인 계정(UPN)을 확인해 주세요.");
+        if (!user.AccountEnabled) return Invalid("사용할 수 없도록 막힌 계정이에요. Entra에서 계정 상태를 확인해 주세요.");
+        var other = await db.Companies.AsNoTracking().Where(x => x.EntraObjectId == user.ObjectId && x.Id != c.Id).Select(x => x.Name).FirstOrDefaultAsync(ct);
+        if (other is not null) return Invalid($"이미 {other} 회원사에 연결된 계정이에요.");
+
+        c.EntraUpn = user.UserPrincipalName;
+        c.EntraObjectId = user.ObjectId;
+        return null;
+    }
+
+    static async Task<IResult> Save(MapsDbContext db, IEntraDirectory entra, Company c, CompanySave b, bool isNew, CancellationToken ct)
     {
         var errors = Validate(b);
-        if (await db.Companies.AnyAsync(x => x.Name == b.Name.Trim() && x.Id != c.Id))
+        if (await db.Companies.AnyAsync(x => x.Name == b.Name.Trim() && x.Id != c.Id, ct))
             errors["name"] = ["이미 등록된 회사명이에요."];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
+        // 조회에 실패하면 다른 값도 바꾸지 않도록 값을 채우기 전에 먼저 확인한다
+        if (await ApplyEntraAsync(db, entra, c, b.EntraUpn, ct) is { } failed) return failed;
 
         c.Name = b.Name.Trim();
         c.BizNo = string.IsNullOrWhiteSpace(b.BizNo) ? null : b.BizNo;
@@ -139,7 +187,12 @@ public static partial class CompanyEndpoints
         }
 
         if (isNew) db.Companies.Add(c);
-        await db.SaveChangesAsync();
+        try { await db.SaveChangesAsync(ct); }
+        // 두 관리자가 동시에 같은 계정을 연결하면 고유 인덱스가 막는다
+        catch (DbUpdateException) when (c.EntraObjectId is not null)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["entraUpn"] = ["이미 다른 회원사에 연결된 계정이에요."] });
+        }
         return isNew ? Results.Created($"/api/companies/{c.Id}", ToView(c)) : Results.Ok(ToView(c));
     }
 
@@ -162,6 +215,8 @@ public static partial class CompanyEndpoints
         id = c.Id, name = c.Name, bizNo = c.BizNo, industry = c.Industry, status = c.Status, memo = c.Memo, archived = c.Archived,
         contacts = c.Contacts.Select(x => new { x.Name, x.Role, x.Email, x.Tel }),
         contractStart = c.ContractStart, contractEnd = c.ContractEnd, retention = c.Retention, consent = c.Consent,
+        // 2026-11-18(수) [회원사 관리 화면에 Entra 연결 상태를 보여주려고] 연결한 계정(UPN)과 연결 여부를 내려준다 (object id는 내려주지 않는다)
+        entraUpn = c.EntraUpn, entraLinked = c.EntraObjectId != null,
         updatedAt = c.UpdatedAt, passwordSetAt = c.Password?.SetAt, inProgressCount = 0, lastUpload = (DateTime?)null,
     };
 }

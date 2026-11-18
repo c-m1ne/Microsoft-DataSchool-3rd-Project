@@ -5,12 +5,14 @@ import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { BatchCancelledError, BatchInProgressError, type BusyBatch } from '../../data/batchErrors';
 import { useDataProvider } from '../../data/DataProviderContext';
+// 2026-11-18(수) [회원사 계정 연결]로 회원사 접근 오류 연결 추가
+import { MemberAccessError, type MemberAccessCode } from '../../data/memberErrors';
 import type { CancelledBatch, SelectableMember } from '../../data/types';
 import type { UploadEvent } from '../../data/upload';
 import { StageFrame, type StageStep } from '../../layout/StageFrame';
 import { classifyFile, KIND_LABEL, type FileKind, type UploadFile } from './classify';
 import { CsvIssueList } from './CsvIssueList';
-import { BusyNotice, CancelledBanner } from './BatchNotices';
+import { BusyNotice, CancelledBanner, NoCompanyNotice } from './BatchNotices';
 import { IngestProgress, type IngestPhase } from './IngestProgress';
 import { MemberPicker } from './MemberPicker';
 import { ROUTES } from '../../routes';
@@ -70,6 +72,9 @@ export function RegistrationPage() {
   // 2026-11-18(수) [회원사당 처리 중인 제출은 1건, 관리자가 취소한 제출 안내]를 위해 처리 중 제출과 취소 안내 상태 추가
   const [busy, setBusy] = useState<BusyBatch | null>(null);
   const [cancelled, setCancelled] = useState<CancelledBatch | null>(null);
+  // 2026-11-18(수) [회원사 계정으로 로그인하면 회원사를 자동으로 정하려고] 계정에 연결된 회원사로 고정됐는지와 연결이 없을 때의 막힘 상태 추가
+  const [fixedMember, setFixedMember] = useState(false);
+  const [blocked, setBlocked] = useState<MemberAccessCode | null>(null);
 
   // 2026-11-18(수) [업로드나 제출 시작 뒤 관리자가 취소해도 화면에 "업로드했어요"가 남고 지울 수도 없어서] 취소를 알아차리면 올린 파일 · 제출 상태를 비우고 취소 안내를 보여주도록 추가
   const resetAfterCancel = (c: CancelledBatch | null) => {
@@ -165,7 +170,29 @@ export function RegistrationPage() {
 
   useEffect(() => {
     let alive = true;
-    provider.getSelectableMembers().then((m) => alive && setMembers(m));
+    // 2026-11-18(수) [회원사 계정으로 로그인하면 회원사를 자동으로 정하려고] 계정에 연결된 회원사가 있으면 그 회원사로 고정하고, 연결이 없으면 업로드를 막도록 수정 (연결 개념이 없는 개발용 로그인은 기존처럼 고른다)
+    const loadSelectable = () =>
+      provider
+        .getSelectableMembers()
+        .then((m) => alive && setMembers(m))
+        .catch(() => undefined);
+    if (provider.getMyCompany) {
+      provider
+        .getMyCompany()
+        .then((me) => {
+          if (!alive) return;
+          if (me.mode === 'fixed') {
+            setFixedMember(true);
+            setMembers([me.company]);
+            setMember(me.company);
+          } else void loadSelectable();
+        })
+        .catch((err) => {
+          if (!alive) return;
+          if (err instanceof MemberAccessError) setBlocked(err.code);
+          else void loadSelectable();
+        });
+    } else void loadSelectable();
     // 2026-11-18(수) [관리자가 취소한 제출을 알려주려고] 가장 최근 제출이 취소됐는지 조회하고, 닫은 안내는 다시 보이지 않게 추가
     provider
       .getCancelledBatch?.()
@@ -323,7 +350,7 @@ export function RegistrationPage() {
   const solid = { font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer', whiteSpace: 'nowrap' } as const;
   const canIngest = !!provider.startIngest && !!batchRef.current;
   // 2026-11-18(수) [실패해도 회원사가 스스로 되돌릴 수 없어서] 제출 실패 · 확인 필요 화면에서 새로 올리기 버튼을 제거 (직접 취소는 다음 작업)
-  const actions = busy ? null : ingest ? (
+  const actions = busy || blocked ? null : ingest ? (
     ingest.phase === 'succeeded' ? (
       <button type="button" onClick={() => navigate(ROUTES.bronze)} style={solid}>
         결과 확인하기
@@ -371,14 +398,16 @@ export function RegistrationPage() {
       title={ingest ? '제출' : reviewing ? '제출 전 확인' : '데이터 업로드'}
       actions={actions}
     >
-      {busy ? (
+      {blocked ? (
+        <NoCompanyNotice code={blocked} />
+      ) : busy ? (
         <BusyNotice company={member?.company ?? '해당 회원사'} batch={busy} onView={() => navigate(busy.submittedAt ? ROUTES.submitted : ROUTES.bronze)} onBack={() => setBusy(null)} />
       ) : reviewing && member ? (
         ingest ? <IngestProgress phase={ingest.phase} stale={ingest.stale} onNext={() => navigate(ROUTES.bronze)} /> : <ReviewSection member={member} files={files.filter((f) => f.kind !== 'error')} />
       ) : (
         <>
           {cancelled && files.length === 0 && <CancelledBanner runId={cancelled.runId} noticeSent={cancelled.noticeSent} onClose={dismissCancelled} />}
-          <MemberPicker members={members} selected={member} fileCount={files.length} onSelect={selectMember} />
+          <MemberPicker members={members} selected={member} fileCount={files.length} fixed={fixedMember} onSelect={selectMember} />
           <section
             aria-disabled={!member}
             aria-label="파일 업로드"

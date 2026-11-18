@@ -8,6 +8,8 @@ export interface CompanyErrors {
   email?: string;
   period?: string;
   password?: string;
+  // 2026-11-18(수) [회원사 계정 연결]로 Entra 로그인 계정 오류 추가
+  entraUpn?: string;
 }
 
 // 2026-11-09(월) [회사명이 저장소 폴더 이름으로 쓰여서] 한글 · 영문 · 숫자만 허용하는 규칙 추가 (데이터 팀 논의 후 넓힐 수 있게 한 곳에 둠)
@@ -33,6 +35,8 @@ export function validateCompany(c: Company, all: Company[], isNew: boolean, pw: 
   if (c.bizNo && !BIZ.test(c.bizNo)) e.bizNo = '사업자번호는 000-00-00000 형식이에요';
   if (c.contacts.some((x) => !x.name.trim())) e.contact = '담당자 이름을 입력해 주세요';
   if (c.contacts.some((x) => x.email && !EMAIL.test(x.email))) e.email = '이메일 형식이 맞지 않아요';
+  // 2026-11-18(수) [회원사 계정 연결]로 로그인 계정을 이메일 형식(UPN)으로 확인하는 검사 추가 (실제 계정 확인은 서버가 Entra에서 한다)
+  if (c.entraUpn?.trim() && !EMAIL.test(c.entraUpn.trim())) e.entraUpn = '이메일 형식(UPN)으로 입력해 주세요';
   if (c.contractStart && c.contractEnd && c.contractEnd < c.contractStart) e.period = '계약 종료일이 시작일보다 빨라요';
   // 2026-11-09(월) [값이 올바른데도 password: undefined 키가 남아 저장이 막혀서] 오류가 있을 때만 키를 넣도록 수정
   const pwErr = isNew || pw || again ? validatePassword(pw, again) : undefined;

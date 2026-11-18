@@ -75,3 +75,27 @@ dotnet user-secrets set "Fabric:PipelineId" "<파이프라인 ID>"
 - 적재가 `running`인 건은 Fabric 실행을 멈출 수 없어 반려하지 못한다(409 `LOADING`).
 - 2026-11-18(수) 포털에서 확인: 앱 관리 ID(`Backend-Maps-Dev`)에 Storage Blob 데이터 Contributor가 있고, `stmapspoc01`의 Blob · 컨테이너 일시 삭제가 7일로 켜져 있다(지운 파일은 7일 동안 복구할 수 있다). 개발계에서 반려를 실행해 실제로 지워지는지는 확인 안 됨. Bronze 테이블에 이미 들어간 행은 지우지 않는다(데이터 팀 영역).
 - 회원사 반려 알림은 기존 `Teams__RequesterWebhookUrl`로 보낸다(설정 이름 그대로). 담당자별 전송은 합의 후.
+
+## 회원사 계정 연결 (2026-11-18(수) [회원사 계정으로 로그인하면 회원사를 자동으로 정하려고] 추가)
+- 관리자가 회원사 관리(ADM-001)에서 회원사에 Entra 로그인 계정(UPN)을 입력하면, 저장할 때 서버가 Microsoft Graph(`GET /v1.0/users/{upn}`)로 계정을 찾아 `Companies.EntraObjectId`(object id)와 `EntraUpn`을 저장한다. 계정은 관리자가 Entra에서 직접 만들고 앱 역할 `requester`도 Entra에서 준다. 웹은 연결만 한다. 같은 계정은 한 회원사에만 연결된다(고유 인덱스).
+- 요청사가 로그인하면 토큰의 `oid`로 회원사를 찾는다. 연결이 없으면 403 `NO_COMPANY`, 회원사가 활성이 아니거나 보관 중이면 403 `COMPANY_INACTIVE`. 요청사는 연결된 회원사로만 배치를 만들 수 있고(`OTHER_COMPANY`), 경로에 `batchId`가 있는 요청은 다른 회원사의 건이면 404다. `mine/latest` · `active` · Teams 알림도 회원사 기준이다. 관리자 · 조회자는 해당 없다.
+- 토큰에 `oid`가 없는 개발용 가짜 로그인(`X-Dev-Role`)은 예전처럼 회원사를 화면에서 고르고 `CreatedBy`(표시 이름)로 찾는다. 연결 흐름을 개발용 로그인으로 시험하려면 `X-Dev-Oid: <GUID>` 헤더를 더하면 된다(회원사에 저장된 object id와 같아야 한다).
+- Entra 설정(`Entra:TenantId` · `Entra:ClientId`)이 없으면 계정을 확인할 수 없어서 회원사 저장 때 계정을 입력하면 502(`ENTRA_UNAVAILABLE`)를 돌려준다. 확인하지 못한 계정을 연결된 것으로 저장하지 않는다. 계정 칸을 비우면 설정 없이도 저장된다.
+- **서버가 Graph를 읽으려면 권한이 필요하다(사용자가 해야 하는 일, 개발계 · 운영계 각각)**: App Service의 관리 ID에 Microsoft Graph 애플리케이션 권한 `User.Read.All`을 부여해야 한다. 이 권한은 테넌트의 모든 사용자를 읽을 수 있어서 범위가 넓다(Microsoft Learn의 최소 권한 안내). 포털의 Entra 관리 센터에서는 관리 ID에 Graph 권한을 줄 수 없어 스크립트로 한다. 아래는 Microsoft Graph PowerShell 예시이며 이 세션에서 실행하지 못했다(확인 안 됨).
+  ```powershell
+  Connect-MgGraph -Scopes "Application.Read.All","AppRoleAssignment.ReadWrite.All"
+  $mi    = "<App Service > ID > 시스템 할당 관리 ID의 개체(주체) ID>"
+  $graph = Get-MgServicePrincipal -Filter "appId eq '00000003-0000-0000-c000-000000000000'"
+  $role  = $graph.AppRoles | Where-Object { $_.Value -eq "User.Read.All" -and $_.AllowedMemberTypes -contains "Application" }
+  New-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $mi -PrincipalId $mi -ResourceId $graph.Id -AppRoleId $role.Id
+  ```
+  실행하는 사람에게는 권한 부여가 가능한 역할(예: 권한 있는 역할 관리자)이 필요하다. 권한이 없으면 회원사 저장 때 502(`ENTRA_PERMISSION`)와 "서버에 Entra 계정을 읽을 권한이 없어요" 문구가 나온다.
+- 마이그레이션 `AddCompanyEntraLink`은 `Companies.EntraUpn`(nvarchar(256))과 `EntraObjectId`(uniqueidentifier, 값이 있을 때만 고유)를 추가한다. 개발 DB에는 쿼리 편집기에서 다음 T-SQL로 반영한다(`dotnet ef migrations script AddBatchRejectedAt AddCompanyEntraLink`의 결과).
+  ```sql
+  BEGIN TRANSACTION;
+  ALTER TABLE [Companies] ADD [EntraObjectId] uniqueidentifier NULL;
+  ALTER TABLE [Companies] ADD [EntraUpn] nvarchar(256) NULL;
+  CREATE UNIQUE INDEX [IX_Companies_EntraObjectId] ON [Companies] ([EntraObjectId]) WHERE [EntraObjectId] IS NOT NULL;
+  INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES (N'20261118071520_AddCompanyEntraLink', N'8.0.11');
+  COMMIT;
+  ```

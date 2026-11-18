@@ -1,8 +1,10 @@
 // 2026-11-04(수) [백엔드 골격이 생겨 회원사 · 회원사 선택을 실제 API로 받을 필요]로 API 데이터 제공자 추가
 import { emptyProvider, type DataProvider } from './DataProvider';
-import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, HistoryEntry, IngestRun, RejectResult, SelectableMember } from './types';
+import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, HistoryEntry, IngestRun, MyCompany, RejectResult, SelectableMember } from './types';
 // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
 import { BatchCancelledError, BatchInProgressError } from './batchErrors';
+// 2026-11-18(수) [회원사 계정 연결]로 회원사 접근 · 저장 오류 연결 추가
+import { CompanySaveError, MemberAccessError } from './memberErrors';
 import { getSelectedBatch } from '../session/selectedBatch';
 import type { Role } from '../session/types';
 // 2026-11-09(월) [백엔드 응답 확인 팝업]을 위해 호출 기록 연결
@@ -17,6 +19,8 @@ function toCompany(r: Record<string, unknown>): Company {
     contractEnd: (r.contractEnd as string | null) ?? '',
     passwordSetAt: (r.passwordSetAt as string | null) ?? undefined,
     lastUpload: (r.lastUpload as string | null) ?? undefined,
+    entraUpn: (r.entraUpn as string | null) ?? '',
+    entraLinked: r.entraLinked === true,
   };
 }
 
@@ -38,7 +42,7 @@ function putBlob(url: string, file: File, onRatio: (r: number) => void): Promise
   });
 }
 
-function parseBody(err: unknown): { code?: string; message?: string; files?: string[]; batch?: { id: string; runId: string; startedAt?: string | null; submittedAt?: string | null } } {
+function parseBody(err: unknown): { code?: string; message?: string; errors?: Record<string, string[]>; files?: string[]; batch?: { id: string; runId: string; startedAt?: string | null; submittedAt?: string | null } } {
   try {
     return JSON.parse((err as Error).message);
   } catch {
@@ -105,6 +109,13 @@ export function createApiProvider(
     ...emptyProvider,
     kind: 'api',
     getSelectableMembers: () => call<SelectableMember[]>('/api/members/selectable'),
+    // 2026-11-18(수) [회원사 계정으로 로그인하면 회원사를 자동으로 정하려고] 로그인한 계정의 회원사 조회 추가
+    getMyCompany: () =>
+      call<MyCompany>('/api/members/me').catch((err) => {
+        const body = parseBody(err);
+        if ((err as { status?: number }).status === 403 && (body.code === 'NO_COMPANY' || body.code === 'COMPANY_INACTIVE')) throw new MemberAccessError(body.code, body.message);
+        throw err;
+      }),
     getCompanies: async () => (await call<Record<string, unknown>[]>('/api/companies')).map(toCompany),
     saveCompany: async (c, newPassword) => {
       const body = JSON.stringify({
@@ -114,10 +125,20 @@ export function createApiProvider(
         contractEnd: c.contractEnd || null,
         newPassword: newPassword ?? null,
       });
-      const saved = c.id
-        ? await call<Record<string, unknown>>(`/api/companies/${c.id}`, { method: 'PUT', body })
-        : await call<Record<string, unknown>>('/api/companies', { method: 'POST', body });
-      return toCompany(saved);
+      // 2026-11-18(수) [Entra 계정 확인 실패나 입력 오류를 저장 실패 문구로 뭉치지 않으려고] 서버의 항목별 오류와 안내를 오류로 넘기도록 수정
+      try {
+        const saved = c.id
+          ? await call<Record<string, unknown>>(`/api/companies/${c.id}`, { method: 'PUT', body })
+          : await call<Record<string, unknown>>('/api/companies', { method: 'POST', body });
+        return toCompany(saved);
+      } catch (err) {
+        const b = parseBody(err);
+        const status = (err as { status?: number }).status;
+        const fields: Record<string, string> = {};
+        if (status === 400 && b.errors) for (const [k, v] of Object.entries(b.errors)) if (v[0]) fields[k] = v[0];
+        if (Object.keys(fields).length > 0 || (status === 502 && b.message)) throw new CompanySaveError(fields, b.message);
+        throw err;
+      }
     },
     setCompanyArchived: (id, archived) =>
       call<void>(`/api/companies/${id}/${archived ? 'archive' : 'restore'}`, { method: 'POST' }),

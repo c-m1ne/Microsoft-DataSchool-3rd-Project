@@ -15,6 +15,9 @@ public class Company
     public DateOnly? ContractEnd { get; set; }
     public string Retention { get; set; } = "완료 후 30일";
     public bool Consent { get; set; }
+    // 2026-11-18(수) [회원사 계정으로 로그인하면 회원사를 자동으로 정하려고] 회원사에 연결한 Entra 계정(UPN)과 그 계정의 object id 추가 (회원사당 계정 1개)
+    public string? EntraUpn { get; set; }
+    public Guid? EntraObjectId { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public List<CompanyContact> Contacts { get; set; } = new();
     public CompanyPassword? Password { get; set; }

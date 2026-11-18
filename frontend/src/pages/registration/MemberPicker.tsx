@@ -27,10 +27,12 @@ interface Props {
   selected: SelectableMember | null;
   fileCount: number;
   locked?: boolean;
+  // 2026-11-18(수) [회원사 계정은 연결된 회원사로만 업로드해서] 계정에 연결된 회원사로 고정된 경우 변경 버튼을 숨기도록 추가
+  fixed?: boolean;
   onSelect: (m: SelectableMember) => void;
 }
 
-export function MemberPicker({ members, selected, fileCount, locked, onSelect }: Props) {
+export function MemberPicker({ members, selected, fileCount, locked, fixed, onSelect }: Props) {
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState(false);
   const [hi, setHi] = useState(0);
@@ -59,7 +61,9 @@ export function MemberPicker({ members, selected, fileCount, locked, onSelect }:
   // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 회원사 선택 안내 문구 수정
   const sub = locked
     ? '제출을 시작해서 바꿀 수 없어요'
-    : selected
+    : fixed
+      ? '로그인한 계정에 연결된 회원사예요'
+      : selected
       ? fileCount > 0
         ? '회원사를 바꾸면 추가한 파일을 비워요'
         : '업로드하는 파일은 모두 이 회원사의 데이터로 기록돼요'
@@ -72,7 +76,7 @@ export function MemberPicker({ members, selected, fileCount, locked, onSelect }:
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
         <span style={{ width: 24, height: 24, borderRadius: 12, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>1</span>
-        <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>회원사 선택</h2>
+        <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>{fixed ? '회원사' : '회원사 선택'}</h2>
         <span style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>{sub}</span>
       </div>
 
@@ -86,7 +90,7 @@ export function MemberPicker({ members, selected, fileCount, locked, onSelect }:
             <div style={{ fontSize: 12.5, color: 'var(--f6E6E73)' }}>{selected.industry}</div>
             <div style={{ fontSize: 17, fontWeight: 600 }}>{selected.company}</div>
           </div>
-          {!locked && (
+          {!locked && !fixed && (
             <button
               type="button"
               onClick={() => {

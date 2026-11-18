@@ -56,6 +56,9 @@ export interface SelectableMember {
   industry: string;
 }
 
+// 2026-11-18(수) [로그인한 계정의 회원사를 화면이 자동으로 정하려고] 내 회원사 조회 결과 타입 추가 (fixed: 계정에 연결된 회원사 하나, select: 화면에서 고름)
+export type MyCompany = { mode: 'fixed'; company: SelectableMember } | { mode: 'select' };
+
 // 2026-11-04(수) [SCR-005 · SCR-012 구현]으로 Bronze 적재 결과 타입 추가
 export interface BronzeTable {
   label: string;
@@ -412,6 +415,9 @@ export interface Company {
   passwordSetAt?: string;
   inProgressCount: number;
   lastUpload?: string;
+  // 2026-11-18(수) [회원사 계정으로 로그인하면 회원사를 자동으로 정하려고] 연결할 Entra 로그인 계정과 연결 여부 추가 (object id는 서버만 가진다)
+  entraUpn?: string;
+  entraLinked?: boolean;
 }
 
 export interface CompanyRun {

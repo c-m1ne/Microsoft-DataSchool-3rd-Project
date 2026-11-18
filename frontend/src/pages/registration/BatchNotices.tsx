@@ -1,5 +1,6 @@
 // 2026-11-18(수) [회원사당 처리 중인 제출은 1건, 관리자가 취소한 제출 안내]를 위해 처리 중 안내 화면과 취소 안내 띠 추가
 import type { BusyBatch } from '../../data/batchErrors';
+import type { MemberAccessCode } from '../../data/memberErrors';
 import { CloseIcon } from '../../layout/icons';
 
 const card = { background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '28px 28px 24px', marginBottom: 14 } as const;
@@ -54,5 +55,28 @@ export function CancelledBanner({ runId, noticeSent, onClose }: { runId: string;
         <CloseIcon size={16} />
       </button>
     </div>
+  );
+}
+
+// 2026-11-18(수) [회원사 계정에 연결된 회원사가 없거나 사용할 수 없는 경우]를 알리려고 업로드 화면 대신 보여주는 안내 추가
+export function NoCompanyNotice({ code }: { code: MemberAccessCode }) {
+  const inactive = code === 'COMPANY_INACTIVE';
+  return (
+    <section aria-label="회원사 연결 안내" style={card}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
+        <span style={{ width: 52, height: 52, borderRadius: 16, background: 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--f1D1D1F)" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="8" r="4" />
+            <path d="M4 21a8 8 0 0 1 16 0" />
+          </svg>
+        </span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 25, fontWeight: 700, letterSpacing: -0.4 }}>{inactive ? '지금은 사용할 수 없는 회원사예요' : '연결된 회원사가 없어요'}</div>
+        </div>
+      </div>
+      <p style={{ margin: '18px 0 0', fontSize: 15, lineHeight: 1.6, color: 'var(--f3A3A3C)' }}>
+        {inactive ? '이 계정에 연결된 회원사가 사용 중이 아니에요. 관리자에게 문의해 주세요.' : '이 계정에는 회원사가 연결되어 있지 않아요. 관리자에게 연결을 요청해 주세요.'}
+      </p>
+    </section>
   );
 }

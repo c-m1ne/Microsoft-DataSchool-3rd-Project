@@ -4,6 +4,7 @@ import { Navigate } from 'react-router-dom';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { useDataProvider } from '../../data/DataProviderContext';
+import { CompanySaveError } from '../../data/memberErrors';
 import type { Company, CompanyRun, Retention } from '../../data/types';
 import { ROUTES } from '../../routes';
 import { useSession } from '../../session/SessionContext';
@@ -13,6 +14,8 @@ const RETENTIONS: Retention[] = ['마이그레이션 직후 삭제', '완료 후
 const INDUSTRIES = ['금융', '보험', '의료', '교육', '유통', '화장품', '공공', '기타'];
 const STATUSES = ['활성', '계약 대기', '중지', '종료'] as const;
 const PAGE = 12;
+// 2026-11-18(수) [서버가 돌려주는 입력 오류 이름을 화면 칸에 맞추려고] 서버 항목 이름과 화면 오류 칸 연결 추가
+const SERVER_FIELD: Record<string, keyof CompanyErrors> = { name: 'name', bizNo: 'bizNo', contacts: 'contact', contractEnd: 'period', newPassword: 'password', entraUpn: 'entraUpn' };
 
 const field = { font: 'inherit', fontSize: 14, minHeight: 44, border: '1px solid var(--fE5E5EA)', borderRadius: 10, padding: '0 12px', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', width: '100%', boxSizing: 'border-box' } as const;
 const card = { background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '20px 24px', marginBottom: 14 } as const;
@@ -99,6 +102,8 @@ function ListView({ list, onOpen }: { list: Company[]; onOpen: (id: string) => v
           <button key={c.id} type="button" onClick={() => onOpen(c.id)} style={{ font: 'inherit', display: 'grid', gridTemplateColumns: cols, gap: 14, width: '100%', minHeight: 56, alignItems: 'center', border: 0, borderBottom: '1px solid var(--fF0F0F2)', background: 'none', color: 'var(--f1D1D1F)', textAlign: 'left', cursor: 'pointer', fontSize: 13 }}>
             <span style={{ minWidth: 0 }}>
               <b style={{ display: 'block', fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</b>
+              {/* 2026-11-18(수) [회원사 계정 연결 여부를 목록에서 바로 보려고] 이름 아래에 연결된 로그인 계정 표시 추가 */}
+              <span style={{ display: 'block', fontSize: 12, fontWeight: 400, color: 'var(--f6E6E73)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.entraLinked && c.entraUpn ? c.entraUpn : '로그인 계정 없음'}</span>
             </span>
             <span>{c.industry}</span><span>{c.inProgressCount}</span>
             <span><span style={{ fontSize: 12, fontWeight: 500, padding: '3px 8px', borderRadius: 6, background: c.status === '활성' ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)', color: c.status === '활성' ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', border: c.status === '활성' ? '0' : '1px solid var(--fC7C7CC)' }}>{c.status}</span></span>
@@ -133,6 +138,9 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
   const [editing, setEditing] = useState(isNew);
   const ro = c.archived || !editing;
   const canSave = !!provider.saveCompany && dirty && !ro;
+  // 2026-11-18(수) [회원사 계정 연결 상태를 입력 중에도 사실대로 보여주려고] 저장된 계정과 같으면 연결됨, 바꿨으면 저장 때 확인, 비었으면 연결 안 됨으로 구분
+  const typedUpn = (c.entraUpn ?? '').trim().toLowerCase();
+  const linkState: 'linked' | 'pending' | 'none' = !typedUpn ? 'none' : company.entraLinked && typedUpn === (company.entraUpn ?? '').trim().toLowerCase() ? 'linked' : 'pending';
   // 2026-11-09(월) [저장 뒤 최신 값과 달라 '변경 사항이 있어요'가 남아서] 서버에서 다시 받은 값으로 입력칸을 맞추도록 추가
   const serverKey = JSON.stringify(company);
   useEffect(() => { setC(company); setPw(''); setAgain(''); setErrors({}); }, [serverKey]);
@@ -155,7 +163,25 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
     // 2026-11-09(월) [서버 저장 실패가 화면에 안 보여서] 실패 안내 추가
     try {
       await provider.saveCompany?.(c, pw || undefined);
-    } catch {
+    } catch (err) {
+      // 2026-11-18(수) [Entra 계정을 못 찾았을 때 이유를 알려주려고] 서버가 항목별로 돌려준 오류는 해당 칸 아래에, 항목이 없는 안내(Entra 권한 없음 등)는 그대로 보여주도록 수정
+      if (err instanceof CompanySaveError) {
+        const shown: CompanyErrors = {};
+        for (const [k, v] of Object.entries(err.fieldErrors)) {
+          const key = SERVER_FIELD[k];
+          if (key) shown[key] = v;
+        }
+        if (Object.keys(shown).length > 0) {
+          setErrors(shown);
+          toast.show('입력을 확인해 주세요');
+          requestAnimationFrame(() => document.querySelector('[role="alert"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+          return;
+        }
+        if (err.message && Object.keys(err.fieldErrors).length === 0) {
+          toast.show(err.message);
+          return;
+        }
+      }
       toast.show('저장하지 못했어요. 잠시 뒤 다시 시도해 주세요');
       return;
     }
@@ -243,6 +269,18 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
               </div>
               <div style={{ ...label, marginTop: 14 }}>메모</div>
               <textarea aria-label="메모" disabled={ro} value={c.memo} onChange={(e) => set('memo', e.target.value)} style={{ ...field, minHeight: 80, padding: 12, resize: 'vertical' }} />
+            </section>
+
+            {/* 2026-11-18(수) [회원사 계정으로 로그인하면 회원사를 자동으로 정하려고] 연결할 Entra 로그인 계정 입력 카드 추가 (화면설계서 ADM-001에 없는 항목) */}
+            <section style={card}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
+                <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>로그인 계정</h2>
+                <span style={{ fontSize: 12, fontWeight: 500, padding: '3px 8px', borderRadius: 6, background: linkState === 'linked' ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)', color: linkState === 'linked' ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', border: linkState === 'linked' ? '0' : '1px solid var(--fC7C7CC)' }}>{linkState === 'linked' ? '연결됨' : linkState === 'pending' ? '저장하면 확인해요' : '연결 안 됨'}</span>
+              </div>
+              <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginBottom: 14, lineHeight: 1.5 }}>이 계정으로 로그인하면 이 회원사로 바로 연결돼요. Entra에서 만든 계정을 입력하세요.</div>
+              <div style={label}>Entra 로그인 계정</div>
+              <input aria-label="Entra 로그인 계정" disabled={ro} placeholder="name@회사.onmicrosoft.com" autoComplete="off" value={c.entraUpn ?? ''} onChange={(e) => set('entraUpn', e.target.value)} style={field} />
+              {errors.entraUpn ? <Err t={errors.entraUpn} /> : !ro && <div style={{ fontSize: 12, marginTop: 4, color: 'var(--f6E6E73)' }}>저장할 때 Entra에서 계정을 확인해요. 비우고 저장하면 연결이 풀려요.</div>}
             </section>
 
             <section style={card}>

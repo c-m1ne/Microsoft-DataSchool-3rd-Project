@@ -92,6 +92,17 @@ else
         new Azure.Storage.Blobs.BlobServiceClient(new Uri($"https://{storageAccount}.blob.core.windows.net"), new Azure.Identity.DefaultAzureCredential()),
         new Azure.Storage.Files.DataLake.DataLakeServiceClient(new Uri($"https://{storageAccount}.dfs.core.windows.net"), new Azure.Identity.DefaultAzureCredential()),
         builder.Configuration["Storage:Container"] ?? "data"));
+// 2026-11-18(수) [회원사 등록 때 Entra 계정을 확인하려고] Entra 설정이 있으면 Graph 사용자 조회를 쓰도록 추가 (서버 관리 ID에 Graph User.Read.All 권한 필요)
+if (!string.IsNullOrWhiteSpace(entraTenant) && !string.IsNullOrWhiteSpace(entraClient))
+{
+    builder.Services.AddHttpClient("graph", c => c.BaseAddress = new Uri("https://graph.microsoft.com/"));
+    builder.Services.AddSingleton<IEntraDirectory>(sp => new GraphEntraDirectory(
+        sp.GetRequiredService<IHttpClientFactory>().CreateClient("graph"),
+        new Azure.Identity.DefaultAzureCredential(),
+        sp.GetRequiredService<ILogger<GraphEntraDirectory>>()));
+}
+else
+    builder.Services.AddSingleton<IEntraDirectory, NotConfiguredEntraDirectory>();
 builder.Services.AddScoped<IAiMappingService, NotConfiguredAiMappingService>();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])

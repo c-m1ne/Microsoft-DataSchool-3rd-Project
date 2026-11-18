@@ -78,7 +78,8 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CompanySave' } } } }
       responses:
         '201': { description: 등록됨, content: { application/json: { schema: { $ref: '#/components/schemas/Company' } } } }
-        '422': { description: 입력 오류 (회사명 중복 · 사업자번호 형식 · 비밀번호 규칙 등) }
+        '400': { description: "입력 오류 (회사명 중복 · 사업자번호 형식 · 비밀번호 규칙 · 로그인 계정). errors에 항목별 문구. 로그인 계정 오류는 entraUpn: 이메일 형식이 아님, Entra에 없음, 막힌 계정, 이미 다른 회원사에 연결됨. 2026-11-18(수) 수정 (이전 표기 422는 실제 응답이 아니었다)" }
+        '502': { description: "Entra에서 계정을 확인하지 못해 저장하지 않음 (code ENTRA_PERMISSION: 서버에 Graph 읽기 권한 없음, ENTRA_UNAVAILABLE: 조회 실패 · 설정 없음). 2026-11-18(수) 추가" }
   /api/companies/{id}:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     get:
@@ -91,7 +92,7 @@ paths:
       summary: 회원사 저장 (비밀번호는 바꿀 때만 보낸다, 해시로 저장)
       x-roles: [admin]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CompanySave' } } } }
-      responses: { '200': { description: 저장됨 }, '422': { description: 입력 오류 } }
+      responses: { '200': { description: 저장됨 }, '400': { description: 입력 오류 (POST와 같다) }, '502': { description: Entra에서 계정을 확인하지 못해 저장하지 않음 (POST와 같다) } }
     delete:
       tags: [회원사 관리 (ADM-001)]
       summary: 회원사 삭제 (POP-005, 되돌릴 수 없음)
@@ -113,17 +114,30 @@ paths:
     get:
       tags: [데이터 등록 (SCR-004)]
       summary: 데이터 등록에서 고를 수 있는 회원사 · 팀 (활성이고 팀이 있는 곳만)
+      description: "2026-11-18(수) 수정: Entra로 로그인한 요청사(토큰에 oid가 있음)에게는 계정에 연결된 회원사 하나만 준다. 연결이 없거나 사용할 수 없으면 403 (code NO_COMPANY | COMPANY_INACTIVE). oid가 없는 개발용 가짜 로그인은 기존처럼 전체"
       x-roles: [requester]
-      responses: { '200': { description: 목록, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/MemberTeam' } } } } } }
+      responses:
+        '200': { description: 목록, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/MemberTeam' } } } } }
+        '403': { description: 연결된 회원사가 없거나 사용할 수 없음 (code NO_COMPANY | COMPANY_INACTIVE) }
+  /api/members/me:
+    get:
+      tags: [데이터 등록 (SCR-004)]
+      summary: 로그인한 계정에 연결된 회원사. 2026-11-18(수) 추가
+      description: "mode=fixed면 company가 계정에 연결된 회원사라 화면은 고르게 하지 않고 그 회원사로 고정한다. mode=select는 계정에 연결 개념이 없는 개발용 가짜 로그인이라 화면에서 고른다. 연결된 회원사가 없으면 403 NO_COMPANY, 있지만 활성이 아니거나 보관 중이면 403 COMPANY_INACTIVE"
+      x-roles: [requester]
+      responses:
+        '200': { description: 내 회원사, content: { application/json: { schema: { type: object, properties: { mode: { type: string, enum: [fixed, select] }, company: { type: object, properties: { id: { type: string }, company: { type: string }, industry: { type: string } } } } } } } }
+        '403': { description: 연결된 회원사가 없거나 사용할 수 없음 (code NO_COMPANY | COMPANY_INACTIVE) }
   /api/batches:
     post:
       tags: [데이터 등록 (SCR-004)]
       summary: 배치 만들기 (회원사 선택 확정)
       x-roles: [requester]
-      description: 2026-11-18(수) 요청 본문을 실제 구현(companyId)에 맞게 수정
+      description: "2026-11-18(수) 요청 본문을 실제 구현(companyId)에 맞게 수정. Entra로 로그인한 요청사는 연결된 회원사로만 만들 수 있다 (다른 회원사면 403 code OTHER_COMPANY, 연결 없음 · 사용 불가는 403 NO_COMPANY | COMPANY_INACTIVE). 경로에 batchId가 있는 모든 요청도 같은 회원사의 건이 아니면 404, 연결이 없으면 403 (관리자 · 조회자는 해당 없음)"
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [companyId], properties: { companyId: { type: string } } } } } }
       responses:
         '201': { description: 배치, content: { application/json: { schema: { $ref: '#/components/schemas/BatchRef' } } } }
+        '403': { description: 연결된 회원사가 아니거나 연결이 없음 (code OTHER_COMPANY | NO_COMPANY | COMPANY_INACTIVE) }
         '409': { description: "같은 회원사에 제출을 시작했지만 끝나지 않은 건이 있음 (code BATCH_IN_PROGRESS, batch에 그 건의 id · runId · startedAt · submittedAt). 2026-11-18(수) 추가", content: { application/json: { schema: { $ref: '#/components/schemas/BatchInProgress' } } } }
   /api/batches/queue:
     get:
@@ -543,11 +557,15 @@ components:
         passwordSetAt: { type: string, nullable: true, description: 비밀번호 원문은 어디에도 내려주지 않는다 }
         inProgressCount: { type: integer }
         lastUpload: { type: string, nullable: true }
+        entraUpn: { type: string, nullable: true, description: "연결된 Entra 로그인 계정(UPN). 2026-11-18(수) 추가. object id는 내려주지 않는다" }
+        entraLinked: { type: boolean, description: 계정을 Entra에서 확인해 연결했는지 }
     CompanySave:
       allOf:
         - { $ref: '#/components/schemas/Company' }
         - type: object
-          properties: { newPassword: { type: string, format: password, description: "8자 이상, 영문과 숫자 포함" } }
+          properties:
+            newPassword: { type: string, format: password, description: "8자 이상, 영문과 숫자 포함" }
+            entraUpn: { type: string, nullable: true, description: "안 보내면 연결을 그대로 둔다. 빈 문자열이면 연결을 푼다. 새 계정이거나 바뀐 계정이면 서버가 Microsoft Graph로 조회해 object id를 저장한다 (같은 계정이면 다시 조회하지 않는다)" }
     CompanyRun: { type: object, properties: { date: { type: string }, team: { type: string }, runId: { type: string }, fileCount: { type: integer }, rows: { type: integer }, quarantined: { type: integer }, status: { type: string }, sourceState: { type: string }, files: { type: array, items: { type: object } } } }
     BronzeResult: { type: object, description: "frontend types.ts BronzeResult 와 같다", properties: { company: { type: string }, team: { type: string }, fileCount: { type: integer }, originalRows: { type: integer }, tableCount: { type: integer }, errorCount: { type: integer }, elapsed: { type: string }, files: { type: array, items: { type: object } }, submittedAt: { type: string }, reviewedAt: { type: string } } }
     ProfilingResult: { type: object, description: "types.ts ProfilingResult (processing · files · piiByFile · domain · agent · agentOptions)" }

@@ -151,6 +151,13 @@ namespace Maps.Api.Data.Migrations
                     b.Property<DateOnly?>("ContractStart")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("EntraObjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EntraUpn")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
                     b.Property<string>("Industry")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -177,6 +184,10 @@ namespace Maps.Api.Data.Migrations
                         .HasColumnType("datetime2");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("EntraObjectId")
+                        .IsUnique()
+                        .HasFilter("[EntraObjectId] IS NOT NULL");
 
                     b.HasIndex("Name")
                         .IsUnique();
