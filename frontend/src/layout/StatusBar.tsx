@@ -119,44 +119,27 @@ export function StatusBar({ info }: { info: StatusInfo }) {
             fontSize: 13,
           }}
         >
-          <button type="button" aria-expanded={secOpen} aria-label="보안 상태 자세히" onClick={() => setSecOpen((v) => !v)} style={btn}>
-            <LockIcon size={15} />
-            <b style={{ fontWeight: 600 }}>{sec ? `보안 등급 · ${sec.grade}` : '보안 상태'}</b>
-            {sec && <span style={{ color: 'var(--f6E6E73)' }}>{sec.summary}</span>}
-            <ChevronDownIcon size={12} style={{ stroke: 'var(--f6E6E73)' }} />
-          </button>
-
+          {/* 2026-11-18(수) [처리 중인 회원사를 왼쪽에 두고 보안 · 에이전트 · 연결 상태는 오른쪽으로] 상태 막대 좌우 배치를 바꾸고 회원사 표시에 선택함(초록) · 선택 안 함(빨강) 점 추가 (회원사 계정에는 없다) */}
           {!isRequester && (
-            <>
-              <span aria-hidden="true" style={{ width: 1, height: 16, background: 'var(--bE5E5EA)' }} />
-              <button type="button" aria-label="분야별 에이전트" style={btn}>
-                <BotIcon size={15} />
-                {agent?.running && <span className="e-agdot" aria-hidden="true" />}
-                <b style={{ fontWeight: 600 }}>{agent?.label ?? '분야별 에이전트'}</b>
-                <span style={{ color: 'var(--f6E6E73)' }}>{agent?.activity ?? '프로파일링 후 데이터 분야를 판별해요'}</span>
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={picker.open}
+              aria-label={selected ? `처리 중인 회원사 ${selected.company}, 눌러서 변경` : '처리할 회원사 선택'}
+              style={{ ...btn, minHeight: 28, padding: '0 12px', borderRadius: 14, gap: 8, flex: 'none', background: 'var(--bFFFFFF)', border: selected ? '1px solid var(--fE5E5EA)' : '1px dashed var(--fC7C7CC)' }}
+            >
+              <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', flex: 'none', background: selected ? 'var(--success)' : 'var(--danger)' }} />
+              {selected ? (
+                <>
+                  <span style={{ color: 'var(--f6E6E73)' }}>처리 중인 회원사</span>
+                  <b style={{ fontWeight: 600 }}>{selected.company}</b>
+                </>
+              ) : (
+                <span style={{ color: 'var(--f6E6E73)' }}>처리할 회원사를 선택해 주세요</span>
+              )}
+            </button>
           )}
 
-          {/* 2026-11-18(수) [관리자가 지금 어느 회원사를 처리 중인지 항상 보이게] 처리 중인 회원사 표시 추가 (회원사 계정에는 없다) */}
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 16 }}>
-            {!isRequester && (
-              <button
-                type="button"
-                onClick={picker.open}
-                aria-label={selected ? `처리 중인 회원사 ${selected.company}, 눌러서 변경` : '처리할 회원사 선택'}
-                style={{ ...btn, minHeight: 28, padding: '0 12px', borderRadius: 14, gap: 8, background: 'var(--bFFFFFF)', border: selected ? '1px solid var(--fE5E5EA)' : '1px dashed var(--fC7C7CC)' }}
-              >
-                {selected ? (
-                  <>
-                    <span style={{ color: 'var(--f6E6E73)' }}>처리 중인 회원사</span>
-                    <b style={{ fontWeight: 600 }}>{selected.company}</b>
-                  </>
-                ) : (
-                  <span style={{ color: 'var(--f6E6E73)' }}>처리할 회원사를 선택해 주세요</span>
-                )}
-              </button>
-            )}
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 16, minWidth: 0 }}>
             {/* 2026-11-04(수) [가림을 켠 동안 모든 화면에서 해제할 수 있어야 해서] 개인정보 가림 해제 버튼 추가 */}
             {maskPii && (
               <button type="button" onClick={() => setMaskPii(false)} aria-label="개인정보 가림 해제" style={{ ...btn, padding: '0 10px', borderRadius: 8, background: 'var(--bF2F2F4)' }}>
@@ -165,6 +148,26 @@ export function StatusBar({ info }: { info: StatusInfo }) {
                 <span style={{ color: 'var(--f6E6E73)' }}>해제</span>
               </button>
             )}
+            <button type="button" aria-expanded={secOpen} aria-label="보안 상태 자세히" onClick={() => setSecOpen((v) => !v)} style={btn}>
+              <LockIcon size={15} />
+              <b style={{ fontWeight: 600 }}>{sec ? `보안 등급 · ${sec.grade}` : '보안 상태'}</b>
+              {sec && <span style={{ color: 'var(--f6E6E73)' }}>{sec.summary}</span>}
+              <ChevronDownIcon size={12} style={{ stroke: 'var(--f6E6E73)' }} />
+            </button>
+
+            {!isRequester && (
+              <>
+                <span aria-hidden="true" style={{ width: 1, height: 16, background: 'var(--bE5E5EA)' }} />
+                <button type="button" aria-label="분야별 에이전트" style={{ ...btn, minWidth: 0 }}>
+                  <BotIcon size={15} />
+                  {agent?.running && <span className="e-agdot" aria-hidden="true" />}
+                  <b style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{agent?.label ?? '분야별 에이전트'}</b>
+                  <span style={{ color: 'var(--f6E6E73)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{agent?.activity ?? '프로파일링 후 데이터 분야를 판별해요'}</span>
+                </button>
+              </>
+            )}
+
+            <span aria-hidden="true" style={{ width: 1, height: 16, background: 'var(--bE5E5EA)' }} />
             <span role="status" aria-label="연결 상태" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
               <span
                 aria-hidden="true"
@@ -188,7 +191,7 @@ export function StatusBar({ info }: { info: StatusInfo }) {
               style={{
                 position: 'absolute',
                 top: 42,
-                left: 40,
+                right: 40,
                 width: 460,
                 background: 'var(--bFFFFFF)',
                 border: '1px solid var(--fE5E5EA)',
