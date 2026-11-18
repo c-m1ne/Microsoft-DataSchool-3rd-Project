@@ -87,7 +87,8 @@ export function RejectDialog({ target, onClose }: Props) {
         ) : (
           <ul style={{ margin: '16px 0 0', padding: '0 0 0 18px', fontSize: 14, lineHeight: 1.8 }}>
             <li>반려하면 목록에서 빠지고 되돌릴 수 없어요.</li>
-            <li>업로드한 파일은 삭제돼요.</li>
+            {/* 2026-11-18(수) [저장소 Blob 일시 삭제(7일)가 켜져 있어 지운 파일이 바로 사라지지 않아서] 삭제 문구를 사실에 맞게 수정 */}
+            <li>업로드한 파일은 삭제 처리돼요. 저장소의 일시 삭제 기간에는 복구할 수 있어요.</li>
             <li>해당 회원사는 새로 업로드할 수 있어요.</li>
             <li>반려 기록이 결정 이력에 남아요.</li>
           </ul>

@@ -73,5 +73,5 @@ dotnet user-secrets set "Fabric:PipelineId" "<파이프라인 ID>"
 - 새 경로: `GET /api/batches/queue`(관리자 · 조회자, 제출 완료 / 제출 전 목록), `GET /api/batches/{id}/summary`, `POST /api/batches/{id}/reject`(관리자, 사유 필수), `POST /api/batches/{id}/finish`(관리자, Bronze 확인 이후), `GET /api/batches/mine/latest`(요청사, 최근 제출이 반려된 경우만), `POST /api/notifications/teams/rejection`(관리자, 반려 후 배치당 한 번).
 - 반려는 결정 이력(단계 "제출" · 동작 "반려" · 메모 = 사유)을 먼저 남기고 배치를 종료 처리한 뒤, 저장소의 `_landing/[접두어/]ingest_date=YYYY-MM-DD/batch_id={id}` 폴더를 재귀 삭제한다(`Azure.Storage.Files.DataLake`). 삭제가 실패해도 반려는 유지하고 응답의 `files`를 `failed`로 준다.
 - 적재가 `running`인 건은 Fabric 실행을 멈출 수 없어 반려하지 못한다(409 `LOADING`).
-- 확인 안 됨: 앱 관리 ID(`Backend-Maps-Dev`)의 실제 삭제 권한, `stmapspoc01`의 소프트 삭제 설정(켜져 있으면 지운 파일이 보관 기간 동안 남는다). Bronze 테이블에 이미 들어간 행은 지우지 않는다(데이터 팀 영역).
+- 2026-11-18(수) 포털에서 확인: 앱 관리 ID(`Backend-Maps-Dev`)에 Storage Blob 데이터 Contributor가 있고, `stmapspoc01`의 Blob · 컨테이너 일시 삭제가 7일로 켜져 있다(지운 파일은 7일 동안 복구할 수 있다). 개발계에서 반려를 실행해 실제로 지워지는지는 확인 안 됨. Bronze 테이블에 이미 들어간 행은 지우지 않는다(데이터 팀 영역).
 - 회원사 반려 알림은 기존 `Teams__RequesterWebhookUrl`로 보낸다(설정 이름 그대로). 담당자별 전송은 합의 후.
