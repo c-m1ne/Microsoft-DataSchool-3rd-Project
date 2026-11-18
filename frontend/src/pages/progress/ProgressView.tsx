@@ -1,6 +1,8 @@
 // 2026-11-04(수) [화면설계서 SCR-003 구현]로 7단계 타일 · 요약 · 최근 활동 · 지금 할 일 화면 추가
 import type { CSSProperties } from 'react';
 import type { ProgressSnapshot, StageInfo, StageState } from '../../data/types';
+// 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 제목 옆 회원사 선택 · 변경 버튼 아이콘 추가
+import { UsersIcon } from '../../layout/icons';
 import { I_ALERT, I_ARROW, I_CHECK, I_CLOCK, I_SPIN, STAGE_DEFS, STAGE_ICON, STAGE_IDLE_CAPTION } from './stages';
 
 interface Props {
@@ -9,6 +11,12 @@ interface Props {
   onResume?: () => void;
   onNotifyRequester?: () => void;
   onOpenHistory?: () => void;
+  /** 관리자 · 조회자가 처리할 회원사를 고르는 팝업을 연다. 회원사 계정에는 없다 */
+  onPickMember?: () => void;
+  /** 지금 선택한 회원사 이름. 없으면 아직 고르지 않은 것이다 */
+  selectedCompany?: string | null;
+  /** 선택한 회원사 건을 종료한다. 종료할 수 있는 상태일 때만 넘긴다 */
+  onFinish?: () => void;
 }
 
 const IDLE_STAGE: StageInfo = { state: 'next', big: '—', unit: '', caption: '' };
@@ -35,18 +43,42 @@ function footIcon(state: StageState) {
   return state === 'done' ? I_CHECK : I_CLOCK;
 }
 
-export function ProgressView({ snapshot, onOpenStage, onResume, onNotifyRequester, onOpenHistory }: Props) {
+export function ProgressView({ snapshot, onOpenStage, onResume, onNotifyRequester, onOpenHistory, onPickMember, selectedCompany, onFinish }: Props) {
   const stages = STAGE_DEFS.map((_, i) => snapshot?.stages[i] ?? IDLE_STAGE);
   const allDone = !!snapshot?.allDone;
   const halted = snapshot?.halted;
-  const todo = snapshot?.todo ?? {
-    title: '요청사 업로드를 기다리고 있어요',
-    description: '요청사가 파일을 올리고 Bronze 적재를 마치면 여기서 이어서 진행해요',
-  };
+  // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사를 안내]하려고 기본 "지금 할 일" 문구를 선택 여부에 따라 나누도록 수정
+  const picking = !!onPickMember;
+  const todo =
+    snapshot?.todo ??
+    (picking && !selectedCompany
+      ? { title: '처리할 회원사를 선택해 주세요', description: '적재를 마치고 제출한 회원사를 위 버튼으로 골라요.' }
+      : picking && selectedCompany
+        ? { title: `${selectedCompany} 건을 처리하고 있어요`, description: '단계 카드를 눌러 이어서 진행해요' }
+        : { title: '제출을 기다리고 있어요', description: '회원사가 파일을 업로드하고 제출하면 여기서 이어서 진행해요' });
 
   return (
     <div className="e-in" style={{ maxWidth: 1360, margin: '0 auto', padding: '40px 40px 48px' }}>
-      <h1 style={{ margin: '0 0 24px', fontSize: 28, fontWeight: 600, letterSpacing: -0.3 }}>마이그레이션 진행 현황</h1>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, margin: '0 0 24px' }}>
+        <h1 style={{ margin: 0, fontSize: 28, fontWeight: 600, letterSpacing: -0.3 }}>마이그레이션 진행 현황</h1>
+        {onPickMember && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {onFinish && (
+            <button type="button" onClick={onFinish} style={{ font: 'inherit', minHeight: 44, padding: '0 20px', borderRadius: 22, fontSize: 14, fontWeight: 600, cursor: 'pointer', border: 0, background: 'var(--bE8E8ED)', color: 'var(--f1D1D1F)' }}>
+              종료하기
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onPickMember}
+            style={{ font: 'inherit', display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, padding: selectedCompany ? '0 20px' : '0 22px', borderRadius: 22, fontSize: 14, fontWeight: 600, cursor: 'pointer', border: selectedCompany ? '1px solid var(--fE5E5EA)' : 0, background: selectedCompany ? 'var(--bFFFFFF)' : 'var(--b1D1D1F)', color: selectedCompany ? 'var(--f1D1D1F)' : 'var(--fFFFFFF)' }}
+          >
+            <UsersIcon size={18} />
+            {selectedCompany ? '회원사 변경' : '회원사 선택'}
+          </button>
+          </div>
+        )}
+      </div>
 
       {allDone && snapshot?.allDone && (
         <section
@@ -72,7 +104,7 @@ export function ProgressView({ snapshot, onOpenStage, onResume, onNotifyRequeste
             style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer', opacity: snapshot.allDone.requesterNotifiedAt ? 0.5 : 1, display: 'flex', alignItems: 'center', gap: 8 }}
           >
             <Icon d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9 M10.3 21a1.94 1.94 0 0 0 3.4 0" size={16} sw={2} />
-            {snapshot.allDone.requesterNotifiedAt ? `요청사에게 Teams 알림 보냄 · ${snapshot.allDone.requesterNotifiedAt}` : '요청사에게 Teams 알림'}
+            {snapshot.allDone.requesterNotifiedAt ? `회원사에게 Teams 알림 보냄 · ${snapshot.allDone.requesterNotifiedAt}` : '회원사에게 Teams 알림'}
           </button>
         </section>
       )}

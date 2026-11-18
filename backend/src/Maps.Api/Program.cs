@@ -87,8 +87,10 @@ var storageAccount = builder.Configuration["Storage:AccountName"];
 if (string.IsNullOrWhiteSpace(storageAccount))
     builder.Services.AddSingleton<IUploadUrlIssuer, NotConfiguredUploadUrlIssuer>();
 else
+    // 2026-11-18(수) [반려할 때 배치 폴더를 한 번에 지우려고] 폴더 삭제용 Data Lake 클라이언트를 함께 넘기도록 수정
     builder.Services.AddSingleton<IUploadUrlIssuer>(_ => new BlobUploadUrlIssuer(
         new Azure.Storage.Blobs.BlobServiceClient(new Uri($"https://{storageAccount}.blob.core.windows.net"), new Azure.Identity.DefaultAzureCredential()),
+        new Azure.Storage.Files.DataLake.DataLakeServiceClient(new Uri($"https://{storageAccount}.dfs.core.windows.net"), new Azure.Identity.DefaultAzureCredential()),
         builder.Configuration["Storage:Container"] ?? "data"));
 builder.Services.AddScoped<IAiMappingService, NotConfiguredAiMappingService>();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p

@@ -66,3 +66,12 @@ dotnet user-secrets set "Fabric:PipelineId" "<파이프라인 ID>"
 - 대상(관리자 · 요청사)마다 배치당 한 번만 보내고, 보낸 기록은 결정 이력(단계 "알림")에 남는다. 전송에 실패하면 기록하지 않아 다시 보낼 수 있다.
 - 본문은 Adaptive Card 메시지(`type: message` + `attachments`)다. `{"text": ...}`만 보내면 웹후크는 받아도 채널에 글이 올라오지 않는 것을 개발계에서 확인했다. Adaptive Card로 바꾼 뒤 실제 표시는 확인 안 됨.
 - 대기 시간: 파이프라인이 끝나도 SQL 엔드포인트에 새 테이블이 늦게 보일 수 있다. 서버는 안 보이면 `Fabric__SqlEndpointId`가 있을 때 메타데이터 새로고침 API를 호출하고 다시 읽는다(없으면 건너뜀). 화면은 최대 2분 동안 다시 조회한다. 앱 관리 ID가 이 API를 호출할 수 있는지(워크스페이스 기여자 이상 필요)는 확인 안 됨.
+
+## 회원사 선택 · 반려 · 종료 (2026-11-18(수) [관리자가 처리할 회원사를 고르고 반려 · 종료하는 흐름]을 구현하려고 추가)
+- 마이그레이션 `AddBatchRejectedAt`은 `Batches.RejectedAt`을 추가한다(손으로 쓴 파일이라 개발 DB 반영 전에 `dotnet ef migrations list`로 인식되는지 확인한다). 반영은 `dotnet ef database update`다.
+- 회원사마다 "제출을 시작했지만 끝나지 않은 건"은 1건만 둔다. `POST /api/batches`와 `POST /api/batches/{id}/start`가 409(`BATCH_IN_PROGRESS`)를 돌려준다. 업로드만 하고 제출을 시작하지 않은 건은 막지 않는다.
+- 새 경로: `GET /api/batches/queue`(관리자 · 조회자, 제출 완료 / 제출 전 목록), `GET /api/batches/{id}/summary`, `POST /api/batches/{id}/reject`(관리자, 사유 필수), `POST /api/batches/{id}/finish`(관리자, Bronze 확인 이후), `GET /api/batches/mine/latest`(요청사, 최근 제출이 반려된 경우만), `POST /api/notifications/teams/rejection`(관리자, 반려 후 배치당 한 번).
+- 반려는 결정 이력(단계 "제출" · 동작 "반려" · 메모 = 사유)을 먼저 남기고 배치를 종료 처리한 뒤, 저장소의 `_landing/[접두어/]ingest_date=YYYY-MM-DD/batch_id={id}` 폴더를 재귀 삭제한다(`Azure.Storage.Files.DataLake`). 삭제가 실패해도 반려는 유지하고 응답의 `files`를 `failed`로 준다.
+- 적재가 `running`인 건은 Fabric 실행을 멈출 수 없어 반려하지 못한다(409 `LOADING`).
+- 확인 안 됨: 앱 관리 ID(`Backend-Maps-Dev`)의 실제 삭제 권한, `stmapspoc01`의 소프트 삭제 설정(켜져 있으면 지운 파일이 보관 기간 동안 남는다). Bronze 테이블에 이미 들어간 행은 지우지 않는다(데이터 팀 영역).
+- 회원사 반려 알림은 기존 `Teams__RequesterWebhookUrl`로 보낸다(설정 이름 그대로). 담당자별 전송은 합의 후.

@@ -13,6 +13,8 @@ public record CreateBatch(Guid CompanyId);
 // 2026-11-10(화) [데이터 팀 협의서 경로 규칙에 소스가 없어서] 요청에서 Source를 빼고 Dataset(consultation, code, customer)만 받도록 수정
 // 2026-11-12(목) [데이터 팀 요청으로 원본 파일명 그대로 저장]해서 요청에서 Dataset을 제거
 public record FileRequest(string Name, long Size);
+// 2026-11-18(수) [관리자가 반려 사유를 필수로 입력]하도록 반려 요청 추가
+public record RejectBody(string? Reason);
 
 public static class BatchEndpoints
 {
@@ -29,6 +31,8 @@ public static class BatchEndpoints
             var c = await db.Companies.FindAsync(body.CompanyId);
             if (c is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["companyId"] = ["회원사를 선택해 주세요."] });
             if (c.Status != "활성" || c.Archived) return Results.ValidationProblem(new Dictionary<string, string[]> { ["companyId"] = ["사용할 수 없는 회원사예요."] });
+            // 2026-11-18(수) [회원사당 처리 중인 제출은 1건으로 제한]하려고 이미 제출을 시작한 미종료 건이 있으면 새 업로드를 처음부터 막도록 추가
+            if (await InProgress(db, c.Id, null) is { } busy) return BusyResult(busy);
 
             var today = DateTime.UtcNow.ToString("yyyyMMdd");
             var seq = await db.Batches.CountAsync(b => b.RunId.StartsWith($"MIG-{today}-")) + 1;
@@ -46,20 +50,21 @@ public static class BatchEndpoints
             if (await db.Batches.FindAsync(batchId) is not { } batch) return Results.NotFound();
             var bad = files.Where(f => !Allowed.Contains(Ext(f.Name))).ToList();
             if (bad.Count > 0)
-                return Results.UnprocessableEntity(new { code = "MSG-30", message = Audio.Contains(Ext(bad[0].Name)) ? "음성 파일은 올릴 수 없어요." : "지금은 CSV 파일만 올릴 수 있어요.", files = bad.Select(f => f.Name) });
+                return Results.UnprocessableEntity(new { code = "MSG-30", message = Audio.Contains(Ext(bad[0].Name)) ? "음성 파일은 업로드할 수 없어요." : "지금은 CSV 파일만 업로드할 수 있어요.", files = bad.Select(f => f.Name) });
 
             var badName = files.Where(f => !IsValidFileName(f.Name)).ToList();
             if (badName.Count > 0)
                 return Results.UnprocessableEntity(new { code = "FILENAME", message = "파일 이름에 쓸 수 없는 문자가 있어요.", files = badName.Select(f => f.Name) });
             if (files.GroupBy(f => f.Name, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1))
-                return Results.UnprocessableEntity(new { code = "DUPLICATE", message = "같은 이름의 파일은 하나만 올릴 수 있어요." });
+                return Results.UnprocessableEntity(new { code = "DUPLICATE", message = "같은 이름의 파일은 하나만 업로드할 수 있어요." });
 
             var company = await db.Companies.FindAsync(batch.CompanyId);
             if (company is null || !CompanyEndpoints.IsValidName(company.Name))
                 return Results.UnprocessableEntity(new { code = "NAME", message = "회원사 이름에 쓸 수 없는 문자가 있어요. 회원사 관리에서 이름을 고쳐 주세요." });
 
             var prefix = (cfg["Storage:PathPrefix"] ?? "").Trim('/');
-            var dir = $"_landing/{(prefix.Length > 0 ? prefix + "/" : "")}ingest_date={batch.IngestDate:yyyy-MM-dd}/batch_id={batch.Id}/customer_id={company.Id}/customer_name={company.Name}";
+            // 2026-11-18(수) [반려할 때 같은 폴더를 지워야 해서] 배치 폴더 경로 계산을 BatchFolder로 분리
+            var dir = $"{BatchFolder(cfg, batch)}/customer_id={company.Id}/customer_name={company.Name}";
             var plan = files.Select(f => (File: f, Ext: Ext(f.Name), Path: $"{dir}/{f.Name}")).ToList();
 
             // 같은 배치 폴더에 같은 이름의 파일이 이미 저장소에 있으면 덮어쓰지 않고 거부한다 (배치마다 폴더가 달라 다른 배치와는 겹치지 않는다)
@@ -67,7 +72,7 @@ public static class BatchEndpoints
             foreach (var p in plan)
                 if (await issuer.ExistsWithPrefixAsync(p.Path)) exists.Add(p.File.Name);
             if (exists.Count > 0)
-                return Results.Conflict(new { code = "ALREADY_EXISTS", message = "이미 같은 이름의 파일이 올라가 있어요.", files = exists });
+                return Results.Conflict(new { code = "ALREADY_EXISTS", message = "이미 같은 이름의 파일이 업로드되어 있어요.", files = exists });
 
             var result = new List<object>();
             foreach (var p in plan)
@@ -88,8 +93,11 @@ public static class BatchEndpoints
         {
             if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
             if (b.StartedAt is not null) return Results.Conflict(new { message = "이미 시작했어요." });
+            if (b.FinishedAt is not null) return Results.Conflict(new { message = "이미 종료되었거나 취소된 제출이에요." });
             var company = await db.Companies.FindAsync([b.CompanyId], ct);
             if (company is null) return Results.NotFound();
+            // 2026-11-18(수) [업로드는 배치와 상관없이 되고 제출 시작에서 중복을 막는 흐름]이라 같은 회원사의 다른 미종료 건이 있으면 시작하지 못하도록 추가
+            if (await InProgress(db, company.Id, b.Id) is { } busy) return BusyResult(busy);
 
             string? fabricRunId;
             try
@@ -100,7 +108,7 @@ public static class BatchEndpoints
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 log.LogError(ex, "Fabric 적재 시작에 실패했어요. batch={BatchId}", batchId);
-                return Results.Json(new { message = "적재를 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+                return Results.Json(new { message = "제출을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
             }
 
             b.StartedAt = DateTime.UtcNow;
@@ -111,7 +119,7 @@ public static class BatchEndpoints
         }).RequireAuthorization(Policies.RequesterOnly);
 
         // 2026-11-16(월) [화면이 적재 진행 상태를 보여주려고] Fabric 실행 상태 조회 추가 (Fabric 오류 원문은 개인정보가 섞일 수 있어 화면에 주지 않고 로그에만 남김)
-        g.MapGet("{batchId:guid}/run", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, ILogger<Program> log, CancellationToken ct) =>
+        g.MapGet("{batchId:guid}/run", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
         {
             if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
             if (b.StartedAt is null) return Results.Ok(new { status = "notStarted", steps = Array.Empty<object>() });
@@ -127,28 +135,28 @@ public static class BatchEndpoints
                     status = run.Status,
                     startedAt = run.StartedAt ?? b.StartedAt,
                     endedAt = run.EndedAt,
-                    message = run.Status == "failed" ? "적재하지 못했어요. 관리자에게 문의해 주세요." : null,
+                    message = run.Status == "failed" ? Say(u, "제출하지 못했어요. 관리자에게 문의해 주세요.", "적재하지 못했어요. 관리자에게 문의해 주세요.") : null,
                     steps = run.Steps.Select(x => new { name = x.Name, status = x.Status }),
                 });
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 log.LogError(ex, "Fabric 상태 조회에 실패했어요. batch={BatchId}", batchId);
-                return Results.Json(new { message = "적재 상태를 읽지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+                return Results.Json(new { message = Say(u, "제출 상태를 읽지 못했어요. 잠시 뒤 다시 시도해 주세요.", "적재 상태를 읽지 못했어요. 잠시 뒤 다시 시도해 주세요.") }, statusCode: StatusCodes.Status502BadGateway);
             }
         }).RequireAuthorization();
 
         // 2026-11-16(월) [적재 결과 화면(SCR-005 · SCR-012)에 실제 데이터를 보여주려고] 배치 ID로 Bronze 적재 결과를 읽는 조회 추가 (적재가 성공하기 전에는 부분 건수를 주지 않는다)
-        g.MapGet("{batchId:guid}/bronze", async (Guid batchId, MapsDbContext db, BronzeSnapshotService snapshots, ILogger<Program> log, CancellationToken ct) =>
+        g.MapGet("{batchId:guid}/bronze", async (Guid batchId, MapsDbContext db, BronzeSnapshotService snapshots, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
         {
             if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
             try
             {
                 var (status, snap) = await snapshots.GetAsync(b, ct);
-                if (status == BronzeLookup.NotStarted) return Results.NotFound(new { message = "아직 적재하지 않았어요." });
+                if (status == BronzeLookup.NotStarted) return Results.NotFound(new { message = Say(u, "아직 제출을 시작하지 않았어요.", "아직 적재하지 않았어요.") });
                 // 2026-11-16(월) [적재 직후 결과가 늦게 보이는 경우를 화면이 기다리게] 아직 끝나지 않았거나 안 보일 때는 retry 표시 추가
-                if (status == BronzeLookup.NotFinished) return Results.NotFound(new { message = "적재가 아직 끝나지 않았어요.", retry = true });
-                if (status == BronzeLookup.NotVisible || snap is null) return Results.NotFound(new { message = "적재 결과를 아직 읽을 수 없어요. 잠시 뒤 다시 확인해 주세요.", retry = true });
+                if (status == BronzeLookup.NotFinished) return Results.NotFound(new { message = Say(u, "제출이 아직 끝나지 않았어요.", "적재가 아직 끝나지 않았어요."), retry = true });
+                if (status == BronzeLookup.NotVisible || snap is null) return Results.NotFound(new { message = Say(u, "제출 결과를 아직 읽을 수 없어요. 잠시 뒤 다시 확인해 주세요.", "적재 결과를 아직 읽을 수 없어요. 잠시 뒤 다시 확인해 주세요."), retry = true });
 
                 var company = await db.Companies.FindAsync([b.CompanyId], ct);
                 var files = snap.Tables.Select(t =>
@@ -180,19 +188,167 @@ public static class BatchEndpoints
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 log.LogError(ex, "Bronze 적재 결과 조회에 실패했어요. batch={BatchId}", batchId);
-                return Results.Json(new { message = "적재 결과를 읽지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+                return Results.Json(new { message = Say(u, "제출 결과를 읽지 못했어요. 잠시 뒤 다시 시도해 주세요.", "적재 결과를 읽지 못했어요. 잠시 뒤 다시 시도해 주세요.") }, statusCode: StatusCodes.Status502BadGateway);
             }
         }).RequireAuthorization();
 
-        g.MapPost("{batchId:guid}/bronze/submit", (Guid batchId, MapsDbContext db, ClaimsPrincipal u) =>
-            Advance(db, batchId, u, "Bronze 적재", "제출", b => b.SubmittedAt is not null ? "이미 제출했어요." : b.StartedAt is null ? "적재를 먼저 시작해 주세요." : null,
-                b => b.SubmittedAt = DateTime.UtcNow, b => new { submittedAt = b.SubmittedAt }, accepted: false))
-            .RequireAuthorization(Policies.RequesterOnly);
+        // 2026-11-18(수) [적재가 끝나지 않았는데 제출되는 것을 막으려고] Fabric 실행이 성공했는지 서버에서 확인한 뒤에만 제출을 받도록 수정 (Fabric 설정이 없는 개발 환경은 실행 ID가 없어 확인을 건너뛴다)
+        g.MapPost("{batchId:guid}/bronze/submit", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
+        {
+            if (await db.Batches.AsNoTracking().FirstOrDefaultAsync(x => x.Id == batchId, ct) is { } b
+                && b.FinishedAt is null && b.SubmittedAt is null && b.StartedAt is not null && b.FabricRunId is not null)
+            {
+                FabricRunInfo? run;
+                try { run = await fabric.GetRunAsync(b.FabricRunId, ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    log.LogError(ex, "제출 전 Fabric 상태 확인에 실패했어요. batch={BatchId}", batchId);
+                    return Results.Json(new { message = "제출 상태를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+                }
+                if (run is null || run.Status != "succeeded")
+                    return Results.Conflict(new { message = "아직 제출을 마칠 수 없어요. 제출이 끝난 뒤에 다시 눌러 주세요." });
+            }
+            return await Advance(db, batchId, u, "Bronze 적재", "제출", x => Finished(x) ?? (x.SubmittedAt is not null ? "이미 제출했어요." : x.StartedAt is null ? "제출을 먼저 시작해 주세요." : null),
+                x => x.SubmittedAt = DateTime.UtcNow, x => new { submittedAt = x.SubmittedAt }, accepted: false);
+        }).RequireAuthorization(Policies.RequesterOnly);
 
         g.MapPost("{batchId:guid}/bronze/confirm", (Guid batchId, MapsDbContext db, ClaimsPrincipal u) =>
-            Advance(db, batchId, u, "Bronze 적재", "적재 확인", b => b.ReviewedAt is not null ? "이미 확인했어요." : b.SubmittedAt is null ? "요청사가 아직 제출하지 않았어요." : null,
+            Advance(db, batchId, u, "Bronze 적재", "적재 확인", b => Finished(b) ?? (b.ReviewedAt is not null ? "이미 확인했어요." : b.SubmittedAt is null ? "회원사가 아직 제출하지 않았어요." : null),
                 b => b.ReviewedAt = DateTime.UtcNow, b => new { reviewedAt = b.ReviewedAt }, accepted: true))
             .RequireAuthorization(Policies.AdminOnly);
+
+        // 2026-11-18(수) [종료(SCR-013)로 FinishedAt을 채워 처리 중 목록에서 빼려고] 관리자 종료 추가 (Gold · 내보내기는 아직 연동 전이라 Bronze 확인 이후면 종료할 수 있다)
+        g.MapPost("{batchId:guid}/finish", (Guid batchId, MapsDbContext db, ClaimsPrincipal u) =>
+            Advance(db, batchId, u, "종료", "종료", b => Finished(b) ?? (b.ReviewedAt is null ? "Bronze 확인을 먼저 해 주세요." : null),
+                b => b.FinishedAt = DateTime.UtcNow, b => new { finishedAt = b.FinishedAt }, accepted: false))
+            .RequireAuthorization(Policies.AdminOnly);
+
+        // 2026-11-18(수) [관리자가 막혔거나 잘못 올라온 제출을 정리하도록] 반려 추가: 반려 기록을 먼저 남기고 저장소 폴더를 지운다 (지우지 못해도 반려는 유지하고 결과로 알린다)
+        g.MapPost("{batchId:guid}/reject", async (Guid batchId, RejectBody body, MapsDbContext db, IFabricGateway fabric, IUploadUrlIssuer issuer,
+            BronzeSnapshotService snapshots, IConfiguration cfg, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
+        {
+            var reason = (body.Reason ?? "").Trim();
+            if (reason.Length == 0) return Results.UnprocessableEntity(new { code = "REASON", message = "반려 사유를 입력해 주세요." });
+            if (reason.Length > 500) return Results.UnprocessableEntity(new { code = "REASON", message = "반려 사유는 500자까지 쓸 수 있어요." });
+            if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
+            if (b.FinishedAt is not null) return Results.Conflict(new { message = b.RejectedAt is not null ? "이미 반려한 제출이에요." : "이미 종료한 제출이에요." });
+
+            // 적재 중인 건은 Fabric 실행을 멈출 방법이 없어서 끝난 뒤에 반려하게 한다
+            if (b.StartedAt is not null && b.SubmittedAt is null && b.FabricRunId is not null)
+            {
+                FabricRunInfo? run;
+                try { run = await fabric.GetRunAsync(b.FabricRunId, ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    log.LogError(ex, "반려 전 Fabric 상태 확인에 실패했어요. batch={BatchId}", batchId);
+                    return Results.Json(new { message = "적재 상태를 확인하지 못해 반려할 수 없어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+                }
+                if (run?.Status == "running") return Results.Conflict(new { code = "LOADING", message = "적재가 끝난 뒤에 반려할 수 있어요." });
+            }
+
+            var now = DateTime.UtcNow;
+            b.RejectedAt = now;
+            b.FinishedAt = now;
+            db.Decisions.Add(new Decision { BatchId = b.Id, Stage = "제출", Action = "반려", Target = b.RunId, Actor = u.Identity?.Name ?? "", Note = reason });
+            await db.SaveChangesAsync(ct);
+            snapshots.Forget(b.Id);
+
+            var files = "none";
+            try { files = await issuer.DeleteFolderAsync(BatchFolder(cfg, b)) ? "deleted" : "none"; }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                files = "failed";
+                log.LogError(ex, "반려한 제출의 저장소 파일을 지우지 못했어요. batch={BatchId}", b.Id);
+            }
+            return Results.Ok(new { rejectedAt = now, files });
+        }).RequireAuthorization(Policies.AdminOnly);
+
+        // 2026-11-18(수) [진행 현황의 회원사 선택 팝업]에 쓸 목록 추가: 제출 완료(확인 대기 · 진행 중)와 제출 전(제출 대기 · 적재 중 · 적재 실패) 건을 나눠 준다
+        g.MapGet("queue", async (MapsDbContext db, IFabricGateway fabric, ILogger<Program> log, CancellationToken ct) =>
+        {
+            var open = await db.Batches.AsNoTracking().Include(b => b.Files).Where(b => b.FinishedAt == null).ToListAsync(ct);
+            var names = await db.Companies.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, ct);
+            static string Time(DateTime t) => t.AddHours(9).ToString("yyyy-MM-dd HH:mm");
+            string Name(Guid id) => names.TryGetValue(id, out var n) ? n : "";
+
+            var submitted = open.Where(b => b.SubmittedAt is not null).OrderByDescending(b => b.SubmittedAt).Select(b => new
+            {
+                id = b.Id, runId = b.RunId, companyId = b.CompanyId, company = Name(b.CompanyId), fileCount = b.Files.Count,
+                submittedAt = Time(b.SubmittedAt!.Value), stage = b.ReviewedAt is null ? "review" : "working", canReject = true,
+            }).ToList();
+
+            var before = await Task.WhenAll(open.Where(b => b.SubmittedAt is null).OrderByDescending(b => b.CreatedAt).Select(async b =>
+            {
+                var stage = await BeforeSubmitStage(b, fabric, log, ct);
+                return new { id = b.Id, runId = b.RunId, companyId = b.CompanyId, company = Name(b.CompanyId), fileCount = b.Files.Count, uploadedAt = Time(b.CreatedAt), stage, canReject = stage != "loading" };
+            }));
+            return Results.Ok(new { submitted, notSubmitted = before });
+        }).RequireAuthorization(Policies.AdminOrViewer);
+
+        // 2026-11-18(수) [관리자가 취소한 제출을 회원사 화면에서 안내하려고] 내 가장 최근 제출이 반려된 건이면 알려 주는 조회 추가 (더 새로운 제출이 있으면 안내하지 않는다)
+        g.MapGet("mine/latest", async (MapsDbContext db, ClaimsPrincipal u, CancellationToken ct) =>
+        {
+            var me = u.Identity?.Name ?? "";
+            var last = await db.Batches.AsNoTracking().Where(b => b.CreatedBy == me).OrderByDescending(b => b.CreatedAt).FirstOrDefaultAsync(ct);
+            if (last?.RejectedAt is null) return Results.NotFound();
+            // 사유 안내는 관리자가 Teams 알림을 눌렀을 때만 나간 것이라, 보냈는지를 함께 알려 화면이 사실대로 안내하게 한다
+            var noticeSent = await db.Decisions.AsNoTracking().AnyAsync(d => d.BatchId == last.Id && d.Stage == "알림" && d.Target == "회원사 반려" && d.RevertedByDecisionId == null, ct);
+            return Results.Ok(new { id = last.Id, runId = last.RunId, rejectedAt = last.RejectedAt, noticeSent });
+        }).RequireAuthorization(Policies.RequesterOnly);
+
+        // 2026-11-18(수) [새로고침해도 선택한 회원사를 이어서 보여주려고] 선택한 배치의 현재 상태 조회 추가
+        g.MapGet("{batchId:guid}/summary", async (Guid batchId, MapsDbContext db, CancellationToken ct) =>
+        {
+            if (await db.Batches.AsNoTracking().FirstOrDefaultAsync(x => x.Id == batchId, ct) is not { } b) return Results.NotFound();
+            var company = await db.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == b.CompanyId, ct);
+            return Results.Ok(new
+            {
+                id = b.Id, runId = b.RunId, companyId = b.CompanyId, company = company?.Name ?? "", ingestDate = b.IngestDate,
+                startedAt = b.StartedAt, submittedAt = b.SubmittedAt, reviewedAt = b.ReviewedAt, finishedAt = b.FinishedAt, rejectedAt = b.RejectedAt,
+            });
+        }).RequireAuthorization(Policies.AdminOrViewer);
+    }
+
+    // 2026-11-18(수) [회원사 화면과 관리자 화면이 같은 API를 쓰되 용어는 다르게 보여주려고] 로그인한 역할에 맞는 문구를 고르는 함수 추가
+    static string Say(ClaimsPrincipal u, string member, string admin) => u.IsInRole(Roles.Requester) ? member : admin;
+
+    // 종료되었거나 반려된 건은 더 진행할 수 없다
+    static string? Finished(Batch b) => b.RejectedAt is not null ? "취소된 제출이에요." : b.FinishedAt is not null ? "이미 종료한 제출이에요." : null;
+
+    // 같은 회원사에서 제출을 시작했지만 아직 끝나지 않은 건 (exceptId는 자기 자신을 빼려는 값)
+    static Task<Batch?> InProgress(MapsDbContext db, Guid companyId, Guid? exceptId) =>
+        db.Batches.AsNoTracking().Where(b => b.CompanyId == companyId && b.FinishedAt == null && b.StartedAt != null && (exceptId == null || b.Id != exceptId))
+            .OrderBy(b => b.CreatedAt).FirstOrDefaultAsync();
+
+    static IResult BusyResult(Batch b) => Results.Conflict(new
+    {
+        code = "BATCH_IN_PROGRESS",
+        message = "이미 처리 중인 제출이 있어요.",
+        batch = new { id = b.Id, runId = b.RunId, startedAt = b.StartedAt, submittedAt = b.SubmittedAt },
+    });
+
+    // 업로드 경로에서 배치 한 건의 폴더 (이 폴더를 지우면 이 배치의 파일만 없어진다)
+    static string BatchFolder(IConfiguration cfg, Batch b)
+    {
+        var prefix = (cfg["Storage:PathPrefix"] ?? "").Trim('/');
+        return $"_landing/{(prefix.Length > 0 ? prefix + "/" : "")}ingest_date={b.IngestDate:yyyy-MM-dd}/batch_id={b.Id}";
+    }
+
+    // 제출 전 건의 상태: uploaded(업로드만 함 · 제출 대기) · loading(적재 중) · failed(적재 실패) · unknown(확인 필요)
+    static async Task<string> BeforeSubmitStage(Batch b, IFabricGateway fabric, ILogger<Program> log, CancellationToken ct)
+    {
+        if (b.StartedAt is null) return "uploaded";
+        if (b.FabricRunId is null) return "unknown";
+        try
+        {
+            var run = await fabric.GetRunAsync(b.FabricRunId, ct);
+            return run?.Status switch { "running" => "loading", "failed" => "failed", "succeeded" => "uploaded", _ => "unknown" };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogWarning(ex, "제출 전 건의 Fabric 상태를 읽지 못했어요. batch={BatchId}", b.Id);
+            return "unknown";
+        }
     }
 
     // 2026-11-12(목) [원본 파일명을 그대로 저장 경로에 쓰므로] 경로 구분자 · 제어 문자 · 끝의 점과 공백 · 과도한 길이를 거부하는 검사 추가

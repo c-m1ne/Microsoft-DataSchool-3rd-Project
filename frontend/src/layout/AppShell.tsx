@@ -3,6 +3,9 @@ import { useEffect } from 'react';
 import { Navigate, Outlet } from 'react-router-dom';
 import { ROUTES } from '../routes';
 import { useSession } from '../session/SessionContext';
+// 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 회원사 선택 팝업 제공자와 선택한 제출 확인 추가
+import { BatchPickerProvider } from '../components/BatchPicker';
+import { useSelectedBatchGuard } from '../session/useSelectedBatchGuard';
 import { useTheme } from '../theme/ThemeContext';
 // 2026-11-09(월) [백엔드 응답 확인]을 위해 개발계 전용 응답 확인 버튼 추가
 import { ApiInspector } from '../components/ApiInspector';
@@ -17,6 +20,7 @@ const NO_STATUS: StatusInfo = {};
 export function AppShell() {
   const { session } = useSession();
   const { applyTo } = useTheme();
+  useSelectedBatchGuard();
 
   useEffect(() => {
     applyTo(!!session);
@@ -40,10 +44,12 @@ export function AppShell() {
         position: 'relative',
       }}
     >
-      <AppHeader notifications={NO_NOTIFICATIONS} />
-      <StatusBar info={NO_STATUS} />
-      <Outlet />
-      {env.enableInspector && <ApiInspector />}
+      <BatchPickerProvider>
+        <AppHeader notifications={NO_NOTIFICATIONS} />
+        <StatusBar info={NO_STATUS} />
+        <Outlet />
+        {env.enableInspector && <ApiInspector />}
+      </BatchPickerProvider>
     </div>
   );
 }

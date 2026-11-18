@@ -1,5 +1,5 @@
 // 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
-import type { BronzeResult, IngestRun, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
+import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, IngestRun, RejectResult, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
 import type { UploadFilesFn } from './upload';
 
 /**
@@ -86,12 +86,25 @@ export interface DataProvider {
   // 2026-11-04(수) [CMN-007 구현]으로 처리 중 작업 진행률 조회 함수 자리 추가 (진행률은 SignalR로 받을 예정)
   /** 진행 중인 긴 작업. 없으면 null (연동 전에는 없다) */
   getTaskProgress?(): Promise<TaskProgress | null>;
-  /** 요청사 확인 · 제출 마치기. 연동 전에는 없다 */
+  /** 회원사 확인 · 제출 마치기. 연동 전에는 없다 */
   submitBronzeReview?(): Promise<{ submittedAt: string }>;
   /** 관리자 적재 확인 · 다음 단계로. 연동 전에는 없다 */
   confirmBronze?(): Promise<{ reviewedAt: string }>;
   /** Teams 알림 전송 (방식 미정). 연동 전에는 없다 */
   sendTeamsNotice?(target: 'admin' | 'requester'): Promise<{ sentAt: string }>;
+  // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 제출 목록 · 선택한 제출 요약 · 반려 · 반려 알림 · 종료 · 회원사 취소 안내 함수 추가. 연동 전에는 없다
+  /** 아직 끝나지 않은 제출 목록 (제출 완료 · 제출 전) */
+  getBatchQueue?(): Promise<BatchQueue>;
+  /** 선택한 제출의 현재 상태. 없으면 null */
+  getBatchSummary?(batchId: string): Promise<BatchSummary | null>;
+  /** 관리자 반려. 사유는 필수이고 저장소 파일을 함께 지운다 */
+  rejectBatch?(batchId: string, reason: string): Promise<RejectResult>;
+  /** 반려한 건을 회원사에 Teams로 알린다 (건당 한 번) */
+  sendRejectionNotice?(batchId: string): Promise<{ sentAt: string }>;
+  /** 관리자 종료 (SCR-013). 목록에서 빠진다 */
+  finishBatch?(batchId: string): Promise<{ finishedAt: string }>;
+  /** 회원사의 가장 최근 제출을 관리자가 취소했다면 그 건. 아니면 null */
+  getCancelledBatch?(): Promise<CancelledBatch | null>;
 }
 
 export const emptyProvider: DataProvider = {

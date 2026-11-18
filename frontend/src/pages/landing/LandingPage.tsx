@@ -174,7 +174,7 @@ export function LandingPage() {
             className="l6-in l6-d2"
             style={{ margin: '28px auto 0', maxWidth: 600, fontSize: 21, lineHeight: 1.5, color: 'var(--f6E6E73)' }}
           >
-            표, 텍스트, JSON 등 어떤 형식이든 올리면<br />품질을 검사하고 표준화된 데이터 형식으로 옮깁니다
+            표, 텍스트, JSON 등 어떤 형식이든 업로드하면<br />품질을 검사하고 표준화된 데이터 형식으로 옮깁니다
           </p>
           <div
             className="l6-in l6-d3"

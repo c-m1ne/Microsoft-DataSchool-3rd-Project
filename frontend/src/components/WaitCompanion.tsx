@@ -11,9 +11,12 @@ interface Props {
   onNext?: () => void;
   /** 게임이 진행 중인지(열려 있고 시작한 상태) 알려준다 */
   onActiveChange?: (active: boolean) => void;
+  /** 초대 문구 아래 안내. 기다리는 일에 맞춰 넘긴다 */
+  hint?: string;
 }
 
-export function WaitCompanion({ done, nextLabel, onNext, onActiveChange }: Props) {
+// 2026-11-18(수) [회원사 화면은 제출 용어를 쓰도록] 대기 안내 문구를 화면이 정하도록 hint 속성 추가
+export function WaitCompanion({ done, nextLabel, onNext, onActiveChange, hint = '적재가 끝나면 알려드릴게요.' }: Props) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<GameStatus>('idle');
   const active = open && status !== 'idle';
@@ -36,7 +39,7 @@ export function WaitCompanion({ done, nextLabel, onNext, onActiveChange }: Props
         <img src={CAT_SPRITES.sit} width={72} height={69} alt="" style={{ imageRendering: 'pixelated', flex: 'none' }} />
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 16, fontWeight: 700 }}>기다리는 동안 냥이랑 놀아요</div>
-          <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 2 }}>적재가 끝나면 알려드릴게요.</div>
+          <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 2 }}>{hint}</div>
         </div>
         {!open && (
           <button type="button" onClick={() => setOpen(true)} style={{ font: 'inherit', fontSize: 14, fontWeight: 600, minHeight: 40, padding: '0 18px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer', whiteSpace: 'nowrap' }}>

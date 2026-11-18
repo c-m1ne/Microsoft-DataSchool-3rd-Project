@@ -22,7 +22,7 @@ public static class DecisionEndpoints
     {
         var g = app.MapGroup("/api/batches");
 
-        // 화면이 "지금 진행 중인 배치"를 알 수 있게 가장 최근의 끝나지 않은 배치를 돌려준다 (요청사는 자기 배치만)
+        // 화면이 "지금 진행 중인 배치"를 알 수 있게 가장 최근의 끝나지 않은 배치를 돌려준다 (회원사는 자기 배치만)
         g.MapGet("active", async (MapsDbContext db, ClaimsPrincipal u) =>
         {
             var q = db.Batches.AsNoTracking().Where(b => b.FinishedAt == null);

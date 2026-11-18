@@ -79,7 +79,8 @@ export async function classifyFile(file: File, id: number): Promise<UploadFile> 
   if (file.size === 0) return { ...base, kind: 'error', note: '빈 파일이에요' };
   // 2026-11-16(월) [CSV만 받도록 제한]하려고 CSV가 아닌 파일은 오류로 처리
   if (!UPLOAD_ALLOWED.includes(ext)) {
-    return { ...base, kind: 'error', note: AUDIO.includes(ext) ? '음성 파일은 받지 않아요 · 텍스트로 변환한 CSV 파일을 올려 주세요' : '지금은 CSV 파일만 올릴 수 있어요' };
+    // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 안내 문구의 올리기 · 적재 표현을 수정
+    return { ...base, kind: 'error', note: AUDIO.includes(ext) ? '음성 파일은 받지 않아요 · 텍스트로 변환한 CSV 파일을 업로드해 주세요' : '지금은 CSV 파일만 업로드할 수 있어요' };
   }
   // 2026-11-12(목) [데이터 팀 요청으로 CSV 업로드 전 검사]를 하려고 헤더 · 열 개수 · 따옴표 · UTF-8 검사 추가
   if (ext === 'csv') {
@@ -92,9 +93,11 @@ export async function classifyFile(file: File, id: number): Promise<UploadFile> 
       return { ...base, kind: 'error', note: `${where}${first.message}${extra}`, issues: r.issues, issuesMore: r.more, headerLine: r.headerLine, headerText: r.headerText };
     }
   }
-  if (TABLE.includes(ext)) return { ...base, kind: 'table', note: '행 수는 적재 후 확인' };
+  // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 안내 문구의 올리기 · 적재 표현을 수정
+  if (TABLE.includes(ext)) return { ...base, kind: 'table', note: '행 수는 제출 후 확인' };
   if (AUDIO.includes(ext)) {
-    return { ...base, kind: 'error', note: '음성 파일은 받지 않아요 · 텍스트로 변환한 파일(CSV · JSON · TXT)을 올려 주세요' };
+    // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 안내 문구의 올리기 · 적재 표현을 수정
+    return { ...base, kind: 'error', note: '음성 파일은 받지 않아요 · 텍스트로 변환한 파일(CSV · JSON · TXT)을 업로드해 주세요' };
   }
   if (JSON_EXT.includes(ext)) {
     if (ext === 'json') {
@@ -104,7 +107,8 @@ export async function classifyFile(file: File, id: number): Promise<UploadFile> 
         return { ...base, kind: 'error', note, errorContext: r };
       }
     }
-    return { ...base, kind: 'json', note: '건수는 적재 후 확인' };
+    // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 안내 문구의 올리기 · 적재 표현을 수정
+    return { ...base, kind: 'json', note: '건수는 제출 후 확인' };
   }
   if (ext === 'txt') return { ...base, kind: 'text', note: '' };
   if (ext === 'zip') return { ...base, kind: 'archive', note: '압축 안의 파일을 풀어서 확인' };

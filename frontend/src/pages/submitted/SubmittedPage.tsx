@@ -46,7 +46,8 @@ export function SubmittedPage() {
     try {
       const r = await provider.sendTeamsNotice(target);
       setSent((p) => ({ ...p, [target]: r.sentAt }));
-      toast.show(`${target === 'admin' ? '관리자' : '요청사'}에게 Teams 알림을 보냈어요 · ${r.sentAt}`);
+      // 2026-11-18(수) [용어를 회원사로 통일]하려고 알림 문구 수정
+      toast.show(`${target === 'admin' ? '관리자' : '회원사'}에게 Teams 알림을 보냈어요 · ${r.sentAt}`);
     } catch (err) {
       toast.show((err as Error).message);
     }
@@ -54,8 +55,9 @@ export function SubmittedPage() {
 
   const rows = [
     ['회원사', result.company],
-    ['올린 파일', `${result.fileCount}개`],
-    ['Bronze 적재', `원본 ${result.originalRows.toLocaleString('ko-KR')}건 · 오류 ${result.errorCount}건`],
+    // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 파일 · 적재 항목 이름을 제출 용어로 수정
+    ['제출한 파일', `${result.fileCount}개`],
+    ['제출한 데이터', `원본 ${result.originalRows.toLocaleString('ko-KR')}건 · 오류 ${result.errorCount}건`],
     ['제출 시각', result.submittedAt],
   ];
 
@@ -87,7 +89,8 @@ export function SubmittedPage() {
       </span>
       <h1 style={{ margin: '20px 0 6px', fontSize: 28, fontWeight: 700, letterSpacing: -0.4 }}>감사합니다</h1>
       <p style={{ margin: 0, fontSize: 15, color: 'var(--f6E6E73)', lineHeight: 1.6 }}>
-        올려 주신 데이터가 Bronze에 적재됐어요.<br />관리자가 검토한 뒤 마이그레이션을 진행할게요.
+        {/* 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 완료 안내 문구 수정 */}
+        업로드해 주신 데이터를 제출했어요.<br />관리자가 검토한 뒤 마이그레이션을 진행할게요.
       </p>
       <div style={{ marginTop: 24, background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '4px 18px', textAlign: 'left' }}>
         {rows.map(([k, v], i) => (
@@ -101,7 +104,7 @@ export function SubmittedPage() {
         <div style={{ fontSize: 12, color: 'var(--f6E6E73)', marginBottom: 6 }}>Teams로 알리기</div>
         <div style={{ display: 'flex', gap: 8 }}>
           {notice('admin', '관리자에게 알림', '마이그레이션 관리자')}
-          {notice('requester', '요청사에게 알림', `${result.company} 담당자`)}
+          {notice('requester', '회원사에게 알림', `${result.company} 담당자`)}
         </div>
       </div>
       <button

@@ -58,7 +58,8 @@ public class TeamsWebhookNotifier(HttpClient http, string? adminUrl, string? req
         {
             // 2026-11-16(월) [{"text"} 본문은 접수만 되고 채널에 글이 올라오지 않아서] Workflows 웹후크가 받는 Adaptive Card 메시지 형식으로 수정
             // 2026-11-16(월) [Teams 메시지에서 바로 사이트로 들어가도록] 사이트 주소가 있으면 채널별 문구의 열기 버튼을 카드에 추가
-            var button = target == "admin" ? "관리자 페이지 열기" : "요청사 페이지 열기";
+            // 2026-11-18(수) [요청사를 회원사로 통일]하면서 열기 버튼 문구 수정
+            var button = target == "admin" ? "관리자 페이지 열기" : "회원사 페이지 열기";
             using var res = await http.PostAsJsonAsync(url, BuildCardMessage(text, button, siteUrl), ct);
             if (!res.IsSuccessStatusCode) throw new TeamsSendException("Teams가 알림을 받지 않았어요.", (int)res.StatusCode);
         }

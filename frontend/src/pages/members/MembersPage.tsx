@@ -219,7 +219,8 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
 
         {view === 'runs' ? (
           <section style={card}>
-            {runs.length === 0 && <div style={{ fontSize: 14, color: 'var(--f6E6E73)' }}>아직 받은 데이터가 없어요. 데이터 등록에서 이 회원사를 선택하고 파일을 올리면 여기에 쌓여요.</div>}
+            {/* 2026-11-18(수) [용어를 업로드 · 제출로 통일]하려고 빈 이력 안내 문구 수정 */}
+            {runs.length === 0 && <div style={{ fontSize: 14, color: 'var(--f6E6E73)' }}>아직 받은 데이터가 없어요. 회원사가 파일을 업로드하고 제출하면 여기에 쌓여요.</div>}
             {/* 2026-11-12(목) [건수와 격리 수는 Fabric 적재 후에만 알 수 있어서] 값이 없으면 —로 표시하도록 수정 */}
             {runs.map((r) => (
               <div key={r.runId} style={{ borderTop: '1px solid var(--fF0F0F2)' }}>

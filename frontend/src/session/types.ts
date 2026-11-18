@@ -2,7 +2,8 @@
 export type Role = 'requester' | 'admin' | 'viewer';
 
 export const ROLE_LABEL: Record<Role, string> = {
-  requester: '요청사',
+  // 2026-11-18(수) [용어를 회원사로 통일]하려고 화면에 보이는 이름만 요청사에서 회원사로 수정 (코드의 requester 값은 그대로)
+  requester: '회원사',
   admin: '관리자',
   viewer: '조회자',
 };

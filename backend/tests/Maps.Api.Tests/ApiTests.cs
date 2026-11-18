@@ -42,7 +42,7 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
     [Fact] public async Task 로그인없이는_401() =>
         Assert.Equal(HttpStatusCode.Unauthorized, (await As(null).GetAsync("/api/companies")).StatusCode);
 
-    [Fact] public async Task 요청사는_회원사_목록_403() =>
+    [Fact] public async Task 회원사는_회원사_목록_403() =>
         Assert.Equal(HttpStatusCode.Forbidden, (await As("requester").GetAsync("/api/companies")).StatusCode);
 
     [Fact] public async Task 조회자는_보기만_가능()
@@ -203,7 +203,7 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
         Assert.Equal(HttpStatusCode.Conflict, (await a.PostAsJsonAsync($"/api/batches/{id}/mapping/t1/decision", new { decision = "reject" })).StatusCode);
     }
 
-    [Fact] public async Task 진행중_배치는_요청사_본인것만()
+    [Fact] public async Task 진행중_배치는_회원사_본인것만()
     {
         await MakeBatch("결정사C");
         Assert.Equal(HttpStatusCode.OK, (await As("requester").GetAsync("/api/batches/active")).StatusCode);
@@ -222,6 +222,15 @@ public class HistoryTests : IClassFixture<HistoryTests.Factory>
             Task.FromResult<(string, DateTime, string)?>(("https://x/" + blobPath, DateTime.UtcNow.AddMinutes(15), blobPath));
         public Task<bool> ExistsWithPrefixAsync(string pathPrefix) => Task.FromResult(Present.Any(p => p.StartsWith(pathPrefix)));
         public Task<HashSet<string>> ListPathsAsync(string pathPrefix) => Task.FromResult(Present.Where(p => p.StartsWith(pathPrefix)).ToHashSet());
+        // 2026-11-18(수) [반려 시 폴더 삭제를 확인]하려고 삭제한 폴더를 기록하고, 실패를 흉내 낼 수 있게 추가
+        public List<string> Deleted { get; } = new();
+        public bool FailDelete { get; set; }
+        public Task<bool> DeleteFolderAsync(string folderPath)
+        {
+            if (FailDelete) throw new InvalidOperationException("boom");
+            Deleted.Add(folderPath);
+            return Task.FromResult(Present.RemoveWhere(p => p.StartsWith(folderPath)) > 0);
+        }
     }
 
     public class Factory : WebApplicationFactory<Program>

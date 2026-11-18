@@ -1,6 +1,7 @@
 // 2026-11-04(수) [Entra ID 연결 전 개발용 역할 로그인 필요]로 세션 컨텍스트 추가
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { endEntraSession, entraEnabled, initEntra, rolesOf, startEntraLogin, storedRole } from './entra';
+import { setSelectedBatch } from './selectedBatch';
 import type { Role, Session } from './types';
 
 interface SessionValue {
@@ -48,6 +49,8 @@ export function SessionProvider({ children, initial = null }: { children: ReactN
       session,
       signInAs: (role) => setSession({ role, displayName: account?.name ?? '개발용 계정' }),
       signOut: () => {
+        // 2026-11-18(수) [다음 로그인에서 이전에 고른 회원사가 남지 않게] 로그아웃할 때 선택한 제출을 지우도록 수정
+        setSelectedBatch(null);
         setSession(null);
         if (entraEnabled) void endEntraSession();
       },

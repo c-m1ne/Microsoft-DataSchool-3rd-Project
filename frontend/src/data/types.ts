@@ -100,7 +100,7 @@ export interface BronzeResult {
   /** 소요 시간 (예: "4분 12초") */
   elapsed: string;
   files: BronzeFile[];
-  /** 요청사가 제출한 시각 */
+  /** 회원사가 제출한 시각 */
   submittedAt?: string;
   /** 관리자가 적재를 확인한 시각 */
   reviewedAt?: string;
@@ -439,4 +439,57 @@ export interface TaskProgress {
   items: Array<{ title: string; detail: string; percent: number; status: '대기 중' | '진행 중' | '완료' }>;
   /** 끝난 뒤 이동할 화면 경로 */
   doneRoute?: string;
+}
+
+// 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 제출 목록 · 선택한 제출 요약 · 반려 결과 · 회원사 취소 안내 타입 추가
+interface QueueBase {
+  id: string;
+  runId: string;
+  companyId: string;
+  company: string;
+  fileCount: number;
+  canReject: boolean;
+}
+
+/** 제출 완료 탭: review = 확인 대기, working = 진행 중 */
+export interface SubmittedQueueItem extends QueueBase {
+  submittedAt: string;
+  stage: 'review' | 'working';
+}
+
+/** 제출 전 탭: uploaded = 제출 대기, loading = 적재 중, failed = 적재 실패, unknown = 확인 필요 */
+export interface PreSubmitQueueItem extends QueueBase {
+  uploadedAt: string;
+  stage: 'uploaded' | 'loading' | 'failed' | 'unknown';
+}
+
+export interface BatchQueue {
+  submitted: SubmittedQueueItem[];
+  notSubmitted: PreSubmitQueueItem[];
+}
+
+export interface BatchSummary {
+  id: string;
+  runId: string;
+  companyId: string;
+  company: string;
+  submittedAt?: string | null;
+  reviewedAt?: string | null;
+  finishedAt?: string | null;
+  rejectedAt?: string | null;
+}
+
+/** files: deleted = 저장소 파일 삭제함, none = 지울 파일 없음, failed = 반려는 됐지만 파일 삭제 실패 */
+export interface RejectResult {
+  rejectedAt: string;
+  files: 'deleted' | 'none' | 'failed';
+}
+
+/** 관리자가 취소한 회원사 자신의 최근 제출 */
+export interface CancelledBatch {
+  id: string;
+  runId: string;
+  rejectedAt: string;
+  /** 관리자가 사유를 Teams로 알렸는지 */
+  noticeSent: boolean;
 }

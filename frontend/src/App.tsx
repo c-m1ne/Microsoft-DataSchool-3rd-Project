@@ -28,6 +28,7 @@ import { LandingPage } from './pages/landing/LandingPage';
 import { LoginPage } from './pages/login/LoginPage';
 import { ROUTES } from './routes';
 import { SessionProvider, useSession } from './session/SessionContext';
+import { useSelectedBatch } from './session/selectedBatch';
 // 2026-11-04(수) [백엔드 연동]으로 API 데이터 제공자 선택 추가
 import { createApiProvider } from './data/ApiDataProvider';
 import { emptyProvider } from './data/DataProvider';
@@ -40,10 +41,12 @@ function ProviderBridge({ children }: { children: ReactNode }) {
   const { session } = useSession();
   const base = import.meta.env.VITE_API_BASE_URL as string | undefined;
   const role = session?.role;
+  // 2026-11-18(수) [관리자가 다른 회원사를 고르면 화면이 새 데이터를 다시 받도록] 선택한 제출이 바뀌면 제공자를 새로 만들도록 수정
+  const selectedId = useSelectedBatch()?.id;
   // 2026-11-11(수) [개발계에서 Entra ID 로그인 사용]으로 Entra 사용 시 토큰 헤더로 API 호출하도록 수정
   const provider = useMemo(
     () => (base && role ? createApiProvider(base, role, entraEnabled ? getApiAuthHeaders : undefined) : emptyProvider),
-    [base, role],
+    [base, role, selectedId],
   );
   return <DataProviderRoot provider={provider}>{children}</DataProviderRoot>;
 }

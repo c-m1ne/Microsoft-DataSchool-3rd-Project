@@ -1,0 +1,250 @@
+// 2026-11-18(수) [관리자 반려 · 종료 · 회원사당 1건 제한 · 제출 전 Fabric 확인 · 제출 대기 목록]이 규칙대로 동작하는지 확인하려고 테스트 추가
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Maps.Api.Data;
+using Maps.Api.Integrations;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Maps.Api.Tests;
+
+public class RejectTests : IClassFixture<RejectTests.Factory>
+{
+    public class Factory : WebApplicationFactory<Program>
+    {
+        public FabricStartTests.FakeFabric Fabric { get; } = new();
+        public BronzeResultTests.FakeBronze Bronze { get; } = new();
+        public TeamsNoticeTests.FakeTeams Teams { get; } = new();
+        public HistoryTests.FakeStorage Storage { get; } = new();
+        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder b) =>
+            b.ConfigureServices(s =>
+            {
+                foreach (var x in s.Where(x => x.ServiceType.FullName!.Contains("DbContextOptions")).ToList()) s.Remove(x);
+                s.AddDbContext<MapsDbContext>(o => o.UseInMemoryDatabase("reject"));
+                s.AddSingleton<IFabricGateway>(Fabric);
+                s.AddSingleton<IBronzeReader>(Bronze);
+                s.AddSingleton<ITeamsNotifier>(Teams);
+                s.AddSingleton<IUploadUrlIssuer>(Storage);
+            });
+    }
+
+    readonly Factory f;
+    public RejectTests(Factory f) => this.f = f;
+
+    HttpClient As(string role)
+    {
+        var c = f.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Dev-Role", role);
+        return c;
+    }
+
+    static string Str(JsonElement e, string name) => e.GetProperty(name).GetString()!;
+
+    async Task<string> MakeCompany(string name)
+    {
+        await As("admin").PostAsJsonAsync("/api/companies", new { name, industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0] });
+        var members = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
+        return Str(members.EnumerateArray().First(t => Str(t, "company") == name), "id");
+    }
+
+    async Task<string> NewBatch(string companyId) =>
+        Str(JsonDocument.Parse(await (await As("requester").PostAsJsonAsync("/api/batches", new { companyId })).Content.ReadAsStringAsync()).RootElement, "id");
+
+    async Task<string> Started(string companyId)
+    {
+        var id = await NewBatch(companyId);
+        Assert.Equal(HttpStatusCode.Accepted, (await As("requester").PostAsync($"/api/batches/{id}/start", null)).StatusCode);
+        return id;
+    }
+
+    void Run(string status) => f.Fabric.Run = new(status, DateTime.UtcNow.AddSeconds(-30), status == "running" ? null : DateTime.UtcNow, null, []);
+
+    [Fact] public async Task 제출을_시작한_건이_있으면_같은_회원사는_새로_시작할_수_없다()
+    {
+        var co = await MakeCompany("제한사A");
+        var first = await Started(co);
+        // 업로드만 한 건은 막지 않지만, 제출을 시작한 건이 있으면 새 배치 생성이 막힌다
+        var blocked = await As("requester").PostAsJsonAsync("/api/batches", new { companyId = co });
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        var body = JsonDocument.Parse(await blocked.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("BATCH_IN_PROGRESS", Str(body, "code"));
+        Assert.Equal("이미 처리 중인 제출이 있어요.", Str(body, "message"));
+        Assert.Equal(first, Str(body.GetProperty("batch"), "id"));
+    }
+
+    [Fact] public async Task 업로드만_한_두_건이_있어도_먼저_시작한_쪽만_진행된다()
+    {
+        var co = await MakeCompany("제한사B");
+        var a = await NewBatch(co);
+        var b = await NewBatch(co);
+        Assert.Equal(HttpStatusCode.Accepted, (await As("requester").PostAsync($"/api/batches/{a}/start", null)).StatusCode);
+        var second = await As("requester").PostAsync($"/api/batches/{b}/start", null);
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        Assert.Equal("BATCH_IN_PROGRESS", Str(JsonDocument.Parse(await second.Content.ReadAsStringAsync()).RootElement, "code"));
+    }
+
+    [Fact] public async Task 다른_회원사는_서로_막지_않는다()
+    {
+        await Started(await MakeCompany("제한사C"));
+        Assert.Equal(HttpStatusCode.Created, (await As("requester").PostAsJsonAsync("/api/batches", new { companyId = await MakeCompany("제한사D") })).StatusCode);
+    }
+
+    [Fact] public async Task Fabric_적재가_끝나기_전에는_제출을_받지_않는다()
+    {
+        var id = await Started(await MakeCompany("제출검사A"));
+        Run("running");
+        var early = await As("requester").PostAsync($"/api/batches/{id}/bronze/submit", null);
+        Assert.Equal(HttpStatusCode.Conflict, early.StatusCode);
+        Run("failed");
+        Assert.Equal(HttpStatusCode.Conflict, (await As("requester").PostAsync($"/api/batches/{id}/bronze/submit", null)).StatusCode);
+        Run("succeeded");
+        Assert.Equal(HttpStatusCode.OK, (await As("requester").PostAsync($"/api/batches/{id}/bronze/submit", null)).StatusCode);
+    }
+
+    [Fact] public async Task 반려는_사유가_필수이고_관리자만_할_수_있다()
+    {
+        var id = await Started(await MakeCompany("반려사A"));
+        Run("succeeded");
+        Assert.Equal(HttpStatusCode.Forbidden, (await As("requester").PostAsJsonAsync($"/api/batches/{id}/reject", new { reason = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await As("viewer").PostAsJsonAsync($"/api/batches/{id}/reject", new { reason = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await As("admin").PostAsJsonAsync($"/api/batches/{id}/reject", new { reason = "  " })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await As("admin").PostAsJsonAsync($"/api/batches/{id}/reject", new { reason = new string('가', 501) })).StatusCode);
+    }
+
+    [Fact] public async Task 반려하면_이력과_저장소_폴더_삭제와_새_업로드_허용까지_이어진다()
+    {
+        var co = await MakeCompany("반려사B");
+        var id = await Started(co);
+        Run("succeeded");
+        Assert.Equal(HttpStatusCode.OK, (await As("requester").PostAsync($"/api/batches/{id}/bronze/submit", null)).StatusCode);
+
+        var res = await As("admin").PostAsJsonAsync($"/api/batches/{id}/reject", new { reason = "파일이 잘못 올라왔어요" });
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        // 지운 폴더는 이 배치 폴더 하나뿐이다 (다른 배치를 건드리지 않는다)
+        Assert.EndsWith($"/batch_id={id}", f.Storage.Deleted.Last());
+        Assert.StartsWith("_landing/", f.Storage.Deleted.Last());
+
+        var history = JsonDocument.Parse(await As("admin").GetStringAsync($"/api/batches/{id}/history")).RootElement.EnumerateArray().ToList();
+        var rejected = history.First(h => Str(h, "action") == "반려");
+        Assert.Equal("파일이 잘못 올라왔어요", Str(rejected, "note"));
+
+        var queue = JsonDocument.Parse(await As("admin").GetStringAsync("/api/batches/queue")).RootElement;
+        Assert.DoesNotContain(queue.GetProperty("submitted").EnumerateArray(), x => Str(x, "id") == id);
+        Assert.Equal(HttpStatusCode.Created, (await As("requester").PostAsJsonAsync("/api/batches", new { companyId = co })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsJsonAsync($"/api/batches/{id}/reject", new { reason = "또" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
+    }
+
+    [Fact] public async Task 적재_중인_건은_반려할_수_없다()
+    {
+        var id = await Started(await MakeCompany("반려사C"));
+        Run("running");
+        var res = await As("admin").PostAsJsonAsync($"/api/batches/{id}/reject", new { reason = "급해요" });
+        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+        Assert.Equal("LOADING", Str(JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement, "code"));
+        Run("failed");
+        Assert.Equal(HttpStatusCode.OK, (await As("admin").PostAsJsonAsync($"/api/batches/{id}/reject", new { reason = "실패해서 정리" })).StatusCode);
+    }
+
+    [Fact] public async Task 저장소_삭제가_실패해도_반려는_유지하고_결과로_알린다()
+    {
+        var id = await Started(await MakeCompany("반려사D"));
+        Run("failed");
+        f.Storage.FailDelete = true;
+        try
+        {
+            var res = await As("admin").PostAsJsonAsync($"/api/batches/{id}/reject", new { reason = "정리" });
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            Assert.Equal("failed", Str(JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement, "files"));
+            var summary = JsonDocument.Parse(await As("admin").GetStringAsync($"/api/batches/{id}/summary")).RootElement;
+            Assert.NotEqual(JsonValueKind.Null, summary.GetProperty("rejectedAt").ValueKind);
+        }
+        finally { f.Storage.FailDelete = false; }
+    }
+
+    [Fact] public async Task 반려_Teams_알림은_반려한_뒤_한_번만_회원사_채널로_간다()
+    {
+        var id = await Started(await MakeCompany("반려사E"));
+        Run("failed");
+        Task<HttpResponseMessage> Notify() => As("admin").PostAsJsonAsync("/api/notifications/teams/rejection", new { batchId = id });
+        Assert.Equal(HttpStatusCode.Conflict, (await Notify()).StatusCode);
+
+        await As("admin").PostAsJsonAsync($"/api/batches/{id}/reject", new { reason = "형식이 달라요" });
+        Assert.Equal(HttpStatusCode.OK, (await Notify()).StatusCode);
+        var sent = f.Teams.Sent.Last();
+        Assert.Equal("requester", sent.Target);
+        Assert.Equal("관리자가 반려사E 회원사의 데이터를 반려하였어요\n\n형식이 달라요", sent.Text);
+        Assert.Equal(HttpStatusCode.Conflict, (await Notify()).StatusCode);
+    }
+
+    [Fact] public async Task 종료는_Bronze_확인_뒤에만_되고_목록에서_빠진다()
+    {
+        var co = await MakeCompany("종료사A");
+        var id = await Started(co);
+        Run("succeeded");
+        Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{id}/finish", null)).StatusCode);
+        await As("requester").PostAsync($"/api/batches/{id}/bronze/submit", null);
+        Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{id}/finish", null)).StatusCode);
+        await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null);
+        Assert.Equal(HttpStatusCode.Forbidden, (await As("requester").PostAsync($"/api/batches/{id}/finish", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await As("admin").PostAsync($"/api/batches/{id}/finish", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{id}/finish", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await As("requester").PostAsJsonAsync("/api/batches", new { companyId = co })).StatusCode);
+    }
+
+    [Fact] public async Task 선택_목록은_제출_완료와_제출_전을_나누고_진행_단계를_보여준다()
+    {
+        var waiting = await Started(await MakeCompany("목록사A"));
+        var working = await Started(await MakeCompany("목록사B"));
+        var loading = await Started(await MakeCompany("목록사C"));
+        var uploaded = await NewBatch(await MakeCompany("목록사D"));
+
+        Run("succeeded");
+        await As("requester").PostAsync($"/api/batches/{waiting}/bronze/submit", null);
+        await As("requester").PostAsync($"/api/batches/{working}/bronze/submit", null);
+        await As("admin").PostAsync($"/api/batches/{working}/bronze/confirm", null);
+        Run("running");
+
+        var q = JsonDocument.Parse(await As("admin").GetStringAsync("/api/batches/queue")).RootElement;
+        JsonElement Find(string list, string id) => q.GetProperty(list).EnumerateArray().First(x => Str(x, "id") == id);
+        Assert.Equal("review", Str(Find("submitted", waiting), "stage"));
+        Assert.Equal("working", Str(Find("submitted", working), "stage"));
+        Assert.Equal("목록사A", Str(Find("submitted", waiting), "company"));
+        Assert.Equal("loading", Str(Find("notSubmitted", loading), "stage"));
+        Assert.False(Find("notSubmitted", loading).GetProperty("canReject").GetBoolean());
+        Assert.Equal("uploaded", Str(Find("notSubmitted", uploaded), "stage"));
+        Assert.True(Find("notSubmitted", uploaded).GetProperty("canReject").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.OK, (await As("viewer").GetAsync("/api/batches/queue")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await As("requester").GetAsync("/api/batches/queue")).StatusCode);
+    }
+
+    [Fact] public async Task 회원사_화면에는_제출_용어_관리자_화면에는_적재_용어로_알려준다()
+    {
+        var id = await Started(await MakeCompany("용어사A"));
+        Run("failed");
+        string Msg(string json) => Str(JsonDocument.Parse(json).RootElement, "message");
+        Assert.Equal("제출하지 못했어요. 관리자에게 문의해 주세요.", Msg(await As("requester").GetStringAsync($"/api/batches/{id}/run")));
+        Assert.Equal("적재하지 못했어요. 관리자에게 문의해 주세요.", Msg(await As("admin").GetStringAsync($"/api/batches/{id}/run")));
+    }
+
+    [Fact] public async Task 회원사는_자기_최근_제출이_반려된_때만_취소_안내를_받는다()
+    {
+        var co = await MakeCompany("안내사A");
+        var id = await NewBatch(co);
+        Assert.Equal(HttpStatusCode.NotFound, (await As("requester").GetAsync("/api/batches/mine/latest")).StatusCode);
+        await As("admin").PostAsJsonAsync($"/api/batches/{id}/reject", new { reason = "형식이 달라요" });
+        var res = await As("requester").GetAsync("/api/batches/mine/latest");
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal(id, Str(JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement, "id"));
+        Assert.False(JsonDocument.Parse(await As("requester").GetStringAsync("/api/batches/mine/latest")).RootElement.GetProperty("noticeSent").GetBoolean());
+        await As("admin").PostAsJsonAsync("/api/notifications/teams/rejection", new { batchId = id });
+        Assert.True(JsonDocument.Parse(await As("requester").GetStringAsync("/api/batches/mine/latest")).RootElement.GetProperty("noticeSent").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, (await As("admin").GetAsync("/api/batches/mine/latest")).StatusCode);
+        await NewBatch(co);
+        Assert.Equal(HttpStatusCode.NotFound, (await As("requester").GetAsync("/api/batches/mine/latest")).StatusCode);
+    }
+}

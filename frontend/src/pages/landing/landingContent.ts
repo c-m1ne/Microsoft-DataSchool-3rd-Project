@@ -57,7 +57,8 @@ export interface FeatureRow {
 export const FEATURE_ROWS: FeatureRow[] = [
   {
     kind: '데이터 등록',
-    title: '어떤 형식이든,\n올리기만 하면',
+    // 2026-11-18(수) [올리기 용어를 업로드로 통일]하려고 소개 문구 수정
+    title: '어떤 형식이든,\n업로드만 하면',
     desc: '상담 기록 표, 통화 텍스트, 챗봇 로그까지\n파일을 끌어다 놓으면 형식을 알아보고 그대로 적재합니다',
     caption: '등록한 파일',
     files: [

@@ -41,6 +41,9 @@ import { dqReviewFixture } from '../fixtures/dqreview';
 import { dqFixture } from '../fixtures/dq';
 import { bronzeFixture } from '../fixtures/bronze';
 import { membersFixture } from '../fixtures/members';
+import { queueFixture } from '../fixtures/queue';
+// 2026-11-18(수) [회원사 선택 · 반려 · 선택한 회원사 표시 화면 비교]로 선택 저장소 연결 추가
+import { setSelectedBatch } from '../../src/session/selectedBatch';
 
 /** 화면 비교용 하네스: ?role=admin&theme=dark&data=dq|empty */
 const q = new URLSearchParams(location.search);
@@ -79,7 +82,33 @@ const provider: DataProvider = {
   saveCompany: async (c) => c,
   getCompanyRuns: async () => companyRunsFixture,
   getSelectableMembers: async () => (q.get('members') === '1' ? membersFixture : []),
+  // 2026-11-18(수) [회원사 선택 · 반려 · 종료 · 취소 안내 화면 비교]로 가짜 응답 추가
+  getBatchQueue: async () => queueFixture,
+  getBatchSummary: async (id) => ({ id, runId: 'MIG-20261118-001', companyId: 'c1', company: '한빛금융', submittedAt: '2026-11-18 10:42', reviewedAt: q.get('reviewed') ? '2026-11-18 10:58' : null, finishedAt: null, rejectedAt: null }),
+  rejectBatch: async () => ({ rejectedAt: '2026-11-18T05:00:00Z', files: q.get('files') === 'failed' ? 'failed' : 'deleted' }),
+  sendRejectionNotice: async () => ({ sentAt: '14:02' }),
+  finishBatch: async () => ({ finishedAt: '2026-11-18T05:10:00Z' }),
+  getCancelledBatch: async () => (q.get('cancelled') ? { id: 'x', runId: 'MIG-20261117-003', rejectedAt: '2026-11-17T08:00:00Z', noticeSent: q.get('cancelled') === 'sent' } : null),
 };
+
+// 2026-11-18(수) [팝업 · 다이얼로그를 눌러야 보이는 화면을 비교]하려고 선택 상태와 자동 클릭 추가 (?select=1, ?click=버튼 글자,type:입력할 글)
+setSelectedBatch(q.get('select') ? { id: 'b1', runId: 'MIG-20261118-001', companyId: 'c1', company: '한빛금융' } : null);
+(q.get('click') ?? '')
+  .split(',')
+  .filter(Boolean)
+  .forEach((step, i) =>
+    setTimeout(() => {
+      if (step.startsWith('type:')) {
+        const area = document.querySelector('textarea') as HTMLTextAreaElement | null;
+        if (!area) return;
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(area, step.slice(5));
+        area.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
+      const btn = [...document.querySelectorAll('button')].reverse().find((b) => b.textContent?.trim() === step || b.getAttribute('aria-label') === step);
+      (btn as HTMLElement | undefined)?.click();
+    }, 700 + i * 450),
+  );
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

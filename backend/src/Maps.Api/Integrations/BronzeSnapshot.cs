@@ -49,6 +49,13 @@ public class BronzeSnapshotService(IFabricGateway fabric, IBronzeReader bronze, 
         return (BronzeLookup.Ok, snapshot);
     }
 
+    // 2026-11-18(수) [반려한 제출의 결과를 더 이상 보여주지 않으려고] 기억해 둔 Bronze 결과를 지우는 함수 추가
+    public void Forget(Guid batchId)
+    {
+        cache.Remove($"bronze:{batchId}");
+        cache.Remove($"bronze-refresh:{batchId}");
+    }
+
     // 2026-11-16(월) [적재 결과 화면의 소요 시간 문구]를 "4분 12초" 형태로 만드는 함수 추가
     public static string Elapsed(TimeSpan t)
     {

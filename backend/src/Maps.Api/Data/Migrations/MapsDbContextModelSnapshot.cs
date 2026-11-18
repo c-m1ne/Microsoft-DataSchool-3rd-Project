@@ -52,6 +52,9 @@ namespace Maps.Api.Data.Migrations
                     b.Property<DateOnly>("IngestDate")
                         .HasColumnType("date");
 
+                    b.Property<DateTime?>("RejectedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime?>("ReviewedAt")
                         .HasColumnType("datetime2");
 

@@ -3,8 +3,10 @@
 // 2026-11-09(월) [사용자 위임 키로 SAS를 만들려면 저장소를 호출해야 해서] 발급을 비동기로 수정하고 Blob 구현 추가
 // 2026-11-10(화) [같은 경로에 같은 데이터가 있는지 미리 확인해야 해서] 경로 접두어 존재 확인 추가
 // 2026-11-12(목) [회원사 이력에 실제로 올라간 파일만 보여주려고] 접두어 아래 파일 목록 조회 추가
+// 2026-11-18(수) [관리자가 제출을 반려하면 업로드한 파일을 저장소에서 지워야 해서] 배치 폴더 삭제 추가
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
+using Azure.Storage.Files.DataLake;
 using Azure.Storage.Sas;
 
 namespace Maps.Api.Integrations;
@@ -19,6 +21,9 @@ public interface IUploadUrlIssuer
 
     /// <summary>해당 접두어 아래에 실제로 저장된 파일 경로를 모두 돌려준다. 저장소가 없으면 빈 집합.</summary>
     Task<HashSet<string>> ListPathsAsync(string pathPrefix);
+
+    /// <summary>폴더와 그 아래 파일을 모두 지운다. 폴더가 없으면 false, 저장소가 없으면 false.</summary>
+    Task<bool> DeleteFolderAsync(string folderPath);
 }
 
 public class NotConfiguredUploadUrlIssuer : IUploadUrlIssuer
@@ -26,10 +31,11 @@ public class NotConfiguredUploadUrlIssuer : IUploadUrlIssuer
     public Task<(string Url, DateTime ExpiresAt, string BlobPath)?> IssueAsync(Guid batchId, Guid fileId, string blobPath) => Task.FromResult<(string, DateTime, string)?>(null);
     public Task<bool> ExistsWithPrefixAsync(string pathPrefix) => Task.FromResult(false);
     public Task<HashSet<string>> ListPathsAsync(string pathPrefix) => Task.FromResult(new HashSet<string>());
+    public Task<bool> DeleteFolderAsync(string folderPath) => Task.FromResult(false);
 }
 
 /// <summary>관리 ID로 받은 사용자 위임 키로, 파일 한 개만 쓸 수 있는 짧은 SAS 주소를 만든다.</summary>
-public class BlobUploadUrlIssuer(BlobServiceClient service, string container) : IUploadUrlIssuer
+public class BlobUploadUrlIssuer(BlobServiceClient service, DataLakeServiceClient lake, string container) : IUploadUrlIssuer
 {
     static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
     readonly SemaphoreSlim _gate = new(1, 1);
@@ -62,6 +68,15 @@ public class BlobUploadUrlIssuer(BlobServiceClient service, string container) : 
         var found = new HashSet<string>();
         await foreach (var b in service.GetBlobContainerClient(container).GetBlobsAsync(prefix: pathPrefix)) found.Add(b.Name);
         return found;
+    }
+
+    // 폴더 이름이 비어 있으면 컨테이너 전체를 지우게 되므로 막는다
+    public async Task<bool> DeleteFolderAsync(string folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath.Trim('/'))) throw new ArgumentException("삭제할 폴더 경로가 비어 있어요.", nameof(folderPath));
+        var dir = lake.GetFileSystemClient(container).GetDirectoryClient(folderPath.Trim('/'));
+        var res = await dir.DeleteIfExistsAsync(recursive: true);
+        return res.Value;
     }
 
     // 위임 키는 한 번 받으면 여러 요청에 쓸 수 있어서 만료가 가까워지면 다시 받는다

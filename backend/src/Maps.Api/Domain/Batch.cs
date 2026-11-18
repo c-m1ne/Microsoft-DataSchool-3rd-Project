@@ -15,6 +15,8 @@ public class Batch
     public DateTime? SubmittedAt { get; set; }
     public DateTime? ReviewedAt { get; set; }
     public DateTime? FinishedAt { get; set; }
+    // 2026-11-18(수) [관리자가 막힌 제출을 반려하면 목록에서 빼고 이력으로 남기려고] RejectedAt 추가 (반려하면 FinishedAt도 함께 채운다)
+    public DateTime? RejectedAt { get; set; }
     public string? Domain { get; set; }
     // 2026-11-16(월) [적재 시작 후 새로고침해도 같은 Fabric 실행을 이어서 보려고] FabricRunId 추가
     public string? FabricRunId { get; set; }

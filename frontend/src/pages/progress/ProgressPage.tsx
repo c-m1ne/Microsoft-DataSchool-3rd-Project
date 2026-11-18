@@ -2,15 +2,33 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDataProvider } from '../../data/DataProviderContext';
-import type { ProgressSnapshot } from '../../data/types';
+import type { BatchSummary, ProgressSnapshot } from '../../data/types';
 import { ROUTES, STAGE_ROUTES } from '../../routes';
+// 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 회원사 선택 버튼 · 선택한 제출 종료 연결 추가
+import { useBatchPicker } from '../../components/BatchPicker';
+import { Modal } from '../../components/Modal';
+import { useToast } from '../../components/Toast';
+import { setSelectedBatch, useSelectedBatch } from '../../session/selectedBatch';
+import { useSession } from '../../session/SessionContext';
 import { ProgressView } from './ProgressView';
 
 /** SCR-003 진행 현황 */
 export function ProgressPage() {
   const provider = useDataProvider();
   const navigate = useNavigate();
+  const toast = useToast();
+  const { session } = useSession();
+  const picker = useBatchPicker();
+  const selected = useSelectedBatch();
   const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(null);
+  const [summary, setSummary] = useState<BatchSummary | null>(null);
+  const [confirmFinish, setConfirmFinish] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const [finishError, setFinishError] = useState('');
+
+  const picking = !!session && session.role !== 'requester';
+  const isAdmin = session?.role === 'admin';
+  const selectedId = selected?.id;
 
   useEffect(() => {
     let alive = true;
@@ -20,11 +38,68 @@ export function ProgressPage() {
     };
   }, [provider]);
 
+  useEffect(() => {
+    setSummary(null);
+    if (!isAdmin || !selectedId || !provider.getBatchSummary) return;
+    let alive = true;
+    provider
+      .getBatchSummary(selectedId)
+      .then((s) => alive && setSummary(s))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [provider, isAdmin, selectedId]);
+
+  const canFinish = isAdmin && !!selected && !!provider.finishBatch && !!summary?.reviewedAt && !summary.finishedAt;
+
+  const finish = async () => {
+    if (!selected || !provider.finishBatch) return;
+    setFinishing(true);
+    setFinishError('');
+    try {
+      await provider.finishBatch(selected.id);
+      setConfirmFinish(false);
+      setSelectedBatch(null);
+      toast.show(`${selected.company} 건을 종료했어요`);
+    } catch (err) {
+      setFinishError((err as Error).message);
+    } finally {
+      setFinishing(false);
+    }
+  };
+
   return (
-    <ProgressView
-      snapshot={snapshot}
-      onOpenStage={(i) => navigate(STAGE_ROUTES[i])}
-      onOpenHistory={() => navigate(ROUTES.history)}
-    />
+    <>
+      <ProgressView
+        snapshot={snapshot}
+        onOpenStage={(i) => navigate(STAGE_ROUTES[i])}
+        onOpenHistory={() => navigate(ROUTES.history)}
+        onPickMember={picking ? picker.open : undefined}
+        selectedCompany={selected?.company ?? null}
+        onFinish={canFinish ? () => setConfirmFinish(true) : undefined}
+      />
+      {confirmFinish && selected && (
+        <Modal label="제출 종료 확인" width={440} onClose={() => !finishing && setConfirmFinish(false)}>
+          <div style={{ fontSize: 17, fontWeight: 600 }}>{selected.company} 건을 종료할까요?</div>
+          <p style={{ margin: '8px 0 0', fontSize: 14, lineHeight: 1.6, color: 'var(--f3A3A3C)' }}>
+            종료하면 처리 중 목록에서 빠지고, 해당 회원사가 새로 업로드할 수 있어요. 되돌릴 수 없어요.
+          </p>
+          {finishError && (
+            <div role="alert" style={{ marginTop: 10, fontSize: 13, color: 'var(--danger)' }}>
+              {finishError}
+            </div>
+          )}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
+            <button type="button" disabled={finishing} onClick={() => setConfirmFinish(false)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 18px', borderRadius: 12, border: 0, background: 'var(--bE8E8ED)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
+              돌아가기
+            </button>
+            <button type="button" disabled={finishing} onClick={() => void finish()} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 18px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: finishing ? 'wait' : 'pointer' }}>
+              {finishing ? '종료하는 중이에요' : '종료'}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }
