@@ -244,6 +244,25 @@ public class RejectTests : IClassFixture<RejectTests.Factory>
         Assert.Equal("적재하지 못했어요. 관리자에게 문의해 주세요.", Msg(await As("admin").GetStringAsync($"/api/batches/{id}/run")));
     }
 
+    [Fact] public async Task 업로드만_하고_반려된_제출에는_업로드_주소도_제출_시작도_허용하지_않는다()
+    {
+        var co = await MakeCompany("취소후업로드사");
+        var id = await NewBatch(co);
+        var r = As("requester");
+        Assert.Equal(HttpStatusCode.OK, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "a.csv", size = 1 } })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await As("admin").PostAsJsonAsync($"/api/batches/{id}/reject", new { reason = "다시 올려 주세요" })).StatusCode);
+
+        var sas = await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "b.csv", size = 1 } });
+        Assert.Equal(HttpStatusCode.Conflict, sas.StatusCode);
+        var body = JsonDocument.Parse(await sas.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("BATCH_FINISHED", Str(body, "code"));
+        Assert.Equal("취소된 제출이에요.", Str(body, "message"));
+
+        var start = await r.PostAsync($"/api/batches/{id}/start", null);
+        Assert.Equal(HttpStatusCode.Conflict, start.StatusCode);
+        Assert.Equal("BATCH_FINISHED", Str(JsonDocument.Parse(await start.Content.ReadAsStringAsync()).RootElement, "code"));
+    }
+
     [Fact] public async Task 회원사는_자기_최근_제출이_반려된_때만_취소_안내를_받는다()
     {
         var co = await MakeCompany("안내사A");

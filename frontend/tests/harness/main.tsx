@@ -44,6 +44,7 @@ import { membersFixture } from '../fixtures/members';
 import { queueFixture } from '../fixtures/queue';
 // 2026-11-18(수) [회원사 선택 · 반려 · 선택한 회원사 표시 화면 비교]로 선택 저장소 연결 추가
 import { setSelectedBatch } from '../../src/session/selectedBatch';
+import { BatchCancelledError } from '../../src/data/batchErrors';
 
 /** 화면 비교용 하네스: ?role=admin&theme=dark&data=dq|empty */
 const q = new URLSearchParams(location.search);
@@ -53,6 +54,8 @@ if (theme === 'light' || theme === 'dark') localStorage.setItem('maps-theme', th
 else localStorage.removeItem('maps-theme');
 
 let submittedAt: string | undefined;
+// 2026-11-18(수) [업로드 뒤 관리자가 취소한 경우 회원사 화면 비교]로 업로드 · 취소 흐름 흉내 추가 (?flow=uploaded|cancelled|cancelled-back|cancelled-upload, ?notice=sent)
+let cancelNow = false;
 const provider: DataProvider = {
   kind: 'empty',
   getProgress: async () => (q.get('data') === 'dq' ? dqReviewWaiting : null),
@@ -90,7 +93,16 @@ const provider: DataProvider = {
   rejectBatch: async () => ({ rejectedAt: '2026-11-18T05:00:00Z', files: q.get('files') === 'failed' ? 'failed' : 'deleted' }),
   sendRejectionNotice: async () => ({ sentAt: '14:02' }),
   finishBatch: async () => ({ finishedAt: '2026-11-18T05:10:00Z' }),
-  getCancelledBatch: async () => (q.get('cancelled') ? { id: 'x', runId: 'MIG-20261117-003', rejectedAt: '2026-11-17T08:00:00Z', noticeSent: q.get('cancelled') === 'sent' } : null),
+  ...(q.get('flow')
+    ? {
+        uploadFiles: async (_c: string, items: Array<{ key: number }>, onEvent: (e: { key: number; state: 'done' }) => void) => {
+          if (cancelNow) throw new BatchCancelledError();
+          items.forEach((i) => onEvent({ key: i.key, state: 'done' }));
+          return { batchId: 'b1' };
+        },
+      }
+    : {}),
+  getCancelledBatch: async () => (cancelNow ? { id: 'b1', runId: 'MIG-20261118-002', rejectedAt: '2026-11-18T05:00:00Z', noticeSent: q.get('notice') === 'sent' } : q.get('cancelled') ? { id: 'x', runId: 'MIG-20261117-003', rejectedAt: '2026-11-17T08:00:00Z', noticeSent: q.get('cancelled') === 'sent' } : null),
 };
 
 // 2026-11-18(수) [팝업 · 다이얼로그를 눌러야 보이는 화면을 비교]하려고 선택 상태와 자동 클릭 추가 (?select=1, ?click=버튼 글자,type:입력할 글)
@@ -114,6 +126,46 @@ setSelectedBatch(q.get('select') ? { id: firstSubmitted.id, runId: firstSubmitte
       (btn as HTMLElement | undefined)?.click();
     }, 700 + i * 450),
   );
+
+const flow = q.get('flow');
+if (flow) {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const press = (label: string) => ([...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label) as HTMLElement | undefined)?.click();
+  void (async () => {
+    await wait(700);
+    const search = document.querySelector('input[aria-label="회원사 찾기"]') as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(search, '태평양');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(300);
+    ([...document.querySelectorAll('button')].find((b) => b.textContent?.includes('태평양')) as HTMLElement | undefined)?.click();
+    await wait(400);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const dt = new DataTransfer();
+    dt.items.add(new File(['a,b\n1,2\n'], '거래내역.csv', { type: 'text/csv' }));
+    dt.items.add(new File(['a,b\n3,4\n'], '고객정보.csv', { type: 'text/csv' }));
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(2600);
+    press('데이터 업로드하기');
+    await wait(900);
+    if (flow === 'cancelled') {
+      cancelNow = true;
+      window.dispatchEvent(new Event('focus'));
+    }
+    if (flow === 'cancelled-back') {
+      press('이전');
+      await wait(300);
+      cancelNow = true;
+      window.dispatchEvent(new Event('focus'));
+    }
+    if (flow === 'cancelled-upload') {
+      cancelNow = true;
+      press('이전');
+      await wait(300);
+      press('데이터 업로드하기');
+    }
+  })();
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
