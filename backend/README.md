@@ -93,9 +93,12 @@ dotnet user-secrets set "Fabric:PipelineId" "<파이프라인 ID>"
 - 마이그레이션 `AddCompanyEntraLink`은 `Companies.EntraUpn`(nvarchar(256))과 `EntraObjectId`(uniqueidentifier, 값이 있을 때만 고유)를 추가한다. 개발 DB에는 쿼리 편집기에서 다음 T-SQL로 반영한다(`dotnet ef migrations script AddBatchRejectedAt AddCompanyEntraLink`의 결과).
   ```sql
   BEGIN TRANSACTION;
-  ALTER TABLE [Companies] ADD [EntraObjectId] uniqueidentifier NULL;
-  ALTER TABLE [Companies] ADD [EntraUpn] nvarchar(256) NULL;
-  CREATE UNIQUE INDEX [IX_Companies_EntraObjectId] ON [Companies] ([EntraObjectId]) WHERE [EntraObjectId] IS NOT NULL;
-  INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES (N'20261118071520_AddCompanyEntraLink', N'8.0.11');
+  IF COL_LENGTH('Companies', 'EntraObjectId') IS NULL ALTER TABLE [Companies] ADD [EntraObjectId] uniqueidentifier NULL;
+  IF COL_LENGTH('Companies', 'EntraUpn') IS NULL ALTER TABLE [Companies] ADD [EntraUpn] nvarchar(256) NULL;
+  IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Companies_EntraObjectId' AND object_id = OBJECT_ID('Companies'))
+      EXEC(N'CREATE UNIQUE INDEX [IX_Companies_EntraObjectId] ON [Companies] ([EntraObjectId]) WHERE [EntraObjectId] IS NOT NULL');
+  IF NOT EXISTS (SELECT 1 FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261118071520_AddCompanyEntraLink')
+      INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES (N'20261118071520_AddCompanyEntraLink', N'8.0.11');
   COMMIT;
   ```
+  쿼리 편집기는 `GO`로 나누지 않고 한 묶음으로 실행하므로, 컬럼을 만든 같은 묶음에서 그 컬럼을 쓰는 인덱스는 `EXEC`로 감싸야 한다(안 감싸면 `Invalid column name`). 이 스크립트는 다시 실행해도 안전하다(2026-11-18(수) [처음 스크립트가 같은 묶음 안에서 새 컬럼을 참조해 실패해서] 수정). 개발 DB에서 실행해 확인하지는 못했다(확인 안 됨).
