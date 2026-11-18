@@ -23,6 +23,9 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
             e.Property(x => x.Name).HasMaxLength(100);
             e.Property(x => x.BizNo).HasMaxLength(12).IsUnicode(false);
             e.Property(x => x.Memo).HasMaxLength(500);
+            // 2026-11-18(수) [한 Entra 계정이 두 회원사에 연결되면 로그인한 회원사를 정할 수 없어서] object id에 고유 인덱스 추가 (연결 안 된 행은 제외)
+            e.Property(x => x.EntraUpn).HasMaxLength(256);
+            e.HasIndex(x => x.EntraObjectId).IsUnique().HasFilter("[EntraObjectId] IS NOT NULL");
             e.HasMany(x => x.Contacts).WithOne().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Password).WithOne().HasForeignKey<CompanyPassword>(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
         });

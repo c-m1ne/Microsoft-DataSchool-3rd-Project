@@ -45,6 +45,8 @@ import { queueFixture } from '../fixtures/queue';
 // 2026-11-18(수) [회원사 선택 · 반려 · 선택한 회원사 표시 화면 비교]로 선택 저장소 연결 추가
 import { setSelectedBatch } from '../../src/session/selectedBatch';
 import { BatchCancelledError } from '../../src/data/batchErrors';
+// 2026-11-18(수) [회원사 계정 연결 화면 비교]로 회원사 접근 오류 연결 추가
+import { MemberAccessError } from '../../src/data/memberErrors';
 
 /** 화면 비교용 하네스: ?role=admin&theme=dark&data=dq|empty */
 const q = new URLSearchParams(location.search);
@@ -85,6 +87,17 @@ const provider: DataProvider = {
   saveCompany: async (c) => c,
   getCompanyRuns: async () => companyRunsFixture,
   getSelectableMembers: async () => (q.get('members') === '1' ? membersFixture : []),
+  // 2026-11-18(수) [회원사 계정 연결 화면 비교]로 ?me=fixed|nocompany|inactive 가짜 응답 추가
+  ...(q.get('me')
+    ? {
+        getMyCompany: async () => {
+          const me = q.get('me');
+          if (me === 'nocompany') throw new MemberAccessError('NO_COMPANY');
+          if (me === 'inactive') throw new MemberAccessError('COMPANY_INACTIVE');
+          return { mode: 'fixed' as const, company: membersFixture[0] };
+        },
+      }
+    : {}),
   // 2026-11-18(수) [회원사 선택 · 반려 · 종료 · 취소 안내 화면 비교]로 가짜 응답 추가
   getBatchQueue: async () => queueFixture,
   // 2026-11-18(수) [연결 상태 표시 비교]를 위해 ?conn=ok|off로 서버 확인 결과를 흉내 내는 값 추가 (없으면 인터넷 상태만 쓴다)

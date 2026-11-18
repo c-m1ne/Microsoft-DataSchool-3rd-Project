@@ -21,12 +21,18 @@ public static class DecisionEndpoints
     public static void MapDecisions(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/batches");
+        // 2026-11-18(수) [회원사 계정이 다른 회원사의 제출을 열거나 바꾸지 못하게] 경로에 batchId가 있는 요청은 같은 회원사의 제출인지 확인하도록 추가
+        g.AddEndpointFilter<RequesterBatchOwnerFilter>();
 
         // 화면이 "지금 진행 중인 배치"를 알 수 있게 가장 최근의 끝나지 않은 배치를 돌려준다 (회원사는 자기 배치만)
         g.MapGet("active", async (MapsDbContext db, ClaimsPrincipal u) =>
         {
             var q = db.Batches.AsNoTracking().Where(b => b.FinishedAt == null);
-            if (u.IsInRole(Roles.Requester)) { var me = u.Identity?.Name ?? ""; q = q.Where(b => b.CreatedBy == me); }
+            // 2026-11-18(수) [표시 이름은 겹치거나 바뀔 수 있어서] Entra 로그인이면 내 회원사의 제출만 찾도록 수정
+            var (access, mine) = await CompanyAccess.ResolveAsync(u, db);
+            if (access is CompanyLookup.NoCompany or CompanyLookup.Inactive) return CompanyAccess.Denied(access);
+            if (access == CompanyLookup.Found) q = q.Where(b => b.CompanyId == mine!.Id);
+            else if (u.IsInRole(Roles.Requester)) { var me = u.Identity?.Name ?? ""; q = q.Where(b => b.CreatedBy == me); }
             var b = await q.OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync();
             return b is null ? Results.NotFound() : Results.Ok(new { id = b.Id, runId = b.RunId, ingestDate = b.IngestDate, startedAt = b.StartedAt, submittedAt = b.SubmittedAt, reviewedAt = b.ReviewedAt });
         }).RequireAuthorization();

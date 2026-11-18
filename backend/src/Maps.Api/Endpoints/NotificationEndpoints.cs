@@ -23,6 +23,10 @@ public static class NotificationEndpoints
             if (body.Target is not ("admin" or "requester")) return Results.BadRequest(new { message = "알림 대상이 올바르지 않아요." });
             if (!teams.IsConfigured(body.Target)) return Results.Json(new { message = "Teams 알림이 아직 설정되지 않았어요." }, statusCode: StatusCodes.Status503ServiceUnavailable);
             if (await db.Batches.FindAsync([body.BatchId], ct) is not { } b) return Results.NotFound();
+            // 2026-11-18(수) [회원사 계정이 다른 회원사의 제출로 알림을 보내지 못하게] Entra 로그인이면 내 회원사의 제출인지 확인하도록 추가
+            var (access, mine) = await CompanyAccess.ResolveAsync(u, db, ct);
+            if (access is CompanyLookup.NoCompany or CompanyLookup.Inactive) return CompanyAccess.Denied(access);
+            if (access == CompanyLookup.Found && mine!.Id != b.CompanyId) return Results.NotFound();
             if (b.SubmittedAt is null) return Results.Conflict(new { message = "제출한 뒤에 알릴 수 있어요." });
 
             // 2026-11-18(수) [요청사를 회원사로 통일]하면서 이력 대상 이름을 바꾸되, 이미 "요청사"로 남은 알림 기록도 같은 알림으로 본다

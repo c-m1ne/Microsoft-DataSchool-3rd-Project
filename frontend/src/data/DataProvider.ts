@@ -1,5 +1,5 @@
 // 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
-import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, IngestRun, RejectResult, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
+import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, IngestRun, RejectResult, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MyCompany, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
 import type { UploadFilesFn } from './upload';
 
 /**
@@ -14,6 +14,9 @@ export interface DataProvider {
   // 2026-11-04(수) [SCR-004 구현]으로 회원사 선택 목록 조회 추가
   /** 데이터 등록(SCR-004)의 회원사 선택 목록. 없으면 빈 배열 */
   getSelectableMembers(): Promise<SelectableMember[]>;
+  // 2026-11-18(수) [회원사 계정으로 로그인하면 회원사를 자동으로 정하려고] 로그인한 계정의 회원사 조회 함수 추가 (없으면 화면에서 고른다)
+  /** 계정에 연결된 회원사. 연결이 없거나 사용할 수 없으면 MemberAccessError */
+  getMyCompany?(): Promise<MyCompany>;
   // 2026-11-04(수) [SCR-005 구현]으로 Bronze 결과 · 제출 · 확인 · Teams 알림 함수 자리 추가
   /** Bronze 적재 결과. 아직 적재 전이면 null */
   getBronzeResult(signal?: AbortSignal): Promise<BronzeResult | null>;
