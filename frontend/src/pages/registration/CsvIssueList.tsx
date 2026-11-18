@@ -40,7 +40,8 @@ export function CsvIssueList({ file }: { file: UploadFile }) {
           {i.hint && <div style={{ marginTop: 10, fontSize: 13, color: 'var(--f3A3A3C)', lineHeight: 1.5 }}>{i.hint}</div>}
         </div>
       ))}
-      {file.issuesMore && <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>문제가 더 있어요. 위 문제를 고친 뒤 다시 올리면 나머지를 알려 드려요.</div>}
+      {/* 2026-11-18(수) [올리기 용어를 업로드로 통일]하려고 안내 문구 수정 */}
+      {file.issuesMore && <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>문제가 더 있어요. 위 문제를 고친 뒤 다시 업로드하면 나머지를 알려 드려요.</div>}
     </div>
   );
 }

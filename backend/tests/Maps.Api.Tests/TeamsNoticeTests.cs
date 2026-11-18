@@ -156,7 +156,7 @@ public class TeamsCardTests
         await new TeamsWebhookNotifier(new HttpClient(h), "https://example.test/a", "https://example.test/r", "https://site.test").SendAsync("requester", "안녕", CancellationToken.None);
         var action = JsonDocument.Parse(h.Body!).RootElement.GetProperty("attachments")[0].GetProperty("content").GetProperty("actions")[0];
         Assert.Equal("Action.OpenUrl", action.GetProperty("type").GetString());
-        Assert.Equal("요청사 페이지 열기", action.GetProperty("title").GetString());
+        Assert.Equal("회원사 페이지 열기", action.GetProperty("title").GetString());
         Assert.Equal("https://site.test", action.GetProperty("url").GetString());
     }
 

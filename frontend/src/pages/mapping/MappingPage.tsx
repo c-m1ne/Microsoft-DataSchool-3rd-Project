@@ -65,7 +65,8 @@ export function MappingPage() {
   return (
     <StageFrame steps={stageSteps(5)} current={5} kicker="6단계 · 수동" chip="지금 할 일" title="AI 매핑">
       {result === undefined ? null : result === null || !table ? (
-        <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="요청사가 파일을 올리고 Bronze 적재를 마치면, 이 화면에 결과가 표시돼요." />
+        // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사 기준으로 안내]하려고 빈 화면 안내 문구 수정
+        <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
       ) : (
         <>
           {viewer && <ViewerBanner />}

@@ -2,7 +2,7 @@
 import { ICON } from '../landing/landingContent';
 
 export const STAGE_DEFS = [
-  { key: 'reg', title: '데이터 등록', who: '요청사' },
+  { key: 'reg', title: '데이터 등록', who: '회원사' },
   { key: 'bronze', title: 'Bronze 적재', who: '자동' },
   { key: 'prof', title: '프로파일링', who: '자동' },
   { key: 'dq', title: 'DQ 검사', who: '자동' },

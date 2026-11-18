@@ -56,12 +56,13 @@ export function MemberPicker({ members, selected, fileCount, locked, onSelect }:
     onSelect(m);
   };
 
+  // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 회원사 선택 안내 문구 수정
   const sub = locked
-    ? '적재를 시작해서 바꿀 수 없어요'
+    ? '제출을 시작해서 바꿀 수 없어요'
     : selected
       ? fileCount > 0
-        ? '회원사를 바꾸면 올린 파일을 비워요'
-        : '올리는 파일은 모두 이 회원사의 데이터로 기록돼요'
+        ? '회원사를 바꾸면 추가한 파일을 비워요'
+        : '업로드하는 파일은 모두 이 회원사의 데이터로 기록돼요'
       : '파일을 받을 회원사를 먼저 고르세요';
 
   return (

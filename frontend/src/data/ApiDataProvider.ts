@@ -1,6 +1,9 @@
 // 2026-11-04(수) [백엔드 골격이 생겨 회원사 · 회원사 선택을 실제 API로 받을 필요]로 API 데이터 제공자 추가
 import { emptyProvider, type DataProvider } from './DataProvider';
-import type { BronzeResult, Company, CompanyRun, HistoryEntry, IngestRun, SelectableMember } from './types';
+import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, HistoryEntry, IngestRun, RejectResult, SelectableMember } from './types';
+// 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
+import { BatchInProgressError } from './batchErrors';
+import { getSelectedBatch } from '../session/selectedBatch';
 import type { Role } from '../session/types';
 // 2026-11-09(월) [백엔드 응답 확인 팝업]을 위해 호출 기록 연결
 import { apiLog, redact } from './apiLog';
@@ -21,7 +24,7 @@ function toCompany(r: Record<string, unknown>): Company {
  * 백엔드에 실제로 있는 것(회원사 관리 · 회원사 선택)만 API로 받는다.
  * Fabric · AI에 기대는 화면은 연동 전이라 빈 값 그대로 둔다 (emptyProvider).
  */
-// 2026-11-10(화) [저장소로 직접 올릴 때 진행률이 필요해서] XMLHttpRequest로 올리는 함수 추가. 덮어쓰지 않도록 If-None-Match를 붙인다
+// 2026-11-10(화) [저장소로 직접 업로드할 때 진행률이 필요해서] XMLHttpRequest로 업로드하는 함수 추가. 덮어쓰지 않도록 If-None-Match를 붙인다
 function putBlob(url: string, file: File, onRatio: (r: number) => void): Promise<number> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -35,7 +38,7 @@ function putBlob(url: string, file: File, onRatio: (r: number) => void): Promise
   });
 }
 
-function parseBody(err: unknown): { code?: string; message?: string; files?: string[] } {
+function parseBody(err: unknown): { code?: string; message?: string; files?: string[]; batch?: { id: string; runId: string; startedAt?: string | null; submittedAt?: string | null } } {
   try {
     return JSON.parse((err as Error).message);
   } catch {
@@ -73,7 +76,9 @@ export function createApiProvider(
   };
 
   // 2026-11-05(목) [결정 저장 API 연결]로 현재 진행 중인 배치를 서버에서 찾는 함수 추가 (없으면 null)
+  // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 관리자 · 조회자는 서버가 정해 주는 가장 최근 건이 아니라 직접 선택한 제출을 쓰도록 수정
   const activeBatchId = async (): Promise<string | null> => {
+    if (role !== 'requester') return getSelectedBatch()?.id ?? null;
     const res = await fetch(baseUrl + '/api/batches/active', { headers: await authHeaders() });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(await res.text());
@@ -81,9 +86,15 @@ export function createApiProvider(
   };
   const withBatch = async <T>(fn: (id: string) => Promise<T>): Promise<T> => {
     const id = await activeBatchId();
-    if (!id) throw new Error('진행 중인 작업이 없어요');
+    if (!id) throw new Error(role === 'requester' ? '진행 중인 작업이 없어요' : '처리할 회원사를 먼저 선택해 주세요');
     return fn(id);
   };
+  // 2026-11-18(수) [회원사당 처리 중인 제출은 1건]이라 서버의 처리 중 응답(409)을 화면이 구분할 오류로 바꾸는 함수 추가
+  const busyError = (err: unknown): unknown => {
+    const body = parseBody(err);
+    return (err as { status?: number }).status === 409 && body.code === 'BATCH_IN_PROGRESS' && body.batch ? new BatchInProgressError(body.batch) : err;
+  };
+  const messageOf = (err: unknown, fallback: string): string => parseBody(err).message ?? fallback;
   const post = (path: string, body?: unknown) => call<void>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
 
   return {
@@ -108,8 +119,15 @@ export function createApiProvider(
       call<void>(`/api/companies/${id}/${archived ? 'archive' : 'restore'}`, { method: 'POST' }),
     deleteCompany: (id) => call<void>(`/api/companies/${id}`, { method: 'DELETE' }),
     // 2026-11-05(목) [결정 이력 · DQ 리뷰 · 매핑 결정을 서버 DB에 저장]하려고 제출 · 확인 · 결정 · 되돌리기 · 이력 연결 추가
-    submitBronzeReview: () => withBatch((id) => call<{ submittedAt: string }>(`/api/batches/${id}/bronze/submit`, { method: 'POST' })),
-    confirmBronze: () => withBatch((id) => call<{ reviewedAt: string }>(`/api/batches/${id}/bronze/confirm`, { method: 'POST' })),
+    // 2026-11-18(수) [서버가 제출을 거절한 이유(적재 미완료 · 이미 취소 등)를 화면에 보여주려고] 제출 · 확인 실패 시 서버 안내 문구를 오류 메시지로 쓰도록 수정
+    submitBronzeReview: () =>
+      withBatch((id) => call<{ submittedAt: string }>(`/api/batches/${id}/bronze/submit`, { method: 'POST' })).catch((err) => {
+        throw new Error(messageOf(err, '제출하지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
+      }),
+    confirmBronze: () =>
+      withBatch((id) => call<{ reviewedAt: string }>(`/api/batches/${id}/bronze/confirm`, { method: 'POST' })).catch((err) => {
+        throw new Error(messageOf(err, '확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
+      }),
     getHistory: async () => {
       const id = await activeBatchId();
       return id ? call<HistoryEntry[]>(`/api/batches/${id}/history`) : [];
@@ -120,8 +138,12 @@ export function createApiProvider(
     approveSureMappings: (scope, tableId) => withBatch((id) => post(`/api/batches/${id}/mapping/approve-sure`, { scope, tableId })),
     // 2026-11-16(월) [적재 시작을 Fabric 파이프라인 실행으로 연결]하려고 적재 시작 · 진행 상태 조회 연결
     startIngest: async (batchId) => {
-      const res = await call<{ fabricRunId?: string | null }>(`/api/batches/${batchId}/start`, { method: 'POST' });
-      return { fabricRunId: res?.fabricRunId ?? null };
+      try {
+        const res = await call<{ fabricRunId?: string | null }>(`/api/batches/${batchId}/start`, { method: 'POST' });
+        return { fabricRunId: res?.fabricRunId ?? null };
+      } catch (err) {
+        throw busyError(err);
+      }
     },
     getIngestRun: (batchId) => call<IngestRun>(`/api/batches/${batchId}/run`),
     // 2026-11-16(월) [제출 완료 화면(SCR-012)의 Teams 알림]을 보내려고 알림 API 연결 (서버가 준 안내 문구를 오류 메시지로 쓴다)
@@ -139,6 +161,47 @@ export function createApiProvider(
           throw new Error(message);
         }
       }),
+    // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 제출 목록 · 요약 · 반려 · 반려 알림 · 종료 · 회원사 취소 안내 연결 추가
+    getBatchQueue: () => call<BatchQueue>('/api/batches/queue'),
+    getBatchSummary: async (batchId) => {
+      try {
+        return await call<BatchSummary>(`/api/batches/${batchId}/summary`);
+      } catch (err) {
+        if ((err as { status?: number }).status === 404) return null;
+        throw err;
+      }
+    },
+    rejectBatch: async (batchId, reason) => {
+      try {
+        return await call<RejectResult>(`/api/batches/${batchId}/reject`, { method: 'POST', body: JSON.stringify({ reason }) });
+      } catch (err) {
+        const status = (err as { status?: number }).status;
+        if (status === undefined) throw new Error('서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+        throw new Error(messageOf(err, '반려하지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
+      }
+    },
+    sendRejectionNotice: async (batchId) => {
+      try {
+        return await call<{ sentAt: string }>('/api/notifications/teams/rejection', { method: 'POST', body: JSON.stringify({ batchId }) });
+      } catch (err) {
+        throw new Error(messageOf(err, 'Teams로 보내지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
+      }
+    },
+    finishBatch: async (batchId) => {
+      try {
+        return await call<{ finishedAt: string }>(`/api/batches/${batchId}/finish`, { method: 'POST' });
+      } catch (err) {
+        throw new Error(messageOf(err, '종료하지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
+      }
+    },
+    getCancelledBatch: async () => {
+      try {
+        return await call<CancelledBatch>('/api/batches/mine/latest');
+      } catch (err) {
+        if ((err as { status?: number }).status === 404) return null;
+        throw err;
+      }
+    },
     // 2026-11-16(월) [적재 직후 SQL 엔드포인트 동기화가 늦어 결과가 잠시 안 보이는 경우]를 기다리려고 서버가 retry를 알리면 4초 간격으로 다시 조회하도록 수정
     // 2026-11-17(화) [DB가 깨어나는 동안 결과 조회가 실패하는 경우]를 넘기려고 502 · 503 · 연결 실패도 다시 조회하고, 기다리는 시간을 2분에서 5분으로 늘리도록 수정
     // 2026-11-17(화) [시간이 지나도 못 읽었을 때 "등록된 데이터 없음"으로 보이지 않도록] 끝내 못 읽으면 null이 아니라 오류를 던지도록 수정
@@ -173,9 +236,15 @@ export function createApiProvider(
     },
     getCompanyRuns: (id) => call<CompanyRun[]>(`/api/companies/${id}/runs`),
     // 2026-11-12(목) [원본 파일명 그대로 저장]하도록 업로드 주소 요청에서 데이터 종류를 제거
-    // 2026-11-10(화) [업로드를 저장소로 연결]하려고 배치 생성 → 업로드 주소 요청 → 저장소 올리기 추가
+    // 2026-11-10(화) [업로드를 저장소로 연결]하려고 배치 생성 → 업로드 주소 요청 → 저장소 업로드 추가
     uploadFiles: async (companyId, items, onEvent, existingBatchId) => {
-      const batchId = existingBatchId ?? (await call<{ id: string }>('/api/batches', { method: 'POST', body: JSON.stringify({ companyId }) })).id;
+      // 2026-11-18(수) [회원사당 처리 중인 제출은 1건]이라 새 업로드를 시작할 때 처리 중 제출이 있으면 화면에 알리도록 수정
+      let batchId: string;
+      try {
+        batchId = existingBatchId ?? (await call<{ id: string }>('/api/batches', { method: 'POST', body: JSON.stringify({ companyId }) })).id;
+      } catch (err) {
+        throw busyError(err);
+      }
       const failAll = (message: string) => items.forEach((i) => onEvent({ key: i.key, state: 'failed', message }));
       let issued: Array<{ uploadUrl: string | null; blobPath: string }>;
       try {
@@ -187,7 +256,7 @@ export function createApiProvider(
         const body = parseBody(err);
         if (body.code === 'ALREADY_EXISTS') {
           items.filter((i) => body.files?.includes(i.file.name)).forEach((i) => onEvent({ key: i.key, state: 'exists' }));
-          items.filter((i) => !body.files?.includes(i.file.name)).forEach((i) => onEvent({ key: i.key, state: 'failed', message: '같이 올리려던 파일 때문에 멈췄어요. 다시 눌러 주세요' }));
+          items.filter((i) => !body.files?.includes(i.file.name)).forEach((i) => onEvent({ key: i.key, state: 'failed', message: '같이 업로드하려던 파일 때문에 멈췄어요. 다시 눌러 주세요' }));
         } else {
           failAll(body.message ?? '업로드 주소를 받지 못했어요');
         }
@@ -206,7 +275,7 @@ export function createApiProvider(
             apiLog.add({ method: 'PUT', path: target.blobPath, status, ms: Math.round(performance.now() - started), response: `저장소 응답 ${status}` });
             if (status === 201 || status === 200) onEvent({ key: item.key, state: 'done' });
             else if (status === 409 || status === 412) onEvent({ key: item.key, state: 'exists' });
-            else onEvent({ key: item.key, state: 'failed', message: `저장소가 올리기를 거절했어요 (${status})` });
+            else onEvent({ key: item.key, state: 'failed', message: `저장소가 업로드를 거절했어요 (${status})` });
           } catch (err) {
             apiLog.add({ method: 'PUT', path: target.blobPath, status: null, ms: Math.round(performance.now() - started), response: `${String(err)}. 저장소 CORS 설정과 연결을 확인해 주세요.` });
             onEvent({ key: item.key, state: 'failed', message: '저장소에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요' });
