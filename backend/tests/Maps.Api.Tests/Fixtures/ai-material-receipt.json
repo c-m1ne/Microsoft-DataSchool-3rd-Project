@@ -1,0 +1,19 @@
+{
+  "receipt": {
+    "schema_version": "maps-completed-customer-upload-1",
+    "customer_id": "customer-a",
+    "project_id": "project-a",
+    "upload_id": "33333333-3333-3333-3333-333333333333",
+    "status": "completed",
+    "reference": {
+      "customer_id": "customer-a",
+      "project_id": "project-a",
+      "object_key": "ai-reference/11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222/33333333-3333-3333-3333-333333333333/material.csv",
+      "etag": "\"original\"",
+      "content_sha256": "752ba8e9c7705172b2fd6b166489fb7872c0722010cf31f150369984e59afe19",
+      "format": "csv",
+      "material_kind": "business_concept"
+    }
+  },
+  "receipt_fingerprint": "2a25d04c124be5597ddce0784c2083d4c4e1a1763678c0a0cbf1ab5d0b573204"
+}

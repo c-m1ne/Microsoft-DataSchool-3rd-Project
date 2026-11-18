@@ -4,6 +4,7 @@ import { AppShell } from './layout/AppShell';
 import { DataProviderRoot } from './data/DataProviderContext';
 import { ToastProvider } from './components/Toast';
 import { RegistrationPage } from './pages/registration/RegistrationPage';
+import { RegistrationHub } from './pages/registration/RegistrationHub';
 import { BronzePage } from './pages/bronze/BronzePage';
 import { SubmittedPage } from './pages/submitted/SubmittedPage';
 // 2026-11-04(수) [SCR-007 구현]으로 DQ 검사 화면 · 가림 설정 제공자 연결 추가
@@ -19,6 +20,7 @@ import { HistoryPage } from './pages/history/HistoryPage';
 import { GoldPage } from './pages/gold/GoldPage';
 import { FinishedPage } from './pages/finished/FinishedPage';
 import { MappingPage } from './pages/mapping/MappingPage';
+import { AiRecommendationReadOnlyPage } from './pages/ai/AiRecommendationReadOnlyPage';
 import { DqReviewPage } from './pages/dqreview/DqReviewPage';
 import { DqCheckPage } from './pages/dq/DqCheckPage';
 import { MaskingProvider } from './masking/MaskingContext';
@@ -63,7 +65,7 @@ export function App() {
             <Route path={ROUTES.landing} element={<LandingPage />} />
             <Route path={ROUTES.login} element={<LoginPage />} />
             <Route element={<AppShell />}>
-              <Route path={ROUTES.dataRegistration} element={<RegistrationPage />} />
+              <Route path={ROUTES.dataRegistration} element={<RegistrationHub><RegistrationPage /></RegistrationHub>} />
               <Route path={ROUTES.progress} element={<ProgressPage />} />
               <Route path={ROUTES.bronze} element={<BronzePage />} />
               <Route path={ROUTES.submitted} element={<SubmittedPage />} />
@@ -71,6 +73,7 @@ export function App() {
               <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
               <Route path={ROUTES.dqReview} element={<DqReviewPage />} />
               <Route path={ROUTES.aiMapping} element={<MappingPage />} />
+              <Route path={ROUTES.aiReview} element={<AiRecommendationReadOnlyPage />} />
               <Route path={ROUTES.gold} element={<GoldPage />} />
               <Route path={ROUTES.finished} element={<FinishedPage />} />
               <Route path={ROUTES.processing} element={<ProcessingPage />} />

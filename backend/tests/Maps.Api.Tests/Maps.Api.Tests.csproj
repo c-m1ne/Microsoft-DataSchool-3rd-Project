@@ -30,4 +30,8 @@
     <ProjectReference Include="..\..\src\Maps.Api\Maps.Api.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Fixtures\ai-*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
