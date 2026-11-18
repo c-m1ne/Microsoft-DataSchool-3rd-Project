@@ -1,5 +1,5 @@
 // 2026-11-04(수) [화면설계서 ADM-001 입력 확인(p.58)]으로 회원사 입력 검증 추가
-import type { Company } from '../../data/types';
+import type { Company, CompanyContact } from '../../data/types';
 
 export interface CompanyErrors {
   name?: string;
@@ -19,6 +19,10 @@ export const NAME_HINT = '한글, 영문, 숫자만 쓸 수 있어요. 공백과
 const BIZ = /^\d{3}-\d{2}-\d{5}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// 2026-11-18(수) [잘못 입력한 담당자 칸만 빨갛게 표시하려고] 담당자 이름 비어 있음 · 이메일 형식 판정을 화면과 입력 확인이 같이 쓰도록 내보냄
+export const contactNameMissing = (x: CompanyContact) => !x.name.trim();
+export const contactEmailBad = (x: CompanyContact) => !!x.email && !EMAIL.test(x.email);
+
 export function validatePassword(pw: string, again: string): string | undefined {
   if (pw.length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return '8자 이상, 영문과 숫자를 섞어 주세요';
   if (pw !== again) return '두 칸이 달라요';
@@ -33,8 +37,8 @@ export function validateCompany(c: Company, all: Company[], isNew: boolean, pw: 
   else if (!NAME_PATTERN.test(c.name.trim())) e.name = NAME_HINT;
   else if (all.some((x) => x.id !== c.id && x.name.trim() === c.name.trim())) e.name = '이미 있는 회사명이에요';
   if (c.bizNo && !BIZ.test(c.bizNo)) e.bizNo = '사업자번호는 000-00-00000 형식이에요';
-  if (c.contacts.some((x) => !x.name.trim())) e.contact = '담당자 이름을 입력해 주세요';
-  if (c.contacts.some((x) => x.email && !EMAIL.test(x.email))) e.email = '이메일 형식이 맞지 않아요';
+  if (c.contacts.some(contactNameMissing)) e.contact = '담당자 이름을 입력해 주세요';
+  if (c.contacts.some(contactEmailBad)) e.email = '이메일 형식이 맞지 않아요';
   // 2026-11-18(수) [회원사 계정 연결]로 로그인 계정을 이메일 형식(UPN)으로 확인하는 검사 추가 (실제 계정 확인은 서버가 Entra에서 한다)
   if (c.entraUpn?.trim() && !EMAIL.test(c.entraUpn.trim())) e.entraUpn = '이메일 형식(UPN)으로 입력해 주세요';
   if (c.contractStart && c.contractEnd && c.contractEnd < c.contractStart) e.period = '계약 종료일이 시작일보다 빨라요';

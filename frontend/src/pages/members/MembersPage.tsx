@@ -1,5 +1,5 @@
 // 2026-11-04(수) [화면설계서 ADM-001 · POP-005 구현]으로 회원사 관리 화면(목록 · 상세 · 보관 · 삭제 · 이력) 추가
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Navigate } from 'react-router-dom';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
@@ -8,7 +8,7 @@ import { CompanySaveError } from '../../data/memberErrors';
 import type { Company, CompanyRun, Retention } from '../../data/types';
 import { ROUTES } from '../../routes';
 import { useSession } from '../../session/SessionContext';
-import { validateCompany, NAME_HINT, type CompanyErrors } from './validate';
+import { contactEmailBad, contactNameMissing, validateCompany, NAME_HINT, type CompanyErrors } from './validate';
 
 const RETENTIONS: Retention[] = ['마이그레이션 직후 삭제', '완료 후 30일', '완료 후 90일', '계약 종료 시'];
 const INDUSTRIES = ['금융', '보험', '의료', '교육', '유통', '화장품', '공공', '기타'];
@@ -150,14 +150,22 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
     if (view === 'runs' && provider.getCompanyRuns && !isNew) provider.getCompanyRuns(company.id).then(setRuns);
   }, [view, provider, company.id, isNew]);
 
-  const set = <K extends keyof Company>(k: K, v: Company[K]) => setC((p) => ({ ...p, [k]: v }));
+  // 2026-11-18(수) [고치는 중에도 빨간 표시가 남아 있으면 헷갈려서] 입력을 고치기 시작하면 그 칸의 오류 표시를 지우도록 수정
+  const clearErr = (...keys: (keyof CompanyErrors)[]) => setErrors((p) => (keys.some((k) => p[k]) ? Object.fromEntries(Object.entries(p).filter(([k]) => !(keys as string[]).includes(k))) : p));
+  const ERR_OF: Partial<Record<keyof Company, (keyof CompanyErrors)[]>> = { name: ['name'], bizNo: ['bizNo'], entraUpn: ['entraUpn'], contacts: ['contact', 'email'], contractStart: ['period'], contractEnd: ['period'] };
+  const set = <K extends keyof Company>(k: K, v: Company[K]) => {
+    setC((p) => ({ ...p, [k]: v }));
+    const keys = ERR_OF[k];
+    if (keys) clearErr(...keys);
+  };
   const save = async () => {
     const e = validateCompany(c, all, isNew, pw, again);
     setErrors(e);
     if (Object.keys(e).length) {
       // 2026-11-09(월) [오류 문구가 화면 아래에 있어 저장이 안 되는 것처럼 보여서] 안내 문구와 첫 오류 위치로 이동 추가
       toast.show('입력을 확인해 주세요');
-      requestAnimationFrame(() => document.querySelector('[role="alert"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      // 2026-11-18(수) [오류 문구만 보이고 입력칸은 그대로여서] 첫 번째 잘못된 입력칸으로 포커스를 옮기도록 수정
+      focusFirstInvalid();
       return;
     }
     // 2026-11-09(월) [서버 저장 실패가 화면에 안 보여서] 실패 안내 추가
@@ -174,7 +182,7 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
         if (Object.keys(shown).length > 0) {
           setErrors(shown);
           toast.show('입력을 확인해 주세요');
-          requestAnimationFrame(() => document.querySelector('[role="alert"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+          focusFirstInvalid();
           return;
         }
         if (err.message && Object.keys(err.fieldErrors).length === 0) {
@@ -259,11 +267,13 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
           </section>
         ) : (
           <>
+            {/* 2026-11-18(수) [꼭 입력해야 하는 항목을 입력 전에 알리려고] 수정 · 등록 화면 맨 위에 필수 표시 안내 추가 */}
+            {!ro && <div style={{ fontSize: 13, color: 'var(--f6E6E73)', margin: '0 2px 10px' }}><span style={{ color: 'var(--danger)' }}>*</span> 표시는 꼭 입력해야 하는 항목이에요</div>}
             <section style={card}>
               <h2 style={{ margin: '0 0 14px', fontSize: 17, fontWeight: 600 }}>기본 정보</h2>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-                <div><div style={label}>회사명</div><input aria-label="회사명" disabled={ro} value={c.name} onChange={(e) => set('name', e.target.value)} style={field} />{errors.name ? <Err t={errors.name} /> : !ro && <div style={{ fontSize: 12, marginTop: 4, color: 'var(--f6E6E73)' }}>{NAME_HINT}</div>}</div>
-                <div><div style={label}>사업자번호</div><input aria-label="사업자번호" disabled={ro} placeholder="000-00-00000" value={c.bizNo} onChange={(e) => set('bizNo', e.target.value)} style={field} />{errors.bizNo && <Err t={errors.bizNo} />}</div>
+                <div><div style={label}>회사명<Req /></div><input aria-label="회사명" aria-required="true" aria-invalid={errors.name ? true : undefined} disabled={ro} value={c.name} onChange={(e) => set('name', e.target.value)} style={{ ...field, ...bad(!!errors.name) }} />{errors.name ? <Err t={errors.name} /> : !ro && <div style={{ fontSize: 12, marginTop: 4, color: 'var(--f6E6E73)' }}>{NAME_HINT}</div>}</div>
+                <div><div style={label}>사업자번호</div><input aria-label="사업자번호" aria-invalid={errors.bizNo ? true : undefined} disabled={ro} placeholder="000-00-00000" value={c.bizNo} onChange={(e) => set('bizNo', e.target.value)} style={{ ...field, ...bad(!!errors.bizNo) }} />{errors.bizNo && <Err t={errors.bizNo} />}</div>
                 <div><div style={label}>업종</div><select aria-label="업종" disabled={ro} value={c.industry} onChange={(e) => set('industry', e.target.value)} style={field}>{INDUSTRIES.map((o) => <option key={o}>{o}</option>)}</select></div>
                 <div><div style={label}>상태</div><select aria-label="상태" disabled={ro} value={c.status} onChange={(e) => set('status', e.target.value as Company['status'])} style={field}>{STATUSES.map((o) => <option key={o}>{o}</option>)}</select></div>
               </div>
@@ -279,15 +289,24 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
               </div>
               <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginBottom: 14, lineHeight: 1.5 }}>이 계정으로 로그인하면 이 회원사로 바로 연결돼요. Entra에서 만든 계정을 입력하세요.</div>
               <div style={label}>Entra 로그인 계정</div>
-              <input aria-label="Entra 로그인 계정" disabled={ro} placeholder="name@회사.onmicrosoft.com" autoComplete="off" value={c.entraUpn ?? ''} onChange={(e) => set('entraUpn', e.target.value)} style={field} />
+              <input aria-label="Entra 로그인 계정" aria-invalid={errors.entraUpn ? true : undefined} disabled={ro} placeholder="name@회사.onmicrosoft.com" autoComplete="off" value={c.entraUpn ?? ''} onChange={(e) => set('entraUpn', e.target.value)} style={{ ...field, ...bad(!!errors.entraUpn) }} />
               {errors.entraUpn ? <Err t={errors.entraUpn} /> : !ro && <div style={{ fontSize: 12, marginTop: 4, color: 'var(--f6E6E73)' }}>저장할 때 Entra에서 계정을 확인해요. 비우고 저장하면 연결이 풀려요.</div>}
             </section>
 
             <section style={card}>
               <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}><h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>담당자</h2><button type="button" disabled={ro} onClick={() => set('contacts', [...c.contacts, { name: '', role: '', email: '', tel: '' }])} style={{ ...secondary, minHeight: 32, fontSize: 13, marginLeft: 'auto' }}>추가</button></div>
+              {/* 2026-11-18(수) [담당자 이름이 필수인 것을 입력 전에 알리려고] 열 이름 줄과 필수 표시 추가 */}
+              {c.contacts.length > 0 && (
+                <div aria-hidden="true" style={{ ...label, display: 'grid', gridTemplateColumns: '1fr 1fr 1.4fr 1.2fr 36px', gap: 10 }}>
+                  <span>이름<Req /></span><span>역할</span><span>이메일</span><span>전화</span><span />
+                </div>
+              )}
               {c.contacts.map((p, i) => (
                 <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.4fr 1.2fr 36px', gap: 10, marginBottom: 8 }}>
-                  {(['name', 'role', 'email', 'tel'] as const).map((k) => <input key={k} aria-label={`담당자 ${k}`} disabled={ro} placeholder={{ name: '이름', role: '역할', email: '이메일', tel: '전화' }[k]} value={p[k]} onChange={(e) => set('contacts', c.contacts.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} style={field} />)}
+                  {(['name', 'role', 'email', 'tel'] as const).map((k) => {
+                    const invalid = (k === 'name' && !!errors.contact && contactNameMissing(p)) || (k === 'email' && !!errors.email && contactEmailBad(p));
+                    return <input key={k} aria-label={`담당자 ${k}`} aria-required={k === 'name' ? true : undefined} aria-invalid={invalid ? true : undefined} disabled={ro} placeholder={{ name: '이름', role: '역할', email: '이메일', tel: '전화' }[k]} value={p[k]} onChange={(e) => set('contacts', c.contacts.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} style={{ ...field, ...bad(invalid) }} />;
+                  })}
                   <button type="button" disabled={ro} aria-label="담당자 삭제" onClick={() => set('contacts', c.contacts.filter((_, j) => j !== i))} style={{ ...secondary, minHeight: 44, padding: 0 }}>×</button>
                 </div>
               ))}
@@ -298,7 +317,7 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
               <h2 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 600 }}>계약 및 데이터 보관</h2>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
                 <div><div style={label}>계약 시작일</div><input type="date" aria-label="계약 시작일" disabled={ro} value={c.contractStart} onChange={(e) => set('contractStart', e.target.value)} style={field} /></div>
-                <div><div style={label}>계약 종료일</div><input type="date" aria-label="계약 종료일" disabled={ro} value={c.contractEnd} onChange={(e) => set('contractEnd', e.target.value)} style={field} />{errors.period && <Err t={errors.period} />}</div>
+                <div><div style={label}>계약 종료일</div><input type="date" aria-label="계약 종료일" aria-invalid={errors.period ? true : undefined} disabled={ro} value={c.contractEnd} onChange={(e) => set('contractEnd', e.target.value)} style={{ ...field, ...bad(!!errors.period) }} />{errors.period && <Err t={errors.period} />}</div>
               </div>
               <div style={{ ...label, margin: '14px 0 6px' }}>원천 · 이관 데이터 삭제 시점</div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{RETENTIONS.map((r) => <button key={r} type="button" disabled={ro} aria-pressed={c.retention === r} onClick={() => set('retention', r)} style={{ font: 'inherit', fontSize: 13, minHeight: 36, padding: '0 14px', borderRadius: 9, border: '1px solid var(--fC7C7CC)', background: c.retention === r ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)', color: c.retention === r ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', cursor: 'pointer' }}>{r}</button>)}</div>
@@ -306,11 +325,11 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
             </section>
 
             <section style={card}>
-              <h2 style={{ margin: '0 0 4px', fontSize: 17, fontWeight: 600 }}>내려받기 비밀번호</h2>
+              <h2 style={{ margin: '0 0 4px', fontSize: 17, fontWeight: 600 }}>내려받기 비밀번호{isNew && <Req />}</h2>
               <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginBottom: 12 }}>이 회원사 데이터를 내려받을 때 입력하고, 받은 파일을 열 때도 같은 비밀번호가 필요해요. 원문은 저장하지 않고 확인용 값(해시)만 저장해요.{c.passwordSetAt && ` 설정됨 · ${c.passwordSetAt} 변경`}</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-                <input type="password" aria-label="새 비밀번호" disabled={ro} placeholder="새 비밀번호" value={pw} onChange={(e) => setPw(e.target.value)} style={field} />
-                <input type="password" aria-label="한 번 더 입력" disabled={ro} placeholder="한 번 더 입력" value={again} onChange={(e) => setAgain(e.target.value)} style={field} />
+                <input type="password" aria-label="새 비밀번호" aria-required={isNew ? true : undefined} aria-invalid={errors.password ? true : undefined} disabled={ro} placeholder="새 비밀번호" value={pw} onChange={(e) => { setPw(e.target.value); clearErr('password'); }} style={{ ...field, ...bad(!!errors.password) }} />
+                <input type="password" aria-label="한 번 더 입력" aria-required={isNew ? true : undefined} aria-invalid={errors.password ? true : undefined} disabled={ro} placeholder="한 번 더 입력" value={again} onChange={(e) => { setAgain(e.target.value); clearErr('password'); }} style={{ ...field, ...bad(!!errors.password) }} />
               </div>
               <div style={{ fontSize: 12, color: 'var(--f6E6E73)', marginTop: 8 }}>{pw ? (pw.length >= 8 ? '✓ 8자 이상' : '8자 이상') : '8자 이상'} · {/[A-Za-z]/.test(pw) && /\d/.test(pw) ? '✓ 영문과 숫자 포함' : '영문과 숫자 포함'}</div>
               {errors.password && <Err t={errors.password} />}
@@ -341,6 +360,32 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
   );
 }
 
+// 2026-11-18(수) [잘못 입력한 곳을 한눈에 알아보게] 오류 문구를 빨간 박스(아이콘 포함)로, 잘못된 입력칸은 빨간 테두리로 바꾸는 표시 추가
 function Err({ t }: { t: string }) {
-  return <div role="alert" style={{ fontSize: 12, marginTop: 4, color: 'var(--f1D1D1F)', fontWeight: 600 }}>{t}</div>;
+  return (
+    <div role="alert" style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 6, padding: '8px 10px', borderRadius: 8, background: 'var(--danger-bg)', border: '1px solid var(--danger)', color: 'var(--danger)', fontSize: 12.5, fontWeight: 600, lineHeight: 1.45 }}>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: 'none', marginTop: 1 }}>
+        <circle cx="12" cy="12" r="10" />
+        <path d="M12 8v4 M12 16h.01" />
+      </svg>
+      <span>{t}</span>
+    </div>
+  );
+}
+
+const bad = (on: boolean): CSSProperties => (on ? { border: '1px solid var(--danger)', background: 'var(--danger-bg)', boxShadow: '0 0 0 3px var(--danger-bg)' } : {});
+
+// 2026-11-18(수) [꼭 입력해야 하는 항목을 입력 전에 알리려고] 필수 표시(빨간 *) 추가
+function Req() {
+  return <span aria-hidden="true" style={{ color: 'var(--danger)', marginLeft: 3 }}>*</span>;
+}
+
+// 2026-11-18(수) [오류가 화면 아래쪽에 있어도 바로 고칠 수 있게] 첫 번째 잘못된 입력칸으로 스크롤하고 포커스를 옮기는 함수 추가
+function focusFirstInvalid() {
+  requestAnimationFrame(() => {
+    const el = document.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (!el) return;
+    el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+    el.focus({ preventScroll: true });
+  });
 }
