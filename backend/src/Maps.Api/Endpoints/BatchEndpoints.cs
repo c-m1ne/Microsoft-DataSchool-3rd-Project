@@ -48,6 +48,8 @@ public static class BatchEndpoints
         g.MapPost("{batchId:guid}/files/sas", async (Guid batchId, List<FileRequest> files, MapsDbContext db, IUploadUrlIssuer issuer, IConfiguration cfg) =>
         {
             if (await db.Batches.FindAsync(batchId) is not { } batch) return Results.NotFound();
+            // 2026-11-18(수) [관리자가 취소한 제출에 회원사가 파일을 다시 올리면 지운 폴더에 파일이 생겨서] 취소되었거나 종료된 제출에는 업로드 주소를 주지 않도록 추가
+            if (Finished(batch) is { } done) return Results.Conflict(new { code = "BATCH_FINISHED", message = done });
             var bad = files.Where(f => !Allowed.Contains(Ext(f.Name))).ToList();
             if (bad.Count > 0)
                 return Results.UnprocessableEntity(new { code = "MSG-30", message = Audio.Contains(Ext(bad[0].Name)) ? "음성 파일은 업로드할 수 없어요." : "지금은 CSV 파일만 업로드할 수 있어요.", files = bad.Select(f => f.Name) });
@@ -92,8 +94,9 @@ public static class BatchEndpoints
         g.MapPost("{batchId:guid}/start", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, ILogger<Program> log, CancellationToken ct) =>
         {
             if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
+            // 2026-11-18(수) [취소된 제출을 "이미 시작했어요"로 안내하면 회원사가 취소를 알 수 없어서] 취소 · 종료 확인을 앞으로 옮기고 화면이 구분할 코드(BATCH_FINISHED)를 추가
+            if (b.FinishedAt is not null) return Results.Conflict(new { code = "BATCH_FINISHED", message = Finished(b) });
             if (b.StartedAt is not null) return Results.Conflict(new { message = "이미 시작했어요." });
-            if (b.FinishedAt is not null) return Results.Conflict(new { message = "이미 종료되었거나 취소된 제출이에요." });
             var company = await db.Companies.FindAsync([b.CompanyId], ct);
             if (company is null) return Results.NotFound();
             // 2026-11-18(수) [업로드는 배치와 상관없이 되고 제출 시작에서 중복을 막는 흐름]이라 같은 회원사의 다른 미종료 건이 있으면 시작하지 못하도록 추가

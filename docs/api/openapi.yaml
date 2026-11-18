@@ -191,7 +191,7 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { type: array, items: { type: object, required: [name, size, source, dataset], properties: { name: { type: string }, size: { type: integer }, source: { type: string }, dataset: { type: string } } } } } } }
       responses:
         '200': { description: SAS 목록, content: { application/json: { schema: { type: array, items: { type: object, properties: { fileId: { type: string }, uploadUrl: { type: string, format: uri }, blobPath: { type: string }, expiresAt: { type: string, format: date-time } } } } } } }
-        '409': { description: 같은 날짜에 진행 중인 다른 배치가 있음 }
+        '409': { description: "같은 이름의 파일이 이미 저장소에 있음 (code ALREADY_EXISTS, files), 또는 취소되었거나 종료된 제출이라 올릴 수 없음 (code BATCH_FINISHED, message \"취소된 제출이에요.\"). 2026-11-18(수) 수정" }
         '422': { description: 지원하지 않는 형식 (MSG-30) }
   /api/batches/{batchId}/files/{fileId}/complete:
     post:
@@ -208,7 +208,7 @@ paths:
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
       responses:
         '202': { description: 작업 접수, content: { application/json: { schema: { $ref: '#/components/schemas/TaskRef' } } } }
-        '409': { description: "이미 시작했거나 끝난 건이거나, 같은 회원사의 다른 미종료 건이 있음 (마지막은 code BATCH_IN_PROGRESS). 2026-11-18(수) 수정", content: { application/json: { schema: { $ref: '#/components/schemas/BatchInProgress' } } } }
+        '409': { description: "취소되었거나 종료된 건 (code BATCH_FINISHED), 이미 시작한 건, 같은 회원사의 다른 미종료 건 (code BATCH_IN_PROGRESS) 중 하나. 취소 · 종료 확인이 가장 먼저다. 2026-11-18(수) 수정", content: { application/json: { schema: { $ref: '#/components/schemas/BatchInProgress' } } } }
         '502': { description: Fabric 파이프라인을 시작하지 못함 }
 
   /api/batches/{batchId}/run:

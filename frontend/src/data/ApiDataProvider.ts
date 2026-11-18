@@ -2,7 +2,7 @@
 import { emptyProvider, type DataProvider } from './DataProvider';
 import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, HistoryEntry, IngestRun, RejectResult, SelectableMember } from './types';
 // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
-import { BatchInProgressError } from './batchErrors';
+import { BatchCancelledError, BatchInProgressError } from './batchErrors';
 import { getSelectedBatch } from '../session/selectedBatch';
 import type { Role } from '../session/types';
 // 2026-11-09(월) [백엔드 응답 확인 팝업]을 위해 호출 기록 연결
@@ -90,9 +90,13 @@ export function createApiProvider(
     return fn(id);
   };
   // 2026-11-18(수) [회원사당 처리 중인 제출은 1건]이라 서버의 처리 중 응답(409)을 화면이 구분할 오류로 바꾸는 함수 추가
+  // 2026-11-18(수) [업로드 뒤 관리자가 취소한 제출을 화면이 알아차리도록] 409(BATCH_FINISHED)도 취소 오류로 바꾸도록 수정
   const busyError = (err: unknown): unknown => {
     const body = parseBody(err);
-    return (err as { status?: number }).status === 409 && body.code === 'BATCH_IN_PROGRESS' && body.batch ? new BatchInProgressError(body.batch) : err;
+    if ((err as { status?: number }).status !== 409) return err;
+    if (body.code === 'BATCH_IN_PROGRESS' && body.batch) return new BatchInProgressError(body.batch);
+    if (body.code === 'BATCH_FINISHED') return new BatchCancelledError(body.message);
+    return err;
   };
   const messageOf = (err: unknown, fallback: string): string => parseBody(err).message ?? fallback;
   const post = (path: string, body?: unknown) => call<void>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
@@ -266,6 +270,8 @@ export function createApiProvider(
         });
       } catch (err) {
         const body = parseBody(err);
+        // 2026-11-18(수) [관리자가 취소한 제출에 이어서 올리려는 경우]를 실패 표시 대신 취소 안내로 처리하도록 수정
+        if (body.code === 'BATCH_FINISHED') throw new BatchCancelledError(body.message);
         if (body.code === 'ALREADY_EXISTS') {
           items.filter((i) => body.files?.includes(i.file.name)).forEach((i) => onEvent({ key: i.key, state: 'exists' }));
           items.filter((i) => !body.files?.includes(i.file.name)).forEach((i) => onEvent({ key: i.key, state: 'failed', message: '같이 업로드하려던 파일 때문에 멈췄어요. 다시 눌러 주세요' }));

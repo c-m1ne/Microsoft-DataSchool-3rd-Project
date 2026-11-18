@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { useNavigate } from 'react-router-dom';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
-import { BatchInProgressError, type BusyBatch } from '../../data/batchErrors';
+import { BatchCancelledError, BatchInProgressError, type BusyBatch } from '../../data/batchErrors';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { CancelledBatch, SelectableMember } from '../../data/types';
 import type { UploadEvent } from '../../data/upload';
@@ -71,6 +71,50 @@ export function RegistrationPage() {
   const [busy, setBusy] = useState<BusyBatch | null>(null);
   const [cancelled, setCancelled] = useState<CancelledBatch | null>(null);
 
+  // 2026-11-18(수) [업로드나 제출 시작 뒤 관리자가 취소해도 화면에 "업로드했어요"가 남고 지울 수도 없어서] 취소를 알아차리면 올린 파일 · 제출 상태를 비우고 취소 안내를 보여주도록 추가
+  const resetAfterCancel = (c: CancelledBatch | null) => {
+    batchRef.current = null;
+    setFiles([]);
+    setPreviewId(null);
+    setReviewing(false);
+    setIngest(null);
+    setBusy(null);
+    setDupOpen(false);
+    setCancelled(c);
+    toast.show('관리자가 제출을 취소했어요. 새로 업로드할 수 있어요');
+  };
+  const checkCancelled = async (force = false) => {
+    const id = batchRef.current;
+    if (!id) return;
+    let c: CancelledBatch | null = null;
+    try {
+      c = (await provider.getCancelledBatch?.()) ?? null;
+    } catch {
+      /* 조회에 실패하면 다음 확인 때 다시 본다 */
+    }
+    if (batchRef.current !== id) return;
+    if (c && c.id === id) resetAfterCancel(c);
+    else if (force) resetAfterCancel(null);
+  };
+  const checkRef = useRef(checkCancelled);
+  checkRef.current = checkCancelled;
+  const tracking = reviewing || !!ingest || files.some((f) => f.upload?.state === 'done');
+  useEffect(() => {
+    if (!tracking) return;
+    const run = () => void checkRef.current();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') run();
+    };
+    const timer = setInterval(run, 10000);
+    window.addEventListener('focus', run);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', run);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [tracking]);
+
   const startIngest = async () => {
     const id = batchRef.current;
     if (!id || !provider.startIngest || ingest) return;
@@ -83,6 +127,10 @@ export function RegistrationPage() {
       if (err instanceof BatchInProgressError) {
         setReviewing(false);
         setBusy(err.batch);
+        return;
+      }
+      if (err instanceof BatchCancelledError) {
+        await checkCancelled(true);
         return;
       }
       toast.show('제출을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요');
@@ -250,6 +298,11 @@ export function RegistrationPage() {
         todo.forEach((f) => setFiles((p) => p.map((x) => (x.id === f.id ? { ...x, upload: undefined } : x))));
         setUploading(false);
         setBusy(err.batch);
+        return;
+      }
+      // 2026-11-18(수) [관리자가 취소한 제출에 이어서 올리려던 경우]라 실패 표시 대신 취소 안내로 바꾸도록 수정
+      if (err instanceof BatchCancelledError) {
+        await checkCancelled(true);
         return;
       }
       todo.forEach((f) => apply({ key: f.id, state: 'failed', message: '서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요' }));

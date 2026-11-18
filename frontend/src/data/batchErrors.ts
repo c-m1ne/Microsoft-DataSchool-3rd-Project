@@ -14,3 +14,11 @@ export class BatchInProgressError extends Error {
     this.batch = batch;
   }
 }
+
+// 2026-11-18(수) [업로드 뒤 관리자가 제출을 취소하면 서버가 409(BATCH_FINISHED)로 거절]하므로 화면이 구분하도록 오류 타입 추가
+export class BatchCancelledError extends Error {
+  constructor(message = '취소된 제출이에요.') {
+    super(message);
+    this.name = 'BatchCancelledError';
+  }
+}
