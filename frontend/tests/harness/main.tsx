@@ -84,6 +84,8 @@ const provider: DataProvider = {
   getSelectableMembers: async () => (q.get('members') === '1' ? membersFixture : []),
   // 2026-11-18(수) [회원사 선택 · 반려 · 종료 · 취소 안내 화면 비교]로 가짜 응답 추가
   getBatchQueue: async () => queueFixture,
+  // 2026-11-18(수) [연결 상태 표시 비교]를 위해 ?conn=ok|off로 서버 확인 결과를 흉내 내는 값 추가 (없으면 인터넷 상태만 쓴다)
+  ...(q.get('conn') ? { checkConnection: async () => q.get('conn') !== 'off' } : {}),
   getBatchSummary: async (id) => ({ id, runId: 'MIG-20261118-001', companyId: 'c1', company: '한빛금융', submittedAt: '2026-11-18 10:42', reviewedAt: q.get('reviewed') ? '2026-11-18 10:58' : null, finishedAt: null, rejectedAt: null }),
   rejectBatch: async () => ({ rejectedAt: '2026-11-18T05:00:00Z', files: q.get('files') === 'failed' ? 'failed' : 'deleted' }),
   sendRejectionNotice: async () => ({ sentAt: '14:02' }),
@@ -92,7 +94,9 @@ const provider: DataProvider = {
 };
 
 // 2026-11-18(수) [팝업 · 다이얼로그를 눌러야 보이는 화면을 비교]하려고 선택 상태와 자동 클릭 추가 (?select=1, ?click=버튼 글자,type:입력할 글)
-setSelectedBatch(q.get('select') ? { id: 'b1', runId: 'MIG-20261118-001', companyId: 'c1', company: '한빛금융' } : null);
+// 2026-11-18(수) [목록 비교값의 id를 GUID로 바꿔서] 선택 상태도 첫 번째 제출 완료 건에서 가져오도록 수정
+const firstSubmitted = queueFixture.submitted[0];
+setSelectedBatch(q.get('select') ? { id: firstSubmitted.id, runId: firstSubmitted.runId, companyId: firstSubmitted.companyId, company: firstSubmitted.company } : null);
 (q.get('click') ?? '')
   .split(',')
   .filter(Boolean)
@@ -105,7 +109,8 @@ setSelectedBatch(q.get('select') ? { id: 'b1', runId: 'MIG-20261118-001', compan
         area.dispatchEvent(new Event('input', { bubbles: true }));
         return;
       }
-      const btn = [...document.querySelectorAll('button')].reverse().find((b) => b.textContent?.trim() === step || b.getAttribute('aria-label') === step);
+      // 2026-11-18(수) [아코디언 제목처럼 글자가 섞인 버튼도 누르려고] ~로 시작하면 글자가 포함된 버튼을 누르도록 수정
+      const btn = [...document.querySelectorAll('button')].reverse().find((b) => (step.startsWith('~') ? b.textContent?.includes(step.slice(1)) : b.textContent?.trim() === step) || b.getAttribute('aria-label') === step);
       (btn as HTMLElement | undefined)?.click();
     }, 700 + i * 450),
   );

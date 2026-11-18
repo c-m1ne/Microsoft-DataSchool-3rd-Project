@@ -91,3 +91,10 @@ export const ClockIcon = (p: P) => (
     <path d="M12 7v5l3 2" />
   </Icon>
 );
+// 2026-11-18(수) [배치 ID와 저장소 경로를 복사하는 버튼]에 쓸 복사 아이콘 추가
+export const CopyIcon = (p: P) => (
+  <Icon {...p}>
+    <rect width="13" height="13" x="9" y="9" rx="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </Icon>
+);

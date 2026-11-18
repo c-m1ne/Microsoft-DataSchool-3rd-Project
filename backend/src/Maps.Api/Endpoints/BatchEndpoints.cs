@@ -264,23 +264,25 @@ public static class BatchEndpoints
         }).RequireAuthorization(Policies.AdminOnly);
 
         // 2026-11-18(수) [진행 현황의 회원사 선택 팝업]에 쓸 목록 추가: 제출 완료(확인 대기 · 진행 중)와 제출 전(제출 대기 · 적재 중 · 적재 실패) 건을 나눠 준다
-        g.MapGet("queue", async (MapsDbContext db, IFabricGateway fabric, ILogger<Program> log, CancellationToken ct) =>
+        // 2026-11-18(수) [관리자가 같은 이름의 테스트 파일을 저장소와 대조하도록] 목록 항목에 파일 이름(files)과 저장소 폴더 경로(folder)를 추가
+        g.MapGet("queue", async (MapsDbContext db, IFabricGateway fabric, IConfiguration cfg, ILogger<Program> log, CancellationToken ct) =>
         {
             var open = await db.Batches.AsNoTracking().Include(b => b.Files).Where(b => b.FinishedAt == null).ToListAsync(ct);
             var names = await db.Companies.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, ct);
             static string Time(DateTime t) => t.AddHours(9).ToString("yyyy-MM-dd HH:mm");
             string Name(Guid id) => names.TryGetValue(id, out var n) ? n : "";
+            string[] FileNames(Batch b) => b.Files.Select(f => f.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
 
             var submitted = open.Where(b => b.SubmittedAt is not null).OrderByDescending(b => b.SubmittedAt).Select(b => new
             {
-                id = b.Id, runId = b.RunId, companyId = b.CompanyId, company = Name(b.CompanyId), fileCount = b.Files.Count,
+                id = b.Id, runId = b.RunId, companyId = b.CompanyId, company = Name(b.CompanyId), fileCount = b.Files.Count, files = FileNames(b), folder = BatchFolder(cfg, b),
                 submittedAt = Time(b.SubmittedAt!.Value), stage = b.ReviewedAt is null ? "review" : "working", canReject = true,
             }).ToList();
 
             var before = await Task.WhenAll(open.Where(b => b.SubmittedAt is null).OrderByDescending(b => b.CreatedAt).Select(async b =>
             {
                 var stage = await BeforeSubmitStage(b, fabric, log, ct);
-                return new { id = b.Id, runId = b.RunId, companyId = b.CompanyId, company = Name(b.CompanyId), fileCount = b.Files.Count, uploadedAt = Time(b.CreatedAt), stage, canReject = stage != "loading" };
+                return new { id = b.Id, runId = b.RunId, companyId = b.CompanyId, company = Name(b.CompanyId), fileCount = b.Files.Count, files = FileNames(b), folder = BatchFolder(cfg, b), uploadedAt = Time(b.CreatedAt), stage, canReject = stage != "loading" };
             }));
             return Results.Ok(new { submitted, notSubmitted = before });
         }).RequireAuthorization(Policies.AdminOrViewer);

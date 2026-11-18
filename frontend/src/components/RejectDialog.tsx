@@ -1,5 +1,6 @@
 // 2026-11-18(수) [관리자가 막혔거나 잘못 올라온 제출을 정리하도록] 반려 다이얼로그 추가 (사유 필수, 반려 뒤 Teams 알림)
-import { useState, type CSSProperties } from 'react';
+import { Fragment, useState, type CSSProperties } from 'react';
+import { CopyButton } from './CopyButton';
 import { Modal } from './Modal';
 import { useToast } from './Toast';
 import { useDataProvider } from '../data/DataProviderContext';
@@ -10,6 +11,9 @@ export interface RejectTarget {
   runId: string;
   company: string;
   fileCount: number;
+  // 2026-11-18(수) [같은 이름의 테스트 파일을 저장소와 대조하도록] 지워질 파일 이름과 저장소 폴더 경로 추가
+  files: string[];
+  folder: string;
   /** 목록에서 보이던 상태 문구 (예: 확인 대기, 적재 실패) */
   statusText: string;
 }
@@ -21,6 +25,8 @@ interface Props {
 }
 
 const MAX_REASON = 500;
+
+const mono: CSSProperties = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' };
 
 const base: CSSProperties = { font: 'inherit', fontSize: 15, minHeight: 48, padding: '0 22px', borderRadius: 24, cursor: 'pointer' };
 
@@ -94,6 +100,16 @@ export function RejectDialog({ target, onClose }: Props) {
           </ul>
         )}
 
+        {/* 2026-11-18(수) [같은 이름의 테스트 파일을 저장소와 대조하도록] 반려할 건의 배치 ID · 저장소 폴더 · 파일 이름과 복사 버튼 추가 */}
+        <div style={{ marginTop: 16, padding: '10px 14px', borderRadius: 12, background: 'var(--bF2F2F4)', fontSize: 12, lineHeight: 1.6 }}>
+          <Detail label="배치 ID" value={target.id} copyLabel="배치 ID 복사" copyDone="배치 ID를 복사했어요" />
+          <Detail label="저장소 폴더" value={target.folder} copyLabel="저장소 폴더 경로 복사" copyDone="저장소 폴더 경로를 복사했어요" />
+          <div style={{ display: 'flex', gap: 10 }}>
+            <span style={{ flex: 'none', width: 72, color: 'var(--f6E6E73)' }}>파일</span>
+            <span style={{ minWidth: 0, wordBreak: 'break-all' }}>{target.files.length > 0 ? target.files.join(', ') : '없음'}</span>
+          </div>
+        </div>
+
         <label style={{ display: 'block', marginTop: 16, fontSize: 13, fontWeight: 500 }}>
           반려 사유 (필수)
           <textarea
@@ -141,5 +157,26 @@ export function RejectDialog({ target, onClose }: Props) {
         </div>
       </div>
     </Modal>
+  );
+}
+
+function Detail({ label, value, copyLabel, copyDone }: { label: string; value: string; copyLabel: string; copyDone: string }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      <span style={{ flex: 'none', width: 72, color: 'var(--f6E6E73)' }}>{label}</span>
+      <span style={{ ...mono, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+        {value.split('/').map((part, i) => (
+          <Fragment key={i}>
+            {i > 0 && (
+              <>
+                /<wbr />
+              </>
+            )}
+            {part}
+          </Fragment>
+        ))}
+      </span>
+      <CopyButton value={value} label={copyLabel} done={copyDone} />
+    </div>
   );
 }

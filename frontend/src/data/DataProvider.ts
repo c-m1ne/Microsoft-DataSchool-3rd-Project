@@ -105,6 +105,9 @@ export interface DataProvider {
   finishBatch?(batchId: string): Promise<{ finishedAt: string }>;
   /** 회원사의 가장 최근 제출을 관리자가 취소했다면 그 건. 아니면 null */
   getCancelledBatch?(): Promise<CancelledBatch | null>;
+  // 2026-11-18(수) [상태 줄이 브라우저 인터넷 상태만 보고 "연결됨"이라고 해서] 서버에 실제로 닿는지 확인하는 함수 추가
+  /** 서버에 닿으면 true. 없으면 상태 줄은 브라우저의 인터넷 상태만 쓴다 */
+  checkConnection?(): Promise<boolean>;
 }
 
 export const emptyProvider: DataProvider = {
