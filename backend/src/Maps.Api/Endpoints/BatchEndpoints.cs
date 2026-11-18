@@ -160,6 +160,8 @@ public static class BatchEndpoints
         g.MapGet("{batchId:guid}/bronze", async (Guid batchId, MapsDbContext db, BronzeSnapshotService snapshots, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
         {
             if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
+            // 2026-11-18(수) [반려해도 Fabric Bronze 행은 아직 지워지지 않아서(삭제 파이프라인 전)] 반려한 제출은 직접 호출해도 적재 결과를 보여주지 않도록 추가
+            if (b.RejectedAt is not null) return Results.NotFound(new { message = Say(u, "취소된 제출이에요.", "반려한 제출이에요.") });
             try
             {
                 var (status, snap) = await snapshots.GetAsync(b, ct);

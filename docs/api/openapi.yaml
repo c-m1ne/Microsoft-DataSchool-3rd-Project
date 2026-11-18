@@ -241,7 +241,7 @@ paths:
       description: 적재 실행이 succeeded일 때만 준다. 테이블은 각 Bronze 테이블의 `__maps_meta_batch_id` 열이 이 배치 ID와 같은 것으로 찾는다. 오류 건수는 읽을 곳이 없어 0으로 둔다(가정값).
       x-roles: [requester, admin, viewer]
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
-      responses: { '200': { description: 결과, content: { application/json: { schema: { $ref: '#/components/schemas/BronzeResult' } } } }, '404': { description: 적재 전이거나 아직 끝나지 않았거나 테이블이 아직 보이지 않음 }, '502': { description: Fabric 읽기 실패 } }
+      responses: { '200': { description: 결과, content: { application/json: { schema: { $ref: '#/components/schemas/BronzeResult' } } } }, '404': { description: "적재 전이거나 아직 끝나지 않았거나 테이블이 아직 보이지 않음, 또는 반려한 제출 (회원사에는 \"취소된 제출이에요.\", 관리자에는 \"반려한 제출이에요.\"). 반려해도 Fabric Bronze 행은 지워지지 않아 조회만 막는다. 2026-11-18(수) 수정" }, '502': { description: Fabric 읽기 실패 } }
   /api/batches/{batchId}/preview/{kind}/rows:
     get:
       tags: [Bronze 적재 (SCR-005 · 012)]

@@ -263,6 +263,23 @@ public class RejectTests : IClassFixture<RejectTests.Factory>
         Assert.Equal("BATCH_FINISHED", Str(JsonDocument.Parse(await start.Content.ReadAsStringAsync()).RootElement, "code"));
     }
 
+    [Fact] public async Task 반려한_제출은_Bronze_적재_결과를_직접_호출해도_보여주지_않는다()
+    {
+        var co = await MakeCompany("브론즈차단사");
+        var id = await Started(co);
+        Run("succeeded");
+        f.Bronze.Tables = [new("bronze_file_" + new string('b', 32), "상담내역.csv", 10, ["id"])];
+        Assert.Equal(HttpStatusCode.OK, (await As("admin").GetAsync($"/api/batches/{id}/bronze")).StatusCode);
+
+        await As("admin").PostAsJsonAsync($"/api/batches/{id}/reject", new { reason = "정리" });
+        var admin = await As("admin").GetAsync($"/api/batches/{id}/bronze");
+        Assert.Equal(HttpStatusCode.NotFound, admin.StatusCode);
+        Assert.Equal("반려한 제출이에요.", Str(JsonDocument.Parse(await admin.Content.ReadAsStringAsync()).RootElement, "message"));
+        var member = await As("requester").GetAsync($"/api/batches/{id}/bronze");
+        Assert.Equal(HttpStatusCode.NotFound, member.StatusCode);
+        Assert.Equal("취소된 제출이에요.", Str(JsonDocument.Parse(await member.Content.ReadAsStringAsync()).RootElement, "message"));
+    }
+
     [Fact] public async Task 회원사는_자기_최근_제출이_반려된_때만_취소_안내를_받는다()
     {
         var co = await MakeCompany("안내사A");
