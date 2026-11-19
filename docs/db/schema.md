@@ -79,6 +79,7 @@ erDiagram
 | | `ReviewedAt` | DATETIME2 NULL | 관리자 적재 확인 |
 | | `FinishedAt` | DATETIME2 NULL | 마이그레이션 종료 |
 | | `FabricRunId` | VARCHAR(64) NULL | Bronze 적재 파이프라인 실행 ID (2026-11-16(월) [적재 시작 후 새로고침해도 같은 실행을 이어서 보려고] 추가) |
+| | `ProfilingRunId` | VARCHAR(64) NULL | 프로파일링 · DQ 파이프라인 실행 ID (2026-11-19(목) [적재와 프로파일링 · DQ를 두 파이프라인으로 나눠서] 추가). 관리자 적재 확인 때 채우고, 재시도하면 새 실행 ID로 바뀐다 |
 | | `Domain` | NVARCHAR(20) NULL | 분야별 에이전트 (금융 등) |
 | `BatchFile` | `Id` · `BatchId` FK | | |
 | | `Source` | VARCHAR(20) | inbound · outbound · salesforce · homepage_complaint · chatbot (폴더 이름 기준, `homepage` 표기는 데이터 팀 확인 중) |
