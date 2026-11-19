@@ -190,17 +190,32 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/api/batches/{id}/dq-review/decisions", new { fileIds = new[] { "f1" }, decision = "reject" })).StatusCode);
     }
 
-    [Fact] public async Task 매핑_일괄승인도_되돌릴_수_있다()
+    [Fact] public async Task 매핑_개별결정_일괄승인_되돌리기는_권한있는_사용자에게도_준비증거_없이_차단된다()
     {
         var id = await MakeBatch("결정사B");
         var a = As("admin");
-        var bulk = await a.PostAsJsonAsync($"/api/batches/{id}/mapping/approve-sure", new { scope = "all" });
-        Assert.Equal(HttpStatusCode.OK, bulk.StatusCode);
-        var did = JsonDocument.Parse(await bulk.Content.ReadAsStringAsync()).RootElement.GetProperty("decisionId").GetString();
-        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsync($"/api/batches/{id}/decisions/{did}/undo", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await a.PostAsync($"/api/batches/{id}/decisions/{did}/undo", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/api/batches/{id}/mapping/t1/decision", new { decision = "approve" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await a.PostAsJsonAsync($"/api/batches/{id}/mapping/t1/decision", new { decision = "reject" })).StatusCode);
+        using var before = f.Services.CreateScope();
+        var db = before.ServiceProvider.GetRequiredService<MapsDbContext>();
+        var old = new Maps.Api.Domain.Decision { BatchId = Guid.Parse(id), Stage = "AI 매핑", Action = "승인", Target = "previous", Actor = "synthetic" };
+        db.Decisions.Add(old);
+        await db.SaveChangesAsync();
+        foreach (var response in new[] {
+            await a.PostAsJsonAsync($"/api/batches/{id}/mapping/approve-sure", new { scope = "all" }),
+            await a.PostAsJsonAsync($"/api/batches/{id}/mapping/approve-sure", new { scope = "table", tableId = "t1" }),
+            await a.PostAsJsonAsync($"/api/batches/{id}/mapping/t1/decision", new { decision = "approve" }),
+            await a.PostAsJsonAsync($"/api/batches/{id}/mapping/t1/decision", new { decision = "reject" }),
+            await a.PostAsync($"/api/batches/{id}/decisions/{old.Id}/undo", null),
+        })
+        {
+            using (response)
+            {
+                Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+                Assert.Contains("AI_MAPPING_AUTHORITY_REQUIRED", await response.Content.ReadAsStringAsync());
+            }
+        }
+        var persisted = Assert.Single(await db.Decisions.AsNoTracking().Where(d => d.BatchId == old.BatchId).ToListAsync());
+        Assert.Null(persisted.RevertedByDecisionId);
+        Assert.Equal(HttpStatusCode.OK, (await As("viewer").GetAsync($"/api/batches/{id}/history")).StatusCode);
     }
 
     [Fact] public async Task 진행중_배치는_회원사_본인것만()

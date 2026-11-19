@@ -72,38 +72,37 @@ public static class DecisionEndpoints
             return Results.NoContent();
         }).RequireAuthorization(Policies.AdminOnly);
 
-        g.MapPost("{batchId:guid}/mapping/{targetId}/decision", async (Guid batchId, string targetId, MappingDecisionBody b, MapsDbContext db, ClaimsPrincipal u) =>
+        g.MapPost("{batchId:guid}/mapping/{targetId}/decision", async (Guid batchId, MappingDecisionBody b, MapsDbContext db, CancellationToken ct) =>
         {
             if (b.Decision is not ("approve" or "reject")) return Results.BadRequest(new { message = "결정을 확인해 주세요." });
-            if (!await db.Batches.AnyAsync(x => x.Id == batchId)) return Results.NotFound();
-            if (await Active(db, batchId, StageMapping, targetId) is not null) return Results.Conflict(new { message = "이미 결정한 컬럼이에요. 되돌린 뒤 다시 결정해 주세요." });
-            db.Decisions.Add(New(batchId, StageMapping, b.Decision == "approve" ? "승인" : "반려", targetId, u));
-            await db.SaveChangesAsync();
-            return Results.NoContent();
+            if (!await db.Batches.AnyAsync(x => x.Id == batchId, ct)) return Results.NotFound();
+            return MappingAuthorityRequired();
         }).RequireAuthorization(Policies.AdminOnly);
 
-        // 일괄 승인은 결정 한 건으로 남겨서, 한 번에 되돌릴 수 있게 한다
-        g.MapPost("{batchId:guid}/mapping/approve-sure", async (Guid batchId, ApproveSureBody b, MapsDbContext db, ClaimsPrincipal u) =>
+        g.MapPost("{batchId:guid}/mapping/approve-sure", async (Guid batchId, ApproveSureBody b, MapsDbContext db, CancellationToken ct) =>
         {
             if (b.Scope is not ("table" or "all") || (b.Scope == "table" && string.IsNullOrWhiteSpace(b.TableId))) return Results.BadRequest(new { message = "범위를 확인해 주세요." });
-            if (!await db.Batches.AnyAsync(x => x.Id == batchId)) return Results.NotFound();
-            var target = b.Scope == "all" ? "전체" : $"표 {b.TableId}";
-            var d = New(batchId, StageMapping, "일괄 승인", target, u);
-            db.Decisions.Add(d);
-            await db.SaveChangesAsync();
-            return Results.Ok(new { decisionId = d.Id });
+            if (!await db.Batches.AnyAsync(x => x.Id == batchId, ct)) return Results.NotFound();
+            return MappingAuthorityRequired();
         }).RequireAuthorization(Policies.AdminOnly);
 
         g.MapPost("{batchId:guid}/decisions/{decisionId:guid}/undo", async (Guid batchId, Guid decisionId, MapsDbContext db, ClaimsPrincipal u) =>
         {
             var d = await db.Decisions.FirstOrDefaultAsync(x => x.Id == decisionId && x.BatchId == batchId);
             if (d is null) return Results.NotFound();
+            if (d.Stage == StageMapping) return MappingAuthorityRequired();
             if (d.Action == Undo || d.RevertedByDecisionId != null) return Results.Conflict(new { message = "이미 되돌렸거나 되돌릴 수 없는 결정이에요." });
             Revert(db, d, u);
             await db.SaveChangesAsync();
             return Results.NoContent();
         }).RequireAuthorization(Policies.AdminOnly);
     }
+
+    // These requests lack the finalized standardization, Target, and current DQ revisions.
+    static IResult MappingAuthorityRequired() => Results.Conflict(new {
+        code = "AI_MAPPING_AUTHORITY_REQUIRED",
+        message = "현재 배치의 표준화 확정, Target 전체 확정, DQ 판본을 검증한 뒤 매핑을 변경할 수 있어요.",
+    });
 
     static Decision New(Guid batchId, string stage, string action, string target, ClaimsPrincipal u, string? note = null) =>
         new() { BatchId = batchId, Stage = stage, Action = action, Target = target, Actor = u.Identity?.Name ?? "", Note = note };
