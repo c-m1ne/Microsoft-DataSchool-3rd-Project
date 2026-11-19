@@ -51,11 +51,24 @@ export function MappingPage() {
   const done = all.filter(({ g }) => g.decision !== 'pending').length;
   const sureLeft = all.filter(({ g }) => !g.needsReview && g.decision === 'pending').length;
 
+  async function changeMapping(write: () => Promise<unknown>, onSaved: () => void) {
+    try {
+      await write();
+      await load();
+      onSaved();
+    } catch (error) {
+      toast.show(error instanceof Error && error.message.includes('"AI_MAPPING_AUTHORITY_REQUIRED"')
+        ? '현재 배치의 표준화 확정, Target 전체 확정, DQ 판본을 검증한 뒤 매핑을 변경할 수 있어요.'
+        : '매핑 변경을 완료하지 못했어요. 연결 상태를 확인해 주세요.');
+    }
+  }
+
   const decide = async (g: MappingTarget, d: 'approve' | 'reject') => {
     if (viewer) return toast.show('조회 권한으로는 할 수 없어요');
-    await provider.decideMapping?.(g.id, d);
-    await load();
-    toast.show(d === 'approve' ? `${g.koName} 승인했어요` : `${g.koName} 반려했어요`);
+    if (!provider.decideMapping) return;
+    const write = provider.decideMapping;
+    await changeMapping(() => write(g.id, d),
+      () => toast.show(d === 'approve' ? `${g.koName} 승인했어요` : `${g.koName} 반려했어요`));
   };
 
   const openEvidence = async (g: MappingTarget) => {
@@ -80,11 +93,14 @@ export function MappingPage() {
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 12.5, color: 'var(--fA1A1A6)' }}>AI 추천 · 승인과 반려는 담당자가 해요 · 표준 테이블 {tables.length}개 · 컬럼 {all.length}개</div>
                     <h2 style={{ margin: '2px 0 0', fontSize: 22, fontWeight: 600, letterSpacing: -0.3 }}>{need.length > 0 ? `사람이 봐야 할 컬럼이 ${need.length}개 있어요` : '모든 컬럼을 확인했어요'}</h2>
-                    <div style={{ fontSize: 14, color: 'var(--fA1A1A6)', marginTop: 4 }}>확실한 {sureLeft}개는 근거가 충분해서 바로 승인해도 돼요.</div>
+                    <div style={{ fontSize: 14, color: 'var(--fA1A1A6)', marginTop: 4 }}>표준화 확정, Target 전체 확정, 현재 원본 판본의 DQ 통과를 서버에서 확인한 뒤 매핑을 변경할 수 있어요.</div>
                   </div>
                   <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flex: 'none' }}>
                     <button type="button" aria-pressed={helperOpen} onClick={() => setHelperOpen((v) => !v)} style={{ font: 'inherit', border: 0, minHeight: 40, padding: '0 14px', borderRadius: 11, background: 'rgba(var(--paper-rgb),.14)', color: 'var(--fFFFFFF)', fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>매핑 도우미</button>
-                    <button type="button" className="am-bbtn" disabled={!canDecide || sureLeft === 0} onClick={async () => { await provider.approveSureMappings?.('all', table.id); await load(); toast.show(`확실한 컬럼 ${sureLeft}개를 승인했어요`); }} style={{ font: 'inherit', border: 0, minHeight: 40, padding: '0 16px', borderRadius: 11, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', fontSize: 14, fontWeight: 500, cursor: canDecide ? 'pointer' : 'not-allowed', opacity: canDecide && sureLeft ? 1 : 0.5 }}>
+                    <button type="button" className="am-bbtn" disabled={!canDecide || !provider.approveSureMappings || sureLeft === 0} onClick={() => {
+                      const write = provider.approveSureMappings;
+                      if (write) void changeMapping(() => write('all', table.id), () => toast.show(`컬럼 ${sureLeft}개를 승인했어요`));
+                    }} style={{ font: 'inherit', border: 0, minHeight: 40, padding: '0 16px', borderRadius: 11, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', fontSize: 14, fontWeight: 500, cursor: canDecide ? 'pointer' : 'not-allowed', opacity: canDecide && sureLeft ? 1 : 0.5 }}>
                       {sureLeft}개 승인
                     </button>
                   </div>
@@ -142,7 +158,10 @@ export function MappingPage() {
           </div>
           {evidence && (
             <Modal label="매핑 근거" width={640} onClose={() => setEvidence(null)}>
-              <EvidenceBody ev={evidence} onClose={() => setEvidence(null)} canDecide={canDecide} onDecide={async (d) => { await provider.decideMapping?.(evidence.targetId, d); await load(); setEvidence(null); }} />
+              <EvidenceBody ev={evidence} onClose={() => setEvidence(null)} canDecide={canDecide} onDecide={async (d) => {
+                const write = provider.decideMapping;
+                if (write) await changeMapping(() => write(evidence.targetId, d), () => setEvidence(null));
+              }} />
             </Modal>
           )}
         </>
