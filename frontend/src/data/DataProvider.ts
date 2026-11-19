@@ -9,6 +9,8 @@ import type { UploadFilesFn } from './upload';
  */
 export interface DataProvider {
   readonly kind: 'empty' | 'api';
+  directCsvAssistant?: ReturnType<typeof import('./directSourceCsv').createDirectCsvAssistantApi>;
+  directSourceCsv?: ReturnType<typeof import('./directSourceCsv').createDirectSourceCsvApi>;
   /** 진행 현황 (SCR-003). 데이터가 아직 없으면 null */
   getProgress(): Promise<ProgressSnapshot | null>;
   // 2026-11-04(수) [SCR-004 구현]으로 회원사 선택 목록 조회 추가
