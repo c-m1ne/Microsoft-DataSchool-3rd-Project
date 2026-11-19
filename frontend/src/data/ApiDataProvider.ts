@@ -127,6 +127,12 @@ export function createApiProvider(
   return {
     ...emptyProvider,
     kind: 'api',
+    getMappingReadiness: role === 'requester' ? undefined : async (batchId, signal) => {
+      const result = await call<import('../pages/mapping/MappingReadinessPanel').MappingReadiness>(
+        `/api/batches/${encodeURIComponent(batchId)}/ai-mapping-readiness`, { signal, cache: 'no-store' });
+      if (result.batchId !== batchId) throw new Error('다른 배치의 상태가 반환됐어요.');
+      return result;
+    },
     directCsvAssistant: allowDirectCsv ? createDirectCsvAssistantApi(baseUrl, authHeaders) : undefined,
     directSourceCsv: allowDirectCsv ? createDirectSourceCsvApi(baseUrl, authHeaders) : undefined,
     publicTermSnapshot: role === 'requester' ? undefined : createPublicTermSnapshotApi(baseUrl, authHeaders),

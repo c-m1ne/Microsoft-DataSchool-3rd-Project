@@ -82,6 +82,30 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         return JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement;
     }
 
+    [Theory]
+    [InlineData("running", "incomplete", "dq_not_completed")]
+    [InlineData("failed", "incomplete", "dq_not_completed")]
+    [InlineData("succeeded", "unknown", "dq_run_revision_unverified")]
+    public async Task Mapping_readiness_requires_revision_bound_evidence(string runStatus, string dqState, string reason)
+    {
+        var batch = await Confirmed("매핑준비" + runStatus, runStatus, Done());
+        f.Fabric.ProfilingRun = new(runStatus, T0.AddMinutes(1), T0.AddMinutes(10), null, []);
+        var path = $"/api/batches/{batch}/ai-mapping-readiness";
+
+        using var response = await As("viewer").GetAsync(path);
+        response.EnsureSuccessStatusCode();
+        Assert.True(response.Headers.CacheControl?.NoStore ?? false);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(batch, result.GetProperty("batchId").GetString());
+        Assert.Equal("unknown", result.GetProperty("standardization").GetProperty("state").GetString());
+        Assert.Equal(dqState, result.GetProperty("dq").GetProperty("state").GetString());
+        Assert.Equal(reason, result.GetProperty("dq").GetProperty("reason").GetString());
+        Assert.False(result.GetProperty("canEnter").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, (await As("requester").GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await As("viewer").GetAsync($"/api/batches/{Guid.NewGuid()}/ai-mapping-readiness")).StatusCode);
+    }
+
     static MetaResults Done() => new(
         [Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100"), Col(A, 2, "고객명", "string", 100, 90, "가나다", "힣힣힣", 2, 4), Col(B, 1, "상담ID", "string", 50, 50, "A1", "Z9", 2, 2)],
         [Run(A, "dqa", 1, T0.AddMinutes(5)), Run(B, "dqb", 1, T0.AddMinutes(9))],

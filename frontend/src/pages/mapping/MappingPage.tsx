@@ -12,6 +12,8 @@ import { useSession } from '../../session/SessionContext';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { DirectCsvAssistantPanel } from '../ai/DirectCsvAssistantPanel';
 import { DirectCsvMappingPanel } from '../ai/DirectCsvMappingPanel';
+import { useSelectedBatch } from '../../session/selectedBatch';
+import { MappingReadinessPanel } from './MappingReadinessPanel';
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
 
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
@@ -27,10 +29,57 @@ const bars = (c: number) => Math.max(1, Math.round(c * 4));
 /** SCR-009 AI 매핑 (관리자 결정 · 조회자 보기) */
 export function MappingPage() {
   const provider = useDataProvider();
+  const { session } = useSession();
+  const batchId = useSelectedBatch()?.id;
+  const { preview, workspace } = useDirectCsvSession();
+  const [enteredBatch, setEnteredBatch] = useState<string>();
+  const [previewEntered, setPreviewEntered] = useState(false);
+  useEffect(() => {
+    setEnteredBatch(undefined);
+    setPreviewEntered(false);
+  }, [batchId, provider, preview?.previewId]);
+  const direct = session?.role === 'admin' && provider.directCsvAssistant && preview?.mapping ? preview : undefined;
+  if (batchId && enteredBatch === batchId) return <MappingReview key={batchId} />;
+  const uncheckedSteps = stageSteps(0).map((step, index) => ({
+    title: step.title, state: index === 5 ? 'now' as const : 'next' as const,
+  }));
+  if (previewEntered && direct) return <div className="maps-mapping-gate">
+    <StageFrame steps={uncheckedSteps} current={5} kicker="DEV 시연 · 읽기 전용" chip="DQ 완료 가정" title="Source–Target 매핑 미리보기">
+      <section className="maps-local-card" role="status" style={{ marginBottom: 16 }}>
+        <strong>DQ 완료를 가정한 시연 화면 · 운영 승인 및 저장 불가</strong>
+        <p>현재 배치의 DQ·표준화 완료 증거는 확인되지 않았으며, CSV 분석 결과를 읽기 전용으로 검토합니다.</p>
+        <button type="button" className="maps-local-button" onClick={() => setPreviewEntered(false)}>완료 조건으로 돌아가기</button>
+      </section>
+      <DirectCsvReview key={direct.previewId} preview={direct} />
+    </StageFrame>
+  </div>;
+  return <div className="maps-mapping-gate">
+    <StageFrame steps={uncheckedSteps} current={5} kicker="6단계 · 수동" chip="진입 전" title="AI 매핑">
+      <MappingReadinessPanel key={direct?.previewId ?? 'no-preview'}
+        targetLabel={direct ? workspace?.logicalName || '직접 CSV 미저장 초안' : undefined}
+        onEnter={setEnteredBatch}
+        onPreviewEnter={direct ? () => setPreviewEntered(true) : undefined} />
+      {direct && <p role="status">CSV 분석 결과가 준비됐습니다. DQ 완료 가정 시연을 선택하면 읽기 전용 매핑·Agent를 확인할 수 있습니다.</p>}
+    </StageFrame>
+  </div>;
+}
+
+function DirectCsvReview({ preview }: { preview: NonNullable<ReturnType<typeof useDirectCsvSession>['preview']> }) {
+  const [agentFocus, setAgentFocus] = useState<{ sourceId: string }>();
+  return <AgentSplitLayout storageKey="mapping" defaultAgentWidth={360} agent={
+    <DirectCsvAssistantPanel key={preview.previewId} result={preview} focus={agentFocus} />
+  }>
+    <section className="air-notice" aria-label="직접 CSV 매핑 결과">
+      <h2>Source CSV 직접 검증 · 읽기 전용</h2>
+      <DirectCsvMappingPanel result={preview} onAsk={sourceId => setAgentFocus({ sourceId })} />
+    </section>
+  </AgentSplitLayout>;
+}
+
+function MappingReview() {
+  const provider = useDataProvider();
   const toast = useToast();
   const { session } = useSession();
-  const { preview } = useDirectCsvSession();
-  const [agentFocus, setAgentFocus] = useState<{ sourceId: string }>();
   const [result, setResult] = useState<MappingResult | null | undefined>(undefined);
   const [tableId, setTableId] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -47,7 +96,6 @@ export function MappingPage() {
     };
   }, [provider]);
 
-  const directPreview = session?.role === 'admin' && provider.directCsvAssistant && preview?.mapping ? preview : undefined;
   const viewer = session?.role === 'viewer';
   const canDecide = !viewer && !!provider.decideMapping;
   const tables = result?.tables ?? [];
@@ -84,19 +132,9 @@ export function MappingPage() {
 
   return (
     <StageFrame steps={stageSteps(5)} current={5} kicker="6단계 · 수동" chip="지금 할 일" title="AI 매핑">
-      {directPreview && (
-        <AgentSplitLayout storageKey="mapping" defaultAgentWidth={360} agent={
-          <DirectCsvAssistantPanel key={directPreview.previewId} result={directPreview} focus={agentFocus} />
-        }>
-          <section className="air-notice" aria-label="직접 CSV 매핑 결과">
-            <h2>Source CSV 직접 검증 · 읽기 전용</h2>
-            <DirectCsvMappingPanel key={directPreview.previewId} result={directPreview} onAsk={sourceId => setAgentFocus({ sourceId })} />
-          </section>
-        </AgentSplitLayout>
-      )}
       {result === undefined ? null : result === null || !table ? (
         // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사 기준으로 안내]하려고 빈 화면 안내 문구 수정
-        directPreview ? null : <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
+        <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
       ) : (
         <>
           {viewer && <ViewerBanner />}
