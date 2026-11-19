@@ -1,0 +1,67 @@
+/* Match the shared pipeline navigation used by Bronze loading. */
+.maps-ai-workflow-outer {
+  background: var(--bFFFFFF);
+  border-bottom: 1px solid var(--fE5E5EA);
+}
+.maps-ai-workflow {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 8px 40px;
+  overflow-x: auto;
+}
+.maps-ai-workflow-track {
+  display: flex;
+  align-items: center;
+  min-width: 760px;
+}
+.maps-ai-workflow-node {
+  display: contents;
+}
+.maps-ai-workflow-connector {
+  flex: 1;
+  min-width: 8px;
+  height: 1px;
+  background: var(--fC7C7CC);
+}
+.maps-ai-workflow-step,
+.maps-ai-workflow-substep {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--f6E6E73);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.maps-ai-workflow-step:hover,
+.maps-ai-workflow-substep:hover {
+  background: var(--bF2F2F4);
+}
+.maps-ai-workflow-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px dashed var(--fAEAEB2);
+}
+.maps-ai-workflow-substep.active {
+  background: var(--b1D1D1F);
+  color: var(--fFFFFFF);
+  font-weight: 600;
+}
+.maps-ai-workflow-substep.active .maps-ai-workflow-dot {
+  border: 2px solid var(--fFFFFFF);
+}
+.maps-ai-workflow :is(a):focus-visible {
+  outline: 2px solid var(--f1D1D1F);
+  outline-offset: 2px;
+}
+@media (max-width: 720px) {
+  .maps-ai-workflow { padding: 8px 15px; }
+}

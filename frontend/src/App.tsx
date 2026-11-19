@@ -22,6 +22,7 @@ import { MembersPage } from './pages/members/MembersPage';
 import { HistoryPage } from './pages/history/HistoryPage';
 import { GoldPage } from './pages/gold/GoldPage';
 import { FinishedPage } from './pages/finished/FinishedPage';
+import { MappingResultsPage } from './pages/mapping/MappingErd';
 import { MappingPage } from './pages/mapping/MappingPage';
 import { DqReviewPage } from './pages/dqreview/DqReviewPage';
 import { DqCheckPage } from './pages/dq/DqCheckPage';
@@ -77,6 +78,7 @@ export function App() {
               <Route path={ROUTES.aiTargetPreview} element={<TargetDesignPage />} />
               <Route path={ROUTES.aiTargetFinal} element={<TargetFinalReviewPage />} />
               <Route path={ROUTES.aiMapping} element={<MappingPage />} />
+              <Route path={ROUTES.aiMappingErd} element={<MappingResultsPage />} />
               <Route path={ROUTES.publicTermSnapshot} element={<PublicTermSnapshotPage />} />
               <Route path={ROUTES.gold} element={<GoldPage />} />
               <Route path={ROUTES.finished} element={<FinishedPage />} />

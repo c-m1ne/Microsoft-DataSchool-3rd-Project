@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ROUTES } from '../../routes';
+import { useDirectCsvSession } from './DirectCsvSession';
 import type { DirectSourceCsvResult } from '../../data/directSourceCsv';
 import { ReadOnlyMappingGraph } from '../mapping/MappingPage';
 
@@ -8,6 +11,7 @@ const statusLabel = {
 
 export function DirectCsvMappingPanel({ result, onAsk }: { result: DirectSourceCsvResult; onAsk?: (sourceId: string) => void }) {
   const [mode, setMode] = useState<'erd' | 'table'>('erd');
+  const { drafts, openDraft } = useDirectCsvSession();
   const mapping = result.mapping;
   if (!mapping) return <p role="status">Target 메타데이터를 선택하면 매핑 초안을 검증할 수 있어요.</p>;
 
@@ -25,6 +29,19 @@ export function DirectCsvMappingPanel({ result, onAsk }: { result: DirectSourceC
   };
 
   return <section aria-label="읽기 전용 매핑 검증">
+    <section className="am-sources" aria-label="원본 선택">
+      <h3>원본 선택</h3>
+      {drafts.length > 0 ? <div className="am-source-grid">{drafts.map(draft =>
+        <label key={draft.preview.previewId} className={`am-source-card${draft.preview.previewId === result.previewId ? ' on' : ''}`}>
+          <input type="radio" name={`source-${result.previewId}`} checked={draft.preview.previewId === result.previewId}
+            onChange={() => openDraft(draft)} />
+          <span className="am-source-body"><strong>{draft.workspace.logicalName || '미확정 Target'}</strong>
+            <span className="am-source-meta">Source 컬럼 {draft.preview.inferredColumns.length}개</span>
+            <span className="am-source-state">읽기 전용 초안</span>
+          </span>
+        </label>)}</div> : <p>현재 Source CSV · 컬럼 {result.inferredColumns.length}개</p>}
+      {!!drafts.length && <Link to={ROUTES.aiMappingErd}>전체 ERD</Link>}
+    </section>
     <h3>Source–Target 매핑 초안</h3>
     <p>Target은 입력 초안 상태입니다. 연결과 변환은 검토용이며 신뢰도는 미측정입니다.</p>
     <p>연결 후보 {mapping.targets.filter(row => row.status === 'candidate').length}개 · 미매핑 Target {

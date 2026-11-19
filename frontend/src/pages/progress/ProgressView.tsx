@@ -6,7 +6,17 @@ import type { ProgressSnapshot, StageInfo, StageState } from '../../data/types';
 import { UsersIcon } from '../../layout/icons';
 import { I_ALERT, I_ARROW, I_CHECK, I_CLOCK, I_SPIN, STAGE_DEFS, STAGE_ICON, STAGE_IDLE_CAPTION } from './stages';
 
+export interface TargetBranchInfo {
+  columns: number;
+  confirmed: boolean;
+  completedCount?: number;
+  bronzeNext?: 'profiling' | 'target';
+  onSetBronzeNext?: (next: 'profiling' | 'target') => void;
+  onOpen: () => void;
+}
+
 interface Props {
+  branch?: TargetBranchInfo;
   snapshot: ProgressSnapshot | null;
   onOpenStage: (index: number) => void;
   onResume?: () => void;
@@ -46,7 +56,7 @@ function footIcon(state: StageState) {
   return state === 'done' ? I_CHECK : I_CLOCK;
 }
 
-export function ProgressView({ snapshot, onOpenStage, onResume, onNotifyRequester, onOpenHistory, onPickMember, selectedCompany, onFinish, lockedStages }: Props) {
+export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotifyRequester, onOpenHistory, onPickMember, selectedCompany, onFinish, lockedStages }: Props) {
   const stages = STAGE_DEFS.map((_, i) => snapshot?.stages[i] ?? IDLE_STAGE);
   const allDone = !!snapshot?.allDone;
   const halted = snapshot?.halted;
@@ -223,6 +233,7 @@ export function ProgressView({ snapshot, onOpenStage, onResume, onNotifyRequeste
           );
         })}
       </nav>
+      {branch && <TargetBranch branch={branch} />}
 
       <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr', gap: 20, marginTop: 32 }}>
         <section style={card}>
@@ -273,6 +284,56 @@ export function ProgressView({ snapshot, onOpenStage, onResume, onNotifyRequeste
             </button>
           )}
         </section>
+      </div>
+    </div>
+  );
+}
+
+
+const TABLE_ICON = 'M3 5h18v14H3z M3 10h18 M9 10v9';
+
+/**
+ * Bronze 적재 다음에서 갈라지는 분기. 7단계 타일과 같은 폭 체계(타일 7개 + 연결선 24px)를 써서
+ * Bronze와 프로파일링 사이 연결선 아래로 선을 내리고, 프로파일링 칸 아래에 카드를 둔다.
+ */
+function TargetBranch({ branch }: { branch: TargetBranchInfo }) {
+  const status = branch.confirmed ? '설계 완료' : branch.completedCount ? `완료된 Target ${branch.completedCount}개` : branch.columns ? `설계 중 · 컬럼 ${branch.columns}개` : '대기 중';
+  const chosen = branch.bronzeNext === 'target';
+  return (
+    <div aria-label="Bronze 적재 다음 분기" className="maps-progress-target-branch" style={{ display: 'flex', alignItems: 'stretch', marginTop: 0 }}>
+      {[0, 1].map(i => <span key={i} style={{ display: 'contents' }}><span style={{ flex: '1 1 0', minWidth: 0 }} />{i < 1 && <span style={{ width: 24, flex: 'none' }} />}</span>)}
+      <span style={{ width: 24, flex: 'none', position: 'relative' }} aria-hidden="true">
+        <span style={{ position: 'absolute', left: 11, top: -165, height: 165 + 112, width: 2, background: chosen ? 'var(--f1D1D1F)' : 'var(--fC7C7CC)' }} />
+        <span style={{ position: 'absolute', left: 11, top: 110, width: 14, height: 2, background: chosen ? 'var(--f1D1D1F)' : 'var(--fC7C7CC)' }} />
+      </span>
+      <div style={{ flex: '5 1 96px', minWidth: 0, marginTop: 24, display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', columnGap: 20, alignItems: 'stretch' }}>
+        <button type="button" onClick={branch.onOpen} className="e-tile" style={{ font: 'inherit', gridColumn: 'span 1', minWidth: 0, minHeight: 330, textAlign: 'left', cursor: 'pointer', borderRadius: 20, padding: '24px 20px 20px', background: branch.confirmed ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)', color: branch.confirmed ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', border: branch.confirmed ? '0' : branch.columns ? '1.5px solid var(--f1D1D1F)' : '1.5px dashed var(--fC7C7CC)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ width: 52, height: 52, borderRadius: 14, background: branch.confirmed ? 'rgba(255,255,255,.12)' : 'var(--fF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <svg style={{ stroke: branch.confirmed ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }} width="22" height="22" viewBox="0 0 24 24" fill="none" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={TABLE_ICON} /></svg>
+            </span>
+            <span style={{ fontSize: 13, color: branch.confirmed ? 'var(--fA1A1A6)' : 'var(--f6E6E73)' }}>분기 · 수동</span>
+          </span>
+          <span style={{ fontSize: 13, color: branch.confirmed ? 'var(--fA1A1A6)' : 'var(--f6E6E73)', marginTop: 20 }}>표준화</span>
+          <span style={{ fontSize: 17, fontWeight: 600 }}>Target 테이블 설계</span>
+          <span style={{ marginTop: 'auto', paddingTop: 12, borderTop: `1px solid ${branch.confirmed ? 'rgba(255,255,255,.16)' : 'var(--fF0F0F2)'}`, display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 500 }}>
+            <Icon d={branch.confirmed ? I_CHECK : branch.columns ? I_ARROW : I_CLOCK} size={16} sw={2} />{status}
+          </span>
+        </button>
+        <div style={{ gridColumn: 'span 2', minWidth: 0, ...card, padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 10, alignSelf: 'center' }}>
+          <div>
+            <div style={{ fontSize: 15, fontWeight: 600 }}>Bronze 적재 다음 단계</div>
+            <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 2 }}>적재를 확인하면 어디로 갈지 정해요. 두 분기는 모두 끝나야 AI 매핑이 열려요.</div>
+          </div>
+          <div role="radiogroup" aria-label="Bronze 적재 다음 단계" style={{ display: 'flex', gap: 6, background: 'var(--bF2F2F4)', borderRadius: 12, padding: 4 }}>
+            {([['profiling', '프로파일링 → DQ'], ['target', 'Target 테이블 설계']] as const).map(([key, label]) => {
+              const on = branch.bronzeNext === key;
+              return <button key={key} type="button" role="radio" aria-checked={on} disabled={!branch.onSetBronzeNext} onClick={() => branch.onSetBronzeNext?.(key)}
+                style={{ font: 'inherit', flex: 1, minHeight: 40, borderRadius: 9, border: 0, fontSize: 13.5, fontWeight: on ? 600 : 500, background: on ? 'var(--b1D1D1F)' : 'transparent', color: on ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', cursor: branch.onSetBronzeNext ? 'pointer' : 'not-allowed' }}>{label}</button>;
+            })}
+          </div>
+          <div style={{ fontSize: 12.5, color: 'var(--f6E6E73)' }}>DQ가 끝나면 Source–Target 매핑 검토로 넘어가요.</div>
+        </div>
       </div>
     </div>
   );

@@ -13,19 +13,34 @@ export type DirectCsvWorkspace = {
   physicalName: string;
   fields: TargetDraftFields;
 };
-const Context = createContext<{ preview: Preview; workspace?: DirectCsvWorkspace; setPreview: (result: Preview, workspace?: DirectCsvWorkspace) => void }>({
-  preview: undefined, setPreview: () => {},
+export type ReviewDraft = { preview: DirectSourceCsvResult; workspace: DirectCsvWorkspace };
+const Context = createContext<{ drafts: ReviewDraft[]; rememberDraft: () => void; openDraft: (draft: ReviewDraft) => void; preview: Preview; workspace?: DirectCsvWorkspace; setPreview: (result: Preview, workspace?: DirectCsvWorkspace) => void }>({
+  preview: undefined, setPreview: () => {}, drafts: [], rememberDraft: () => {}, openDraft: () => {},
 });
 
 export function DirectCsvSessionProvider({ children }: { children: ReactNode }) {
   const { session } = useSession();
   const batchId = useSelectedBatch()?.id;
   const [entry, setEntry] = useState<{ session: typeof session; batchId: typeof batchId; preview: Preview; workspace?: DirectCsvWorkspace }>();
-  useEffect(() => setEntry(undefined), [session, batchId]);
+  const [archive, setArchive] = useState<{ session: typeof session; batchId: typeof batchId; drafts: ReviewDraft[] }>();
+  useEffect(() => { setEntry(undefined); setArchive(undefined); }, [session, batchId]);
+  const drafts = session?.role === 'admin' && archive?.session === session && archive?.batchId === batchId
+    ? archive?.drafts ?? [] : [];
   const scoped = session?.role === 'admin' && entry && entry.session === session && entry.batchId === batchId
     ? entry : undefined;
   return <Context.Provider value={{
     preview: scoped?.preview,
+    drafts,
+    rememberDraft: () => {
+      if (!scoped?.preview?.targetDraft || !scoped.workspace) return;
+      const draft = { preview: scoped.preview, workspace: scoped.workspace };
+      setArchive({ session, batchId, drafts: [...drafts.filter(item =>
+        item.preview.previewId !== draft.preview.previewId), draft].slice(-8) });
+    },
+    openDraft: draft => {
+      if (!drafts.includes(draft)) return;
+      setEntry({ session, batchId, ...draft });
+    },
     workspace: scoped?.workspace,
     setPreview: (next, workspace) => {
       if (session?.role === 'admin') setEntry({ session, batchId, preview: next, workspace });
