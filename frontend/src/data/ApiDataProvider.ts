@@ -9,6 +9,7 @@ import { getSelectedBatch } from '../session/selectedBatch';
 import type { Role } from '../session/types';
 // 2026-11-09(월) [백엔드 응답 확인 팝업]을 위해 호출 기록 연결
 import { apiLog, redact } from './apiLog';
+import { createPublicStandardsApi } from './publicStandards';
 
 /** 서버 응답(날짜는 null 가능)을 화면 타입으로 맞춘다 */
 function toCompany(r: Record<string, unknown>): Company {
@@ -107,6 +108,7 @@ export function createApiProvider(
 
   return {
     ...emptyProvider,
+    publicStandards: role === 'requester' ? undefined : createPublicStandardsApi(baseUrl, authHeaders),
     kind: 'api',
     getSelectableMembers: () => call<SelectableMember[]>('/api/members/selectable'),
     // 2026-11-18(수) [회원사 계정으로 로그인하면 회원사를 자동으로 정하려고] 로그인한 계정의 회원사 조회 추가
