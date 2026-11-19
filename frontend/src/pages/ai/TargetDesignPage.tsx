@@ -6,7 +6,7 @@ import { useSelectedBatch } from '../../session/selectedBatch';
 import type { DirectSourceCsvResult, DirectTargetDraftRequest, DirectTargetSelection } from '../../data/directSourceCsv';
 import { DirectCsvMappingPanel } from './DirectCsvMappingPanel';
 import { DirectCsvAssistantPanel } from './DirectCsvAssistantPanel';
-import { useDirectCsvSession } from './DirectCsvSession';
+import { useDirectCsvSession, type TargetDraftFields } from './DirectCsvSession';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { Link } from 'react-router-dom';
 import { ROUTES } from '../../routes';
@@ -103,15 +103,18 @@ function DirectSourceCsvPanel({ run }: {
   run: NonNullable<ReturnType<typeof useDataProvider>['directSourceCsv']>;
 }) {
   const prefix = useId();
-  const { preview, setPreview } = useDirectCsvSession();
-  const [file, setFile] = useState<File>();
+  const { preview, workspace, setPreview } = useDirectCsvSession();
+  const [file, setFile] = useState<File | undefined>(workspace?.source);
   const sourcePicker = useRef<HTMLInputElement>(null);
-  const [context, setContext] = useState('');
-  const [target, setTarget] = useState<File>();
+  const [context, setContext] = useState(workspace?.context ?? '');
+  const [target, setTarget] = useState<File | undefined>(workspace?.suppliedTarget);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<DirectSourceCsvResult>();
-  const [draftFields, setDraftFields] = useState<Record<string, { candidateId: string; name: string; type: string }>>({});
+  const [result, setResult] = useState<DirectSourceCsvResult | undefined>(preview);
+  const [logicalName, setLogicalName] = useState(workspace?.logicalName ?? '');
+  const [physicalName, setPhysicalName] = useState(workspace?.physicalName ?? '');
+  const [focus, setFocus] = useState<{ sourceId: string; candidateId?: string }>();
+  const [draftFields, setDraftFields] = useState<TargetDraftFields>(workspace?.fields ?? {});
   const draftRows = result?.standardization.flatMap((column, index) =>
     result.inferredColumns[index].status === 'inferred' && column.candidates.length
       ? [{ column, inferredType: result.inferredColumns[index].type }] : []) ?? [];
@@ -134,6 +137,7 @@ function DirectSourceCsvPanel({ run }: {
     setResult(undefined);
     setPreview(undefined);
     setDraftFields({});
+    setFocus(undefined);
     setError('');
     setBusy(false);
   }
@@ -160,7 +164,8 @@ function DirectSourceCsvPanel({ run }: {
         const value = await run(inputFile, context.trim(), controller.signal, draft ? undefined : target, 'local', draft);
         if (!controller.signal.aborted) {
           setResult(value);
-          setPreview(value);
+          setPreview(value, { source: inputFile, suppliedTarget: target, context, logicalName, physicalName,
+            fields: draft ? draftFields : {} });
         }
       } catch (reason) {
         if (!controller.signal.aborted)
@@ -198,13 +203,24 @@ function DirectSourceCsvPanel({ run }: {
   </>;
   const content = <>
     <form onSubmit={event => { event.preventDefault(); void submit(); }}>
-      {fields}
+      <div className="maps-target-inputs">
+        <section aria-label="Source 파일">
+          <strong>Source CSV (필수)</strong>
+          <p>{file?.name ?? '선택한 파일 없음'} · UTF-8 CSV</p>
+        </section>
+        <section aria-label="Target 파일 및 업무 설명">{fields}{target && <p>비교 대상 · {target.name}</p>}</section>
+      </div>
     </form>
     {busy && <p role="status">CSV를 분석하고 표준화 후보를 생성하고 있어요.</p>}
     {error && <p role="alert">{error}</p>}
     {result && <>
+      <section className="maps-local-card maps-target-summary" aria-label="Target 설계 요약">
+        <label>Target 테이블 논리명<input value={logicalName} maxLength={120} onChange={e => setLogicalName(e.target.value)} /></label>
+        <label>Target 테이블 물리명<input value={physicalName} maxLength={128} onChange={e => setPhysicalName(e.target.value)} placeholder="예: TARGET_CONTACTS" /></label>
+        <span className="maps-target-pill">미확정 · {result.targetDraft?.columns.length ?? 0}개 컬럼</span>
+      </section>
       <p role="status">직접 검증 · 데이터 {result.rowCount}행 · 컬럼 {result.standardization.length}개 · 승인 및 이관 불가</p>
-      <p>{result.referenceProvider === 'local' ? '로컬 공공표준 스냅샷 · Azure AI Search 미호출'
+      <p>{result.referenceProvider === 'local' ? '서버 공공표준 스냅샷 · Azure AI Search 미호출'
         : result.azureSearchUsed ? `Azure AI Search · 승인 컬럼 ${result.searchedColumns.length}개 검색`
           : 'Azure AI Search · 검색 승인 컬럼 없음 · 미호출'}</p>
       {result.referenceProvider === 'azure_search' && result.searchedColumns.length < result.standardization.length &&
@@ -230,28 +246,34 @@ function DirectSourceCsvPanel({ run }: {
             const fields = draftFields[column.id];
             const id = prefix + '-' + column.id;
             return <fieldset key={column.id} disabled={busy} className="air-candidates maps-target-column-row">
-              <legend>{column.sourceName}</legend>
-              <label htmlFor={id + '-candidate'}>초안에 넣을 표준 후보</label>{' '}
+              <legend>{column.sourceName}</legend><small>Source 자료형 · {inferredType}</small>
+              <div className="maps-target-cell"><label htmlFor={id + '-candidate'}>초안에 넣을 표준 후보</label>{' '}
               <select id={id + '-candidate'} value={fields?.candidateId ?? ''} onChange={event =>
                 changeDraft(column.id, inferredType, { candidateId: event.target.value })}>
                 <option value="">초안에 포함하지 않음</option>
                 {column.candidates.map(candidate => <option key={candidate.id} value={candidate.id}>
                   {candidate.logicalName} · {candidate.basis === 'public' ? '공공' : '프로젝트'}
                 </option>)}
-              </select>{' '}
-              <label htmlFor={id + '-name'}>Target 컬럼 이름</label>{' '}
+              </select></div>
+              <div className="maps-target-cell"><label htmlFor={id + '-name'}>Target 컬럼 이름</label>{' '}
               <input id={id + '-name'} value={fields?.name ?? ''} disabled={!fields?.candidateId}
-                onChange={event => changeDraft(column.id, inferredType, { name: event.target.value })} maxLength={128} />{' '}
-              <label htmlFor={id + '-type'}>Target 자료형</label>{' '}
+                onChange={event => changeDraft(column.id, inferredType, { name: event.target.value })} maxLength={128} /></div>
+              <div className="maps-target-cell"><label htmlFor={id + '-type'}>Target 자료형</label>{' '}
               <select id={id + '-type'} value={fields?.type ?? inferredType} disabled={!fields?.candidateId}
                 onChange={event => changeDraft(column.id, inferredType, { type: event.target.value })}>
                 {['string', 'integer', 'decimal', 'date', 'datetime', 'boolean'].map(type => <option key={type}>{type}</option>)}
-              </select>
-              <span className="maps-target-draft-state">미확정</span>
+              </select></div>
+              <div className="maps-target-row-actions">
+                <button type="button" className="maps-local-button"
+                  onClick={() => setFocus({ sourceId: column.id, candidateId: fields?.candidateId })}>근거 질문</button>
+                <button type="button" className="maps-local-button" disabled={!fields?.candidateId}
+                  onClick={() => changeDraft(column.id, inferredType, { candidateId: '' })}>선택 제외</button>
+                <span className="maps-target-draft-state">미확정</span>
+              </div>
             </fieldset>;
           })}
           <p>선택 {selections.length}개{duplicateNames && ' · Target 컬럼 이름이 중복됐어요.'}</p>
-          <button type="button" disabled={!canDraft || busy}
+          <button type="button" className="maps-local-button maps-target-primary" disabled={!canDraft || busy}
             onClick={() => void submit({ sourceRevision: result.revision, selections })}>
             Target 초안 생성 및 매핑 비교
           </button>
@@ -266,7 +288,15 @@ function DirectSourceCsvPanel({ run }: {
         </>}
       </section>}
       <DirectCsvMappingPanel result={result} />
-      {agentResult?.mapping && <p><Link to={ROUTES.aiMapping}>AI 매핑 화면에서 검증 결과 보기</Link></p>}
+      {agentResult?.mapping && <div className="maps-target-next">
+        <span>이 분석의 검증 결과 · 저장 및 확정 미연동</span>
+        <nav aria-label="Target 결과 이동">
+          {agentResult.targetDraft && <Link to={ROUTES.aiTargetFinal} className="maps-local-button maps-target-primary"
+            onClick={() => file && setPreview(agentResult, { source: file, suppliedTarget: target, context,
+              fields: draftFields, logicalName, physicalName })}>최종 Target 검토</Link>}
+          <Link to={ROUTES.aiMapping} className="maps-local-button">AI 매핑 화면에서 검증 결과 보기</Link>
+        </nav>
+      </div>}
     </>}
   </>;
   function resetDesign() {
@@ -274,6 +304,8 @@ function DirectSourceCsvPanel({ run }: {
     setFile(undefined);
     setTarget(undefined);
     setContext('');
+    setLogicalName('');
+    setPhysicalName('');
     if (sourcePicker.current) sourcePicker.current.value = '';
     const targetInput = document.getElementById(prefix + '-target') as HTMLInputElement | null;
     if (targetInput) targetInput.value = '';
@@ -284,13 +316,13 @@ function DirectSourceCsvPanel({ run }: {
         <p>Source CSV를 분석해 표준 후보를 검토하고 미확정 Target을 설계합니다.</p></div>
       <div className="maps-local-heading-actions">
         {input}
-        <button type="button" className="maps-local-button" disabled={busy}
+        <button type="button" className="maps-local-button maps-target-source-upload" disabled={busy}
           onClick={() => sourcePicker.current?.click()}>CSV 업로드</button>
         <button type="button" className="maps-local-button" onClick={resetDesign}>현재 설계 초기화</button>
       </div>
     </header>
     <AgentSplitLayout storageKey="target" defaultAgentWidth={400} agent={
-      agentResult ? <DirectCsvAssistantPanel key={agentResult.previewId} result={agentResult} /> :
+      agentResult ? <DirectCsvAssistantPanel key={agentResult.previewId} result={agentResult} focus={focus} /> :
         <aside className="maps-local-card" aria-label="AI Agent 검증 도우미">
           <h2>AI Agent · 근거 도우미</h2><p>CSV 분석 후 컬럼을 선택하면 근거를 질문할 수 있어요.</p>
         </aside>

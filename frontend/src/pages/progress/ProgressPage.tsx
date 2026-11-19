@@ -1,3 +1,5 @@
+import { useDirectCsvSession } from '../ai/DirectCsvSession';
+import { Link } from 'react-router-dom';
 // 2026-11-04(수) [화면설계서 SCR-003 구현]로 진행 현황 화면의 데이터 연결부 추가
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -18,6 +20,7 @@ export function ProgressPage() {
   const navigate = useNavigate();
   const toast = useToast();
   const { session } = useSession();
+  const { preview } = useDirectCsvSession();
   const picker = useBatchPicker();
   const selected = useSelectedBatch();
   const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(null);
@@ -92,6 +95,10 @@ export function ProgressPage() {
         onFinish={canFinish ? () => setConfirmFinish(true) : undefined}
         lockedStages={picking ? [0] : undefined}
       />
+      {isAdmin && provider.directSourceCsv && <nav className="maps-target-progress-link maps-target-operation" aria-label="AI Target 설계 이동">
+        <Link to={ROUTES.aiTargetPreview} className="maps-local-button">AI Target 설계</Link>
+        {preview?.targetDraft && <Link to={ROUTES.aiTargetFinal} className="maps-local-button">최종 Target 검토</Link>}
+      </nav>}
       {confirmFinish && selected && (
         <Modal label="제출 종료 확인" width={440} onClose={() => !finishing && setConfirmFinish(false)}>
           <div style={{ fontSize: 17, fontWeight: 600 }}>{selected.company} 건을 종료할까요?</div>

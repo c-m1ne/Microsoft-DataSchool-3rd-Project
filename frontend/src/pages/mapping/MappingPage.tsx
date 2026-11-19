@@ -30,6 +30,7 @@ export function MappingPage() {
   const toast = useToast();
   const { session } = useSession();
   const { preview } = useDirectCsvSession();
+  const [agentFocus, setAgentFocus] = useState<{ sourceId: string }>();
   const [result, setResult] = useState<MappingResult | null | undefined>(undefined);
   const [tableId, setTableId] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -85,11 +86,11 @@ export function MappingPage() {
     <StageFrame steps={stageSteps(5)} current={5} kicker="6단계 · 수동" chip="지금 할 일" title="AI 매핑">
       {directPreview && (
         <AgentSplitLayout storageKey="mapping" defaultAgentWidth={360} agent={
-          <DirectCsvAssistantPanel key={directPreview.previewId} result={directPreview} />
+          <DirectCsvAssistantPanel key={directPreview.previewId} result={directPreview} focus={agentFocus} />
         }>
           <section className="air-notice" aria-label="직접 CSV 매핑 결과">
             <h2>Source CSV 직접 검증 · 읽기 전용</h2>
-            <DirectCsvMappingPanel result={directPreview} />
+            <DirectCsvMappingPanel key={directPreview.previewId} result={directPreview} onAsk={sourceId => setAgentFocus({ sourceId })} />
           </section>
         </AgentSplitLayout>
       )}
