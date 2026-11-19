@@ -16,6 +16,7 @@ export const ROUTES = {
   dqCheck: '/dq-check',
   dqReview: '/dq-review',
   aiMapping: '/ai-mapping',
+  dictionary: '/standard-dictionary',
   gold: '/gold',
   history: '/history',
   members: '/members',
@@ -33,6 +34,7 @@ export function navFor(role: Role): NavItem[] {
     { label: '진행 현황', path: ROUTES.progress },
     { label: 'DQ 리뷰', path: ROUTES.dqReview },
     { label: 'AI 매핑', path: ROUTES.aiMapping },
+    { label: '표준사전', path: ROUTES.dictionary },
     { label: 'Gold', path: ROUTES.gold },
     { label: '결정 이력', path: ROUTES.history },
   ];
