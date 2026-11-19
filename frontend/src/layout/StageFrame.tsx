@@ -1,5 +1,9 @@
 // 2026-11-04(수) [단계 화면마다 같은 단계 내비와 제목줄]로 단계 화면 공통 틀 추가
+// 2026-11-19(목) [위쪽 단계 이름을 눌러도 이동하지 않았고 관리자는 데이터 등록에 갈 수 없어야 해서] 단계 이름 클릭 이동과 관리자 · 조회자의 데이터 등록 비활성 추가
 import type { ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { STAGE_ROUTES } from '../routes';
+import { useSession } from '../session/SessionContext';
 
 export interface StageStep {
   title: string;
@@ -22,6 +26,14 @@ interface Props {
 
 /** 단계 화면 공통 틀: 단계 내비 + 단계 제목줄 */
 export function StageFrame({ steps, current, narrow, onStep, kicker, chip, title, actions, children }: Props) {
+  const navigate = useNavigate();
+  const { session } = useSession();
+  // 회원사는 2단계만 보여 주는 한 줄 흐름이라 단계 이름으로 옮겨 다니지 않는다
+  const moves = !narrow && steps.length === STAGE_ROUTES.length;
+  const openStep = (i: number) => {
+    if (onStep) onStep(i);
+    else if (moves) navigate(STAGE_ROUTES[i]);
+  };
   return (
     <>
       <div style={{ background: 'var(--bFFFFFF)', borderBottom: '1px solid var(--fE5E5EA)' }}>
@@ -30,12 +42,16 @@ export function StageFrame({ steps, current, narrow, onStep, kicker, chip, title
             {steps.map((s, i) => {
               const on = i === current;
               const filled = s.state === 'done' || s.state === 'err';
+              // 데이터 등록은 회원사가 하는 단계라 관리자 · 조회자는 이동할 수 없다
+              const locked = moves && i === 0 && !!session && session.role !== 'requester';
               return (
                 <span key={s.title} style={{ display: 'contents' }}>
                   <button
                     type="button"
                     className="e-it"
-                    onClick={() => onStep?.(i)}
+                    onClick={() => !locked && openStep(i)}
+                    disabled={locked}
+                    title={locked ? '데이터 등록은 회원사가 하는 단계예요' : undefined}
                     aria-current={on ? 'step' : 'false'}
                     style={{
                       font: 'inherit',
@@ -45,7 +61,8 @@ export function StageFrame({ steps, current, narrow, onStep, kicker, chip, title
                       borderRadius: 8,
                       minHeight: 34,
                       padding: '0 10px',
-                      cursor: 'pointer',
+                      cursor: locked ? 'not-allowed' : moves ? 'pointer' : 'default',
+                      opacity: locked ? 0.45 : 1,
                       fontSize: 13,
                       fontWeight: on || s.state === 'now' ? 600 : 400,
                       whiteSpace: 'nowrap',

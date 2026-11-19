@@ -62,7 +62,8 @@ public class ProfilingResultService(IFabricGateway fabric, BronzeSnapshotService
 public record ProfilingColumnDto(string Name, bool Pii, string InferredFormat, int? MatchRate, string[] Samples, long Unique, string Range);
 public record ProfilingFileDto(string Id, string Label, string KindText, ProfilingColumnDto[] Columns, int? CategoricalCount);
 public record ProcessingFileDto(string Id, string Name, string KindText, int ProfilingPercent, int DqPercent, string Status, string? QuarantineSummary);
-public record ProcessingDto(int? Percent, string EtaText, string SummaryText, string AiText, ProcessingFileDto[] Files, string? FailedText);
+// 2026-11-19(목) [파일이 하나일 때 끝나기 전까지 게이지가 0%라 진행을 알 수 없어서] 실행 시작 시각(StartedAt)과 지금 하는 일(StepText) 추가
+public record ProcessingDto(int? Percent, string EtaText, string SummaryText, string AiText, ProcessingFileDto[] Files, string? FailedText, DateTime? StartedAt = null, string? StepText = null);
 public record ProfilingDto(ProcessingDto? Processing, ProfilingFileDto[] Files, object[] PiiByFile);
 
 public record DqFileDto(string Id, string Label, long Total, long? Ok, long? Quarantined);
@@ -111,6 +112,21 @@ public static partial class ResultsMapper
         return c.MinLength is { } lo && c.MaxLength is { } hi ? $"{lo}~{hi}자" : "-";
     }
 
+    // 2026-11-19(목) [처리 중 화면에 지금 하는 일을 보여주려고] 노트북 활동 이름을 화면 문구로 바꾸는 표 추가 (표에 없는 이름은 보여주지 않는다: ForEach 같은 바깥 활동이 섞이기 때문)
+    static readonly Dictionary<string, string> StepLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Schema_Management"] = "스키마 관리",
+        ["Data_Type_inference"] = "데이터 형식 추정",
+        ["Profiling"] = "프로파일링",
+        ["Technical_dq"] = "기술 DQ 검사",
+    };
+
+    static string? RunningStepText(FabricRunInfo? run)
+    {
+        var names = (run?.Steps ?? []).Where(x => x.Status == "running" && StepLabels.ContainsKey(x.Name)).Select(x => StepLabels[x.Name]).Distinct().ToList();
+        return names.Count == 0 ? null : $"지금 하는 일 · {string.Join(", ", names)}";
+    }
+
     public static ProfilingDto ToProfiling(ResultsSnapshot s)
     {
         var states = States(s);
@@ -133,7 +149,9 @@ public static partial class ResultsMapper
             int? percent = rows.Length == 0 ? null : (int)Math.Round(rows.Sum(r => r.ProfilingPercent + r.DqPercent) / (2.0 * rows.Length));
             processing = new ProcessingDto(
                 percent, "", $"파일 {rows.Length}개 중 {done}개가 끝났어요", "AI 분석은 아직 연결되지 않았어요", rows,
-                runStatus == "failed" ? "프로파일링 · DQ 검사를 마치지 못했어요. 다시 시도하거나 데이터 팀에 문의해 주세요." : null);
+                runStatus == "failed" ? "프로파일링 · DQ 검사를 마치지 못했어요. 다시 시도하거나 데이터 팀에 문의해 주세요." : null,
+                runStatus == "running" ? s.Run?.StartedAt : null,
+                runStatus == "running" ? RunningStepText(s.Run) : null);
         }
         return new ProfilingDto(processing, files, []);
     }

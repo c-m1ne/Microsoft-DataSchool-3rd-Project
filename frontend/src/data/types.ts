@@ -118,6 +118,11 @@ export interface ProcessingInfo {
   etaText: string;
   summaryText: string;
   aiText: string;
+  // 2026-11-19(목) [파일이 하나일 때 끝나기 전까지 게이지가 0%라 진행을 알 수 없어서] Fabric 실행 시작 시각과 지금 하는 일 추가
+  /** Fabric 실행이 시작된 시각(UTC ISO). 실행 중일 때만 있다 */
+  startedAt?: string | null;
+  /** 지금 하는 일 문구 (예: "지금 하는 일 · 데이터 형식 추정"). 알 수 없으면 없다 */
+  stepText?: string | null;
   files: Array<{
     id: string;
     name: string;

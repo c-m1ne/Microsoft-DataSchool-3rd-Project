@@ -137,3 +137,8 @@ a{color:var(--f1D1D1F)}a:hover{color:var(--f6E6E73)}
 /* 2026-11-12(목) [CSV 검사 중 팝업의 돌아가는 표시]를 위해 스피너 클래스 추가 */
 .e-spin{animation:espin .9s linear infinite}
 @media (prefers-reduced-motion: reduce){.e-spin{animation:none!important}}
+/* 2026-11-19(목) [끝난 파일이 없어 진행률을 알 수 없는 동안에도 처리 중임을 보여주려고] 처리 중 게이지의 움직이는 막대 추가 */
+.e-indet{position:relative}
+.e-indet::after{content:'';position:absolute;top:0;bottom:0;left:0;width:35%;border-radius:5px;background:var(--b1D1D1F);animation:eindet 1.5s ease-in-out infinite}
+@keyframes eindet{from{transform:translateX(-100%)}to{transform:translateX(290%)}}
+@media (prefers-reduced-motion: reduce){.e-indet::after{animation:none;width:100%;opacity:.25}}
