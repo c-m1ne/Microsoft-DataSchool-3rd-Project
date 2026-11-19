@@ -13,3 +13,20 @@
   body:has(:is(.maps-dev-target,.maps-local-final-review,.maps-demo-erd)) #root > div > header + div { white-space:nowrap; }
 }
 @media(max-width:480px) { .maps-dev-target .maps-local-upload-text { min-width:0; } }
+
+/* DEV-only progress branch parity; do not alter shared progress components. */
+.maps-target-progress-link {
+  margin: 12px auto;
+  padding: 0 16px;
+  width: min(100%, 1200px);
+}
+.maps-target-progress-link.maps-target-operation {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+@media (max-width: 720px) {
+  .maps-progress-target-branch > span { display: none !important; }
+  .maps-progress-target-branch > div { grid-template-columns: 1fr !important; }
+  .maps-progress-target-branch > div > div { grid-column: 1 !important; }
+}
