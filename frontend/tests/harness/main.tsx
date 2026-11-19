@@ -12,7 +12,7 @@ import { SubmittedPage } from '../../src/pages/submitted/SubmittedPage';
 // 2026-11-04(수) [SCR-007 비교]로 DQ 검사 화면 · 가림 설정 연결 추가
 // 2026-11-04(수) [SCR-008 비교]로 DQ 리뷰 화면 연결 추가
 // 2026-11-04(수) [SCR-009 비교]로 AI 매핑 화면 연결 추가
-import { MappingPage } from '../../src/pages/mapping/MappingPage';
+import { OperationalMappingPage } from '../../src/pages/mapping/OperationalMappingPage';
 import { DqReviewPage } from '../../src/pages/dqreview/DqReviewPage';
 import { DqCheckPage } from '../../src/pages/dq/DqCheckPage';
 import { MaskingProvider } from '../../src/masking/MaskingContext';
@@ -196,7 +196,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path={ROUTES.profiling} element={<ProfilingPage />} />
                 <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
                 <Route path={ROUTES.dqReview} element={<DqReviewPage />} />
-                <Route path={ROUTES.aiMapping} element={<MappingPage />} />
+                <Route path={ROUTES.aiMapping} element={<OperationalMappingPage />} />
                 <Route path={ROUTES.gold} element={<GoldPage />} />
                 <Route path={ROUTES.history} element={<HistoryPage />} />
                 <Route path={ROUTES.members} element={<MembersPage />} />

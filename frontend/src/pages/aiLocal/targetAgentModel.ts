@@ -1,0 +1,128 @@
+import { physicalSqlIdentifier, type TargetColumn } from './flowModel';
+import { targetOutputNames } from './targetOutputNames';
+import type { SourceRef, SourceTable, SourceTableId } from './schemaMetadata';
+
+export interface ColumnProposal {
+  key: string;
+  sourceId?: string;
+  basis?: 'public' | 'project';
+  candidateId?: string;
+  logicalName: string;
+  physicalName: string;
+  type: string;
+  domain: string;
+  definition: string;
+  sources: SourceRef[];
+  /** 스키마 메타데이터에서 대응 원본 컬럼을 찾았는지 */
+  matched: boolean;
+}
+
+export type LinkDecision = 'pending' | 'approved' | 'rejected';
+export interface LinkOverride { source?: string | null; decision?: LinkDecision }
+export type LinkOverrides = Record<string, LinkOverride>;
+
+export interface MappingLink {
+  tableId: SourceTableId;
+  targetId: string;
+  source: string | null;
+  decision: LinkDecision;
+  confidence: number;
+  basis: 'schema-term' | 'same-name' | 'manual' | 'none';
+}
+
+export const linkKey = (tableId: string, targetId: string) => `${tableId}::${targetId}`;
+
+export function mappingProgress(tables: SourceTable[], columns: TargetColumn[], overrides: LinkOverrides) {
+  const links = tables.flatMap(table => buildLinks(table, columns, overrides));
+  const real = links.filter(link => link.source !== null);
+  const pending = real.filter(link => link.decision === 'pending').length;
+  const approved = real.filter(link => link.decision === 'approved').length;
+  return { links, total: real.length, pending, approved, rejected: real.length - pending - approved,
+    complete: tables.length > 0 && columns.length > 0 && real.length > 0 && pending === 0 && approved > 0 };
+}
+
+/** 원본 컬럼 후보 정렬: 이름이 비슷한 순. */
+export interface MappingSpecInput {
+  customerName: string;
+  targetLogical: string;
+  targetPhysical: string;
+  columns: TargetColumn[];
+  tables: SourceTable[];
+  overrides: LinkOverrides;
+}
+
+/** Include every selected Source column, regardless of its mapping decision. */
+export function sourceColumnInventory(table: SourceTable, columns: TargetColumn[], overrides: LinkOverrides) {
+  const links = buildLinks(table, columns, overrides);
+  return table.columns.map(column => {
+    const candidates = links.filter(link => link.source === column.name);
+    const targets = (decision: MappingLink['decision']) => candidates.filter(link => link.decision === decision).map(link => columns.find(target => target.id === link.targetId)?.physicalName ?? link.targetId);
+    const targetColumns = targets('approved');
+    const pendingTargetColumns = targets('pending');
+    const rejectedTargetColumns = targets('rejected');
+    return { name: column.name, dataType: column.sourceType, status: targetColumns.length ? 'mapped' : pendingTargetColumns.length ? 'pending' : rejectedTargetColumns.length ? 'rejected' : 'unmapped', targetColumns, pendingTargetColumns, rejectedTargetColumns };
+  });
+}
+
+export function mappingSpec({ customerName, targetLogical, targetPhysical, columns, tables, overrides }: MappingSpecInput) {
+  return {
+    preview: true,
+    persisted: false,
+    generatedFrom: 'dev-csv-server',
+    customer: customerName,
+    outputNames: targetOutputNames(targetPhysical),
+    goldIntegration: 'not_connected',
+    target: {
+      logicalName: targetLogical, physicalName: targetPhysical,
+      columns: columns.map(column => ({ logicalName: column.logicalName, physicalName: column.physicalName, dataType: column.type, confirmed: false })),
+    },
+    sources: tables.map(table => ({
+      id: table.id, label: table.label, table: table.table, sourceRevision: table.id, origin: table.origin,
+      columns: sourceColumnInventory(table, columns, overrides),
+      unmappedSourceColumns: sourceColumnInventory(table, columns, overrides).filter(column => column.status !== 'mapped'),
+      mappings: buildLinks(table, columns, overrides).filter(link => link.source !== null).map(link => ({
+        sourceColumn: link.source, targetColumn: columns.find(column => column.id === link.targetId)?.physicalName ?? link.targetId,
+        basis: link.basis, confidence: null, confidenceValidated: false,
+      })),
+      unmappedTargetColumns: buildLinks(table, columns, overrides).filter(link => link.source === null || link.decision === 'rejected')
+        .map(link => columns.find(column => column.id === link.targetId)?.physicalName ?? link.targetId),
+    })),
+  };
+}
+
+const SAFE_TYPE = /^(?:VAR)?CHAR\([1-9]\d{0,4}\)$|^(?:NUMBER|NUMERIC|DECIMAL)\([1-9]\d{0,2}(?:,\d{1,2})?\)$|^(?:DATE|DATETIME|INTEGER|BIGINT|BOOLEAN)$/;
+
+/** Target 1개 DDL + 원본 계보 주석. 실행하지 않는 텍스트. */
+export function mappingDdl({ targetPhysical, columns, tables, overrides }: MappingSpecInput): string {
+  const tableName = physicalSqlIdentifier(targetPhysical);
+  if (!tableName) return '-- Target 물리명을 A-Z, 숫자, _ 로 입력하세요.';
+  if (!columns.length) return '-- Target 컬럼이 없습니다.';
+  const lineage = new Map<string, string[]>();
+  for (const table of tables) for (const link of buildLinks(table, columns, overrides))
+    if (link.source) lineage.set(link.targetId, [...(lineage.get(link.targetId) ?? []), `${table.table}.${link.source.replace(/[\r\n]/g, ' ')}`]);
+  const seen = new Set<string>();
+  const lines = columns.map((column, index) => {
+    let name = physicalSqlIdentifier(column.physicalName) ?? `PENDING_COLUMN_${index + 1}`;
+    if (seen.has(name)) name = `PENDING_COLUMN_${index + 1}`;
+    seen.add(name);
+    const type = column.type.trim().toUpperCase();
+    const from = lineage.get(column.id);
+    return `    ${name} ${SAFE_TYPE.test(type) ? type : 'VARCHAR(100)'}${index < columns.length - 1 ? ',' : ''}${from?.length ? `  -- ${from.join(', ')}` : '  -- 원본 없음'}`;
+  });
+  const unused = tables.flatMap(table => sourceColumnInventory(table, columns, overrides).filter(column => column.status !== 'mapped').map(column => `-- Unmapped Source: ${table.table}.${column.name.replace(/[\r\n]/g, ' ')} (${column.dataType}) [${column.status}]`));
+  return `${unused.join('\n')}\n-- MAPS DEV 미리보기 · 실행·배포하지 않음\n-- 원본 ${tables.length}개 → Target 1개\nCREATE TABLE ${tableName} (\n${lines.join('\n')}\n);`;
+}
+
+
+export function buildLinks(table: SourceTable, columns: TargetColumn[], overrides: LinkOverrides): MappingLink[] {
+  return columns.map(column => {
+    const candidate = column.sources?.find(ref => ref.tableId === table.id && ref.mapping);
+    const decision = overrides[linkKey(table.id, column.id)]?.decision ?? 'pending';
+    return { tableId: table.id, targetId: column.id, source: candidate?.column ?? null, decision,
+      confidence: 0, basis: candidate?.mapping === 'dictionary_term' ? 'schema-term' : candidate ? 'same-name' : 'none' };
+  });
+}
+
+export function rankSourceCandidates(table: SourceTable, column: TargetColumn): string[] {
+  return (column.sources ?? []).filter(ref => ref.tableId === table.id && ref.mapping).map(ref => ref.column);
+}

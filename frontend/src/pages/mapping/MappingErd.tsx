@@ -1,77 +1,62 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useDirectCsvSession, type ReviewDraft } from '../ai/DirectCsvSession';
+import { useDevAiFlow } from '../aiLocal/DevAiFlow';
+import './mapping.css';
+import { useSession } from '../../session/SessionContext';
+import type { CompletedTarget } from '../aiLocal/completedTargetModel';
+import { completedTargetsJson } from '../aiLocal/completedTargetModel';
+import { buildLinks, mappingDdl, mappingSpec } from '../aiLocal/targetAgentModel';
 import { downloadPreviewText, targetOutputNames } from '../aiLocal/targetOutputNames';
+import { downloadTargetModelWorkbook } from '../aiLocal/targetModelWorkbook';
 import { AgentIcon } from '../aiLocal/AgentIcons';
 import { ROUTES } from '../../routes';
 import { AiWorkflowProgress } from '../../layout/AiWorkflowProgress';
-import './mappingErd.css';
 
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 type Edge = { key: string; sourceId: string; targetId: string; d: string; x1: number; y1: number; x2: number; y2: number };
 
-/** Consolidated, preview-only ERD: N Source tables to multiple draft Targets. */
-export function MappingErd({ customerName, tasks }: { customerName: string; tasks: ReviewDraft[] }) {
+/** Consolidated, preview-only ERD: N Source tables to multiple candidate Targets. */
+export function MappingErd({ customerName, tasks }: { customerName: string; tasks: CompletedTarget[] }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef(new Map<string, HTMLElement>());
   const [edges, setEdges] = useState<Edge[]>([]);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [hoverSource, setHoverSource] = useState<string | null>(null);
-  const [tab, setTab] = useState<'table' | 'json' | 'ddl'>('table');
+  const [tab, setTab] = useState<'json' | 'ddl'>('json');
   const [outputTarget, setOutputTarget] = useState('all');
   const [copied, setCopied] = useState(false);
 
-  const details = useMemo(() => tasks.map(({ preview, workspace }) => {
-    const columns = (preview.targetDraft?.columns ?? []).map(column => ({
-      id: column.id, physicalName: column.name, type: column.type, sourceId: column.sourceId,
-    }));
-    const task = { id: preview.previewId, targetPhysical: workspace.physicalName || '물리명 미지정',
-      targetLogical: workspace.logicalName || '미확정 Target', columns };
-    const table = { id: preview.revision, table: 'Source CSV', label: '서버 분석',
-      columns: preview.standardization.map((row, index) => ({
-        name: row.sourceName, sourceType: preview.inferredColumns[index].type, id: row.id,
-      })) };
-    const links = (preview.mapping?.targets ?? []).flatMap(target =>
-      target.status !== 'candidate' ? [] : target.candidates.flatMap(candidate => {
-        const source = table.columns.find(column => column.id === candidate.sourceId);
-        if (!source || !columns.some(column => column.id === target.id)) return [];
-        return [{ table, link: { source: source.name, targetId: target.id, transform: candidate.transform } }];
-      }));
-    return { task, tables: [table], links };
-  }), [tasks]);
-  const sources = details.map(item => item.task);
+  const details = useMemo(() => tasks.map(task => ({
+    task,
+    tables: task.sources,
+    links: task.sources.flatMap(table => buildLinks(table, task.columns, task.overrides)
+      .filter(link => link.source !== null).map(link => ({ table, link }))),
+  })), [tasks]);
   const sourceTables = useMemo(() => Array.from(new Map(details.flatMap(item => item.tables).map(table => [table.id, table])).values()), [details]);
-  const previewLinks = details.flatMap(item => item.links.map(({ table, link }) => ({ task: item.task, table, link })));
-  const selected = sources.find(task => task.id === outputTarget);
-  const exports = details.filter(row => !selected || row.task.id === selected.id);
-  const json = JSON.stringify({ preview: true, confirmed: false, targets: exports.map(row => ({
-    ...row.task, sources: row.tables, candidateLinks: row.links.map(item => item.link)
-  })) }, null, 2);
-  const sqlTypes: Record<string, string> = { string: 'NVARCHAR(MAX)', integer: 'BIGINT', decimal: 'DECIMAL(38, 10)',
-    boolean: 'BIT', date: 'DATE', datetime: 'DATETIME2' };
-  const ddl = exports.map(({ task }) => {
-    const name = targetOutputNames(task.targetPhysical);
-    if (!name || !task.columns.length || task.columns.some(column => !/^[A-Za-z][A-Za-z0-9_]{0,127}$/.test(column.physicalName)
-      || !Object.prototype.hasOwnProperty.call(sqlTypes, column.type))) return '-- 유효한 Target 물리명 또는 자료형이 없어 DDL을 생성하지 않았습니다.';
-    return `-- 미확정 미리보기\nCREATE TABLE [${name.tableName}] (\n${task.columns.map(column =>
-      `  [${column.physicalName}] ${sqlTypes[column.type]}`).join(',\n')}\n);`;
-  }).join('\n\n');
+  const candidateLinks = details.flatMap(item => item.links.map(({ table, link }) => ({ task: item.task, table, link })));
+  const selected = tasks.find(task => task.id === outputTarget);
+  const json = selected
+    ? JSON.stringify(mappingSpec({ customerName, targetLogical: selected.targetLogical, targetPhysical: selected.targetPhysical, columns: selected.columns, tables: selected.sources, overrides: selected.overrides }), null, 2)
+    : JSON.stringify({ ...completedTargetsJson(customerName, tasks), mappingDetails: details.map(({ task, tables }) => mappingSpec({ customerName, targetLogical: task.targetLogical, targetPhysical: task.targetPhysical, columns: task.columns, tables, overrides: task.overrides })) }, null, 2);
+  const ddl = selected
+    ? mappingDdl({ customerName, targetLogical: selected.targetLogical, targetPhysical: selected.targetPhysical, columns: selected.columns, tables: selected.sources, overrides: selected.overrides })
+    : details.map(({ task, tables }) => mappingDdl({ customerName, targetLogical: task.targetLogical, targetPhysical: task.targetPhysical, columns: task.columns, tables, overrides: task.overrides })).join('\n\n');
   const previewName = selected && targetOutputNames(selected.targetPhysical);
   const outputName = tab === 'json' ? previewName?.jsonFileName ?? 'MAPS_Mapping_Preview.json' : previewName?.ddlFileName ?? 'MAPS_Target_Preview.sql';
   const data = tab === 'json' ? json : ddl;
-  const usedTargetColumns = new Set(previewLinks.map(({ task, link }) => `${task.id}:${link.targetId}`));
+  const usedTargetColumns = new Set(candidateLinks.map(({ task, link }) => `${task.id}:${link.targetId}`));
 
   const setRef = (key: string) => (element: HTMLElement | null) => {
     if (element) rowRefs.current.set(key, element);
     else rowRefs.current.delete(key);
   };
-  const edgeSignature = JSON.stringify(previewLinks.map(({ task, table, link }) => [task.id, table.id, link.source, link.targetId]));
+  const edgeSignature = JSON.stringify(candidateLinks.map(({ task, table, link }) => [task.id, table.id, link.source, link.targetId]));
   const measure = useCallback(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
     const box = wrap.getBoundingClientRect();
     const next: Edge[] = [];
-    for (const { task, table, link } of previewLinks) {
+    for (const { task, table, link } of candidateLinks) {
       const from = rowRefs.current.get(`src:${table.id}:${link.source}`);
       const to = rowRefs.current.get(`tgt:${task.id}:${link.targetId}`);
       if (!from || !to) continue;
@@ -105,21 +90,21 @@ export function MappingErd({ customerName, tasks }: { customerName: string; task
   return <section aria-label="다중 Target 매핑 결과 대시보드" className="am-erd-dashboard">
     <div className="am-erd-banner">
       <span className="am-erd-banner-icon"><AgentIcon name="check" size={22} strokeWidth={2.2} /></span>
-      <div><div className="am-erd-banner-kicker">매핑 후보 · {customerName} · 미확정</div>
+      <div><div className="am-erd-banner-kicker">매핑 후보 · {customerName} · DEV 서버 근거</div>
         <h2>원본 {sourceTables.length}개 → Target {tasks.length}개 누적 매핑</h2>
-        <p>이 세션에서 검토 목록에 추가한 서버 분석을 표시합니다. 실제 Gold 적재·DB 실행은 하지 않습니다.</p>
+        <p>세션에 모인 Target별 서버 연결 후보를 표시합니다. 실제 Gold 적재·DB 실행은 하지 않습니다.</p>
       </div>
     </div>
 
     <div className="am-erd-kpis">
-      {[{ label: '원본 테이블', value: `${sourceTables.length}개` }, { label: '검토 Target', value: `${tasks.length}개` },
-        { label: '연결 후보', value: `${previewLinks.length}개` },
-        { label: '원본 없는 Target 컬럼', value: `${sources.reduce((sum, task) => sum + task.columns.filter(column => !usedTargetColumns.has(`${task.id}:${column.id}`)).length, 0)}개` }]
+      {[{ label: '원본 테이블', value: `${sourceTables.length}개` }, { label: '검토용 Target', value: `${tasks.length}개` },
+        { label: '연결 후보', value: `${candidateLinks.length}개` },
+        { label: '원본 없는 Target 컬럼', value: `${tasks.reduce((sum, task) => sum + task.columns.filter(column => !usedTargetColumns.has(`${task.id}:${column.id}`)).length, 0)}개` }]
         .map(item => <div key={item.label}><span>{item.label}</span><strong>{item.value}</strong></div>)}
     </div>
     <div className="am-erd-card">
-      <div className="am-erd-card-head"><div><strong>ERD · 원본 → 다중 Target</strong><span>왼쪽 원본에 마우스를 올리면 그 원본의 연결만 진해집니다. 검토 Target만 표시됩니다.</span></div>
-        <span className="am-erd-legend"><i className="candidate" />연결 후보</span>
+      <div className="am-erd-card-head"><div><strong>ERD · 원본 → 다중 Target</strong><span>왼쪽 원본에 마우스를 올리면 그 원본의 연결만 진해집니다. 검토용 Target만 표시됩니다.</span></div>
+        <span className="am-erd-legend"><i className="dashed" />연결 후보</span>
       </div>
       <div className="am-erd-scroll"><div className="am-erd-canvas" ref={wrapRef}>
         <svg className="am-erd-lines" width={size.w} height={size.h} aria-hidden="true">
@@ -131,7 +116,7 @@ export function MappingErd({ customerName, tasks }: { customerName: string; task
           </g>)}
         </svg>
         <div className="am-erd-sources">{sourceTables.map(table => {
-          const used = table.columns.filter(column => previewLinks.some(item => item.table.id === table.id && item.link.source === column.name));
+          const used = table.columns.filter(column => candidateLinks.some(item => item.table.id === table.id && item.link.source === column.name));
           return <div key={table.id} className="am-erd-entity" onMouseEnter={() => setHoverSource(table.id)} onMouseLeave={() => setHoverSource(null)}>
             <div className="am-erd-entity-head"><strong>{table.table}</strong><span>{table.label} · 원본</span></div>
             {used.map(column => <div key={column.name} ref={setRef(`src:${table.id}:${column.name}`)} className="am-erd-row">
@@ -141,11 +126,11 @@ export function MappingErd({ customerName, tasks }: { customerName: string; task
             <div className="am-erd-row foot">전체 {table.columns.length}개 중 {used.length}개 사용</div>
           </div>;
         })}</div>
-        <div className="am-erd-target">{sources.map((task, index) => <div key={task.id} className={`am-erd-entity target am-erd-target-${index % 2 === 0 ? 'blue' : 'green'}`}>
+        <div className="am-erd-target">{tasks.map((task, index) => <div key={task.id} className={`am-erd-entity target am-erd-target-${index % 2 === 0 ? 'blue' : 'green'}`}>
           <div className="am-erd-entity-head"><strong>{task.targetPhysical}</strong><span>{task.targetLogical} · Target · 매핑 후보</span></div>
           {task.columns.map(column => <div key={column.id} ref={setRef(`tgt:${task.id}:${column.id}`)}
             className={`am-erd-row${usedTargetColumns.has(`${task.id}:${column.id}`) ? '' : ' muted'}`}>
-            <span style={{ fontFamily: mono }}>{column.physicalName}</span>
+            <span style={{ fontFamily: mono }}>{column.domain === 'ID' && <i className="am-erd-key" aria-label="식별자" />}{column.physicalName}</span>
             <em>{column.type.toLowerCase()}</em>
           </div>)}
         </div>)}</div>
@@ -153,39 +138,39 @@ export function MappingErd({ customerName, tasks }: { customerName: string; task
     </div>
     <div className="am-erd-card">
       <div className="am-erd-card-head"><div><strong>검토용 Target 모델 출력</strong>
-        <span>Gold 기본 이름은 Target 물리명 기준으로 예상하며 실제 적재는 미연동입니다.</span></div>
+        <span>서버 후보가 있는 테이블만 포함 · Excel은 Target별 파랑/초록으로 구분 · Gold 파일명은 테이블 물리명 그대로 사용 예정(미연동)</span></div>
+        <button type="button" className="maps-local-button dark" onClick={() => downloadTargetModelWorkbook(tasks)}>Target 모델 Excel 다운로드</button>
       </div>
       <div className="am-erd-tabs" role="tablist" aria-label="매핑 결과 출력">
         <select value={outputTarget} aria-label="출력할 Target 선택" onChange={event => setOutputTarget(event.target.value)}>
           <option value="all">전체 Target {tasks.length}개</option>
-          {sources.map(task => <option key={task.id} value={task.id}>{task.targetPhysical}</option>)}
+          {tasks.map(task => <option key={task.id} value={task.id}>{task.targetPhysical}</option>)}
         </select>
-        {(['table', 'json', 'ddl'] as const).map(key => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{key === 'table' ? '테이블' : key === 'json' ? 'JSON' : 'DDL'}</button>)}
-        <button type="button" className="copy" disabled={tab === 'table'} onClick={copy}>{copied ? '복사했어요' : `${tab === 'json' ? 'JSON' : 'DDL'} 복사`}</button>
-        <button type="button" className="copy" disabled={tab === 'table'} onClick={() => downloadPreviewText(outputName, data, tab === 'json' ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8')}>
+        {(['json', 'ddl'] as const).map(key => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{key === 'json' ? 'JSON' : 'DDL'}</button>)}
+        <button type="button" className="copy" onClick={copy}>{copied ? '복사했어요' : `${tab === 'json' ? 'JSON' : 'DDL'} 복사`}</button>
+        <button type="button" className="copy" onClick={() => downloadPreviewText(outputName, data, tab === 'json' ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8')}>
           {tab === 'json' ? 'JSON 다운로드' : 'DDL 다운로드'}
         </button>
       </div>
-      {tab === 'table' ? <div className="maps-target-table-wrap"><table className="maps-target-table"><thead>
-        <tr><th>Target</th><th>컬럼</th><th>연결 후보</th><th>예상 Gold 이름</th></tr></thead>
-        <tbody>{exports.map(({ task, links }) => <tr key={task.id}><td>{task.targetLogical}</td><td>{task.columns.length}</td>
-          <td>{links.length}</td><td>{targetOutputNames(task.targetPhysical)?.goldBaseName ?? '미지정'} · 미연동</td></tr>)}</tbody>
-      </table></div> : <pre className="am-erd-code" aria-label={tab === 'json' ? '매핑 JSON' : 'Target DDL'}>{data}</pre>}
+      <pre className="am-erd-code" aria-label={tab === 'json' ? '매핑 JSON' : 'Target DDL'}>{data}</pre>
     </div>
   </section>;
 }
 
-/** A read-only overview of the Target drafts added to this session. */
-
+/** A separate results route shown only after explicit mapping confirmation. */
 export function MappingResultsPage() {
-  const { drafts } = useDirectCsvSession();
-  return <main className="maps-local-page maps-dev-target">
-    <AiWorkflowProgress />
-    <header className="maps-local-heading">
-      <h1>누적 Source–Target ERD</h1>
-      <Link to={ROUTES.aiTargetFinal} className="maps-local-button">최종 Target 검토로</Link>
-    </header>
-    {drafts.length > 0 ? <MappingErd customerName="세션 검토 목록" tasks={drafts} /> :
-      <p role="status">검토 목록에 추가한 Target 초안이 없습니다.</p>}
-  </main>;
+  const flow = useDevAiFlow();
+  const { session } = useSession();
+  if (!session || session.role === 'requester') return <main className="maps-local-page"><section className="maps-local-card">관리자 또는 조회자 계정에서만 매핑 결과를 볼 수 있습니다.</section></main>;
+  return <><AiWorkflowProgress /><main className="maps-local-page maps-demo-erd">
+    <div className="maps-local-heading">
+      <div><div className="maps-local-kicker">매핑 후보 · 누적 결과 · DEV</div><h1>ERD · Target 모델 결과</h1><p>서버 매핑 후보을 모아 확인합니다. 새 Target은 별도 작업으로 설계할 수 있습니다.</p></div>
+      <div className="maps-local-heading-actions">
+        <Link to={ROUTES.aiMapping} className="maps-local-button link">매핑 검토로</Link>
+        <Link to={ROUTES.gold} aria-disabled="true" className="maps-local-button dark" onClick={event => event.preventDefault()}>다음 작업 · Gold로</Link>
+      </div>
+    </div>
+    {flow.mappingTasks.length > 0 ? <MappingErd customerName={flow.customerName} tasks={flow.mappingTasks} /> :
+      <section className="am-locked"><strong>서버 매핑 후보가 준비되면 ERD를 확인할 수 있습니다</strong><p>Target 설계에서 검토용 초안을 만든 뒤 다시 열어 주세요.</p><Link to={ROUTES.aiMapping} className="maps-local-button">매핑 검토로</Link></section>}
+  </main></>;
 }

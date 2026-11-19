@@ -1,0 +1,79 @@
+import type { SourceRef } from './schemaMetadata';
+export type PreviewDecision = 'pending' | 'approved-preview' | 'rejected-preview';
+export type PreviewDictionary = 'public' | 'project' | 'unregistered';
+
+export interface TargetColumn {
+  id: string;
+  sourceId?: string;
+  candidateId?: string;
+  mappingStatus?: 'unmapped' | 'ambiguous' | 'candidate' | 'type_review';
+  logicalName: string;
+  physicalName: string;
+  type: string;
+  domain: string;
+  score: number | null;
+  dictionary: PreviewDictionary;
+  words: string[];
+  definition: string;
+  decision: PreviewDecision;
+  excluded: boolean;
+  requiresRevalidation: boolean;
+  required: boolean;
+  /** 2026-11-17 스키마 메타데이터에서 찾은 원본 컬럼 (Target 설계 대화로 추가한 컬럼) */
+  sources?: SourceRef[];
+}
+
+export interface RemovedTargetColumn {
+  column: TargetColumn;
+  index: number;
+}
+
+/** In-memory preview only; never mutates the supplied row collection. */
+export function removePreviewColumn(rows: TargetColumn[], id: string): {
+  columns: TargetColumn[];
+  removed: RemovedTargetColumn | null;
+} {
+  const index = rows.findIndex(row => row.id === id);
+  if (index < 0) return { columns: rows, removed: null };
+  return {
+    columns: rows.filter(row => row.id !== id),
+    removed: { column: rows[index], index },
+  };
+}
+
+/** Restore the most recently removed preview column at its prior position. */
+export function restorePreviewColumn(rows: TargetColumn[], removed: RemovedTargetColumn): TargetColumn[] {
+  if (rows.some(row => row.id === removed.column.id)) return rows;
+  const index = Math.max(0, Math.min(removed.index, rows.length));
+  return [...rows.slice(0, index), removed.column, ...rows.slice(index)];
+}
+
+
+export function physicalSqlIdentifier(raw: string): string | null {
+  const normalized = raw.trim().toUpperCase();
+  return /^[A-Z][A-Z0-9_]{0,59}$/.test(normalized) ? normalized : null;
+}
+/** Build a complete, unexecuted Target DDL preview, including held columns. */
+export function syntheticFullTargetDdl(table: string, rows: TargetColumn[]): string {
+  const tableName = physicalSqlIdentifier(table);
+  if (!tableName) return '-- Check the Target physical table name before generating SQL.';
+  if (!rows.length) return '-- Add Target columns to generate SQL.';
+  const seen = new Set<string>();
+  let requiresReview = false;
+  const declarations = rows.map((row, index) => {
+    const validIdentifier = physicalSqlIdentifier(row.physicalName);
+    let identifier = validIdentifier ?? `PENDING_COLUMN_${index + 1}`;
+    if (!validIdentifier) requiresReview = true;
+    if (seen.has(identifier)) {
+      requiresReview = true;
+      identifier = `PENDING_COLUMN_${index + 1}`;
+    }
+    seen.add(identifier);
+    // Never interpolate arbitrary editable type text into executable SQL.
+    const type = row.type.trim().toUpperCase();
+    const allowed = /^(?:VAR)?CHAR\([1-9]\d{0,4}\)$|^(?:NUMBER|NUMERIC|DECIMAL)\([1-9]\d{0,2}(?:,\d{1,2})?\)$|^(?:DATE|DATETIME|INTEGER|BIGINT|BOOLEAN)$/.test(type);
+    if (!allowed) requiresReview = true;
+    return `    ${identifier} ${allowed ? type : 'VARCHAR(100)'}`;
+  });
+  return `${requiresReview ? '-- Review PENDING_COLUMN names and substituted types before use.\n' : ''}-- DEV Target DDL preview. Not executed or published.\nCREATE TABLE ${tableName} (\n${declarations.join(',\n')}\n);`;
+}

@@ -1,0 +1,261 @@
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useDataProvider } from '../../data/DataProviderContext';
+import type { DirectSourceCsvResult, DirectTargetSelection } from '../../data/directSourceCsv';
+import { useSession } from '../../session/SessionContext';
+import { useSelectedBatch } from '../../session/selectedBatch';
+import { useDirectCsvSession, type ReviewDraft } from '../ai/DirectCsvSession';
+import { physicalSqlIdentifier, removePreviewColumn, restorePreviewColumn, type RemovedTargetColumn, type TargetColumn } from './flowModel';
+import type { CompletedTarget } from './completedTargetModel';
+import type { SourceTable } from './schemaMetadata';
+import type { ColumnProposal, LinkOverrides } from './targetAgentModel';
+
+type Scope = 'target' | 'mapping';
+export interface ChatTurn {
+  id: string; role: 'user' | 'assistant'; text: string; pending?: boolean; steps?: string[];
+  proposals?: ColumnProposal[]; code?: string; appliedKeys?: string[];
+}
+type Chat = { id: string; scope: Scope; title: string; createdAt: string; previewId: string; turns: ChatTurn[] };
+const types: Record<string, string> = { string: 'VARCHAR(100)', integer: 'INTEGER', decimal: 'DECIMAL(18,2)', date: 'DATE', datetime: 'DATETIME', boolean: 'BOOLEAN' };
+function apiType(type: string) {
+  return Object.entries(types).find(([, value]) => value === type)?.[0]
+    ?? (/^(?:VAR)?CHAR\(/.test(type) ? 'string' : /^(?:DECIMAL|NUMERIC|NUMBER)\(/.test(type) ? 'decimal' : type === 'BIGINT' ? 'integer' : undefined);
+}
+
+function sourceFor(result: DirectSourceCsvResult, name: string): SourceTable {
+  return { id: result.revision, table: 'Source CSV', label: name, origin: 'csv',
+    columns: result.standardization.map((col, position) => ({ name: col.sourceName, position, sourceType: result.inferredColumns[position].type })) };
+}
+
+function targetFor(draft: ReviewDraft): CompletedTarget {
+  const { preview, workspace } = draft;
+  const source = sourceFor(preview, workspace.source.name);
+  const columns: TargetColumn[] = (preview.mapping?.targets ?? []).map(target => {
+    const original = preview.targetDraft?.columns.find(col => col.id === target.id);
+    const chosen = original && preview.standardization.find(col => col.id === original.sourceId)?.candidates
+      .find(candidate => candidate.id === workspace.fields[original.sourceId]?.candidateId);
+    const sources = target.status === 'candidate' ? target.candidates.flatMap(hit => {
+      const col = preview.standardization.find(item => item.id === hit.sourceId);
+      return col ? [{ tableId: source.id, column: col.sourceName, mapping: hit.evidence }] : [];
+    }) : [];
+    return { id: target.id, logicalName: chosen?.logicalName || target.name, physicalName: target.name,
+      type: types[target.type] ?? target.type, domain: '—', score: null, dictionary: chosen?.basis ?? 'unregistered', words: [],
+      definition: target.candidates.map(hit => {
+        const col = preview.standardization.find(item => item.id === hit.sourceId);
+        return [col?.sourceName, hit.evidence === 'dictionary_term' ? '표준 용어 일치' : '컬럼 이름 일치',
+          hit.transform === 'integer_to_decimal' ? '정수 → 소수 변환 후보' : hit.transform === 'identity' ? '같은 자료형' : '자료형 검토',
+          hit.termVersion].filter(Boolean).join(' · ');
+      }).join('\n') || '연결 후보 없음',
+      decision: 'pending', excluded: false, requiresRevalidation: true, required: true, sources, mappingStatus: target.status };
+  });
+  return { id: preview.previewId, targetLogical: workspace.logicalName || 'Target 초안',
+    targetPhysical: workspace.physicalName, columns, sourceIds: [source.id], sources: [source], overrides: {} };
+}
+
+function useFlowState() {
+  const provider = useDataProvider();
+  const { session } = useSession();
+  const batch = useSelectedBatch();
+  const state = useDirectCsvSession();
+  const [file, setFile] = useState<File>();
+  const [targetFile, setTargetFile] = useState<File>();
+  const [tableName, setTableName] = useState('');
+  const [physicalName, setPhysicalName] = useState('');
+  const [columns, setColumns] = useState<TargetColumn[]>([]);
+  const [lastRemoved, setLastRemoved] = useState<RemovedTargetColumn | null>(null);
+  const [designError, setDesignError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [chats, setChats] = useState<Chat[]>([]);
+  const [active, setActive] = useState<Partial<Record<Scope, string>>>({});
+  const [hiddenSources, setHiddenSources] = useState<string[]>([]);
+  const [linkOverrides, setOverrides] = useState<LinkOverrides>({});
+  const [activeDesignId, setActiveDesign] = useState('');
+  const lastQuestion = useRef<Partial<Record<Scope, { preview: string; sourceId: string; candidateId: string | null }>>>({});
+  const controller = useRef<AbortController>();
+  const admin = session?.role === 'admin' && !!provider.directSourceCsv;
+  const result = state.preview;
+  const workspace = state.workspace;
+  const selected = result?.mapping && workspace ? { preview: result, workspace } : undefined;
+  const saved = state.drafts.map(targetFor);
+  const current = selected && targetFor(selected);
+  const mappingTasks = current && !saved.some(task => task.id === current.id) ? [...saved, current] : saved;
+  const sources = Array.from(new Map(mappingTasks.flatMap(task => task.sources).map(table => [table.id, table])).values());
+  const source = result && sourceFor(result, file?.name ?? 'Source CSV');
+  const availableColumns = source?.columns.length ?? 0;
+  const recommended = result?.standardization.flatMap(col => col.candidates.map(candidate => {
+    const inferred = result.inferredColumns.find(item => item.id === col.id);
+    const key = [col.id, candidate.id].join('|');
+    return { key, sourceId: col.id, candidateId: candidate.id, term: candidate.logicalName, logicalName: candidate.logicalName,
+      aliases: [col.sourceName], basis: candidate.basis, physicalName: physicalSqlIdentifier(col.sourceName) ?? '',
+      type: types[inferred?.type ?? ''] ?? types.string, domain: '—', definition: candidate.matchEvidence.join(' · '),
+      sources: [{ tableId: result.revision, column: col.sourceName }], matched: true };
+  })) ?? [];
+  const activeChat = (scope: Scope) => chats.find(chat => chat.scope === scope && chat.id === active[scope] && chat.previewId === result?.previewId) ?? null;
+
+  function reset() {
+    controller.current?.abort();
+    setBusy(false); setFile(undefined); setTargetFile(undefined); setTableName(''); setPhysicalName('');
+    setColumns([]); setLastRemoved(null); setDesignError(''); setActiveDesign(''); setHiddenSources([]); setOverrides({});
+    state.setPreview(undefined);
+  }
+  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    reset(); setChats([]); setActive({}); lastQuestion.current = {};
+    // Session and selected batch are the preview boundary.
+  }, [session, batch?.id]);
+
+  async function analyze(input: File, suppliedTarget: File | null | undefined = targetFile) {
+    if (!admin || !provider.directSourceCsv) return;
+    controller.current?.abort();
+    const request = new AbortController();
+    controller.current = request;
+    state.setPreview(undefined);
+    setOverrides({}); setHiddenSources([]); setActiveDesign('');
+    setFile(input); setTargetFile(suppliedTarget ?? undefined); setColumns([]); setLastRemoved(null); setBusy(true); setDesignError('');
+    try {
+      const preview = await provider.directSourceCsv(input, '', request.signal, suppliedTarget ?? undefined);
+      if (request.signal.aborted) return;
+      const draft = { preview, workspace: { source: input, suppliedTarget: suppliedTarget ?? undefined, context: '', logicalName: tableName, physicalName, fields: {} } };
+      state.setPreview(preview, draft.workspace);
+      if (suppliedTarget) {
+        setColumns(targetFor(draft).columns);
+        setActiveDesign(preview.previewId);
+      }
+    } catch (e) {
+      if (!request.signal.aborted) setDesignError(e instanceof Error ? e.message : 'CSV 분석에 실패했습니다.');
+    } finally { if (controller.current === request && !request.signal.aborted) setBusy(false); }
+  }
+
+  function addProposals(proposals: ColumnProposal[]) {
+    if (!admin || busy || targetFile) return 0;
+    const seen = new Set(columns.map(col => col.sourceId));
+    const accepted = proposals.filter(proposal => {
+      if (!proposal.sourceId || seen.has(proposal.sourceId)) return false;
+      const original = recommended.find(item => item.key === proposal.key);
+      if (!original) return false;
+      seen.add(proposal.sourceId);
+      return true;
+    });
+    if (accepted.length) setColumns(rows => [...rows, ...accepted.map((proposal): TargetColumn => ({
+      ...proposal, id: proposal.sourceId!, score: null, dictionary: proposal.basis ?? 'unregistered', words: [],
+      decision: 'pending' as const, excluded: false, requiresRevalidation: true, required: true,
+      candidateId: proposal.candidateId, sourceId: proposal.sourceId,
+    }))]);
+    return accepted.length;
+  }
+  async function saveTargetDesign() {
+    if (!admin || !result || !file || !provider.directSourceCsv || busy) return false;
+    const fields: ReviewDraft['workspace']['fields'] = {};
+    const selections: DirectTargetSelection[] = columns.flatMap(row => {
+      const column = result.standardization.find(item => item.id === row.sourceId);
+      const candidate = column?.candidates.find(item => item.id === row.candidateId);
+      const name = physicalSqlIdentifier(row.physicalName), type = apiType(row.type);
+      if (!column || !candidate || !name || !type) return [];
+      fields[column.id] = { candidateId: candidate.id, name, type };
+      return [{ sourceId: column.id, candidateId: candidate.id, name, type, version: candidate.version }];
+    });
+    if (!physicalSqlIdentifier(physicalName) || !tableName.trim() || !columns.length ||
+        (targetFile ? !result.mapping : selections.length !== columns.length)) {
+      setDesignError('Target 이름, 자료형 및 서버 근거가 있는 컬럼을 확인해 주세요.');
+      return false;
+    }
+    controller.current?.abort();
+    const request = new AbortController();
+    controller.current = request;
+    setBusy(true); setDesignError('');
+    try {
+      const preview = targetFile ? result : await provider.directSourceCsv(file, '', request.signal, undefined, 'local', {
+        sourceRevision: result.revision, selections,
+      });
+      if (request.signal.aborted) return false;
+      const savedDraft = { preview, workspace: { source: file, suppliedTarget: targetFile, context: '', logicalName: tableName,
+        physicalName, fields } };
+      state.setPreview(preview, savedDraft.workspace);
+      state.rememberDraft(savedDraft);
+      setActiveDesign(preview.previewId);
+      return true;
+    } catch (e) {
+      if (!request.signal.aborted) setDesignError(e instanceof Error ? e.message : 'Target 미리보기를 만들지 못했습니다.');
+      return false;
+    } finally { if (!request.signal.aborted) setBusy(false); }
+  }
+  function selectTargetDesign(id: string) {
+    const draft = state.drafts.find(item => item.preview.previewId === id);
+    if (!draft) return;
+    state.openDraft(draft);
+    setFile(draft.workspace.source); setTargetFile(draft.workspace.suppliedTarget); setTableName(draft.workspace.logicalName);
+    setPhysicalName(draft.workspace.physicalName); setColumns(targetFor(draft).columns);
+    setActiveDesign(id); setHiddenSources([]); setOverrides({}); setLastRemoved(null); setDesignError('');
+  }
+  async function ask(scope: Scope, text: string, signal: AbortSignal, columnName?: string) {
+    if (!result || !admin || !provider.directCsvAssistant) throw new Error('CSV를 분석한 뒤 서버에 질문할 수 있어요.');
+    const normalized = text.toLocaleLowerCase();
+    const named = recommended.find(item => item.term.length > 1 && normalized.includes(item.term.toLocaleLowerCase()));
+    const col = result.standardization.find(item => item.sourceName === columnName) ??
+      result.standardization.find(item => normalized.includes(item.sourceName.toLocaleLowerCase()));
+    const last = lastQuestion.current[scope];
+    const sourceId = col?.id ?? named?.sourceId ?? (last?.preview === result.previewId ? last.sourceId : result.standardization[0]?.id);
+    if (!sourceId) throw new Error('이 질문에 연결할 Source 컬럼이 없습니다.');
+    const candidateId = named?.sourceId === sourceId ? named.candidateId : workspace?.fields[sourceId]?.candidateId ??
+      (last?.preview === result.previewId && last.sourceId === sourceId ? last.candidateId : null) ?? null;
+    const answer = await provider.directCsvAssistant(result, sourceId, candidateId, text.slice(0, 240), signal);
+    if (signal.aborted) return;
+    lastQuestion.current[scope] = { preview: result.previewId, sourceId, candidateId };
+    return { text: answer.answer, steps: [`공공표준 판본 · ${answer.referenceVersion}`, ...answer.evidence.map(item => item.detail)],
+      proposals: scope === 'target' ? recommended.filter(item => item.sourceId === sourceId).slice(0, 6) : [] };
+  }
+
+  function appendTurn(scope: Scope, turn: ChatTurn, chatId: string) {
+    setActive(values => ({ ...values, [scope]: chatId }));
+    setChats(items => {
+      if (items.some(item => item.id === chatId)) return items.map(item => item.id === chatId
+        ? { ...item, turns: [...item.turns, turn].slice(-40) } : item);
+      return [...items, { id: chatId, scope, previewId: result?.previewId ?? '', title: turn.text.slice(0, 60),
+        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), turns: [turn] }].slice(-20);
+    });
+  }
+
+  return { admin, tableName, physicalName, setTableName, setPhysicalName, columns, file, targetFile, busy, designError, result, availableColumns,
+    customerName: batch?.company ?? '선택한 회원사 없음', lastRemoved, recommended, designedTargets: saved, mappingTasks, activeDesignId,
+    selectedSources: current?.sourceIds.filter(id => !hiddenSources.includes(id)) ?? [], sources,
+    linkOverrides,
+    toggleSource: (id: string) => { if (current?.sourceIds.includes(id)) setHiddenSources(ids => ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id]); },
+    setLinkOverride: (key: string, value: LinkOverrides[string]) => setOverrides(current => ({ ...current, [key]: value })),
+    resetMapping: () => setOverrides({}),
+    analyze,
+    setTargetFile: (input?: File) => { if (file) void analyze(file, input ?? null); else setTargetFile(input); },
+    reset, startNewTarget: reset, saveTargetDesign, selectTargetDesign, addProposals, ask,
+    updateColumn: (id: string, changes: Partial<TargetColumn>) => {
+      if (admin) setColumns(rows => rows.map(row => row.id === id ? { ...row, ...changes } : row));
+    },
+    removeColumn: (id: string) => {
+      if (!admin) return false;
+      const next = removePreviewColumn(columns, id);
+      setColumns(next.columns); setLastRemoved(next.removed);
+      return !!next.removed;
+    },
+    undoRemove: () => {
+      if (!admin || !lastRemoved) return false;
+      setColumns(restorePreviewColumn(columns, lastRemoved)); setLastRemoved(null);
+      return true;
+    },
+    confirmColumns: (ids: string[], checked: boolean) => {
+      if (admin) setColumns(rows => rows.map(row => ids.includes(row.id)
+        ? { ...row, decision: checked ? 'approved-preview' : 'pending' } : row));
+    },
+    chats: chats.filter(chat => chat.previewId === result?.previewId), activeChat, appendTurn,
+    updateTurn: (scope: Scope, turnId: string, changes: Partial<ChatTurn>) => setChats(items => items.map(item =>
+      item.scope === scope ? { ...item, turns: item.turns.map(turn => turn.id === turnId ? { ...turn, ...changes } : turn) } : item)),
+    openChat: (scope: Scope, id: string) => { delete lastQuestion.current[scope]; setActive(values => ({ ...values, [scope]: id })); },
+    newChat: (scope: Scope) => { delete lastQuestion.current[scope]; setActive(values => ({ ...values, [scope]: undefined })); },
+  };
+}
+const FlowContext = createContext<ReturnType<typeof useFlowState> | null>(null);
+export function DevAiFlowProvider({ children }: { children: ReactNode }) {
+  const value = useFlowState();
+  return <FlowContext.Provider value={value}>{children}</FlowContext.Provider>;
+}
+export function useDevAiFlow() {
+  const value = useContext(FlowContext);
+  if (!value) throw new Error('DEV AI preview provider is missing');
+  return value;
+}

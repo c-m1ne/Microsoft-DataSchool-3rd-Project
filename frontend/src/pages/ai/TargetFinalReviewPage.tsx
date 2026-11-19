@@ -61,7 +61,7 @@ export function TargetFinalReviewPage() {
         {item.workspace.logicalName || item.workspace.physicalName || '미확정 Target'} · 미저장</button>)}</div>
       <div className="maps-local-actions wrap">
         <button type="button" className="maps-local-button" disabled={!draft || !workspace || drafts.some(row => row.preview.previewId === preview?.previewId)}
-          onClick={rememberDraft}>현재 초안을 검토 목록에 추가</button>
+          onClick={() => rememberDraft()}>현재 초안을 검토 목록에 추가</button>
         <Link to={ROUTES.aiTargetPreview} className="maps-local-button">타겟테이블 추가하기</Link>
         <button type="button" className="maps-local-button dark" disabled>전체 Target 설계 완료 · 미연동</button>
         <Link to={ROUTES.aiMappingErd} className="maps-local-button">누적 ERD 보기</Link>

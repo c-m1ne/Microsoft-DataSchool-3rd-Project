@@ -14,7 +14,7 @@ export type DirectCsvWorkspace = {
   fields: TargetDraftFields;
 };
 export type ReviewDraft = { preview: DirectSourceCsvResult; workspace: DirectCsvWorkspace };
-const Context = createContext<{ drafts: ReviewDraft[]; rememberDraft: () => void; openDraft: (draft: ReviewDraft) => void; preview: Preview; workspace?: DirectCsvWorkspace; setPreview: (result: Preview, workspace?: DirectCsvWorkspace) => void }>({
+const Context = createContext<{ drafts: ReviewDraft[]; rememberDraft: (next?: ReviewDraft) => void; openDraft: (draft: ReviewDraft) => void; preview: Preview; workspace?: DirectCsvWorkspace; setPreview: (result: Preview, workspace?: DirectCsvWorkspace) => void }>({
   preview: undefined, setPreview: () => {}, drafts: [], rememberDraft: () => {}, openDraft: () => {},
 });
 
@@ -31,9 +31,10 @@ export function DirectCsvSessionProvider({ children }: { children: ReactNode }) 
   return <Context.Provider value={{
     preview: scoped?.preview,
     drafts,
-    rememberDraft: () => {
-      if (!scoped?.preview?.targetDraft || !scoped.workspace) return;
-      const draft = { preview: scoped.preview, workspace: scoped.workspace };
+    rememberDraft: next => {
+      if (session?.role !== 'admin') return;
+      const draft = next ?? (scoped?.preview && scoped.workspace && { preview: scoped.preview, workspace: scoped.workspace });
+      if (!draft?.preview.mapping) return;
       setArchive({ session, batchId, drafts: [...drafts.filter(item =>
         item.preview.previewId !== draft.preview.previewId), draft].slice(-8) });
     },
