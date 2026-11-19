@@ -1,0 +1,161 @@
+import { parseAiReviewColumns, type AiPreviewColumn } from './aiPreviewColumns';
+
+export const DIRECT_CSV_MAX_BYTES = 1024 * 1024;
+
+export interface DirectMapping {
+  targets: Array<{ id: string; name: string; type: string; status: 'unmapped' | 'ambiguous' | 'candidate' | 'type_review';
+    candidates: Array<{ sourceId: string; evidence: 'dictionary_term' | 'exact_column_name';
+      termVersion: string | null; transform: 'identity' | 'integer_to_decimal' | null }> }>;
+  unmappedSourceIds: string[];
+}
+
+export type CsvReferenceProvider = 'local' | 'azure_search';
+
+export type DirectTargetSelection = { sourceId: string; candidateId: string; name: string; type: string;
+  version: string };
+export type DirectTargetDraftRequest = { sourceRevision: string; selections: DirectTargetSelection[] };
+
+export interface DirectSourceCsvResult {
+  previewId: string;
+  revision: string;
+  rowCount: number;
+  referenceProvider: CsvReferenceProvider;
+  azureSearchUsed: boolean;
+  searchedColumns: string[];
+  references: { public: string; project: string | null };
+  newStandardColumnIds: string[];
+  mapping: DirectMapping | null;
+  targetDraft: { columns: Array<{ id: string; sourceId: string; name: string; type: string }>; confirmed: false } | null;
+  standardization: AiPreviewColumn[];
+  inferredColumns: Array<{ id: string; type: string; status: string; nullable: boolean }>;
+}
+
+const errors: Record<string, string> = {
+  AZURE_SEARCH_DISABLED: '이 환경에서 Azure 공공표준 검색을 켜지 않았어요.',
+  AZURE_SEARCH_NOT_CONFIGURED: 'Azure 공공표준 검색 인덱스가 설정되지 않았어요.',
+  AZURE_SEARCH_VERSION_MISMATCH: 'Azure 검색 사전의 판본 또는 용어 수가 기준 스냅샷과 달라요.',
+  AZURE_SEARCH_FAILED: 'Azure 공공표준 검색에 실패했어요.',
+  INVALID_DRAFT: '현재 표준 후보와 Target 컬럼 이름·자료형을 확인해 주세요.',
+  INVALID_TARGET: 'Target 메타데이터의 CSV/JSON 형식, 컬럼 이름과 자료형을 확인해 주세요.',
+  INVALID_SIZE: '1 MiB 이하의 비어 있지 않은 CSV를 선택해 주세요.',
+  INVALID_CSV: '쉼표로 구분된 헤더와 데이터 행을 확인해 주세요.',
+  INVALID_ENCODING: 'UTF-8로 저장한 CSV를 선택해 주세요.',
+  INVALID_HEADER: '비어 있거나 사용할 수 없는 컬럼 이름이 있어요.',
+  DUPLICATE_HEADER: '중복된 컬럼 이름이 있어요.',
+  CSV_LIMIT: '데이터 행 2,000개, 컬럼 64개, 전체 셀 100,000개 이내의 파일을 사용해 주세요.',
+  INVALID_CONTEXT: '업무 설명은 512자 이내로 입력해 주세요.',
+  REFERENCE_UNAVAILABLE: '검증용 표준사전 또는 실행기가 준비되지 않았어요.',
+  PREVIEW_BUSY: '다른 검증이 실행 중이에요. 잠시 후 다시 시도해 주세요.',
+  PREVIEW_TIMEOUT: '검증 시간이 초과됐어요. 더 작은 CSV로 다시 시도해 주세요.',
+};
+
+export function createDirectSourceCsvApi(base: string, auth: () => Promise<Record<string, string>>) {
+  async function encode(file: File) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let raw = '';
+    for (let index = 0; index < bytes.length; index += 8192)
+      raw += String.fromCharCode(...bytes.subarray(index, index + 8192));
+    return btoa(raw);
+  }
+  return async (file: File, businessContext: string, signal: AbortSignal, target?: File, referenceProvider: CsvReferenceProvider = 'local', draft?: DirectTargetDraftRequest): Promise<DirectSourceCsvResult> => {
+    if (!file.name.toLowerCase().endsWith('.csv')) throw new Error(errors.INVALID_CSV);
+    if (file.size === 0 || file.size > DIRECT_CSV_MAX_BYTES) throw new Error(errors.INVALID_SIZE);
+    const targetFormat = target?.name.toLowerCase().split('.').pop();
+    if (target && (target.size === 0 || target.size > 64 * 1024 ||
+        (targetFormat !== 'csv' && targetFormat !== 'json'))) throw new Error(errors.INVALID_TARGET);
+    const csv = await encode(file);
+    const body = { csv, businessContext, referenceProvider, ...(target ? { target: await encode(target), targetFormat } : draft ? { draft } : {}) };
+    const response = await fetch(base + '/api/ai-validation/source-csv', {
+      method: 'POST', signal, cache: 'no-store',
+      headers: { ...await auth(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (response.status === 404) throw new Error('이 환경에서 CSV 직접 검증을 켜지 않았어요.');
+    if ([401, 403].includes(response.status)) throw new Error('CSV 직접 검증 권한이 없어요.');
+    const value = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(Object.prototype.hasOwnProperty.call(errors, value?.code)
+      ? errors[value.code] : 'CSV 검증을 완료하지 못했어요.');
+    if (value?.mode !== 'direct_csv' || value.approvalEligible !== false || value.executionAllowed !== false ||
+        typeof value.previewId !== 'string' || !/^[a-f0-9]{64}$/.test(value.previewId) ||
+        value.referenceProvider !== referenceProvider || typeof value.azureSearchUsed !== 'boolean' ||
+        (referenceProvider === 'local' && value.azureSearchUsed) || value.modelUsed !== false || typeof value.revision !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(value.revision) || !Number.isInteger(value.rowCount) || value.rowCount < 1 ||
+        value.rowCount > 2000 || !Array.isArray(value.inferredColumns) || value.inferredColumns.length > 64)
+      throw new Error('CSV 검증 결과를 확인하지 못했어요.');
+    const standardization = parseAiReviewColumns(value.standardization);
+    const inferredColumns = value.inferredColumns as DirectSourceCsvResult['inferredColumns'];
+    if (!standardization.length || standardization.length !== inferredColumns.length ||
+        inferredColumns.some((item, index) => !item || item.id !== standardization[index].id ||
+          !['empty', 'mixed', 'inferred'].includes(item.status) ||
+          !['integer', 'decimal', 'string', 'boolean', 'date', 'datetime', 'unknown'].includes(item.type) ||
+          typeof item.nullable !== 'boolean'))
+      throw new Error('CSV 컬럼 검증 결과를 확인하지 못했어요.');
+    if (!Array.isArray(value.searchedColumns) ||
+        !value.searchedColumns.every((name: string) => standardization.some(col => col.sourceName === name)) ||
+        (referenceProvider === 'azure_search' && value.azureSearchUsed !== (value.searchedColumns.length > 0)))
+      throw new Error('검색 범위를 확인하지 못했어요.');
+    const ids = new Set(standardization.map(col => col.id));
+    const references = value.references;
+    if (typeof references?.public !== 'string' || !references.public ||
+        (references.project !== null && (typeof references.project !== 'string' || !references.project)) ||
+        !Array.isArray(value.newStandardColumnIds) || !value.newStandardColumnIds.every((id: string) => ids.has(id)))
+      throw new Error('사전 판본 또는 신규 검토 결과를 확인하지 못했어요.');
+    const mapping = value.mapping as DirectMapping | null;
+    if (((target || draft) && !mapping) || (!target && !draft && mapping !== null) ||
+        (mapping && !validMapping(mapping, ids)))
+      throw new Error('Target 매핑 후보를 확인하지 못했어요.');
+    const targetDraft = value.targetDraft;
+    if ((draft && (!targetDraft || targetDraft.confirmed !== false || !Array.isArray(targetDraft.columns) ||
+        targetDraft.columns.length !== draft.selections.length ||
+        new Set(targetDraft.columns.map((column: { id: string }) => column?.id)).size !== targetDraft.columns.length ||
+        !draft.selections.every(selection => targetDraft.columns.some((column: { sourceId: string; id: string; name: string; type: string }) =>
+          column && typeof column.id === 'string' && column.sourceId === selection.sourceId &&
+          column.name === selection.name && column.type === selection.type)))) || (!draft && targetDraft !== null))
+      throw new Error('Target 초안이 일치하지 않아요.');
+    return { previewId: value.previewId, revision: value.revision, rowCount: value.rowCount, standardization, inferredColumns,
+      references, referenceProvider, azureSearchUsed: value.azureSearchUsed, searchedColumns: value.searchedColumns,
+      newStandardColumnIds: value.newStandardColumnIds, mapping, targetDraft };
+  };
+}
+
+
+function validMapping(mapping: DirectMapping, ids: Set<string>): boolean {
+  if (!Array.isArray(mapping.targets) || !mapping.targets.length || mapping.targets.length > 64 ||
+      !Array.isArray(mapping.unmappedSourceIds) || !mapping.unmappedSourceIds.every(id => ids.has(id))) return false;
+  return mapping.targets.every(row => row && typeof row.id === 'string' && typeof row.name === 'string' &&
+    typeof row.type === 'string' && ['unmapped', 'ambiguous', 'candidate', 'type_review'].includes(row.status) &&
+    Array.isArray(row.candidates) && (row.status !== 'candidate' || row.candidates.length === 1) &&
+    row.candidates.every(hit => ids.has(hit?.sourceId) &&
+      ['dictionary_term', 'exact_column_name'].includes(hit.evidence) &&
+      (hit.termVersion === null || typeof hit.termVersion === 'string') &&
+      (hit.transform === null || ['identity', 'integer_to_decimal'].includes(hit.transform))));
+}
+
+export type DirectCsvAnswer = {
+  answer: string;
+  referenceVersion: string;
+  evidence: { detail: string; version: string | null }[];
+};
+
+export function createDirectCsvAssistantApi(base: string, auth: () => Promise<Record<string, string>>) {
+  return async (result: DirectSourceCsvResult, sourceId: string, candidateId: string | null,
+    text: string, signal: AbortSignal): Promise<DirectCsvAnswer> => {
+    const response = await fetch(base + '/api/ai-validation/source-csv/assistant', {
+      method: 'POST', cache: 'no-store', signal,
+      headers: { ...await auth(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ previewId: result.previewId, sourceId, candidateId, text }),
+    });
+    if (response.status === 404) throw new Error('질문할 분석 근거가 없거나 만료됐어요. CSV를 다시 분석해 주세요.');
+    if (response.status === 401 || response.status === 403) throw new Error('질문 API를 사용할 권한이 없어요.');
+    if (!response.ok) throw new Error('답변을 받지 못했어요. 질문과 연결 상태를 확인해 주세요.');
+    const value = await response.json().catch(() => null);
+    if (value?.mode !== 'evidence_assistant' || value.modelUsed !== false || value.azureSearchUsed !== false ||
+        value.previewId !== result.previewId || value.revision !== result.revision ||
+        value.referenceVersion !== result.references.public || value.referenceProvider !== result.referenceProvider ||
+        typeof value.answer !== 'string' || !value.answer || !Array.isArray(value.evidence) ||
+        !value.evidence.every((item: DirectCsvAnswer['evidence'][number]) =>
+          item && typeof item.detail === 'string' && (item.version === null || typeof item.version === 'string')))
+      throw new Error('선택한 분석의 답변과 근거를 확인하지 못했어요.');
+    return { answer: value.answer, referenceVersion: value.referenceVersion, evidence: value.evidence };
+  };
+}

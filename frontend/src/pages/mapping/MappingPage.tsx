@@ -9,6 +9,10 @@ import type { HelperReply, MappingEvidence, MappingResult, MappingTable, Mapping
 import { StageFrame } from '../../layout/StageFrame';
 import { stageSteps } from '../../layout/stageSteps';
 import { useSession } from '../../session/SessionContext';
+import { AgentSplitLayout } from '../../components/AgentSplitLayout';
+import { DirectCsvAssistantPanel } from '../ai/DirectCsvAssistantPanel';
+import { DirectCsvMappingPanel } from '../ai/DirectCsvMappingPanel';
+import { useDirectCsvSession } from '../ai/DirectCsvSession';
 
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 const ROW = 60; // 카드 높이 50 + 간격 10 (연결선 좌표 계산에 쓴다)
@@ -25,6 +29,7 @@ export function MappingPage() {
   const provider = useDataProvider();
   const toast = useToast();
   const { session } = useSession();
+  const { preview } = useDirectCsvSession();
   const [result, setResult] = useState<MappingResult | null | undefined>(undefined);
   const [tableId, setTableId] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -41,6 +46,7 @@ export function MappingPage() {
     };
   }, [provider]);
 
+  const directPreview = session?.role === 'admin' && provider.directCsvAssistant && preview?.mapping ? preview : undefined;
   const viewer = session?.role === 'viewer';
   const canDecide = !viewer && !!provider.decideMapping;
   const tables = result?.tables ?? [];
@@ -77,9 +83,19 @@ export function MappingPage() {
 
   return (
     <StageFrame steps={stageSteps(5)} current={5} kicker="6단계 · 수동" chip="지금 할 일" title="AI 매핑">
+      {directPreview && (
+        <AgentSplitLayout storageKey="mapping" defaultAgentWidth={360} agent={
+          <DirectCsvAssistantPanel key={directPreview.previewId} result={directPreview} />
+        }>
+          <section className="air-notice" aria-label="직접 CSV 매핑 결과">
+            <h2>Source CSV 직접 검증 · 읽기 전용</h2>
+            <DirectCsvMappingPanel result={directPreview} />
+          </section>
+        </AgentSplitLayout>
+      )}
       {result === undefined ? null : result === null || !table ? (
         // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사 기준으로 안내]하려고 빈 화면 안내 문구 수정
-        <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
+        directPreview ? null : <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
       ) : (
         <>
           {viewer && <ViewerBanner />}
@@ -170,7 +186,16 @@ export function MappingPage() {
   );
 }
 
-function Stage({ table, hover, setHover, canDecide, onDecide, onOpen }: { table: MappingTable; hover: string | null; setHover: (id: string | null) => void; canDecide: boolean; onDecide: (g: MappingTarget, d: 'approve' | 'reject') => void; onOpen: (g: MappingTarget) => void }) {
+type GraphTable = Omit<MappingTable, 'targets'> & {
+  targets: Array<Omit<MappingTarget, 'confidence'> & { confidence: number | null }>;
+};
+
+export function ReadOnlyMappingGraph({ table }: { table: GraphTable }) {
+  const [hover, setHover] = useState<string | null>(null);
+  return <Stage table={table} hover={hover} setHover={setHover} canDecide={false} />;
+}
+
+function Stage({ table, hover, setHover, canDecide, onDecide, onOpen }: { table: GraphTable; hover: string | null; setHover: (id: string | null) => void; canDecide: boolean; onDecide?: (g: MappingTarget, d: 'approve' | 'reject') => void; onOpen?: (g: MappingTarget) => void }) {
   const srcIndex = (name: string | null) => table.sourceColumns.findIndex((c) => c.name === name);
   const h = Math.max(table.sourceColumns.length, table.targets.length) * ROW;
   const hoverTarget = table.targets.find((g) => g.id === hover);
@@ -207,27 +232,28 @@ function Stage({ table, hover, setHover, canDecide, onDecide, onOpen }: { table:
         {table.targets.map((g) => {
           const rejected = g.decision === 'rejected';
           const approved = g.decision === 'approved';
+          const actionTarget = g.confidence === null ? null : { ...g, confidence: g.confidence };
           const dashed = g.needsReview && g.decision === 'pending';
           return (
             <div key={g.id} onMouseOver={() => setHover(g.id)} style={{ height: 50, marginBottom: 10, boxSizing: 'border-box', borderRadius: 12, border: `1px ${dashed ? 'dashed' : 'solid'} ${approved ? 'var(--f1D1D1F)' : 'var(--fC7C7CC)'}`, background: hover === g.id ? 'var(--bF5F5F7)' : 'var(--bFFFFFF)', display: 'flex', alignItems: 'center', gap: 10, padding: '0 8px 0 12px', opacity: rejected ? 0.45 : 1 }}>
-              <button type="button" onClick={() => onOpen(g)} aria-label={`${g.koName} 근거 보기`} style={{ font: 'inherit', flex: 1, minWidth: 0, textAlign: 'left', border: 0, background: 'none', padding: 0, color: 'var(--f1D1D1F)', cursor: 'pointer', display: 'flex', flexDirection: 'column' }}>
+              <button type="button" disabled={!onOpen || !actionTarget} onClick={() => actionTarget && onOpen?.(actionTarget)} aria-label={`${g.koName} 근거 보기`} style={{ font: 'inherit', flex: 1, minWidth: 0, textAlign: 'left', border: 0, background: 'none', padding: 0, color: 'var(--f1D1D1F)', cursor: 'pointer', display: 'flex', flexDirection: 'column' }}>
                 <span style={{ fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{g.koName}<span style={{ fontFamily: mono, fontSize: 11.5, fontWeight: 500, color: 'var(--f6E6E73)', marginLeft: 6 }}>{g.code}</span></span>
                 <span style={{ fontSize: 11.5, color: 'var(--f6E6E73)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{g.subtitle}</span>
               </button>
-              <span title={`신뢰도 ${g.confidence.toFixed(2)}`} style={{ flex: 'none', width: 64, display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {g.confidence === null ? <small>미측정</small> : <span title={`신뢰도 ${g.confidence.toFixed(2)}`} style={{ flex: 'none', width: 64, display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <b style={{ fontSize: 12, fontWeight: 600 }}>{word(g.confidence)}</b>
                 <span style={{ display: 'flex', gap: 2 }}>
-                  {[0, 1, 2, 3].map((q) => <i key={q} style={{ flex: 1, height: 4, borderRadius: 2, background: q < bars(g.confidence) ? 'var(--b1D1D1F)' : 'var(--bE5E5EA)' }} />)}
+                  {[0, 1, 2, 3].map((q) => <i key={q} style={{ flex: 1, height: 4, borderRadius: 2, background: q < bars(g.confidence!) ? 'var(--b1D1D1F)' : 'var(--bE5E5EA)' }} />)}
                 </span>
-              </span>
-              {approved ? (
+              </span>}
+              {onDecide && actionTarget && (approved ? (
                 <span style={{ fontSize: 12, fontWeight: 600, padding: '0 8px', whiteSpace: 'nowrap' }}>✓ 승인함</span>
               ) : (
                 <>
-                  <button type="button" disabled={!canDecide} onClick={() => onDecide(g, 'reject')} style={{ font: 'inherit', fontSize: 12, fontWeight: 500, minHeight: 28, padding: '0 10px', borderRadius: 8, border: 0, background: 'var(--bE8E8ED)', color: 'var(--f1D1D1F)', cursor: canDecide ? 'pointer' : 'not-allowed', opacity: canDecide ? 1 : 0.5 }}>반려</button>
-                  <button type="button" disabled={!canDecide} onClick={() => onDecide(g, 'approve')} style={{ font: 'inherit', fontSize: 12, fontWeight: 500, minHeight: 28, padding: '0 10px', borderRadius: 8, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: canDecide ? 'pointer' : 'not-allowed', opacity: canDecide ? 1 : 0.5 }}>승인</button>
+                  <button type="button" disabled={!canDecide} onClick={() => onDecide(actionTarget, 'reject')} style={{ font: 'inherit', fontSize: 12, fontWeight: 500, minHeight: 28, padding: '0 10px', borderRadius: 8, border: 0, background: 'var(--bE8E8ED)', color: 'var(--f1D1D1F)', cursor: canDecide ? 'pointer' : 'not-allowed', opacity: canDecide ? 1 : 0.5 }}>반려</button>
+                  <button type="button" disabled={!canDecide} onClick={() => onDecide(actionTarget, 'approve')} style={{ font: 'inherit', fontSize: 12, fontWeight: 500, minHeight: 28, padding: '0 10px', borderRadius: 8, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: canDecide ? 'pointer' : 'not-allowed', opacity: canDecide ? 1 : 0.5 }}>승인</button>
                 </>
-              )}
+              ))}
             </div>
           );
         })}

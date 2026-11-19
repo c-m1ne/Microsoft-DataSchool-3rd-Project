@@ -1,0 +1,48 @@
+import type { DirectSourceCsvResult } from '../../data/directSourceCsv';
+import { ReadOnlyMappingGraph } from '../mapping/MappingPage';
+
+const statusLabel = {
+  candidate: '연결 후보', unmapped: '미매핑', ambiguous: '복수 연결 · 판단 보류', type_review: '자료형 검토 · 판단 보류',
+};
+
+export function DirectCsvMappingPanel({ result }: { result: DirectSourceCsvResult }) {
+  const mapping = result.mapping;
+  if (!mapping) return <p role="status">Target 메타데이터를 선택하면 매핑 초안을 검증할 수 있어요.</p>;
+
+  const names = new Map(result.standardization.map((col, index) =>
+    [col.id, { name: col.sourceName, type: result.inferredColumns[index].type }]));
+  const table = {
+    id: 'direct-csv-mapping', name: '직접 매핑 검증', bronzeName: 'Source CSV', standardName: 'Target 초안',
+    sourceColumns: [...names.values()].map(source => ({ name: source.name, sampleValue: source.type })),
+    targets: mapping.targets.map(target => ({
+      id: target.id, koName: target.name, code: target.type, subtitle: statusLabel[target.status],
+      confidence: null, sourceColumn: target.status === 'candidate'
+        ? names.get(target.candidates[0].sourceId)?.name ?? null : null,
+      decision: 'pending' as const, needsReview: true,
+    })),
+  };
+
+  return <section aria-label="읽기 전용 매핑 검증">
+    <h3>Source–Target 매핑 초안</h3>
+    <p>Target은 입력 초안 상태입니다. 연결과 변환은 검토용이며 신뢰도는 미측정입니다.</p>
+    <p>연결 후보 {mapping.targets.filter(row => row.status === 'candidate').length}개 · 미매핑 Target {
+      mapping.targets.filter(row => row.status === 'unmapped').length}개 · 판단 보류 Target {
+      mapping.targets.filter(row => row.status === 'type_review' || row.status === 'ambiguous').length}개</p>
+    <ReadOnlyMappingGraph table={table} />
+    <ul aria-label="매핑 근거와 변환 후보">
+      {mapping.targets.map(target => <li key={target.id}>
+        <strong>{target.name} · {statusLabel[target.status]}</strong>
+        {!target.candidates.length && <p>자료형을 비교할 Source 연결 근거가 없어요.</p>}
+        {target.candidates.map(candidate => <p key={candidate.sourceId}>
+          {names.get(candidate.sourceId)?.name} · {candidate.evidence === 'dictionary_term'
+            ? `같은 표준 용어 · 판본 ${candidate.termVersion}` : '컬럼 이름 일치'} · {
+            candidate.transform === 'identity' ? '동일 자료형 복사 후보'
+              : candidate.transform === 'integer_to_decimal' ? '정수 → 소수 변환 후보 · 정밀도 확인 필요'
+              : '변환 판단 보류'
+          }
+        </p>)}
+      </li>)}
+    </ul>
+    <p>미매핑 Source · {mapping.unmappedSourceIds.map(id => names.get(id)?.name).join(', ') || '없음'}</p>
+  </section>;
+}

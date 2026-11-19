@@ -16,6 +16,7 @@ export const ROUTES = {
   dqCheck: '/dq-check',
   dqReview: '/dq-review',
   aiMapping: '/ai-mapping',
+  aiTargetPreview: '/ai-target-design',
   gold: '/gold',
   history: '/history',
   members: '/members',
@@ -36,6 +37,8 @@ export function navFor(role: Role): NavItem[] {
     { label: 'Gold', path: ROUTES.gold },
     { label: '결정 이력', path: ROUTES.history },
   ];
+  if (role === 'admin' && (import.meta.env.MODE === 'development' || import.meta.env.VITE_APP_ENV === 'development'))
+    items.splice(2, 0, { label: 'AI Target 설계', path: ROUTES.aiTargetPreview });
   if (role === 'admin') items.push({ label: '회원사 관리', path: ROUTES.members });
   return items;
 }

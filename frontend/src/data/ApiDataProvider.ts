@@ -1,5 +1,7 @@
 // 2026-11-04(수) [백엔드 골격이 생겨 회원사 · 회원사 선택을 실제 API로 받을 필요]로 API 데이터 제공자 추가
 import { emptyProvider, type DataProvider } from './DataProvider';
+import { createDirectCsvAssistantApi, createDirectSourceCsvApi } from './directSourceCsv';
+import { entraEnabled } from '../session/entra';
 import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DqCheckResult, DqReviewResult, HistoryEntry, IngestRun, MyCompany, ProfilingResult, RejectResult, SelectableMember } from './types';
 // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
 import { BatchCancelledError, BatchInProgressError, NoUploadedFilesError } from './batchErrors';
@@ -119,9 +121,13 @@ export function createApiProvider(
 
   const post = (path: string, body?: unknown) => call<void>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
 
+  const allowDirectCsv = role === 'admin' && (entraEnabled || (import.meta.env.MODE === 'development' &&
+    ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname)));
   return {
     ...emptyProvider,
     kind: 'api',
+    directCsvAssistant: allowDirectCsv ? createDirectCsvAssistantApi(baseUrl, authHeaders) : undefined,
+    directSourceCsv: allowDirectCsv ? createDirectSourceCsvApi(baseUrl, authHeaders) : undefined,
     getSelectableMembers: () => call<SelectableMember[]>('/api/members/selectable'),
     // 2026-11-18(수) [회원사 계정으로 로그인하면 회원사를 자동으로 정하려고] 로그인한 계정의 회원사 조회 추가
     getMyCompany: () =>
