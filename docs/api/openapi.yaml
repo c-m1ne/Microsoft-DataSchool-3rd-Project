@@ -295,7 +295,7 @@ paths:
     get:
       tags: [프로파일링 (SCR-006)]
       summary: 프로파일링 결과 (또는 처리 중 상태). 2026-11-19(목) [Fabric META 결과를 읽도록] 수정
-      description: "Fabric META 레이크하우스의 `profiling.column_profile`(가장 최근 프로파일)과 `dbo.dq_run_history`(파일별 DQ 실행)를 읽는다. 프로파일이 보이는 파일부터 `files`에 담고, 파이프라인이 끝나지 않았거나 DQ가 안 끝난 파일이 있으면 `processing`을 채운다(진행률은 끝난 파일 수로만 계산, 시간 추정 없음). `pii`는 항상 false, `matchRate`는 null, `samples`는 빈 배열, `categoricalCount`는 null, `piiByFile`은 빈 배열이다(읽을 곳이 없음, 데이터 · AI 팀 영역). `range`는 추정 형식이 숫자 · 날짜로 읽힐 때만 최솟값 ~ 최댓값이고 나머지는 글자 수 범위다(개인정보가 섞일 수 있어서)."
+      description: "Fabric META 레이크하우스의 `profiling.column_profile`(가장 최근 프로파일)과 `dbo.dq_run_history`(파일별 DQ 실행)를 읽는다. 프로파일이 보이는 파일부터 `files`에 담고, 파이프라인이 끝나지 않았거나 DQ가 안 끝난 파일이 있으면 `processing`을 채운다(진행률은 끝난 파일 수로만 계산, 시간 추정 없음). 실행 중이면 `processing.startedAt`(Fabric 실행 시작 시각, UTC)과 `processing.stepText`(\"지금 하는 일 · 데이터 형식 추정\" 같은 문구, 알려진 노트북 활동만, 없으면 null)를 함께 준다. 2026-11-19(목) 수정. `pii`는 항상 false, `matchRate`는 null, `samples`는 빈 배열, `categoricalCount`는 null, `piiByFile`은 빈 배열이다(읽을 곳이 없음, 데이터 · AI 팀 영역). `range`는 추정 형식이 숫자 · 날짜로 읽힐 때만 최솟값 ~ 최댓값이고 나머지는 글자 수 범위다(개인정보가 섞일 수 있어서)."
       x-roles: [admin, viewer]
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
       responses:

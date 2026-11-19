@@ -30,13 +30,25 @@ export function ProgressPage() {
   const isAdmin = session?.role === 'admin';
   const selectedId = selected?.id;
 
+  // 2026-11-19(목) [자동 단계가 도는 동안 단계 상태가 저절로 바뀌도록] 실행 중인 단계가 있으면 10초마다 다시 읽도록 수정
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
-    provider.getProgress().then((s) => alive && setSnapshot(s));
+    provider.getProgress().then(
+      (s) => alive && setSnapshot(s),
+      () => undefined,
+    );
     return () => {
       alive = false;
     };
-  }, [provider]);
+  }, [provider, tick]);
+
+  const live = !!snapshot?.stages.some((st) => st.state === 'run');
+  useEffect(() => {
+    if (!live) return;
+    const t = setInterval(() => setTick((x) => x + 1), 10000);
+    return () => clearInterval(t);
+  }, [live]);
 
   useEffect(() => {
     setSummary(null);
@@ -78,6 +90,7 @@ export function ProgressPage() {
         onPickMember={picking ? picker.open : undefined}
         selectedCompany={selected?.company ?? null}
         onFinish={canFinish ? () => setConfirmFinish(true) : undefined}
+        lockedStages={picking ? [0] : undefined}
       />
       {confirmFinish && selected && (
         <Modal label="제출 종료 확인" width={440} onClose={() => !finishing && setConfirmFinish(false)}>

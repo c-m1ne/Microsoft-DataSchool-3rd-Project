@@ -2,6 +2,7 @@
 import type { CSSProperties } from 'react';
 import type { ProgressSnapshot, StageInfo, StageState } from '../../data/types';
 // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 제목 옆 회원사 선택 · 변경 버튼 아이콘 추가
+// 2026-11-19(목) [관리자는 회원사가 하는 데이터 등록 단계로 갈 수 없어야 해서] 누를 수 없는 단계(lockedStages) 추가
 import { UsersIcon } from '../../layout/icons';
 import { I_ALERT, I_ARROW, I_CHECK, I_CLOCK, I_SPIN, STAGE_DEFS, STAGE_ICON, STAGE_IDLE_CAPTION } from './stages';
 
@@ -17,6 +18,8 @@ interface Props {
   selectedCompany?: string | null;
   /** 선택한 회원사 건을 종료한다. 종료할 수 있는 상태일 때만 넘긴다 */
   onFinish?: () => void;
+  /** 누를 수 없는 단계 번호 (관리자 · 조회자는 0번 데이터 등록) */
+  lockedStages?: number[];
 }
 
 const IDLE_STAGE: StageInfo = { state: 'next', big: '—', unit: '', caption: '' };
@@ -43,7 +46,7 @@ function footIcon(state: StageState) {
   return state === 'done' ? I_CHECK : I_CLOCK;
 }
 
-export function ProgressView({ snapshot, onOpenStage, onResume, onNotifyRequester, onOpenHistory, onPickMember, selectedCompany, onFinish }: Props) {
+export function ProgressView({ snapshot, onOpenStage, onResume, onNotifyRequester, onOpenHistory, onPickMember, selectedCompany, onFinish, lockedStages }: Props) {
   const stages = STAGE_DEFS.map((_, i) => snapshot?.stages[i] ?? IDLE_STAGE);
   const allDone = !!snapshot?.allDone;
   const halted = snapshot?.halted;
@@ -132,6 +135,7 @@ export function ProgressView({ snapshot, onOpenStage, onResume, onNotifyRequeste
           const er = s.state === 'err';
           const done = s.state === 'done';
           const next = s.state === 'next';
+          const locked = !!lockedStages?.includes(i);
           const delay = allDone ? `${(i * 0.12).toFixed(2)}s` : `${(i * 0.08).toFixed(2)}s`;
           const black = now || allDone;
           const nextState = stages[i + 1]?.state;
@@ -150,9 +154,12 @@ export function ProgressView({ snapshot, onOpenStage, onResume, onNotifyRequeste
             <span key={def.title} style={{ display: 'contents' }}>
               <button
                 type="button"
-                onClick={() => onOpenStage(i)}
+                onClick={() => !locked && onOpenStage(i)}
+                disabled={locked}
+                title={locked ? '데이터 등록은 회원사가 하는 단계예요' : undefined}
                 className={allDone ? 'e-tile e-fin' : now ? 'e-tile e-now' : 'e-tile'}
                 style={{
+                  opacity: locked ? 0.5 : 1,
                   animationDelay: delay,
                   font: 'inherit',
                   flex: '1 1 0',
@@ -161,7 +168,7 @@ export function ProgressView({ snapshot, onOpenStage, onResume, onNotifyRequeste
                   borderRadius: 20,
                   background: black ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)',
                   color: black ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)',
-                  cursor: 'pointer',
+                  cursor: locked ? 'not-allowed' : 'pointer',
                   textAlign: 'left',
                   padding: '24px 20px 20px',
                   display: 'flex',

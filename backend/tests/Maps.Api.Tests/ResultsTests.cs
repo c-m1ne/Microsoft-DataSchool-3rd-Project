@@ -111,6 +111,25 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         Assert.Single(r.GetProperty("files").EnumerateArray());
     }
 
+    // 2026-11-19(목) [파일이 하나일 때 끝나기 전까지 게이지가 0%라 진행을 알 수 없어서] 처리 중 정보에 실행 시작 시각과 지금 하는 일이 붙는지 확인하는 시험 추가
+    [Fact] public async Task 실행_중이면_시작_시각과_지금_하는_일을_알려주고_모르는_활동_이름은_숨긴다()
+    {
+        var batch = await Confirmed("결과사실행중", "running", new([], [], []));
+        f.Fabric.ProfilingRun = new("running", T0, null, null,
+            [new FabricStep("ForEach1", "running"), new FabricStep("Schema_Management", "succeeded"), new FabricStep("Data_Type_inference", "running")]);
+        var proc = (await Get("admin", $"/api/batches/{batch}/profiling")).GetProperty("processing");
+        Assert.Equal(T0, proc.GetProperty("startedAt").GetDateTime().ToUniversalTime());
+        Assert.Equal("지금 하는 일 · 데이터 형식 추정", proc.GetProperty("stepText").GetString());
+    }
+
+    [Fact] public async Task 실행_중이_아니면_시작_시각과_지금_하는_일은_없다()
+    {
+        var batch = await Confirmed("결과사실패확인", "failed", new([], [], []));
+        var proc = (await Get("admin", $"/api/batches/{batch}/profiling")).GetProperty("processing");
+        Assert.Equal(JsonValueKind.Null, proc.GetProperty("startedAt").ValueKind);
+        Assert.Equal(JsonValueKind.Null, proc.GetProperty("stepText").ValueKind);
+    }
+
     [Fact] public async Task 프로파일링_컬럼은_META_값_그대로_옮기고_없는_값은_만들지_않는다()
     {
         var batch = await Confirmed("결과사B", "succeeded", Done());

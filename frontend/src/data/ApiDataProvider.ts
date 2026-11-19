@@ -3,6 +3,7 @@ import { emptyProvider, type DataProvider } from './DataProvider';
 import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DqCheckResult, DqReviewResult, HistoryEntry, IngestRun, MyCompany, ProfilingResult, RejectResult, SelectableMember } from './types';
 // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
 import { BatchCancelledError, BatchInProgressError, NoUploadedFilesError } from './batchErrors';
+import { buildProgress } from './progressFromBatch';
 // 2026-11-18(수) [회원사 계정 연결]로 회원사 접근 · 저장 오류 연결 추가
 import { CompanySaveError, MemberAccessError } from './memberErrors';
 import { getSelectedBatch } from '../session/selectedBatch';
@@ -201,6 +202,17 @@ export function createApiProvider(
       }),
     // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 제출 목록 · 요약 · 반려 · 반려 알림 · 종료 · 회원사 취소 안내 연결 추가
     getBatchQueue: () => call<BatchQueue>('/api/batches/queue'),
+    // 2026-11-19(목) [진행 현황이 선택한 회원사의 현재 단계를 색으로 보여주려고] 제출 요약 · 프로파일링 · DQ 리뷰 결과로 단계 상태 계산을 연결 (회원사 계정에는 진행 현황이 없어 null)
+    getProgress: async () => {
+      const batchId = role === 'requester' ? null : getSelectedBatch()?.id;
+      if (!batchId) return null;
+      const summary = await call<BatchSummary>(`/api/batches/${batchId}/summary`).catch(() => null);
+      if (!summary) return null;
+      const [profiling, review] = summary.reviewedAt
+        ? await Promise.all([readResult<ProfilingResult>('/profiling').catch(() => null), readResult<DqReviewResult>('/dq-review').catch(() => null)])
+        : [null, null];
+      return buildProgress(summary, profiling, review);
+    },
     getBatchSummary: async (batchId) => {
       try {
         return await call<BatchSummary>(`/api/batches/${batchId}/summary`);

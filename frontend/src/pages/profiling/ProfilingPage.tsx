@@ -83,7 +83,21 @@ export function ProfilingPage() {
   const piiTotal = result ? result.piiByFile.reduce((n, f) => n + f.columns.length, 0) : 0;
 
   return (
-    <StageFrame steps={stageSteps(running ? 2 : 3)} current={2} kicker="3단계 · 자동" chip={running ? '실행 중' : '완료'} title="프로파일링">
+    // 2026-11-19(목) [목업처럼 다음 단계 버튼이 제목줄 오른쪽에 있어야 찾기 쉬워서] 표 아래에 있던 DQ 검사로 이동 버튼을 제목줄로 옮기도록 수정
+    <StageFrame
+      steps={stageSteps(running ? 2 : 3)}
+      current={2}
+      kicker="3단계 · 자동"
+      chip={running ? '실행 중' : '완료'}
+      title="프로파일링"
+      actions={
+        result && !running ? (
+          <button type="button" onClick={() => navigate(ROUTES.dqCheck)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
+            DQ 검사로 이동
+          </button>
+        ) : null
+      }
+    >
       {result === undefined ? (
         loadError ? <LoadErrorNote onRetry={() => setTick((x) => x + 1)} /> : null
       ) : result === null ? (
@@ -268,13 +282,6 @@ export function ProfilingPage() {
                 형식 일치는 추정 형식에 맞는 값의 비율이에요 (빈 값은 빼고 계산). 빈 값은 DQ 검사의 필수값 규칙에서 확인해요.
               </p>
             </section>
-          )}
-          {!running && (
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
-              <button type="button" onClick={() => navigate(ROUTES.dqCheck)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
-                DQ 검사로 이동
-              </button>
-            </div>
           )}
         </>
       )}
