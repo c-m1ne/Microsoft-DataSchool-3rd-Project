@@ -98,7 +98,7 @@ public static class BatchEndpoints
         }).RequireAuthorization(Policies.RequesterOnly);
 
         // 2026-11-16(월) [적재 시작을 실제 Fabric 파이프라인 실행으로 연결]하려고 실행 요청 후 FabricRunId를 저장하고, 실패하면 시작하지 않은 상태로 두도록 수정
-        g.MapPost("{batchId:guid}/start", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, ILogger<Program> log, CancellationToken ct) =>
+        g.MapPost("{batchId:guid}/start", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, IUploadUrlIssuer issuer, IConfiguration cfg, ILogger<Program> log, CancellationToken ct) =>
         {
             if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
             // 2026-11-18(수) [취소된 제출을 "이미 시작했어요"로 안내하면 회원사가 취소를 알 수 없어서] 취소 · 종료 확인을 앞으로 옮기고 화면이 구분할 코드(BATCH_FINISHED)를 추가
@@ -108,6 +108,23 @@ public static class BatchEndpoints
             if (company is null) return Results.NotFound();
             // 2026-11-18(수) [업로드는 배치와 상관없이 되고 제출 시작에서 중복을 막는 흐름]이라 같은 회원사의 다른 미종료 건이 있으면 시작하지 못하도록 추가
             if (await InProgress(db, company.Id, b.Id) is { } busy) return BusyResult(busy);
+
+            // 2026-11-19(목) [파일이 올라가지 않은 채 제출해 Bronze_Load가 폴더를 못 찾고 실패한 일]이 있어서 저장소에 이 제출의 파일이 하나도 없으면 파이프라인을 시작하지 않도록 추가
+            if (issuer.IsConfigured)
+            {
+                try
+                {
+                    var registered = await db.BatchFiles.AsNoTracking().Where(x => x.BatchId == b.Id).Select(x => x.BlobPath).ToListAsync(ct);
+                    var present = await issuer.ListPathsAsync($"{BatchFolder(cfg, b)}/");
+                    if (!registered.Any(present.Contains))
+                        return Results.Conflict(new { code = "NO_UPLOADED_FILES", message = "업로드된 파일이 없어요. 관리자에게 문의해 주세요." });
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    log.LogError(ex, "제출 전 업로드 파일 확인에 실패했어요. batch={BatchId}", batchId);
+                    return Results.Json(new { message = "제출을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+                }
+            }
 
             string? fabricRunId;
             try

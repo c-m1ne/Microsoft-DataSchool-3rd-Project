@@ -2,7 +2,7 @@
 import { emptyProvider, type DataProvider } from './DataProvider';
 import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DqCheckResult, DqReviewResult, HistoryEntry, IngestRun, MyCompany, ProfilingResult, RejectResult, SelectableMember } from './types';
 // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
-import { BatchCancelledError, BatchInProgressError } from './batchErrors';
+import { BatchCancelledError, BatchInProgressError, NoUploadedFilesError } from './batchErrors';
 // 2026-11-18(수) [회원사 계정 연결]로 회원사 접근 · 저장 오류 연결 추가
 import { CompanySaveError, MemberAccessError } from './memberErrors';
 import { getSelectedBatch } from '../session/selectedBatch';
@@ -100,6 +100,8 @@ export function createApiProvider(
     if ((err as { status?: number }).status !== 409) return err;
     if (body.code === 'BATCH_IN_PROGRESS' && body.batch) return new BatchInProgressError(body.batch);
     if (body.code === 'BATCH_FINISHED') return new BatchCancelledError(body.message);
+    // 2026-11-19(목) [파일이 올라가지 않은 채 제출을 시작하면 적재가 실패해서] 서버의 NO_UPLOADED_FILES(409)를 안내 문구가 있는 오류로 바꾸도록 추가
+    if (body.code === 'NO_UPLOADED_FILES') return new NoUploadedFilesError(body.message);
     return err;
   };
   const messageOf = (err: unknown, fallback: string): string => parseBody(err).message ?? fallback;

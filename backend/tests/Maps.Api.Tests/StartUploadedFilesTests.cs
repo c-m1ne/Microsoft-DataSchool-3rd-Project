@@ -1,0 +1,93 @@
+// 2026-11-19(목) [파일이 올라가지 않은 채 제출해 Bronze_Load가 실패한 일]을 막으려고 제출 시작 전 업로드 파일 확인 시험 추가
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Maps.Api.Data;
+using Maps.Api.Integrations;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Maps.Api.Tests;
+
+public class StartUploadedFilesTests : IClassFixture<StartUploadedFilesTests.Factory>
+{
+    public class Factory : WebApplicationFactory<Program>
+    {
+        public FabricStartTests.FakeFabric Fabric { get; } = new();
+        public HistoryTests.FakeStorage Storage { get; } = new() { IsConfigured = true };
+        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder b) =>
+            b.ConfigureServices(s =>
+            {
+                foreach (var x in s.Where(x => x.ServiceType.FullName!.Contains("DbContextOptions")).ToList()) s.Remove(x);
+                s.AddDbContext<MapsDbContext>(o => o.UseInMemoryDatabase("start-uploaded-files"));
+                s.AddSingleton<IFabricGateway>(Fabric);
+                s.AddSingleton<IUploadUrlIssuer>(Storage);
+            });
+    }
+
+    readonly Factory f;
+    public StartUploadedFilesTests(Factory f) => this.f = f;
+
+    HttpClient As(string role)
+    {
+        var c = f.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Dev-Role", role);
+        return c;
+    }
+
+    async Task<string> NewBatch(string name)
+    {
+        await As("admin").PostAsJsonAsync("/api/companies", new { name, industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0] });
+        var members = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
+        var companyId = members.EnumerateArray().First(t => t.GetProperty("company").GetString() == name).GetProperty("id").GetString()!;
+        var created = await As("requester").PostAsJsonAsync("/api/batches", new { companyId });
+        return JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+    }
+
+    async Task<List<string>> IssueSas(string batch, params string[] names)
+    {
+        var sas = await As("requester").PostAsJsonAsync($"/api/batches/{batch}/files/sas", names.Select(n => new { name = n, size = 1 }));
+        return JsonDocument.Parse(await sas.Content.ReadAsStringAsync()).RootElement.EnumerateArray().Select(e => e.GetProperty("blobPath").GetString()!).ToList();
+    }
+
+    [Fact] public async Task 파일이_하나도_올라가지_않았으면_제출을_시작하지_않는다()
+    {
+        var batch = await NewBatch("파일확인A");
+        await IssueSas(batch, "a.csv");
+
+        var res = await As("requester").PostAsync($"/api/batches/{batch}/start", null);
+
+        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+        var body = JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("NO_UPLOADED_FILES", body.GetProperty("code").GetString());
+        Assert.Equal("업로드된 파일이 없어요. 관리자에게 문의해 주세요.", body.GetProperty("message").GetString());
+        Assert.NotEqual(batch, f.Fabric.Last?.BatchId);
+    }
+
+    [Fact] public async Task 업로드_주소도_받지_않은_제출은_시작하지_않는다()
+    {
+        var batch = await NewBatch("파일확인B");
+        var res = await As("requester").PostAsync($"/api/batches/{batch}/start", null);
+        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+    }
+
+    [Fact] public async Task 한_파일이라도_올라갔으면_제출을_시작한다()
+    {
+        var batch = await NewBatch("파일확인C");
+        var paths = await IssueSas(batch, "a.csv", "b.csv");
+        f.Storage.Present.Add(paths[0]);
+
+        Assert.Equal(HttpStatusCode.Accepted, (await As("requester").PostAsync($"/api/batches/{batch}/start", null)).StatusCode);
+    }
+
+    [Fact] public async Task 저장소를_확인하지_못하면_502로_멈춘다()
+    {
+        var batch = await NewBatch("파일확인D");
+        await IssueSas(batch, "a.csv");
+        f.Storage.FailList = true;
+        try { Assert.Equal(HttpStatusCode.BadGateway, (await As("requester").PostAsync($"/api/batches/{batch}/start", null)).StatusCode); }
+        finally { f.Storage.FailList = false; }
+    }
+}

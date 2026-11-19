@@ -22,3 +22,11 @@ export class BatchCancelledError extends Error {
     this.name = 'BatchCancelledError';
   }
 }
+
+// 2026-11-19(목) [파일이 올라가지 않은 채 제출을 시작하면 적재가 실패해서] 서버가 409(NO_UPLOADED_FILES)로 막으면 안내 문구를 그대로 보여주도록 오류 타입 추가
+export class NoUploadedFilesError extends Error {
+  constructor(message = '업로드된 파일이 없어요. 관리자에게 문의해 주세요.') {
+    super(message);
+    this.name = 'NoUploadedFilesError';
+  }
+}

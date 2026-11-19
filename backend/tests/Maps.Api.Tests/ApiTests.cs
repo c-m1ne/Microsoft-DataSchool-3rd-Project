@@ -218,10 +218,14 @@ public class HistoryTests : IClassFixture<HistoryTests.Factory>
     public class FakeStorage : Maps.Api.Integrations.IUploadUrlIssuer
     {
         public HashSet<string> Present { get; } = new();
+        // 2026-11-19(목) [제출 전 업로드 파일 확인을 시험]하려고 저장소가 연결된 상태를 흉내 낼 수 있게 추가 (기본은 연결 안 됨 → 기존 시험은 그대로)
+        public bool IsConfigured { get; set; }
+        public bool FailList { get; set; }
         public Task<(string Url, DateTime ExpiresAt, string BlobPath)?> IssueAsync(Guid batchId, Guid fileId, string blobPath) =>
             Task.FromResult<(string, DateTime, string)?>(("https://x/" + blobPath, DateTime.UtcNow.AddMinutes(15), blobPath));
         public Task<bool> ExistsWithPrefixAsync(string pathPrefix) => Task.FromResult(Present.Any(p => p.StartsWith(pathPrefix)));
-        public Task<HashSet<string>> ListPathsAsync(string pathPrefix) => Task.FromResult(Present.Where(p => p.StartsWith(pathPrefix)).ToHashSet());
+        public Task<HashSet<string>> ListPathsAsync(string pathPrefix) =>
+            FailList ? throw new InvalidOperationException("boom") : Task.FromResult(Present.Where(p => p.StartsWith(pathPrefix)).ToHashSet());
         // 2026-11-18(수) [반려 시 폴더 삭제를 확인]하려고 삭제한 폴더를 기록하고, 실패를 흉내 낼 수 있게 추가
         public List<string> Deleted { get; } = new();
         public bool FailDelete { get; set; }
