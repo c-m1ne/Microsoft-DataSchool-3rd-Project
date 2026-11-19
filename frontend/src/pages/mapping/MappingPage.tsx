@@ -274,28 +274,28 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
 
 function GateCards({ ready, columns, onExit }: { ready: boolean; columns: number; onExit: () => void }) {
   const items = [
-    { key: 'dq', title: 'DQ 검사 · 리뷰', done: true, icon: 'search' as const, state: '시연 가정',
+    { key: 'dq', title: 'DQ 검사 · 리뷰', tone: 'assumed', icon: 'search' as const, state: '시연 가정',
       detail: '운영 DQ 상태는 완료 조건 화면에서 확인할 수 있어요', link: ROUTES.dqReview, linkLabel: 'DQ 리뷰로' },
-    { key: 'target', title: 'Target 테이블 설계', done: ready, icon: 'table' as const, state: ready ? '서버 초안' : '진행 전',
+    { key: 'target', title: 'Target 테이블 설계', tone: ready ? 'draft' : '', icon: 'table' as const, state: ready ? '서버 초안' : '진행 전',
       detail: ready ? `검토용 컬럼 ${columns}개 · 미저장` : '아직 Target 컬럼이 없어요',
       link: ready ? ROUTES.aiTargetFinal : ROUTES.aiTargetPreview, linkLabel: ready ? 'Target 보기' : '타겟 설계로' },
   ];
   return (
     <section className="am-gate" aria-label="매핑 시작 조건">
       {items.map(item => (
-        <div key={item.key} className={`am-gate-card${item.done ? ' done' : ''}`}>
-          <span className="am-gate-icon"><AgentIcon name={item.done ? 'check' : item.icon} size={20} strokeWidth={item.done ? 2.4 : 1.9} /></span>
+        <div key={item.key} className={`am-gate-card${item.tone ? ` ${item.tone}` : ''}`}>
+          <span className="am-gate-icon"><AgentIcon name={item.icon} size={20} strokeWidth={1.9} /></span>
           <div className="am-gate-text">
             <span className="am-gate-state">{item.state}</span>
             <strong>{item.title}</strong>
             <span>{item.detail}</span>
           </div>
           <div className="am-gate-actions">
-                        <Link to={item.link}>{item.linkLabel}</Link>
+            <Link to={item.link}>{item.linkLabel}</Link>
           </div>
         </div>
       ))}
-      <div className={`am-gate-result${ready ? ' done' : ''}`}>
+      <div className={`am-gate-result${ready ? ' assumed' : ''}`}>
         <strong>{ready ? '읽기 전용 검토' : '매핑 잠김'}</strong>
         <button type="button" onClick={onExit}>완료 조건으로 돌아가기</button>
       </div>

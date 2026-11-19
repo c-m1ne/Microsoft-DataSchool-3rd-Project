@@ -8,6 +8,7 @@ import { physicalSqlIdentifier, syntheticFullTargetDdl, type TargetColumn } from
 import { downloadPreviewText, targetOutputNames } from './targetOutputNames';
 import { sourceRefLabel } from './schemaMetadata';
 import './aiLocal.css';
+import './devTargetUpload.css';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { AiWorkflowProgress } from '../../layout/AiWorkflowProgress';
 import { AiAgentPanel } from './AiAgentPanel';
@@ -189,7 +190,7 @@ function CustomerTargetSummary() {
       <span className="maps-local-secondary">{outputNames ? `JSON: ${outputNames.jsonFileName} · Gold 기본 이름: ${outputNames.goldBaseName}` : 'A–Z, 0–9, 밑줄(_)만 입력하세요. 첫 글자는 영문 대문자여야 합니다.'}</span>
     </div>
     <div className="maps-local-summary-right">컬럼 {flow.columns.length}개 · 확정 {confirmed} · 원본 연결 {linked}
-      <StatusChip tone={(flow.activeDesignId !== '') ? 'green' : 'neutral'}>{(flow.activeDesignId !== '') ? '세션 초안' : '설계 중'}</StatusChip></div>
+      <StatusChip tone={(flow.activeDesignId !== '') ? 'blue' : 'neutral'}>{(flow.activeDesignId !== '') ? '세션 초안' : '설계 중'}</StatusChip></div>
   </div>;
 }
 
@@ -286,7 +287,7 @@ export function TargetDesignPage() {
           const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) { setPrompt(null); flow.setTargetFile(file); }
         }} />
         <button type="button" className="maps-local-button" disabled={viewOnly || flow.busy} title="CSV 헤더: column_name, data_type, standard_term" onClick={() => targetPicker.current?.click()}>Target 메타데이터</button>
-        <button type="button" className="maps-local-button" disabled={viewOnly || flow.busy} onClick={() => sourcePicker.current?.click()}>CSV 업로드</button>
+        <button type="button" className="maps-local-button maps-target-source-upload" disabled={viewOnly || flow.busy} onClick={() => sourcePicker.current?.click()}>CSV 업로드</button>
         <button type="button" className="maps-local-button" disabled={viewOnly} onClick={() => { flow.reset(); setPrompt(null); setPendingDelete(null); setNotification(''); setDdlOpen(false); setSelectedIds([]); }}>현재 설계 초기화</button>
       </>} />
     <p role="status">{flow.busy ? 'DEV 서버 검증 중' : flow.file ? `${flow.file.name} · 서버 스키마 컬럼 ${flow.availableColumns}개` : 'Source CSV를 선택하세요.'}
@@ -406,12 +407,12 @@ export function FinalReviewPage() {
       subtitle="DEV 서버에서 생성한 Target 미리보기 전체를 확인합니다."
       right={<Link to={paths.target} className="maps-local-button link">← Target 설계로</Link>} />
     {!!!flow.result && <p role="alert">Source CSV 분석 결과가 필요합니다.</p>}
-    <section className={`maps-local-card maps-local-finish ${(flow.activeDesignId !== '') ? 'done' : ''}`} aria-label="Target 설계 완료">
+    <section className="maps-local-card maps-local-finish" aria-label="Target 설계 검토 상태">
       <div>
         <strong>{(flow.activeDesignId !== '') ? 'Target 테이블 검토 초안' : 'Target 테이블을 확정하세요'}</strong>
         <span>{flow.customerName} · {flow.tableName} <code>{flow.physicalName}</code> · 컬럼 {flow.columns.length}개 · 확정 {confirmed}개{invalid ? ` · 물리명 확인 ${invalid}개` : ''}</span>
       </div>
-      <StatusChip tone={canFinish ? 'green' : 'orange'}>{(flow.activeDesignId !== '') ? '세션 초안' : canFinish ? '설계 저장 준비 완료' : '컬럼 확인 필요'}</StatusChip>
+      <StatusChip tone={canFinish ? 'blue' : 'orange'}>{(flow.activeDesignId !== '') ? '세션 초안' : canFinish ? '초안 검토 가능' : '컬럼 확인 필요'}</StatusChip>
     </section>
     <section className="maps-local-card" aria-label="Target 전체 결과">
       <header className="maps-local-card-heading"><div><strong>{flow.tableName} · Target 전체 구조</strong>
@@ -451,9 +452,10 @@ export function FinalReviewPage() {
       <div className="maps-local-saved-designs">{flow.designedTargets.map(item => <button type="button" key={item.id} className="maps-local-button" disabled={!currentSaved && flow.columns.length > 0} onClick={() => { flow.selectTargetDesign(item.id); setSaveNotice('세션 Target 초안을 열었습니다.'); }}>{item.targetLogical} · {item.targetPhysical}</button>)}</div>
       <div className="maps-local-actions wrap">
         <button type="button" className="maps-local-button" disabled={!!viewOnly || (!currentSaved && flow.columns.length > 0)} onClick={() => { flow.startNewTarget(); navigate(paths.target); }}>타겟테이블 추가하기</button>
-        <Link className="maps-local-button dark" to={paths.mapping}>AI 매핑 화면 열기</Link>
+        <button type="button" className="maps-local-button dark" disabled aria-describedby="maps-target-completion-unavailable">전체 Target 설계 완료</button>
       </div>
-      {!currentSaved && flow.columns.length > 0 && <p>현재 설계를 저장하면 추가 설계와 전체 설계 완료 버튼이 활성화됩니다.</p>}
+      <p id="maps-target-completion-unavailable">전체 설계 확정은 서버 미연동 상태입니다.</p>
+      <Link className="maps-local-button dark" to={paths.mapping}>AI 매핑 화면 열기</Link>
     </section>}
   </main></PageGuard>;
 }

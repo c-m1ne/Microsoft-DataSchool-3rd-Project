@@ -51,3 +51,13 @@
 
 /* The preview uses the demo workflow navigation above the empty StageFrame navigation. */
 .maps-demo-mapping > div:has(> div > nav[aria-label="단계"]:empty){display:none;}
+
+.am-demo-badge,
+.maps-demo-mapping .am-gate-card.assumed .am-gate-state {
+  background:#fff2e7; color:#8a4315;
+}
+.am-demo-badge {
+  display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; vertical-align:middle;
+}
+.maps-demo-mapping .am-gate-card.draft .am-gate-state { background:#e8f0fb; color:#264c7d; }
+.maps-demo-mapping .am-gate-result.assumed { background:#fff2e7; color:#8a4315; }

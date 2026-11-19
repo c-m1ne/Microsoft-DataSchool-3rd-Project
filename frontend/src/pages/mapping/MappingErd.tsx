@@ -162,7 +162,7 @@ export function MappingResultsPage() {
   const flow = useDevAiFlow();
   const { session } = useSession();
   if (!session || session.role === 'requester') return <main className="maps-local-page"><section className="maps-local-card">관리자 또는 조회자 계정에서만 매핑 결과를 볼 수 있습니다.</section></main>;
-  return <><AiWorkflowProgress /><main className="maps-local-page">
+  return <><AiWorkflowProgress /><main className="maps-local-page maps-demo-erd">
     <div className="maps-local-heading">
       <div><div className="maps-local-kicker">매핑 후보 · 누적 결과 · DEV</div><h1>ERD · Target 모델 결과</h1><p>서버 매핑 후보을 모아 확인합니다. 새 Target은 별도 작업으로 설계할 수 있습니다.</p></div>
       <div className="maps-local-heading-actions">
