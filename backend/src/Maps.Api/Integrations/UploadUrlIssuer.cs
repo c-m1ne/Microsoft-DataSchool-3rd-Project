@@ -4,6 +4,7 @@
 // 2026-11-10(화) [같은 경로에 같은 데이터가 있는지 미리 확인해야 해서] 경로 접두어 존재 확인 추가
 // 2026-11-12(목) [회원사 이력에 실제로 올라간 파일만 보여주려고] 접두어 아래 파일 목록 조회 추가
 // 2026-11-18(수) [관리자가 제출을 반려하면 업로드한 파일을 저장소에서 지워야 해서] 배치 폴더 삭제 추가
+// 2026-11-19(목) [저장소가 없는 개발 환경에서는 제출 전 파일 확인을 건너뛰어야 해서] 저장소 사용 여부(IsConfigured) 추가
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Azure.Storage.Files.DataLake;
@@ -13,6 +14,9 @@ namespace Maps.Api.Integrations;
 
 public interface IUploadUrlIssuer
 {
+    /// <summary>실제 저장소가 연결되어 있는지. 연결되지 않았으면 업로드 자체가 되지 않는다.</summary>
+    bool IsConfigured => true;
+
     /// <summary>파일별 업로드 URL(SAS)을 만든다. 저장소가 없으면 null.</summary>
     Task<(string Url, DateTime ExpiresAt, string BlobPath)?> IssueAsync(Guid batchId, Guid fileId, string blobPath);
 
@@ -28,6 +32,7 @@ public interface IUploadUrlIssuer
 
 public class NotConfiguredUploadUrlIssuer : IUploadUrlIssuer
 {
+    public bool IsConfigured => false;
     public Task<(string Url, DateTime ExpiresAt, string BlobPath)?> IssueAsync(Guid batchId, Guid fileId, string blobPath) => Task.FromResult<(string, DateTime, string)?>(null);
     public Task<bool> ExistsWithPrefixAsync(string pathPrefix) => Task.FromResult(false);
     public Task<HashSet<string>> ListPathsAsync(string pathPrefix) => Task.FromResult(new HashSet<string>());

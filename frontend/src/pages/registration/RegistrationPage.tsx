@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { useNavigate } from 'react-router-dom';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
-import { BatchCancelledError, BatchInProgressError, type BusyBatch } from '../../data/batchErrors';
+import { BatchCancelledError, BatchInProgressError, NoUploadedFilesError, type BusyBatch } from '../../data/batchErrors';
 import { useDataProvider } from '../../data/DataProviderContext';
 // 2026-11-18(수) [회원사 계정 연결]로 회원사 접근 오류 연결 추가
 import { MemberAccessError, type MemberAccessCode } from '../../data/memberErrors';
@@ -136,6 +136,11 @@ export function RegistrationPage() {
       }
       if (err instanceof BatchCancelledError) {
         await checkCancelled(true);
+        return;
+      }
+      // 2026-11-19(목) [파일이 올라가지 않은 채 제출한 경우] 서버가 준 안내 문구를 보여주도록 추가
+      if (err instanceof NoUploadedFilesError) {
+        toast.show(err.message);
         return;
       }
       toast.show('제출을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요');
