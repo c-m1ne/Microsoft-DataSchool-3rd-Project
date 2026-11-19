@@ -36,11 +36,16 @@ export function MappingPage() {
   useEffect(() => setEnteredBatch(undefined), [batchId, provider]);
   const direct = session?.role === 'admin' && provider.directCsvAssistant && preview?.mapping ? preview : undefined;
   if (batchId && enteredBatch === batchId) return <MappingReview key={batchId} />;
-  return <StageFrame steps={stageSteps(5)} current={5} kicker="6단계 · 수동" chip="진입 전" title="AI 매핑">
+  const uncheckedSteps = stageSteps(0).map((step, index) => ({
+    title: step.title, state: index === 5 ? 'now' as const : 'next' as const,
+  }));
+  return <div className="maps-mapping-gate">
+    <StageFrame steps={uncheckedSteps} current={5} kicker="6단계 · 수동" chip="진입 전" title="AI 매핑">
     <MappingReadinessPanel targetLabel={direct ? workspace?.logicalName || '직접 CSV 미저장 초안' : undefined}
       onEnter={setEnteredBatch} />
     {direct && <DirectCsvReview key={direct.previewId} preview={direct} />}
-  </StageFrame>;
+    </StageFrame>
+  </div>;
 }
 
 function DirectCsvReview({ preview }: { preview: NonNullable<ReturnType<typeof useDirectCsvSession>['preview']> }) {
