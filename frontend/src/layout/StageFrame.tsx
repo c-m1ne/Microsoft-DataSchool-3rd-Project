@@ -71,15 +71,16 @@ export function StageFrame({ steps, current, narrow, onStep, kicker, chip, title
                       gap: 6,
                     }}
                   >
+                    {/* 2026-11-19(목) [대기 표시가 점선이라 작아서 잘 안 보여] 단계 표시를 크기 10으로 키우고 대기는 실선 동그라미로 수정 */}
                     <span
                       aria-hidden="true"
                       style={{
-                        width: 7,
-                        height: 7,
+                        width: 10,
+                        height: 10,
                         borderRadius: '50%',
                         boxSizing: 'border-box',
                         background: filled ? (on ? 'var(--bFFFFFF)' : 'var(--b1D1D1F)') : 'transparent',
-                        border: filled ? '0' : s.state === 'now' || s.state === 'run' ? `2px solid ${on ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)'}` : '1.5px dashed var(--fAEAEB2)',
+                        border: filled ? '0' : s.state === 'now' || s.state === 'run' ? `2px solid ${on ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)'}` : '1.5px solid var(--f8E8E93)',
                       }}
                     />
                     {s.title}
