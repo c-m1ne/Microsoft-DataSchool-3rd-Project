@@ -41,12 +41,12 @@ builder.Services.AddAuthorizationBuilder()
 // 2026-11-16(월) [적재 시작을 실제 Fabric 파이프라인 실행으로 연결]하려고 Fabric:WorkspaceId · PipelineId 설정이 있으면 실제 게이트웨이를 쓰도록 수정
 var fabricWorkspace = builder.Configuration["Fabric:WorkspaceId"];
 var fabricPipeline = builder.Configuration["Fabric:PipelineId"];
+builder.Services.AddSingleton<Azure.Core.TokenCredential>(_ => new Azure.Identity.DefaultAzureCredential());
 if (string.IsNullOrWhiteSpace(fabricWorkspace) || string.IsNullOrWhiteSpace(fabricPipeline))
     builder.Services.AddScoped<IFabricGateway, NotConfiguredFabricGateway>();
 else
 {
     builder.Services.AddHttpClient("fabric", c => c.BaseAddress = new Uri("https://api.fabric.microsoft.com/"));
-    builder.Services.AddSingleton<Azure.Core.TokenCredential>(_ => new Azure.Identity.DefaultAzureCredential());
     builder.Services.AddScoped<IFabricGateway>(sp => new FabricGateway(
         sp.GetRequiredService<IHttpClientFactory>().CreateClient("fabric"),
         sp.GetRequiredService<Azure.Core.TokenCredential>(),
@@ -104,6 +104,8 @@ if (!string.IsNullOrWhiteSpace(entraTenant) && !string.IsNullOrWhiteSpace(entraC
 else
     builder.Services.AddSingleton<IEntraDirectory, NotConfiguredEntraDirectory>();
 builder.Services.AddScoped<IAiMappingService, NotConfiguredAiMappingService>();
+builder.Services.AddHttpClient<AzurePublicStandards>(client => client.Timeout = TimeSpan.FromSeconds(45))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])
     .AllowAnyHeader().AllowAnyMethod()));
@@ -122,6 +124,7 @@ app.MapCompanies();
 app.MapMembers();
 app.MapBatches();
 app.MapDecisions();
+app.MapAiPublicStandards();
 // 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]을 보내려고 알림 엔드포인트 연결
 app.MapNotifications();
 // 2026-11-04(수) [화면이 로그인 역할을 확인할 필요]로 현재 사용자 조회 추가
