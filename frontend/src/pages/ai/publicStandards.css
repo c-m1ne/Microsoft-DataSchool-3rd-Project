@@ -15,4 +15,9 @@
 .maps-public-results dd{margin:5px 0;overflow-wrap:anywhere}
 .maps-public-meta{font-size:13px;color:var(--f6E6E73)}
 .maps-public-answer{white-space:pre-wrap;overflow-wrap:anywhere}
+.maps-public-turns{list-style:none;padding:0;margin:16px 0}
+.maps-public-turns>li{border-top:1px solid var(--fE5E5EA);padding:12px 0}
+.maps-public-question{overflow-wrap:anywhere}
+.maps-public-follow-up button{font:inherit;min-height:38px;border:1px solid var(--fE5E5EA);border-radius:9px;padding:8px 12px;color:inherit;background:var(--bFFFFFF)}
+.maps-public-follow-up button:disabled{opacity:.55}
 @media(max-width:850px){.maps-public-standards{padding:24px 16px 80px}.maps-public-card{padding:18px}}
