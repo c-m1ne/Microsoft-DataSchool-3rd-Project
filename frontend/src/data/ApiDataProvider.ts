@@ -1,5 +1,5 @@
 import { createMaterialApi } from './customerMaterials';
-import { fetchAiReviewSnapshot } from './aiReviewReadonly';
+import { createRecommendationJobs, fetchAiReviewSnapshot } from './aiReviewReadonly';
 // 2026-11-04(수) [백엔드 골격이 생겨 회원사 · 회원사 선택을 실제 API로 받을 필요]로 API 데이터 제공자 추가
 import { emptyProvider, type DataProvider } from './DataProvider';
 import type { BronzeResult, Company, CompanyRun, HistoryEntry, IngestRun, SelectableMember } from './types';
@@ -92,6 +92,7 @@ export function createApiProvider(
     ...emptyProvider,
     kind: 'api',
     aiMaterials: createMaterialApi(baseUrl, authHeaders),
+    recommendationJobs: role === 'requester' ? undefined : createRecommendationJobs(baseUrl, authHeaders),
     getAiReviewPreview: async () => {
       const id = await activeBatchId();
       return id ? fetchAiReviewSnapshot(baseUrl, authHeaders, id) : null;

@@ -28,17 +28,25 @@ public sealed class AiReviewBinding
     public string ObjectKey => $"ai/recommendation-previews/customers/{CustomerId}/projects/{ProjectId}/batches/{SourceBatchId}/requests/{RequestId}.json";
 }
 
-public sealed class AiReviewService(IAiPreviewObjectReader reader, IOptionsSnapshot<AiReviewOptions> options)
+public sealed class AiReviewService(IAiPreviewObjectReader reader, IOptionsSnapshot<AiReviewOptions> options,
+    AiRecommendationJobs? jobs = null)
 {
     public async Task<AiReviewSnapshot> ReadAsync(Guid batchId, Guid companyId, CancellationToken ct)
     {
         var config = options.Value;
         if (!config.Enabled || !reader.Configured) return AiReviewSnapshot.Unconfigured(batchId);
+        if (jobs is not null && await jobs.CompletedBindingAsync(companyId, batchId, ct) is { } completed)
+            return await ReadBoundAsync(reader, completed, ct);
         var bindings = config.Bindings.Where(item => item.BatchId == batchId).ToList();
         if (bindings.Count == 0) return AiReviewSnapshot.Unconfigured(batchId);
         AiPreviewValidator.Check(bindings.Count == 1 && bindings[0].CompanyId == companyId,
             "Ambiguous or mismatched preview binding");
-        var binding = bindings[0];
+        return await ReadBoundAsync(reader, bindings[0], ct);
+    }
+
+    internal static async Task<AiReviewSnapshot> ReadBoundAsync(IAiPreviewObjectReader reader,
+        AiReviewBinding binding, CancellationToken ct)
+    {
         foreach (var id in new[] { binding.CustomerId, binding.ProjectId, binding.SourceBatchId, binding.RequestId })
             AiPreviewValidator.Identifier(id);
         AiPreviewValidator.Fingerprint(binding.Revision);
@@ -51,6 +59,11 @@ public sealed class AiReviewService(IAiPreviewObjectReader reader, IOptionsSnaps
 
 public static class AiReviewRegistration
 {
+    internal static Azure.Core.TokenCredential AzureCredential(IConfiguration config) =>
+        string.IsNullOrEmpty(config["WEBSITE_INSTANCE_ID"])
+            ? new DefaultAzureCredential()
+            : new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned);
+
     public static IServiceCollection AddAiReviewResults(this IServiceCollection services, IConfiguration config)
     {
         services.Configure<AiReviewOptions>(config.GetSection("AiReview"));
@@ -68,9 +81,12 @@ public static class AiReviewRegistration
                 (uri.Host.EndsWith(".blob.core.windows.net", StringComparison.OrdinalIgnoreCase) ||
                  uri.Host.Equals("onelake.blob.fabric.microsoft.com", StringComparison.OrdinalIgnoreCase)),
                 "Invalid preview storage endpoint");
-            return new AzureAiPreviewObjectReader(new BlobContainerClient(uri, new DefaultAzureCredential()), options.Prefix);
+            return new AzureAiPreviewObjectReader(new BlobContainerClient(uri, AzureCredential(config)), options.Prefix);
         });
         services.AddScoped<AiReviewService>();
+        services.AddHttpClient("ai-recommendation-fabric", client => client.Timeout = TimeSpan.FromSeconds(20))
+            .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddSingleton<AiRecommendationJobs>();
         services.AddSingleton<IAiWorkflowStateProvider>(_ =>
             config["AiWorkflow:Provider"] == "pinned-local"
                 ? new PinnedLocalAiWorkflowStateProvider(config["AiWorkflow:LocalSnapshotPath"] ?? "",

@@ -5,10 +5,30 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Maps.Api.Endpoints;
 
+public record QueueRecommendationBody(Guid RequestId, string? SourceRevision);
+
 public static class AiReviewEndpoints
 {
     public static void MapAiReviewResults(this IEndpointRouteBuilder app)
     {
+        var jobs = app.MapGroup("/api/batches/{batchId:guid}/ai-recommendations/jobs");
+        jobs.AddEndpointFilter<RequesterBatchOwnerFilter>();
+        jobs.MapGet("", (Guid batchId, Guid? requestId, MapsDbContext db, AiRecommendationJobs service,
+            HttpResponse response, CancellationToken ct) =>
+            RunJobAsync(batchId, db, response, ct, async company =>
+                Results.Ok(await service.StatusAsync(company, batchId, ct, requestId))))
+            .RequireAuthorization(Policies.AdminOrViewer);
+        jobs.MapPost("", (Guid batchId, QueueRecommendationBody body, MapsDbContext db,
+            AiRecommendationJobs service, HttpResponse response, CancellationToken ct) =>
+            RunJobAsync(batchId, db, response, ct, async company =>
+            {
+                if (body.RequestId == Guid.Empty || body.SourceRevision is not { Length: 64 } ||
+                    body.SourceRevision.Any(value => value is not (>= '0' and <= '9' or >= 'a' and <= 'f')))
+                    return Results.BadRequest(new { code = "INVALID_RECOMMENDATION_REQUEST" });
+                var state = await service.QueueAsync(company, batchId, body.RequestId, body.SourceRevision, ct);
+                return Results.Json(state, statusCode: state.State == "not_configured" ? 503 :
+                    state.State is "queued" or "running" ? 202 : 200);
+            }, writing: true)).RequireAuthorization(Policies.AdminOnly);
         app.MapGet("/api/batches/{batchId:guid}/ai-workflow-readiness", async (
             Guid batchId, string? targetId, MapsDbContext db, IServiceProvider services,
             HttpResponse response, CancellationToken ct) =>
@@ -67,5 +87,29 @@ public static class AiReviewEndpoints
         }).WithTags("AI Review").WithName("getAiReviewStatus")
           .Produces<AiReviewSnapshot>().Produces(404).Produces(502)
           .RequireAuthorization(Policies.AdminOrViewer);
+    }
+
+    static async Task<IResult> RunJobAsync(Guid batchId, MapsDbContext db, HttpResponse response,
+        CancellationToken ct, Func<Guid, Task<IResult>> operation, bool writing = false)
+    {
+        response.Headers.CacheControl = "no-store";
+        var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(item => item.Id == batchId, ct);
+        if (batch is null) return Results.NotFound();
+        if (writing && (batch.FinishedAt is not null || batch.RejectedAt is not null))
+            return Results.Conflict(new { code = "RECOMMENDATION_BATCH_CLOSED" });
+        try { return await operation(batch.CompanyId); }
+        catch (AiRecommendationJobConflictException)
+        {
+            return Results.Conflict(new { code = "RECOMMENDATION_INPUT_CONFLICT" });
+        }
+        catch (Exception ex) when (ex is Azure.RequestFailedException { Status: 401 or 403 } or Azure.Identity.AuthenticationFailedException)
+        {
+            return Results.Json(new AiRecommendationJobState("not_configured", Code: "RECOMMENDATION_STORAGE_ACCESS_REQUIRED"),
+                statusCode: writing ? 503 : 200);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return Results.Json(new { code = "RECOMMENDATION_STATE_UNAVAILABLE" }, statusCode: 502);
+        }
     }
 }

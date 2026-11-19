@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
 import {
-  AiReviewUnavailable, measuredScore, type AiReviewReadonlySnapshot,
+  AiReviewUnavailable, measuredScore, type AiReviewReadonlySnapshot, type RecommendationJob,
 } from '../../data/aiReviewReadonly';
 import { useSession } from '../../session/SessionContext';
 import { useSelectedBatch } from '../../session/selectedBatch';
@@ -85,11 +85,13 @@ export function AiRecommendationReadOnlyPage() {
 function RecommendationResults() {
   const { session } = useSession();
   const provider = useDataProvider();
+  const batch = useSelectedBatch();
   const [result, setResult] = useState<AiReviewReadonlySnapshot | null>(null);
   const [error, setError] = useState<'forbidden' | 'failure' | null>(null);
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const refreshResult = useCallback(() => setRefresh(count => count + 1), []);
   const permitted = session?.role === 'admin' || session?.role === 'viewer';
 
   useEffect(() => {
@@ -118,12 +120,14 @@ function RecommendationResults() {
   return <main className="air-page">
     <header className="air-heading">
       <div>
-        <p className="air-eyebrow">AI 추천 · 읽기 전용</p><h1>표준화 후보 검토</h1>
-        <p className="air-muted">배치와 판본을 확인한 AI Pipeline 저장 결과를 조회해요.</p>
+        <p className="air-eyebrow">AI 추천 · 검토</p><h1>표준화 후보 검토</h1>
+        <p className="air-muted">선택한 배치의 표준화 추천을 실행하고 판본이 검증된 저장 결과를 검토해요.</p>
       </div>
       <button type="button" onClick={() => setRefresh(count => count + 1)}
         disabled={!permitted || busy || !provider.getAiReviewPreview}>다시 조회</button>
     </header>
+    {permitted && batch && <RecommendationJobPanel batchId={batch.id} canSubmit={session?.role === 'admin'}
+      onCompleted={refreshResult} />}
     {!permitted && <p className="air-notice">이 화면은 관리자와 조회자만 사용할 수 있어요.</p>}
     {permitted && !provider.getAiReviewPreview && <p className="air-notice" role="status">AI 결과 조회 API가 연결되지 않았어요.</p>}
     {busy && <p className="air-notice" role="status">추천 결과를 조회하고 있어요.</p>}
@@ -145,4 +149,90 @@ function RecommendationResults() {
       <ColumnCandidates key={result.revision} rows={result.standardization} />
     </> : <p className="air-notice" role="status">이 결과는 표준화 추천 조회를 지원하지 않아요.</p>)}
   </main>;
+}
+
+const jobLabel: Record<RecommendationJob['state'], string> = {
+  not_configured: '이 환경에 추천 실행기가 연결되지 않았어요.',
+  waiting_source: '서버에서 확인한 Source 스키마를 기다리고 있어요.',
+  ready: '서버에 Source 판본이 등록됐어요. 추천 실행 시 파일을 검증합니다.',
+  queued: '추천 요청을 접수했어요. 실행을 기다리고 있어요.',
+  running: '추천을 생성하고 있어요.',
+  completed: '추천 결과를 저장하고 판본을 확인했어요.',
+  failed: '추천 생성이나 저장에 실패했어요. 이전에 검증된 결과가 있으면 계속 조회할 수 있어요.',
+};
+
+function RecommendationJobPanel({ batchId, canSubmit, onCompleted }: {
+  batchId: string; canSubmit: boolean; onCompleted: () => void;
+}) {
+  const api = useDataProvider().recommendationJobs;
+  const [job, setJob] = useState<RecommendationJob>();
+  const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const completed = useRef<string | null>(null);
+  const retry = useRef<{ id: string; sourceRevision: string } | null>(null);
+  const submission = useRef<AbortController | null>(null);
+
+  useEffect(() => () => submission.current?.abort(), []);
+  useEffect(() => {
+    if (!api || sending) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const state = await api!.status(batchId, controller.signal);
+        if (controller.signal.aborted) return;
+        setJob(state);
+        if (state.state === 'completed' && state.revision && completed.current !== state.revision) {
+          completed.current = state.revision;
+          onCompleted();
+        }
+        if (['queued', 'running', 'waiting_source'].includes(state.state))
+          timer = setTimeout(() => void poll(), 2000);
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '추천 작업 조회에 실패했어요.');
+      }
+    }
+    void poll();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [api, batchId, sending, refresh, onCompleted]);
+
+  async function submit() {
+    const sourceRevision = job?.sourceRevision;
+    if (!api || !sourceRevision || sending || submission.current) return;
+    const current = retry.current?.sourceRevision === sourceRevision ? retry.current :
+      { id: crypto.randomUUID(), sourceRevision };
+    const controller = new AbortController();
+    retry.current = current;
+    submission.current = controller;
+    setSending(true);
+    setError('');
+    try {
+      setJob(await api.submit(batchId, current.id, sourceRevision, controller.signal));
+      retry.current = null;
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '추천 실행 요청에 실패했어요.');
+    } finally {
+      submission.current = null;
+      if (!controller.signal.aborted) setSending(false);
+    }
+  }
+  return <section className="air-notice" aria-label="추천 실행">
+    <p role="status">{sending ? '추천 실행을 요청하고 있어요.' : !api ? jobLabel.not_configured :
+      job ? jobLabel[job.state] : '추천 작업 상태를 확인하고 있어요.'}</p>
+    {job?.code === 'SOURCE_METADATA_INVALID' && <p>Source 스키마의 판본이나 형식을 확인해 주세요.</p>}
+    {job?.code === 'RECOMMENDATION_STORAGE_UNAVAILABLE' && <p>추천 파일을 읽거나 저장하지 못했어요. 저장소와 권한을 확인해 주세요.</p>}
+    {job?.code === 'RECOMMENDATION_STORAGE_ACCESS_REQUIRED' && <p>추천 작업 저장소에 접근할 권한이 필요해요.</p>}
+    {job?.code === 'FABRIC_DISPATCH_PENDING' && <p>Fabric에서 실행 요청을 접수했는지 확인하고 있어요.</p>}
+    {job?.code === 'FABRIC_DISPATCH_UNCONFIRMED' && <p>Fabric의 실행 접수가 확인되지 않았어요. 작업 이력을 확인해 주세요.</p>}
+    {job?.code === 'FABRIC_EXECUTION_FAILED' && <p>Fabric 실행이 실패하거나 취소됐어요.</p>}
+    {job?.code === 'FABRIC_RESULT_NOT_VERIFIED' && <p>Fabric 실행은 종료됐지만 검증된 추천 결과가 없어요.</p>}
+    {job?.code === 'FABRIC_ACCESS_REQUIRED' && <p>Fabric 실행 또는 상태 조회 권한이 필요해요.</p>}
+    {job?.sourceRevision && <p className="air-muted">Source 입력 판본 · {job.sourceRevision.slice(0, 12)}</p>}
+    {job?.state === 'completed' && <p className="air-muted">규칙 기반 추천 · 모델 미호출</p>}
+    {error && <p role="alert">{error}</p>}
+    {canSubmit && <button type="button" onClick={() => void submit()} disabled={sending ||
+      !job?.sourceRevision || !['ready', 'completed', 'failed'].includes(job.state)}>추천 실행</button>}
+    {api && <button type="button" disabled={sending} onClick={() => { setError(''); setRefresh(count => count + 1); }}>실행 상태 확인</button>}
+  </section>;
 }

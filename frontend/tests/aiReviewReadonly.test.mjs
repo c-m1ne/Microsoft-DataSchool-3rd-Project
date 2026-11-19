@@ -8,7 +8,7 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 });
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(compiled.outputText).toString('base64')}`;
-const { parseAiReviewSnapshot, fetchAiReviewSnapshot, measuredScore } = await import(moduleUrl);
+const { parseAiReviewSnapshot, fetchAiReviewSnapshot, measuredScore, createRecommendationJobs } = await import(moduleUrl);
 
 function snapshot() {
   const score = { status: 'not_measured', validated: false, value: null };
@@ -90,4 +90,31 @@ test('a missing result is distinguishable from failure and forbidden access', as
     await assert.rejects(fetchAiReviewSnapshot('https://api.example.test', async () => ({}),
       snapshot().batchId, async () => ({ status, ok: false })), { reason });
   }
+});
+
+test('recommendation submission sends the selected batch and pinned source revision', async () => {
+  const batch = snapshot().batchId;
+  const requestId = '00000000-0000-4000-8000-000000000002';
+  const sourceRevision = 'a'.repeat(64);
+  const signal = new AbortController().signal;
+  const api = createRecommendationJobs('', async () => ({}), async (url, init) => {
+    assert.equal(url, `/api/batches/${batch}/ai-recommendations/jobs`);
+    assert.equal(init.method, 'POST');
+    assert.equal(init.signal, signal);
+    assert.deepEqual(JSON.parse(init.body), { requestId, sourceRevision });
+    return { status: 202, ok: true, json: async () => ({ state: 'queued', sourceRevision }) };
+  });
+  assert.equal((await api.submit(batch, requestId, sourceRevision, signal)).state, 'queued');
+});
+
+test('recommendation job completion requires valid source and result revisions', async () => {
+  const result = { state: 'completed', requestId: 'b'.repeat(32),
+    sourceRevision: 'a'.repeat(64), revision: 'c'.repeat(64) };
+  const api = createRecommendationJobs('', async () => ({}), async () => ({
+    status: 200, ok: true, json: async () => result,
+  }));
+  const signal = new AbortController().signal;
+  assert.equal((await api.status(snapshot().batchId, signal)).revision, result.revision);
+  result.revision = null;
+  await assert.rejects(api.status(snapshot().batchId, signal));
 });

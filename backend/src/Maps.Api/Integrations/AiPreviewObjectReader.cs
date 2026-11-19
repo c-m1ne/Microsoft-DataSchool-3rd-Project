@@ -90,11 +90,21 @@ public sealed class AzureAiPreviewObjectReader(BlobContainerClient container, st
         AiPreviewReadLimits.CheckKey(fullKey);
         try
         {
-            var response = await container.GetBlobClient(fullKey).DownloadStreamingAsync(cancellationToken: ct);
+            var blob = container.GetBlobClient(fullKey);
+            var properties = (await blob.GetPropertiesAsync(cancellationToken: ct)).Value;
+            AiPreviewValidator.Check(properties.ContentLength <= AiPreviewReadLimits.MaxBytes &&
+                properties.ETag != Azure.ETag.All && !string.IsNullOrWhiteSpace(properties.ETag.ToString()),
+                "Invalid Azure preview properties");
+            var response = await blob.DownloadStreamingAsync(new Azure.Storage.Blobs.Models.BlobDownloadOptions
+            {
+                Conditions = new Azure.Storage.Blobs.Models.BlobRequestConditions { IfMatch = properties.ETag },
+            }, ct);
             using var stream = response.Value.Content;
-            AiPreviewValidator.Check(response.Value.Details.ContentLength <= AiPreviewReadLimits.MaxBytes,
-                "Oversized preview result");
-            return await AiPreviewReadLimits.ReadBoundedAsync(stream, ct);
+            AiPreviewValidator.Check(response.Value.Details.ETag == properties.ETag &&
+                response.Value.Details.ContentLength == properties.ContentLength, "Azure preview changed during read");
+            var result = await AiPreviewReadLimits.ReadBoundedAsync(stream, ct);
+            AiPreviewValidator.Check(result.Length == properties.ContentLength, "Incomplete Azure preview result");
+            return result;
         }
         catch (RequestFailedException ex) when (ex.Status == 404) { return null; }
     }
