@@ -48,3 +48,6 @@
   .maps-mapping-gate > main{padding-inline:16px!important;}
   .maps-mapping-gate .air-notice{min-width:0;overflow-wrap:anywhere;}
 }
+
+/* The preview uses the demo workflow navigation above the empty StageFrame navigation. */
+.maps-demo-mapping > div:has(> div > nav[aria-label="단계"]:empty){display:none;}

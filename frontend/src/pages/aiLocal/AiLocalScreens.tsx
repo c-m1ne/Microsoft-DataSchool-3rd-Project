@@ -1,0 +1,459 @@
+import { createPortal } from 'react-dom';
+import { validTargetType } from './designBatchModel';
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useSession } from '../../session/SessionContext';
+import { useDevAiFlow } from './DevAiFlow';
+import { physicalSqlIdentifier, syntheticFullTargetDdl, type TargetColumn } from './flowModel';
+import { downloadPreviewText, targetOutputNames } from './targetOutputNames';
+import { sourceRefLabel } from './schemaMetadata';
+import './aiLocal.css';
+import { AgentSplitLayout } from '../../components/AgentSplitLayout';
+import { AiWorkflowProgress } from '../../layout/AiWorkflowProgress';
+import { AiAgentPanel } from './AiAgentPanel';
+import { AgentIcon } from './AgentIcons';
+import { ROUTES } from '../../routes';
+
+const paths = {
+  dictionary: ROUTES.publicTermSnapshot,
+  target: ROUTES.aiTargetPreview,
+  final: ROUTES.aiTargetFinal,
+  mapping: ROUTES.aiMapping,
+} as const;
+
+/**
+ * 2026-11-17 [수평선은 Source–Target 매핑 화면에서만] Target 설계·최종 검토는 다른 분기이므로 파이프라인 줄을 띄우지 않는다.
+ */
+export function AiLocalNavigation() {
+  const { session } = useSession();
+  const { pathname } = useLocation();
+  if (!session || session.role === 'requester') return null;
+  if (!pathname.startsWith(ROUTES.aiMapping)) return null;
+  return <AiWorkflowProgress />;
+}
+
+export function AiLocalExistingWrapper({ children }: { children: ReactNode }) {
+  return <><AiLocalNavigation />{children}</>;
+}
+
+/** 타겟 설계 분기 안에서만 쓰는 두 화면 이동 (수평 파이프라인 대신). */
+export function TargetBranchNav() {
+  const flow = useDevAiFlow();
+  return <div className="maps-local-nav-outer maps-local-branch-nav">
+    <span className="maps-local-branch-label">타겟 설계 분기</span>
+    <nav className="maps-local-nav" aria-label="타겟 설계 단계">
+      <NavLink end to={paths.target} className={({ isActive }) => `maps-local-nav-link${isActive ? ' active' : ''}`}>① Target 설계</NavLink>
+      <NavLink to={paths.final} className={({ isActive }) => `maps-local-nav-link${isActive ? ' active' : ''}`}>② 최종 검토 · 확정</NavLink>
+    </nav>
+    <span className="maps-local-nav-note">직접 CSV 검증 · 세션 Target {flow.designedTargets.length}개 · {(flow.activeDesignId !== '') ? '현재 초안 미저장' : '현재 설계 중'}</span>
+  </div>;
+}
+
+function PageGuard({ children }: { children: ReactNode }) {
+  const { session } = useSession();
+  if (!session || session.role === 'requester') {
+    return <section className="maps-local-page"><div className="maps-local-card">관리자 또는 조회자 계정으로 로그인한 뒤 확인할 수 있습니다.</div></section>;
+  }
+  return <>{children}</>;
+}
+
+function PageHeading({ number, title, subtitle, right }: { number: string; title: string; subtitle: string; right?: ReactNode }) {
+  return <div className="maps-local-heading">
+    <div><div className="maps-local-kicker">{number}</div><h1>{title}</h1><p>{subtitle}</p></div>
+    {right && <div className="maps-local-heading-actions">{right}</div>}
+  </div>;
+}
+
+function NextBar({ title, summary, action, path, onAction, disabled }: { title: string; summary: string; action: string; path?: string; onAction?: () => void; disabled?: boolean }) {
+  const navigate = useNavigate();
+  return <div className="maps-local-next" aria-label="다음 작업 안내">
+    <div><strong>다음 작업 · {title}</strong><span>{summary}</span></div>
+    <button type="button" className="maps-local-button dark" disabled={disabled || (!path && !onAction)}
+      onClick={() => { if (onAction) onAction(); else if (path) navigate(path); }}>{action}</button>
+  </div>;
+}
+
+function StatusChip({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'green' | 'orange' | 'blue' }) {
+  return <span className={`maps-local-chip ${tone}`}>{children}</span>;
+}
+
+const TYPES = ['VARCHAR(10)', 'VARCHAR(20)', 'VARCHAR(40)', 'VARCHAR(100)', 'VARCHAR(200)', 'VARCHAR(400)', 'VARCHAR(4000)', 'CHAR(1)', 'CHAR(8)', 'NUMBER(18,2)', 'INTEGER', 'DATE', 'DATETIME'];
+
+function SourceChips({ row }: { row: TargetColumn }) {
+  const sources = row.sources ?? [];
+  if (!sources.length) return <StatusChip tone="orange">원본 없음</StatusChip>;
+  return <div className="maps-local-inline-wrap">
+    {sources.slice(0, 2).map(ref => <StatusChip key={`${ref.tableId}-${ref.column}`} tone="blue">{sourceRefLabel(ref)}</StatusChip>)}
+    {sources.length > 2 && <span className="maps-local-secondary" title={sources.map(sourceRefLabel).join('\n')}>+{sources.length - 2}개 원본</span>}
+  </div>;
+}
+
+function TargetRow({ row, index, viewOnly, selected, onConfirm, onDelete, onAsk, onRowMouseDown, onRowMouseEnter, onKeyboardSelect }: {
+  row: TargetColumn; index: number; viewOnly: boolean; selected: boolean;
+  onConfirm: (id: string, confirmed: boolean) => void;
+  onDelete: (row: TargetColumn) => void;
+  onAsk: (row: TargetColumn) => void;
+  onRowMouseDown: (index: number, event: ReactMouseEvent<HTMLDivElement>) => void;
+  onRowMouseEnter: (index: number) => void;
+  onKeyboardSelect: (index: number, shiftKey: boolean) => void;
+}) {
+  const { updateColumn } = useDevAiFlow();
+  const [standardOpen, setStandardOpen] = useState(false);
+  const [definition, setDefinition] = useState(row.definition || '');
+  const [standardNotice, setStandardNotice] = useState('');
+  const registered = row.dictionary === 'public' || row.dictionary === 'project';
+  const confirmed = row.decision === 'approved-preview';
+  const validName = !!physicalSqlIdentifier(row.physicalName);
+  return <div className={`maps-local-column v2 ${confirmed ? 'approved' : ''} ${!row.sources?.length ? 'unregistered' : ''} ${selected ? 'selected' : ''}`}
+    onMouseDown={event => onRowMouseDown(index, event)} onMouseEnter={() => onRowMouseEnter(index)}>
+    <div className="maps-local-column-main v2">
+      <button type="button" data-no-row-select className="maps-local-remove-column" aria-label={`${row.logicalName} 컬럼 삭제`}
+        title="컬럼 삭제" disabled={viewOnly} onClick={() => onDelete(row)}>×</button>
+      <div className="maps-local-index" title="끌어서 행 선택" role="button" tabIndex={0} aria-label={`${index + 1}번 행 선택`} aria-pressed={selected} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onKeyboardSelect(index, event.shiftKey); } }}>{index + 1}</div>
+      <div className="maps-local-cell">
+        <label className="maps-local-cell-label" htmlFor={`logical-${row.id}`}>요청 용어</label>
+        <input data-no-row-select id={`logical-${row.id}`} className="maps-local-inline-input" value={row.logicalName}
+          onChange={event => updateColumn(row.id, { logicalName: event.target.value, decision: 'pending' })} readOnly={viewOnly} />
+        {row.definition && <span className="maps-local-secondary">{row.definition}</span>}
+      </div>
+      <div className="maps-local-cell">
+        <label className="maps-local-cell-label" htmlFor={`physical-${row.id}`}>물리명 · 데이터 타입</label>
+        <input data-no-row-select id={`physical-${row.id}`} className="maps-local-inline-input code" value={row.physicalName} aria-invalid={!validName}
+          onChange={event => updateColumn(row.id, { physicalName: event.target.value.toUpperCase(), decision: 'pending' })} readOnly={viewOnly} />
+        <input data-no-row-select className="maps-local-inline-input maps-local-type-input" list={`maps-target-types-${row.id}`} aria-label={`${row.logicalName} 데이터 타입`} value={row.type} readOnly={viewOnly} aria-invalid={!validTargetType(row.type)}
+          onChange={event => updateColumn(row.id, { type: event.target.value.toUpperCase(), decision: 'pending' })} />
+        <datalist id={`maps-target-types-${row.id}`}>{TYPES.map(type => <option key={type} value={type} />)}</datalist>
+        {!validTargetType(row.type) && <span role="alert">자료형과 길이를 확인하세요. 예: VARCHAR(10)</span>}
+        <button data-no-row-select type="button" className="maps-local-link-button" disabled={viewOnly || registered} onClick={() => { setDefinition(row.definition || ''); setStandardOpen(true); }}>{registered ? 'MAPS 표준사전 후보' : '맵스 표준사전에 추가하기'}</button>
+        {standardOpen && createPortal(<div className="maps-local-modal-overlay" onMouseDown={() => setStandardOpen(false)}><section className="maps-local-modal" role="dialog" aria-modal="true" aria-label="MAPS 표준사전 추가" data-no-row-select onMouseDown={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape') setStandardOpen(false); }}>
+          <strong>{row.logicalName} · {row.physicalName} · {row.type}</strong>
+          <label>정의<input aria-label="표준용어 정의" value={definition} onChange={event => setDefinition(event.target.value)} /></label>
+          <p>데모: 브라우저 내 표준사전에 추가됩니다. 서버에는 저장되지 않습니다.</p>
+          <button type="button" disabled={viewOnly || !validName || !validTargetType(row.type) || !definition.trim()} onClick={() => {
+            setStandardNotice('서버 사전 등록은 연결되지 않았습니다.');
+          }}>추가</button><button type="button" onClick={() => setStandardOpen(false)}>취소</button>
+        </section></div>, document.body)}
+        {standardNotice && <span role="status">{standardNotice}</span>}
+        {!validName && <span className="maps-local-hold-reason">물리명은 A-Z, 숫자, _ 만</span>}
+      </div>
+      <div className="maps-local-cell">
+        <label className="maps-local-cell-label">원본 근거 · 스키마 메타데이터</label>
+        <SourceChips row={row} />
+        <button data-no-row-select type="button" className="maps-local-link-button" onClick={() => onAsk(row)}>AI에게 원본 다시 찾기</button>
+      </div>
+      <div className="maps-local-cell">
+        <label className="maps-local-cell-label">확정</label>
+        {confirmed ? <>
+          <StatusChip tone="green">확정</StatusChip>
+          <button data-no-row-select className="maps-local-link-button" type="button" disabled={viewOnly} onClick={() => onConfirm(row.id, false)}>되돌리기</button>
+        </> : <button data-no-row-select type="button" className="maps-local-button small dark" disabled={viewOnly || !validName || !validTargetType(row.type)} onClick={() => onConfirm(row.id, true)}>검토</button>}
+      </div>
+    </div>
+  </div>;
+}
+
+function DeleteConfirmation({ row, onCancel, onConfirm }: {
+  row: TargetColumn; onCancel: () => void; onConfirm: () => void;
+}) {
+  return <div className="maps-local-modal-overlay" role="presentation" onMouseDown={onCancel}>
+    <section className="maps-local-modal" role="dialog" aria-modal="true" aria-labelledby="maps-preview-delete-title"
+      onMouseDown={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape') onCancel(); }}>
+      <h2 id="maps-preview-delete-title">Target 컬럼 삭제</h2>
+      <p><strong>{row.logicalName}</strong> (<code>{row.physicalName}</code>) 컬럼을 Target 설계에서 빼시겠습니까?</p>
+      <p>컬럼 목록, JSON, DDL 미리보기와 매핑 화면이 함께 바뀝니다. 실제 DB는 변경되지 않으며 삭제 후 실행 취소할 수 있습니다.</p>
+      <div className="maps-local-actions end">
+        <button type="button" className="maps-local-button" autoFocus onClick={onCancel}>취소</button>
+        <button type="button" className="maps-local-button dark" onClick={onConfirm}>컬럼 삭제</button>
+      </div>
+    </section>
+  </div>;
+}
+
+function shouldSkipRowSelection(target: EventTarget | null) {
+  return target instanceof HTMLElement && !!target.closest('[data-no-row-select], button, input, select, textarea, a, label');
+}
+
+function CustomerTargetSummary() {
+  const flow = useDevAiFlow();
+  const { session } = useSession();
+  const viewOnly = session?.role !== 'admin';
+  const outputNames = targetOutputNames(flow.physicalName);
+  const confirmed = flow.columns.filter(row => row.decision === 'approved-preview').length;
+  const linked = flow.columns.filter(row => row.sources?.length).length;
+  return <div className="maps-local-card maps-local-table-summary">
+    <div className="maps-local-field"><label>회원사</label><div className="maps-local-customer">{flow.customerName}</div></div>
+    <div className="maps-local-field"><label htmlFor="maps-table-logical">Target 테이블 · 현재 작업 1개</label><input id="maps-table-logical" value={flow.tableName} readOnly={viewOnly} onChange={event => flow.setTableName(event.target.value)} /></div>
+    <div className="maps-local-field"><label htmlFor="maps-table-physical">테이블 물리명 · 관리자 입력</label>
+      <input id="maps-table-physical" value={flow.physicalName} readOnly={viewOnly} aria-invalid={!outputNames} maxLength={60} placeholder="예: TB_C" autoCapitalize="characters"
+        onChange={event => flow.setPhysicalName(event.target.value)} />
+      <span className="maps-local-secondary">{outputNames ? `JSON: ${outputNames.jsonFileName} · Gold 기본 이름: ${outputNames.goldBaseName}` : 'A–Z, 0–9, 밑줄(_)만 입력하세요. 첫 글자는 영문 대문자여야 합니다.'}</span>
+    </div>
+    <div className="maps-local-summary-right">컬럼 {flow.columns.length}개 · 확정 {confirmed} · 원본 연결 {linked}
+      <StatusChip tone={(flow.activeDesignId !== '') ? 'green' : 'neutral'}>{(flow.activeDesignId !== '') ? '세션 초안' : '설계 중'}</StatusChip></div>
+  </div>;
+}
+
+export function TargetDesignPage() {
+  const navigate = useNavigate();
+  const flow = useDevAiFlow();
+  const { session } = useSession();
+  const viewOnly = session?.role !== 'admin' || !flow.admin;
+  const [ddlOpen, setDdlOpen] = useState(false);
+  const [notification, setNotification] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<TargetColumn | null>(null);
+  const [reviewBeforeNext, setReviewBeforeNext] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [dragAnchor, setDragAnchor] = useState<number | null>(null);
+  const [prompt, setPrompt] = useState<{ text: string; nonce: number } | null>(null);
+  const selectedRows = flow.columns.filter(row => selectedIds.includes(row.id));
+  const pending = flow.columns.filter(row => row.decision !== 'approved-preview' && physicalSqlIdentifier(row.physicalName));
+  const invalidNames = flow.columns.filter(row => !physicalSqlIdentifier(row.physicalName));
+  const duplicateNames = new Set(flow.columns.map(row => row.physicalName)).size !== flow.columns.length;
+  const canConfirmAll = flow.columns.length > 0 && invalidNames.length === 0 && !duplicateNames && flow.columns.every(row => validTargetType(row.type));
+  const starters = flow.recommended.slice(0, 8);
+  const sourcePicker = useRef<HTMLInputElement>(null);
+  const targetPicker = useRef<HTMLInputElement>(null);
+  const ask = (text: string) => setPrompt({ text, nonce: Date.now() });
+
+  useEffect(() => {
+    const finishDrag = () => setDragAnchor(null);
+    window.addEventListener('mouseup', finishDrag);
+    return () => window.removeEventListener('mouseup', finishDrag);
+  }, []);
+
+  const confirmDelete = () => {
+    if (!pendingDelete || viewOnly) { setPendingDelete(null); return; }
+    const deleted = flow.removeColumn(pendingDelete.id);
+    setPendingDelete(null);
+    if (deleted) setNotification(`${pendingDelete.logicalName} 컬럼을 목록에서 뺐습니다.`);
+  };
+  const undoDelete = () => {
+    if (flow.undoRemove()) setNotification('방금 삭제한 컬럼을 복원했습니다.');
+  };
+  const updateSelectedRange = (start: number, end: number) => {
+    const [from, to] = [Math.min(start, end), Math.max(start, end)];
+    setSelectedIds(flow.columns.slice(from, to + 1).map(row => row.id));
+  };
+  const handleRowMouseDown = (index: number, event: ReactMouseEvent<HTMLDivElement>) => {
+    if (shouldSkipRowSelection(event.target)) return;
+    if (event.button !== 0) return;
+    event.preventDefault();
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey) {
+      const id = flow.columns[index]?.id;
+      if (id) setSelectedIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
+      setDragAnchor(null);
+      return;
+    }
+    if (event.shiftKey && selectedIds.length > 0) {
+      const firstSelectedIndex = flow.columns.findIndex(row => row.id === selectedIds[0]);
+      const anchor = firstSelectedIndex < 0 ? index : firstSelectedIndex;
+      updateSelectedRange(anchor, index);
+      setDragAnchor(anchor);
+      return;
+    }
+    setDragAnchor(index);
+    updateSelectedRange(index, index);
+  };
+  const handleRowMouseEnter = (index: number) => {
+    if (dragAnchor === null) return;
+    updateSelectedRange(dragAnchor, index);
+  };
+  const handleKeyboardSelect = (index: number, shiftKey: boolean) => {
+    if (shiftKey && selectedIds.length > 0) {
+      const anchor = flow.columns.findIndex(row => row.id === selectedIds[0]);
+      updateSelectedRange(anchor >= 0 ? anchor : index, index);
+    } else updateSelectedRange(index, index);
+  };
+  const confirmAll = (all = false) => {
+    if (!canConfirmAll || viewOnly) {
+      setNotification('물리명 오류·중복이 없는지 먼저 확인해 주세요.');
+      return;
+    }
+    const ids = (all ? pending : selectedRows.length ? selectedRows : pending).map(row => row.id);
+    flow.confirmColumns(ids, true);
+    setNotification(`${ids.length}개 컬럼을 세션 검토로 표시했습니다.`);
+  };
+  const confirmedCount = flow.columns.filter(row => row.decision === 'approved-preview').length;
+
+  return <PageGuard><TargetBranchNav /><main className="maps-local-page maps-dev-target">
+    <PageHeading number="SCR-017 · 타겟 설계 분기" title="Target 테이블 설계"
+      subtitle="오른쪽 AI Agent에게 필요한 업무 용어를 말하면 원본 스키마에서 찾아 컬럼으로 추가합니다. DEV 서버가 CSV를 분석합니다."
+      right={<>
+        <input ref={sourcePicker} type="file" accept=".csv,text/csv" aria-label="Source CSV" hidden onChange={event => {
+          const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) { setPrompt(null); void flow.analyze(file); }
+        }} />
+        <input ref={targetPicker} type="file" accept=".csv,.json" aria-label="선택 Target 메타데이터" hidden onChange={event => {
+          const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) { setPrompt(null); flow.setTargetFile(file); }
+        }} />
+        <button type="button" className="maps-local-button" disabled={viewOnly || flow.busy} title="CSV 헤더: column_name, data_type, standard_term" onClick={() => targetPicker.current?.click()}>Target 메타데이터</button>
+        <button type="button" className="maps-local-button" disabled={viewOnly || flow.busy} onClick={() => sourcePicker.current?.click()}>CSV 업로드</button>
+        <button type="button" className="maps-local-button" disabled={viewOnly} onClick={() => { flow.reset(); setPrompt(null); setPendingDelete(null); setNotification(''); setDdlOpen(false); setSelectedIds([]); }}>현재 설계 초기화</button>
+      </>} />
+    <p role="status">{flow.busy ? 'DEV 서버 검증 중' : flow.file ? `${flow.file.name} · 서버 스키마 컬럼 ${flow.availableColumns}개` : 'Source CSV를 선택하세요.'}
+      {flow.targetFile && <> · Target: {flow.targetFile.name} <button type="button" className="maps-local-link-button" disabled={flow.busy} onClick={() => flow.setTargetFile()}>Target 파일 제외</button></>}
+      {flow.result && <> · 공공표준 판본 {flow.result.references.public}</>}
+    </p>
+    <CustomerTargetSummary />
+    {flow.designedTargets.length > 0 && <div className="maps-local-completed-note" role="status">
+      세션 미리보기 Target {flow.designedTargets.length}개가 있습니다.
+      <Link to={paths.final} className="maps-local-button small">세션 초안 목록 · 최종 검토</Link>
+    </div>}
+    {(notification || flow.lastRemoved) && <div className="maps-local-delete-notice" role="status">
+      <span>{notification || '삭제한 컬럼을 복원할 수 있습니다.'}</span>
+      {flow.lastRemoved && <button type="button" className="maps-local-button small" disabled={viewOnly}
+        onClick={undoDelete}>삭제 실행 취소 · {flow.lastRemoved.column.logicalName}</button>}
+    </div>}
+    <AgentSplitLayout storageKey="target" defaultAgentWidth={400} agent={<AiAgentPanel viewOnly={!!viewOnly} onNotice={setNotification} externalPrompt={prompt} />}>
+      <section className="maps-local-card maps-local-target-list" aria-label="Target 컬럼 설계">
+        <div className="maps-local-target-head v2"><span>삭제</span><span>#</span><span>요청 용어</span><span>물리명 · 데이터 타입</span><span>원본 근거</span><span>확정</span></div>
+        {flow.columns.map((row, index) => <TargetRow key={row.id} row={row} index={index} viewOnly={viewOnly || !!flow.targetFile} selected={selectedIds.includes(row.id)}
+          onConfirm={(id, confirmed) => flow.confirmColumns([id], confirmed)} onDelete={setPendingDelete}
+          onAsk={item => ask(`${item.logicalName} 원본 컬럼 다시 찾아줘`)}
+          onRowMouseDown={handleRowMouseDown} onRowMouseEnter={handleRowMouseEnter} onKeyboardSelect={handleKeyboardSelect} />)}
+        {flow.columns.length === 0 && <div className="maps-local-target-empty">
+          <span className="maps-local-target-empty-icon"><AgentIcon name="table" size={26} /></span>
+          <strong>아직 컬럼이 없어요</strong>
+          <p>오른쪽 AI Agent에 필요한 업무 용어를 입력하면, CSV 원본 스키마에서 찾아 여기에 컬럼으로 추가돼요.</p>
+          <div className="maps-local-target-empty-chips">{starters.map(entry =>
+            <button type="button" key={entry.key} disabled={viewOnly} onClick={() => ask(`${entry.term} 추가해줘`)}>{entry.term}</button>)}</div>
+          <button type="button" className="maps-local-button dark" disabled={viewOnly} onClick={() => ask('추천해줘')}>AI에게 공통 컬럼 추천받기</button>
+        </div>}
+        <div className="maps-local-actions wrap"><button type="button" className="maps-local-button" disabled title="직접 추가에는 서버 표준 후보 연결이 필요합니다.">+ 직접 추가</button>
+          <button type="button" className="maps-local-button dark" disabled={viewOnly || !canConfirmAll || pending.length === 0} onClick={() => confirmAll(false)}>
+            {selectedRows.length ? `선택 ${selectedRows.length}개 검토 표시` : `전체 컬럼 검토 표시 · ${pending.length}개`}</button>
+          <button type="button" className="maps-local-button" disabled={!flow.columns.length} onClick={() => navigator.clipboard?.writeText((selectedRows.length ? selectedRows : flow.columns).map(row => `${row.logicalName}\t${row.physicalName}\t${row.type}`).join('\n')).then(() => setNotification(selectedRows.length ? '선택한 행을 복사했습니다.' : '표를 복사했습니다.')).catch(() => setNotification('복사를 허용해 주세요.'))}>{selectedRows.length ? `선택 행 복사 · ${selectedRows.length}개` : '표 복사'}</button>
+        </div>
+        <section className="maps-local-ddl"><button type="button" className="maps-local-link-button" onClick={() => setDdlOpen(v => !v)}>SQL 미리보기 {ddlOpen ? '접기' : '열기'}</button>
+          {ddlOpen && <pre>{syntheticFullTargetDdl(flow.physicalName, flow.columns)}</pre>}</section>
+      </section>
+    </AgentSplitLayout>
+    <NextBar title="Target 초안 검토"
+      summary={`Target 컬럼 ${flow.columns.length}개 · 확정 ${confirmedCount}개 · 서버 검증 후 세션 초안으로 표시합니다`}
+      action="Target 초안 검토" disabled={flow.columns.length === 0 || viewOnly || flow.busy}
+      onAction={async () => {
+        if (confirmedCount === flow.columns.length && canConfirmAll) { if (await flow.saveTargetDesign()) navigate(paths.final); }
+        else setReviewBeforeNext(true);
+      }} />
+    {flow.designError && <p className="maps-local-alert" role="alert">{flow.designError}</p>}
+    {reviewBeforeNext && <div className="maps-local-modal-overlay" role="presentation" onMouseDown={() => setReviewBeforeNext(false)}>
+      <section className="maps-local-modal" role="dialog" aria-modal="true" aria-labelledby="maps-bulk-review-title"
+        onMouseDown={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape') setReviewBeforeNext(false); }}>
+        <h2 id="maps-bulk-review-title">미검토 컬럼을 포함하시겠습니까?</h2>
+        <p>현재 {flow.columns.length - confirmedCount}개 컬럼이 미확정입니다. 선택한 컬럼을 DEV API로 검증해 세션 초안을 만듭니다.</p>
+        {(!canConfirmAll || viewOnly) && <p className="maps-local-alert" role="alert">{viewOnly ? '관리자만 컬럼을 승인할 수 있습니다.' : '유효하지 않거나 중복된 물리명이 있습니다. 먼저 재검토해 주세요.'}</p>}
+        <div className="maps-local-actions end">
+          <button type="button" className="maps-local-button" autoFocus onClick={() => setReviewBeforeNext(false)}>재검토</button>
+          <button type="button" className="maps-local-button dark" disabled={!canConfirmAll || !!viewOnly} onClick={async () => {
+            if (await flow.saveTargetDesign()) {
+              setReviewBeforeNext(false);
+              navigate(paths.final);
+            }
+          }}>초안 검토 · {flow.columns.length - confirmedCount}개</button>
+        </div>
+      </section>
+    </div>}
+    {pendingDelete && <DeleteConfirmation row={pendingDelete} onCancel={() => setPendingDelete(null)} onConfirm={confirmDelete} />}
+  </main></PageGuard>;
+}
+
+/** 예전 보류 검토 주소는 Target 설계로 보낸다. */
+export function HeldReviewRedirect() {
+  const navigate = useNavigate();
+  useEffect(() => { navigate(paths.target, { replace: true }); }, [navigate]);
+  return null;
+}
+
+function targetSpec(customer: string, table: string, physical: string, rows: TargetColumn[], confirmed: boolean) {
+  return {
+    preview: true,
+    persisted: false,
+    referencedMetadata: 'dev-csv-server',
+    customer,
+    target: { logicalName: table, physicalName: physical, confirmed },
+    outputNames: targetOutputNames(physical),
+    goldIntegration: 'not_connected',
+    summary: { total: rows.length, confirmed: rows.filter(r => r.decision === 'approved-preview').length, withSource: rows.filter(r => r.sources?.length).length },
+    columns: rows.map(r => ({
+      logicalName: r.logicalName, physicalName: r.physicalName, dataType: r.type, domain: r.domain, definition: r.definition,
+      confirmed: false, sources: (r.sources ?? []).map(ref => ({ table: ref.tableId, column: ref.column })),
+    })),
+  };
+}
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  return <button type="button" className="maps-local-button small" onClick={() => navigator.clipboard?.writeText(text).then(() => { setDone(true); window.setTimeout(() => setDone(false), 1600); }).catch(() => setDone(false))}>
+    {done ? '복사했어요' : label}</button>;
+}
+
+export function FinalReviewPage() {
+  const navigate = useNavigate();
+  const flow = useDevAiFlow();
+  const { session } = useSession();
+  const viewOnly = session?.role !== 'admin' || !flow.admin;
+  const [reportTab, setReportTab] = useState<'table' | 'json' | 'sql'>('table');
+  const confirmed = flow.columns.filter(row => row.decision === 'approved-preview').length;
+  const invalid = flow.columns.filter(row => !physicalSqlIdentifier(row.physicalName)).length;
+  const outputNames = targetOutputNames(flow.physicalName);
+  const [saveNotice, setSaveNotice] = useState('');
+  const currentSaved = (flow.activeDesignId !== '') && flow.designedTargets.some(item => item.id === flow.activeDesignId);
+  const canFinish = flow.tableName.trim().length > 0 && flow.columns.length > 0 && confirmed === flow.columns.length && invalid === 0 && new Set(flow.columns.map(row => row.physicalName)).size === flow.columns.length && flow.columns.every(row => validTargetType(row.type)) && !!outputNames;
+  const json = JSON.stringify(targetSpec(flow.customerName, flow.tableName, flow.physicalName, flow.columns, false), null, 2);
+  const sql = syntheticFullTargetDdl(flow.physicalName, flow.columns);
+  const code = reportTab === 'json' ? json : sql;
+  return <PageGuard><TargetBranchNav /><main className="maps-local-page maps-local-final-review">
+    <PageHeading number="12 · 최종 검토 · 타겟 설계 분기" title="최종 Target 테이블 확인 · 검토"
+      subtitle="DEV 서버에서 생성한 Target 미리보기 전체를 확인합니다."
+      right={<Link to={paths.target} className="maps-local-button link">← Target 설계로</Link>} />
+    {!!!flow.result && <p role="alert">Source CSV 분석 결과가 필요합니다.</p>}
+    <section className={`maps-local-card maps-local-finish ${(flow.activeDesignId !== '') ? 'done' : ''}`} aria-label="Target 설계 완료">
+      <div>
+        <strong>{(flow.activeDesignId !== '') ? 'Target 테이블 검토 초안' : 'Target 테이블을 확정하세요'}</strong>
+        <span>{flow.customerName} · {flow.tableName} <code>{flow.physicalName}</code> · 컬럼 {flow.columns.length}개 · 확정 {confirmed}개{invalid ? ` · 물리명 확인 ${invalid}개` : ''}</span>
+      </div>
+      <StatusChip tone={canFinish ? 'green' : 'orange'}>{(flow.activeDesignId !== '') ? '세션 초안' : canFinish ? '설계 저장 준비 완료' : '컬럼 확인 필요'}</StatusChip>
+    </section>
+    <section className="maps-local-card" aria-label="Target 전체 결과">
+      <header className="maps-local-card-heading"><div><strong>{flow.tableName} · Target 전체 구조</strong>
+        <span><code>{flow.physicalName}</code> · 전체 {flow.columns.length}개 · 확정 {confirmed}개 · 실제 DB 실행 없음</span></div>
+        <StatusChip tone="orange">읽기 전용 · 미저장</StatusChip></header>
+      <p className="maps-local-secondary">{outputNames
+        ? `JSON ${outputNames.jsonFileName} · DDL ${outputNames.ddlFileName} · Gold 기본 이름 ${outputNames.goldBaseName} (미연동)`
+        : '관리자가 유효한 Target 물리명을 입력해야 출력 이름을 만들 수 있습니다.'}</p>
+      <div className="maps-local-tabs" role="tablist" aria-label="최종 Target 출력 형식">
+        {([['table', '전체 테이블'], ['json', 'JSON'], ['sql', 'SQL DDL']] as const).map(([key, label]) =>
+          <button key={key} type="button" role="tab" aria-selected={reportTab === key}
+            className={reportTab === key ? 'active' : ''} onClick={() => setReportTab(key)}>{label}</button>)}
+        {reportTab !== 'table' && <span className="maps-local-tab-tool"><CopyButton text={code} label={reportTab === 'json' ? 'JSON 복사' : 'DDL 복사'} />
+          <button type="button" className="maps-local-button small" disabled={!outputNames} onClick={() => {
+            if (!outputNames) return;
+            downloadPreviewText(reportTab === 'json' ? outputNames.jsonFileName : outputNames.ddlFileName,
+              code, reportTab === 'json' ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8');
+          }}>{reportTab === 'json' ? 'JSON 다운로드' : 'DDL 다운로드'}</button></span>}
+      </div>
+      {reportTab === 'table' ? <div className="maps-local-report-table">
+        <div className="maps-local-report-header maps-local-report-full"><span>업무 용어 / 물리명</span><span>자료형 / 도메인</span><span>원본 근거</span><span>원본 수</span><span>상태</span></div>
+        {flow.columns.map(row => <div className="maps-local-report-item maps-local-report-full" key={row.id}>
+          <span><strong>{row.logicalName}</strong><code>{row.physicalName}</code></span>
+          <span><strong>{row.type}</strong><span className="maps-local-secondary">{row.domain}</span></span>
+          <span>{row.sources?.length ? row.sources.map(sourceRefLabel).join(', ') : '원본 없음'}</span>
+          <span>{row.sources?.length ?? 0}</span>
+          <span>{row.decision === 'approved-preview' ? '세션 검토' : '확인 전'}</span>
+        </div>)}
+        {flow.columns.length === 0 && <p className="maps-local-alert">아직 Target 컬럼이 없습니다. Target 설계에서 AI Agent와 대화해 컬럼을 추가하세요.</p>}
+      </div> : <pre className="maps-local-code" aria-label={reportTab === 'sql' ? '전체 Target SQL DDL' : '전체 Target JSON'}>{code}</pre>}
+      <p className="maps-local-secondary">전체 컬럼으로 만든 결과입니다. 잘못된 물리명이나 지원하지 않는 자료형은 SQL에서 임시 이름·자료형으로 바뀝니다. 데이터베이스 실행, 저장, 발행은 하지 않습니다.</p>
+    </section>
+    {flow.designError && <p className="maps-local-alert" role="alert">{flow.designError}</p>}
+    {!canFinish && <p className="maps-local-secondary">테이블 이름·컬럼 물리명·자료형·컬럼 확정을 확인하세요. 수정은 Target 설계 화면에서 할 수 있습니다.</p>}
+    {saveNotice && <p role="status">{saveNotice}</p>}
+    {(currentSaved || flow.designedTargets.length > 0) && <section className="maps-local-card maps-local-design-completion"><strong>세션 초안 {flow.designedTargets.length}개</strong>
+      <div className="maps-local-saved-designs">{flow.designedTargets.map(item => <button type="button" key={item.id} className="maps-local-button" disabled={!currentSaved && flow.columns.length > 0} onClick={() => { flow.selectTargetDesign(item.id); setSaveNotice('세션 Target 초안을 열었습니다.'); }}>{item.targetLogical} · {item.targetPhysical}</button>)}</div>
+      <div className="maps-local-actions wrap">
+        <button type="button" className="maps-local-button" disabled={!!viewOnly || (!currentSaved && flow.columns.length > 0)} onClick={() => { flow.startNewTarget(); navigate(paths.target); }}>타겟테이블 추가하기</button>
+        <Link className="maps-local-button dark" to={paths.mapping}>AI 매핑 화면 열기</Link>
+      </div>
+      {!currentSaved && flow.columns.length > 0 && <p>현재 설계를 저장하면 추가 설계와 전체 설계 완료 버튼이 활성화됩니다.</p>}
+    </section>}
+  </main></PageGuard>;
+}

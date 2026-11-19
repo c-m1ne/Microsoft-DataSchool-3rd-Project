@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ROUTES } from '../../routes';
 import { useDirectCsvSession } from './DirectCsvSession';
 import type { DirectSourceCsvResult } from '../../data/directSourceCsv';
-import { ReadOnlyMappingGraph } from '../mapping/MappingPage';
+import { ReadOnlyMappingGraph } from '../mapping/OperationalMappingPage';
 
 const statusLabel = {
   candidate: '연결 후보', unmapped: '미매핑', ambiguous: '복수 연결 · 판단 보류', type_review: '자료형 검토 · 판단 보류',

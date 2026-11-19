@@ -1,7 +1,7 @@
 // 2026-11-04(수) [화면 이동과 공통 제공자 구성 필요]로 앱 라우팅 · 제공자 묶음 추가
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { TargetFinalReviewPage } from './pages/ai/TargetFinalReviewPage';
-import { TargetDesignPage } from './pages/ai/TargetDesignPage';
+import { FinalReviewPage, TargetDesignPage } from './pages/aiLocal/AiLocalScreens';
+import { DevAiFlowProvider } from './pages/aiLocal/DevAiFlow';
 import { DirectCsvSessionProvider } from './pages/ai/DirectCsvSession';
 import { PublicTermSnapshotPage } from './pages/ai/PublicTermSnapshotPage';
 import { AppShell } from './layout/AppShell';
@@ -23,7 +23,7 @@ import { HistoryPage } from './pages/history/HistoryPage';
 import { GoldPage } from './pages/gold/GoldPage';
 import { FinishedPage } from './pages/finished/FinishedPage';
 import { MappingResultsPage } from './pages/mapping/MappingErd';
-import { MappingPage } from './pages/mapping/MappingPage';
+import { OperationalMappingPage } from './pages/mapping/OperationalMappingPage';
 import { DqReviewPage } from './pages/dqreview/DqReviewPage';
 import { DqCheckPage } from './pages/dq/DqCheckPage';
 import { MaskingProvider } from './masking/MaskingContext';
@@ -53,7 +53,7 @@ function ProviderBridge({ children }: { children: ReactNode }) {
     () => (base && role ? createApiProvider(base, role, entraEnabled ? getApiAuthHeaders : undefined) : emptyProvider),
     [base, role, selectedId],
   );
-  return <DataProviderRoot provider={provider}><DirectCsvSessionProvider>{children}</DirectCsvSessionProvider></DataProviderRoot>;
+  return <DataProviderRoot provider={provider}><DirectCsvSessionProvider><DevAiFlowProvider>{children}</DevAiFlowProvider></DirectCsvSessionProvider></DataProviderRoot>;
 }
 
 export function App() {
@@ -76,8 +76,8 @@ export function App() {
               <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
               <Route path={ROUTES.dqReview} element={<DqReviewPage />} />
               <Route path={ROUTES.aiTargetPreview} element={<TargetDesignPage />} />
-              <Route path={ROUTES.aiTargetFinal} element={<TargetFinalReviewPage />} />
-              <Route path={ROUTES.aiMapping} element={<MappingPage />} />
+              <Route path={ROUTES.aiTargetFinal} element={<FinalReviewPage />} />
+              <Route path={ROUTES.aiMapping} element={<OperationalMappingPage />} />
               <Route path={ROUTES.aiMappingErd} element={<MappingResultsPage />} />
               <Route path={ROUTES.publicTermSnapshot} element={<PublicTermSnapshotPage />} />
               <Route path={ROUTES.gold} element={<GoldPage />} />
