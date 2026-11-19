@@ -1,0 +1,54 @@
+// 2026-11-19(목) [프로파일링(SCR-006) · DQ 검사(SCR-007) · DQ 리뷰(SCR-008) 화면에 Fabric 결과를 보여주려고] 결과 조회 엔드포인트 추가
+using System.Security.Claims;
+using Maps.Api.Auth;
+using Maps.Api.Data;
+using Maps.Api.Integrations;
+using Microsoft.EntityFrameworkCore;
+
+namespace Maps.Api.Endpoints;
+
+public static class ResultEndpoints
+{
+    public static void MapResults(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/batches");
+        g.AddEndpointFilter<RequesterBatchOwnerFilter>();
+
+        g.MapGet("{batchId:guid}/profiling", (Guid batchId, MapsDbContext db, ProfilingResultService results, ILogger<Program> log, CancellationToken ct) =>
+            Read(batchId, db, results, log, ct, s => ResultsMapper.ToProfiling(s)))
+            .RequireAuthorization(Policies.AdminOrViewer);
+
+        g.MapGet("{batchId:guid}/dq", (Guid batchId, MapsDbContext db, ProfilingResultService results, ILogger<Program> log, CancellationToken ct) =>
+            Read(batchId, db, results, log, ct, s => ResultsMapper.ToDqCheck(s)))
+            .RequireAuthorization(Policies.AdminOrViewer);
+
+        // 결정은 우리 DB에 있어서 파일별로 지금 유효한 결정만 모아 상태에 반영한다 (되돌린 결정은 빼고 결정 대상은 파일 ID)
+        g.MapGet("{batchId:guid}/dq-review", async (Guid batchId, MapsDbContext db, ProfilingResultService results, ILogger<Program> log, CancellationToken ct) =>
+        {
+            var active = (await db.Decisions.AsNoTracking()
+                    .Where(d => d.BatchId == batchId && d.Stage == "DQ 리뷰" && d.Action != "되돌림" && d.RevertedByDecisionId == null)
+                    .OrderBy(d => d.At).ToListAsync(ct))
+                .GroupBy(d => d.Target).ToDictionary(x => x.Key, x => x.Last().Action);
+            return await Read(batchId, db, results, log, ct, s => ResultsMapper.ToDqReview(s, active));
+        }).RequireAuthorization(Policies.AdminOrViewer);
+    }
+
+    static async Task<IResult> Read<T>(Guid batchId, MapsDbContext db, ProfilingResultService results, ILogger<Program> log, CancellationToken ct, Func<ResultsSnapshot, T?> map) where T : class
+    {
+        if (await db.Batches.AsNoTracking().FirstOrDefaultAsync(x => x.Id == batchId, ct) is not { } b) return Results.NotFound();
+        if (b.RejectedAt is not null) return Results.NotFound(new { message = "반려한 제출이에요." });
+        try
+        {
+            var (status, snap) = await results.GetAsync(b, ct);
+            if (status == ResultsLookup.NotStarted) return Results.NotFound(new { message = "아직 검사를 시작하지 않았어요." });
+            if (status == ResultsLookup.NotConfigured) return Results.NotFound(new { message = "검사 결과를 읽을 설정이 아직 없어요." });
+            if (status == ResultsLookup.NotVisible || snap is null) return Results.NotFound(new { message = "검사 결과를 아직 읽을 수 없어요. 잠시 뒤 다시 확인해 주세요.", retry = true });
+            return map(snap) is { } body ? Results.Ok(body) : Results.NotFound(new { message = "검사가 끝난 파일이 아직 없어요.", retry = true });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "프로파일링 · DQ 결과 조회에 실패했어요. batch={BatchId}", batchId);
+            return Results.Json(new { message = "검사 결과를 읽지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+        }
+    }
+}

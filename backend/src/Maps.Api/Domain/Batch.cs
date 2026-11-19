@@ -20,6 +20,8 @@ public class Batch
     public string? Domain { get; set; }
     // 2026-11-16(월) [적재 시작 후 새로고침해도 같은 Fabric 실행을 이어서 보려고] FabricRunId 추가
     public string? FabricRunId { get; set; }
+    // 2026-11-19(목) [적재와 프로파일링 · DQ를 두 파이프라인으로 나눠서] 관리자가 적재 확인 후 시작한 두 번째 Fabric 실행 ID를 저장하려고 ProfilingRunId 추가
+    public string? ProfilingRunId { get; set; }
     public List<BatchFile> Files { get; set; } = new();
 }
 

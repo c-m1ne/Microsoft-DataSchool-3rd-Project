@@ -4,7 +4,12 @@ using Microsoft.Data.SqlClient;
 
 namespace Maps.Api.Integrations;
 
-public record BronzeTableInfo(string Name, string SourceFileName, long RowCount, IReadOnlyList<string> Columns);
+// 2026-11-19(목) [프로파일링 · DQ 파이프라인에 넘길 파일 ID가 필요해서] 테이블 이름의 32자 값(file_id의 hex)에서 file_id(하이픈 형식)를 구하는 FileId 추가 (데이터 팀 노트북 _file_id · __maps_meta_file_id 규칙)
+public record BronzeTableInfo(string Name, string SourceFileName, long RowCount, IReadOnlyList<string> Columns)
+{
+    public string? FileId =>
+        Name.StartsWith("bronze_file_", StringComparison.Ordinal) && Guid.TryParseExact(Name["bronze_file_".Length..], "N", out var g) ? g.ToString("D") : null;
+}
 
 public interface IBronzeReader
 {
