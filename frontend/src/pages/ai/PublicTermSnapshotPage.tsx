@@ -6,6 +6,7 @@ import type { SnapshotAnswer, SnapshotPage, SnapshotTerm } from '../../data/publ
 import { ROUTES } from '../../routes';
 import { useSession } from '../../session/SessionContext';
 import './publicStandards.css';
+import './aiReview.css';
 
 const categories = ['표준용어', '표준단어', '표준도메인', '표준코드', '프로젝트표준'];
 
@@ -65,9 +66,14 @@ export function PublicTermSnapshotPage() {
     });
   }
 
-  return <main className="maps-public-standards">
-    <nav aria-label="AI 화면"><Link to={ROUTES.aiTargetPreview}>Target 설계</Link>{' · '}<Link to={ROUTES.aiMapping}>Source–Target 매핑</Link></nav>
-    <h1>표준사전</h1>
+  return <main className="ai-review maps-public-standards">
+    <div className="ai-heading"><div><p>AI 추천과 검토</p><h1>표준사전</h1></div>
+      <button type="button" disabled={!api || pending || category !== categories[0]} onClick={() => void search(query.trim(), 1)}>새로 조회</button>
+    </div>
+    <nav className="ai-tabs" aria-label="AI 화면">
+      <Link to={ROUTES.aiTargetPreview}>타겟 설계</Link><Link to={ROUTES.publicTermSnapshot} aria-current="page">표준사전</Link>
+      <Link to={ROUTES.aiMapping}>Source–Target 매핑</Link>
+    </nav>
     <p>서버 공공표준 스냅샷 · 조회용. Azure 실시간 사전과 프로젝트표준은 이 화면에서 미연결 상태입니다.</p>
     <AgentSplitLayout storageKey="dictionary" defaultAgentWidth={360} agent={<aside className="maps-public-card" aria-label="AI Agent">
       <h2>AI Agent · 사전 근거 도우미</h2>
@@ -80,10 +86,12 @@ export function PublicTermSnapshotPage() {
       {!!answers.length && <ol className="maps-public-turns" aria-label="사전 대화">{answers.map(({ kind, reply }, i) =>
         <li key={i}><strong>{kind === 'overview' ? '용어 설명' : '범위 후속 질문'}</strong><p>{reply.text}</p><small>{reply.version}</small></li>)}</ol>}
     </aside>}>
-      <section className="maps-public-card" aria-label="공개 표준 검색">
-        <div className="maps-public-actions" role="group" aria-label="사전 종류">
-          {categories.map(label => <button key={label} type="button" aria-pressed={category === label}
-            onClick={() => { clear(); setCategory(label); }}>{label}</button>)}
+      <section className="ai-panel" aria-label="공개 표준 검색">
+        <h2>사전 조회</h2>
+        <div className="ai-actions">
+          <select aria-label="사전 종류" value={category} onChange={event => { clear(); setCategory(event.target.value); }}>
+            {categories.map(label => <option key={label}>{label}</option>)}
+          </select>
         </div>
         {category !== categories[0] ? <p role="status">{category} 서버 사전이 아직 연결되지 않았어요.</p> : <>
           <form className="maps-public-form" onSubmit={event => { event.preventDefault(); void search(query.trim(), 1); }}>
@@ -99,7 +107,7 @@ export function PublicTermSnapshotPage() {
           {error && <p role="alert">{error}</p>}
           {page && <><p role="status">{page.total.toLocaleString()}건 · {page.catalog} · {page.version}</p>
             {!page.terms.length && <p>일치하는 공개 표준용어가 없어요.</p>}
-            <div className="maps-target-table-wrap"><table className="maps-target-table">
+            <div className="ai-scroll"><table>
               <thead><tr><th>표준용어</th><th>별칭</th><th>출처</th></tr></thead>
               <tbody>{page.terms.map(term => <tr key={term.id}><td><button type="button" aria-pressed={selected?.id === term.id}
                 onClick={() => { setSelected(term); setAnswers([]); }}>{term.label}</button></td>

@@ -29,7 +29,7 @@
 
 /* Target workspace and final review follow the shared MAPS theme. */
 .maps-local-button.maps-target-source-upload {
-  min-height: 62px; min-width: 145px; padding: 12px 23px; font-size: 16px;
+  min-height: 80px; min-width: 152px; padding: 12px 23px; font-size: 16px;
   background: #b91c1c; border-color: #991b1b; color: #fff;
 }
 .maps-local-button.maps-target-source-upload:hover:not(:disabled) { background: #991b1b; }
@@ -61,3 +61,16 @@
 .maps-target-agent form label { flex-basis:100%; }
 .maps-target-progress-link { margin:12px auto; padding:0 16px; width:min(100%,1200px); }
 @media(max-width:600px) { .maps-local-button.maps-target-source-upload { min-height:53px; } .maps-target-summary input { width:100%; } }
+
+.maps-dev-agent-expanded{position:fixed;inset:6vh 8vw;z-index:60;height:auto;max-height:88vh;}
+.maps-dev-target .maps-local-target-list{overflow-x:auto;}
+.maps-dev-target fieldset.maps-local-column{min-inline-size:0;}
+.maps-dev-target .maps-agent-body ol{padding:0;list-style:none;}
+@media(max-width:850px){
+  body:has(.maps-dev-target) #root > div > header{overflow-x:auto;}
+  body:has(.maps-dev-target) #root > div > header + div{overflow-x:auto;white-space:nowrap;}
+}
+.maps-dev-agent-exchange{display:grid;gap:12px;margin:0 0 16px;min-width:0;overflow-wrap:anywhere;}
+.maps-agent-panel [aria-label="질문과 답변"]{margin:14px 0;padding:0;list-style:none;}
+[data-theme="dark"] .maps-agent-panel{--claude-ink:var(--f1D1D1F);--claude-muted:var(--f6E6E73);--claude-line:var(--fE5E5EA);background:var(--bFFFFFF);}
+[data-theme="dark"] .maps-agent-panel :is(.maps-agent-composer,.maps-agent-composer>textarea,.maps-agent-context,.maps-agent-badge,.maps-agent-turn.user p,.maps-agent-tool){background:var(--bF2F2F4);color:var(--f1D1D1F);border-color:var(--fE5E5EA);}

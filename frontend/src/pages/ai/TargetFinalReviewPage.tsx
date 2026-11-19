@@ -4,6 +4,8 @@ import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { ROUTES } from '../../routes';
 import { DirectCsvAssistantPanel } from './DirectCsvAssistantPanel';
 import { useDirectCsvSession } from './DirectCsvSession';
+import '../aiLocal/aiLocal.css';
+import { PageHeading, TargetBranchNav, StatusChip } from '../aiLocal/DevTargetLayout';
 import './targetDesign.css';
 
 const outputTypes = {
@@ -14,7 +16,7 @@ const sqlName = /^[A-Za-z][A-Za-z0-9_]{0,127}$/;
 const tabs = [['table', '전체 테이블'], ['json', 'JSON'], ['sql', 'SQL DDL']] as const;
 
 export function TargetFinalReviewPage() {
-  const { preview, workspace } = useDirectCsvSession();
+  const { preview, workspace, drafts, rememberDraft, openDraft } = useDirectCsvSession();
   const [tab, setTab] = useState<(typeof tabs)[number][0]>('table');
   const [notice, setNotice] = useState('');
   const draft = preview?.targetDraft;
@@ -44,10 +46,27 @@ export function TargetFinalReviewPage() {
     setTimeout(() => URL.revokeObjectURL(url), 0);
   }
   return <main className="maps-local-page maps-dev-target">
-    <header className="maps-local-heading">
-      <div><h1>최종 Target 테이블 검토</h1><p>서버가 생성한 초안의 컬럼·원본·판본을 확인합니다.</p></div>
-      <Link to={ROUTES.aiTargetPreview} className="maps-local-button">← Target 설계로</Link>
-    </header>
+    <TargetBranchNav />
+    <PageHeading number="최종 검토 · 타겟 설계 분기" title="최종 Target 테이블 검토"
+      subtitle="서버가 생성한 초안의 컬럼·원본·판본을 확인합니다."
+      right={<Link to={ROUTES.aiTargetPreview} className="maps-local-button link">← Target 설계로</Link>} />
+    {draft && <section className="maps-local-card maps-local-finish" aria-label="Target 설계 상태">
+      <div><strong>Target 테이블을 검토하세요</strong><span>{title} · 컬럼 {columns.length}개</span></div>
+      <StatusChip tone="orange">미확정 · 미저장</StatusChip>
+    </section>}
+    <section className="maps-local-card maps-local-design-completion" aria-label="누적 Target 목록">
+      <strong>세션 Target 검토 목록 {drafts.length}개</strong>
+      <div className="maps-local-saved-designs">{drafts.map(item => <button key={item.preview.previewId}
+        type="button" className="maps-local-button" onClick={() => { openDraft(item); setTab('table'); }}>
+        {item.workspace.logicalName || item.workspace.physicalName || '미확정 Target'} · 미저장</button>)}</div>
+      <div className="maps-local-actions wrap">
+        <button type="button" className="maps-local-button" disabled={!draft || !workspace || drafts.some(row => row.preview.previewId === preview?.previewId)}
+          onClick={rememberDraft}>현재 초안을 검토 목록에 추가</button>
+        <Link to={ROUTES.aiTargetPreview} className="maps-local-button">타겟테이블 추가하기</Link>
+        <button type="button" className="maps-local-button dark" disabled>전체 Target 설계 완료 · 미연동</button>
+        <Link to={ROUTES.aiMappingErd} className="maps-local-button">누적 ERD 보기</Link>
+      </div>
+    </section>
     {!preview || !draft ? <p role="status">검토할 Target 초안이 없어요. Target 설계에서 CSV를 분석하고 초안을 생성해 주세요.</p> :
       <AgentSplitLayout storageKey="target" defaultAgentWidth={400}
         agent={<DirectCsvAssistantPanel key={preview.previewId} result={preview} />}>
@@ -56,11 +75,11 @@ export function TargetFinalReviewPage() {
             <div><strong>{title}</strong><p>{physical || '물리명 미지정'} · 전체 {columns.length}개 컬럼</p></div>
             <span className="maps-target-pill">미확정 · 미저장</span>
           </div>
-          <div className="maps-target-tabs" role="group" aria-label="최종 Target 출력 형식">
-            {tabs.map(([key, label]) => <button key={key} type="button" aria-pressed={tab === key}
+          <div className="maps-local-tabs" role="group" aria-label="최종 Target 출력 형식">
+            {tabs.map(([key, label]) => <button key={key} type="button" aria-pressed={tab === key} className={tab === key ? 'active' : ''}
               onClick={() => { setTab(key); setNotice(''); }}>{label}</button>)}
           </div>
-          {tab === 'table' ? <div className="maps-target-table-wrap"><table className="maps-target-table">
+          {tab === 'table' ? <div className="maps-local-report-table"><table className="maps-target-table">
             <thead><tr><th>업무 용어 / 물리명</th><th>자료형</th><th>원본 및 판본</th><th>상태</th></tr></thead>
             <tbody>{columns.map(row => <tr key={row.id}>
               <td><strong>{row.standard ?? '표준 용어 없음'}</strong><br /><code>{row.name}</code></td>

@@ -11,6 +11,10 @@ import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { Link } from 'react-router-dom';
 import { ROUTES } from '../../routes';
 import './aiRecommendationReadOnly.css';
+import '../aiLocal/aiLocal.css';
+import { PageHeading, TargetBranchNav, NextBar, StatusChip, DeleteConfirmation } from '../aiLocal/DevTargetLayout';
+import { AgentIcon } from '../aiLocal/AgentIcons';
+import { targetOutputNames } from '../aiLocal/targetOutputNames';
 import './targetDesign.css';
 
 const evidenceLabels: Record<string, string> = {
@@ -90,6 +94,7 @@ export function TargetDesignPage() {
   const run = useDataProvider().directSourceCsv;
   const selectedBatch = useSelectedBatch()?.id;
   return <main className="maps-local-page maps-dev-target">
+    <TargetBranchNav />
     {session?.role === 'admin' && run ? <DirectSourceCsvPanel key={selectedBatch ?? 'no-batch'} run={run} /> :
       <><h1>Target 테이블 설계</h1><p role="status">관리자만 CSV를 직접 분석할 수 있어요.</p></>}
     <nav className="maps-target-operation" aria-label="기존 배치 운영">
@@ -113,6 +118,10 @@ function DirectSourceCsvPanel({ run }: {
   const [result, setResult] = useState<DirectSourceCsvResult | undefined>(preview);
   const [logicalName, setLogicalName] = useState(workspace?.logicalName ?? '');
   const [physicalName, setPhysicalName] = useState(workspace?.physicalName ?? '');
+  const batch = useSelectedBatch();
+  const [deleteId, setDeleteId] = useState<string>();
+  const [selectedRows, setSelectedRows] = useState<string[]>([]);
+  const [ddlOpen, setDdlOpen] = useState(false);
   const [focus, setFocus] = useState<{ sourceId: string; candidateId?: string }>();
   const [draftFields, setDraftFields] = useState<TargetDraftFields>(workspace?.fields ?? {});
   const draftRows = result?.standardization.flatMap((column, index) =>
@@ -125,6 +134,7 @@ function DirectSourceCsvPanel({ run }: {
       name: fields.name.trim(), type: fields.type || inferredType }] : [];
   });
   const names = selections.map(item => item.name.toLowerCase());
+  const outputNames = targetOutputNames(physicalName);
   const duplicateNames = new Set(names.filter(Boolean)).size !== names.filter(Boolean).length;
   const canDraft = selections.length > 0 && !duplicateNames &&
     selections.every(item => /^[A-Za-z][A-Za-z0-9_]{0,127}$/.test(item.name));
@@ -138,6 +148,9 @@ function DirectSourceCsvPanel({ run }: {
     setPreview(undefined);
     setDraftFields({});
     setFocus(undefined);
+    setSelectedRows([]);
+    setDeleteId(undefined);
+    setDdlOpen(false);
     setError('');
     setBusy(false);
   }
@@ -214,11 +227,6 @@ function DirectSourceCsvPanel({ run }: {
     {busy && <p role="status">CSV를 분석하고 표준화 후보를 생성하고 있어요.</p>}
     {error && <p role="alert">{error}</p>}
     {result && <>
-      <section className="maps-local-card maps-target-summary" aria-label="Target 설계 요약">
-        <label>Target 테이블 논리명<input value={logicalName} maxLength={120} onChange={e => setLogicalName(e.target.value)} /></label>
-        <label>Target 테이블 물리명<input value={physicalName} maxLength={128} onChange={e => setPhysicalName(e.target.value)} placeholder="예: TARGET_CONTACTS" /></label>
-        <span className="maps-target-pill">미확정 · {result.targetDraft?.columns.length ?? 0}개 컬럼</span>
-      </section>
       <p role="status">직접 검증 · 데이터 {result.rowCount}행 · 컬럼 {result.standardization.length}개 · 승인 및 이관 불가</p>
       <p>{result.referenceProvider === 'local' ? '서버 공공표준 스냅샷 · Azure AI Search 미호출'
         : result.azureSearchUsed ? `Azure AI Search · 승인 컬럼 ${result.searchedColumns.length}개 검색`
@@ -239,39 +247,67 @@ function DirectSourceCsvPanel({ run }: {
       {!target && <section aria-label="Target 초안 생성">
         <h3>Target 초안 생성</h3>
         {draftRows.length === 0 ? <p>초안에 넣을 수 있는 표준 후보가 없어요.</p> : <>
-          <div className="maps-target-column-head" aria-hidden="true">
-            <span>Source 컬럼</span><span>표준 후보</span><span>물리명 · 데이터 타입</span><span>설계 상태</span>
+          <div className="maps-local-target-head v2" aria-hidden="true">
+            <span>삭제</span><span>#</span><span>요청 용어</span><span>물리명 · 데이터 타입</span><span>원본 근거</span><span>확정</span>
           </div>
-          {draftRows.map(({ column, inferredType }) => {
+          {draftRows.map(({ column, inferredType }, index) => {
             const fields = draftFields[column.id];
             const id = prefix + '-' + column.id;
-            return <fieldset key={column.id} disabled={busy} className="air-candidates maps-target-column-row">
-              <legend>{column.sourceName}</legend><small>Source 자료형 · {inferredType}</small>
-              <div className="maps-target-cell"><label htmlFor={id + '-candidate'}>초안에 넣을 표준 후보</label>{' '}
-              <select id={id + '-candidate'} value={fields?.candidateId ?? ''} onChange={event =>
-                changeDraft(column.id, inferredType, { candidateId: event.target.value })}>
-                <option value="">초안에 포함하지 않음</option>
-                {column.candidates.map(candidate => <option key={candidate.id} value={candidate.id}>
-                  {candidate.logicalName} · {candidate.basis === 'public' ? '공공' : '프로젝트'}
-                </option>)}
-              </select></div>
-              <div className="maps-target-cell"><label htmlFor={id + '-name'}>Target 컬럼 이름</label>{' '}
-              <input id={id + '-name'} value={fields?.name ?? ''} disabled={!fields?.candidateId}
-                onChange={event => changeDraft(column.id, inferredType, { name: event.target.value })} maxLength={128} /></div>
-              <div className="maps-target-cell"><label htmlFor={id + '-type'}>Target 자료형</label>{' '}
-              <select id={id + '-type'} value={fields?.type ?? inferredType} disabled={!fields?.candidateId}
-                onChange={event => changeDraft(column.id, inferredType, { type: event.target.value })}>
-                {['string', 'integer', 'decimal', 'date', 'datetime', 'boolean'].map(type => <option key={type}>{type}</option>)}
-              </select></div>
-              <div className="maps-target-row-actions">
-                <button type="button" className="maps-local-button"
-                  onClick={() => setFocus({ sourceId: column.id, candidateId: fields?.candidateId })}>근거 질문</button>
-                <button type="button" className="maps-local-button" disabled={!fields?.candidateId}
-                  onClick={() => changeDraft(column.id, inferredType, { candidateId: '' })}>선택 제외</button>
-                <span className="maps-target-draft-state">미확정</span>
+            const selected = selectedRows.includes(column.id);
+            return <fieldset key={column.id} disabled={busy} className={`maps-local-column v2 ${selected ? 'selected' : ''}`}>
+              <legend className="maps-local-cell-label">{column.sourceName}</legend>
+              <div className="maps-local-column-main v2">
+                <button type="button" className="maps-local-remove-column" aria-label={`${column.sourceName} 컬럼 삭제`}
+                  disabled={!fields?.candidateId} onClick={() => setDeleteId(column.id)}>×</button>
+                <button type="button" className="maps-local-index" aria-label={`${index + 1}번 행 선택`} aria-pressed={selected}
+                  onClick={() => setSelectedRows(rows => selected ? rows.filter(id => id !== column.id) : [...rows, column.id])}>{index + 1}</button>
+                <div className="maps-local-cell">
+                  <label className="maps-local-cell-label" htmlFor={id + '-candidate'}>초안에 넣을 표준 후보</label>
+                  <select className="maps-local-inline-input" id={id + '-candidate'} value={fields?.candidateId ?? ''} onChange={event =>
+                    changeDraft(column.id, inferredType, { candidateId: event.target.value })}>
+                    <option value="">초안에 포함하지 않음</option>
+                    {column.candidates.map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.logicalName} · {candidate.basis === 'public' ? '공공' : '프로젝트'}</option>)}
+                  </select>
+                </div>
+                <div className="maps-local-cell">
+                  <label className="maps-local-cell-label" htmlFor={id + '-name'}>Target 컬럼 이름</label>
+                  <input className="maps-local-inline-input code" id={id + '-name'} value={fields?.name ?? ''} disabled={!fields?.candidateId}
+                    onChange={event => changeDraft(column.id, inferredType, { name: event.target.value })} maxLength={128} />
+                  <label className="maps-local-cell-label" htmlFor={id + '-type'}>Target 자료형</label>
+                  <select className="maps-local-inline-input" id={id + '-type'} value={fields?.type ?? inferredType} disabled={!fields?.candidateId}
+                    onChange={event => changeDraft(column.id, inferredType, { type: event.target.value })}>
+                    {['string', 'integer', 'decimal', 'date', 'datetime', 'boolean'].map(type => <option key={type}>{type}</option>)}
+                  </select>
+                </div>
+                <div className="maps-local-cell">
+                  <StatusChip tone="blue">{column.sourceName} · {inferredType}</StatusChip>
+                  <button type="button" className="maps-local-link-button" onClick={() =>
+                    setFocus({ sourceId: column.id, candidateId: fields?.candidateId })}>AI에게 원본 다시 찾기</button>
+                </div>
+                <div className="maps-local-cell"><StatusChip>미확정</StatusChip></div>
               </div>
             </fieldset>;
           })}
+          {deleteId && <DeleteConfirmation row={{ logicalName: result.standardization.find(row => row.id === deleteId)?.sourceName ?? '',
+            physicalName: draftFields[deleteId]?.name ?? '' }} onCancel={() => setDeleteId(undefined)} onConfirm={() => {
+              const row = result.inferredColumns.find(item => item.id === deleteId);
+              if (row) changeDraft(row.id, row.type, { candidateId: '' });
+              setDeleteId(undefined);
+            }} />}
+          <div className="maps-local-actions wrap">
+            <button type="button" className="maps-local-button" onClick={() => {
+              const first = draftRows.find(({ column }) => !draftFields[column.id]?.candidateId)?.column;
+              if (first) document.getElementById(prefix + '-' + first.id + '-candidate')?.focus();
+            }}>+ 직접 추가</button>
+            <button type="button" className="maps-local-button" disabled={selectedRows.length === 0} onClick={() => {
+              const lines = selections.filter(row => selectedRows.includes(row.sourceId)).map(row => `${row.name}	${row.type}`);
+              if (lines.length) void navigator.clipboard?.writeText(lines.join('\n')).catch(() => setError('복사 권한을 확인해 주세요.'));
+            }}>선택 행 복사 · {selectedRows.length}개</button>
+          </div>
+          <section className="maps-local-ddl"><button type="button" className="maps-local-link-button" onClick={() => setDdlOpen(v => !v)}>
+            SQL 미리보기 {ddlOpen ? '접기' : '열기'}</button>
+            {ddlOpen && <p>서버 초안으로 만든 전체 SQL DDL은 최종 Target 검토에서 확인할 수 있어요.</p>}
+          </section>
           <p>선택 {selections.length}개{duplicateNames && ' · Target 컬럼 이름이 중복됐어요.'}</p>
           <button type="button" className="maps-local-button maps-target-primary" disabled={!canDraft || busy}
             onClick={() => void submit({ sourceRevision: result.revision, selections })}>
@@ -311,27 +347,49 @@ function DirectSourceCsvPanel({ run }: {
     if (targetInput) targetInput.value = '';
   }
   return <>
-    <header className="maps-local-heading">
-      <div><h1>Target 테이블 설계</h1>
-        <p>Source CSV를 분석해 표준 후보를 검토하고 미확정 Target을 설계합니다.</p></div>
-      <div className="maps-local-heading-actions">
+    <PageHeading number="타겟 설계 분기" title="Target 테이블 설계"
+      subtitle="Source CSV를 분석해 표준 후보를 검토하고 미확정 Target을 설계합니다."
+      right={<>
         {input}
         <button type="button" className="maps-local-button maps-target-source-upload" disabled={busy}
           onClick={() => sourcePicker.current?.click()}>CSV 업로드</button>
         <button type="button" className="maps-local-button" onClick={resetDesign}>현재 설계 초기화</button>
+      </>} />
+      <div className="maps-local-card maps-local-table-summary" aria-label="Target 설계 요약">
+        <div className="maps-local-field"><label>고객사</label><div className="maps-local-customer">{batch?.company ?? '선택한 회원사 없음'}</div></div>
+        <div className="maps-local-field"><label htmlFor="maps-table-logical">Target 테이블 논리명</label>
+          <input id="maps-table-logical" value={logicalName} maxLength={120} onChange={event => setLogicalName(event.target.value)} /></div>
+        <div className="maps-local-field"><label htmlFor="maps-table-physical">Target 테이블 물리명</label>
+          <input id="maps-table-physical" value={physicalName} maxLength={60} onChange={event => setPhysicalName(event.target.value)} placeholder="예: TARGET_CONTACTS" />
+          <span className="maps-local-secondary">{outputNames ? `JSON: ${outputNames.jsonFileName} · 예상 Gold 이름: ${outputNames.goldBaseName} (미연동)` : '영문 대문자, 숫자, 밑줄로 물리명을 입력하세요.'}</span></div>
+        <div className="maps-local-summary-right">컬럼 {result?.targetDraft?.columns.length ?? 0}개 · 원본 연결 {result?.mapping?.targets.filter(row => row.status === 'candidate').length ?? 0}
+          <StatusChip>{result ? '미확정 · 미저장' : 'Source 입력 대기'}</StatusChip></div>
       </div>
-    </header>
     <AgentSplitLayout storageKey="target" defaultAgentWidth={400} agent={
-      agentResult ? <DirectCsvAssistantPanel key={agentResult.previewId} result={agentResult} focus={focus} /> :
-        <aside className="maps-local-card" aria-label="AI Agent 검증 도우미">
-          <h2>AI Agent · 근거 도우미</h2><p>CSV 분석 후 컬럼을 선택하면 근거를 질문할 수 있어요.</p>
+      agentResult ? <DirectCsvAssistantPanel key={agentResult.previewId} result={agentResult} focus={focus}
+        onChoose={(sourceId, candidateId) => {
+          const row = draftRows.find(item => item.column.id === sourceId);
+          if (row) changeDraft(sourceId, row.inferredType, { candidateId });
+        }} /> :
+        <aside className="maps-agent-panel" aria-label="AI Agent 검증 도우미">
+          <div className="maps-agent-header">
+            <span className="maps-agent-logo"><AgentIcon name="sparkle" size={16} /></span>
+            <div className="maps-agent-header-title"><strong>AI Agent</strong><span>Target 설계 · 서버 근거 도우미</span></div>
+          </div>
+          <div className="maps-agent-body"><div className="maps-agent-greeting">
+            <h2>어떤 Target 테이블을 만들까요?</h2><p>CSV를 분석한 뒤 Source 컬럼의 추천 근거를 질문할 수 있어요.</p>
+          </div></div>
         </aside>
     }>
       <section className="maps-local-card maps-local-target-list" aria-label="Target 컬럼 설계">
         <p role="status">직접 CSV 경로 · Bronze·DQ 단계와 독립 · 읽기 전용</p>
-        {!result && !busy && <p>UTF-8 CSV를 선택하면 Source 컬럼과 표준화 후보가 표시돼요.</p>}
+        {!result && !busy && <div className="maps-local-target-empty"><span className="maps-local-target-empty-icon">
+          <AgentIcon name="table" size={26} /></span><strong>아직 컬럼이 없어요</strong>
+          <p>UTF-8 CSV를 선택하면 Source 컬럼과 표준화 후보가 표시돼요.</p></div>}
         {content}
       </section>
     </AgentSplitLayout>
+    <NextBar title="Target 설계 저장" summary="저장 및 전체 확정 서버 연동 대기"
+      action="Target 설계 저장" disabled />
   </>;
 }

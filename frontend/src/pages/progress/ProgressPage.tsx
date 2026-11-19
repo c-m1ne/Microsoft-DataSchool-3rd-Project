@@ -88,6 +88,12 @@ export function ProgressPage() {
     <>
       <ProgressView
         snapshot={snapshot}
+        branch={isAdmin && provider.directSourceCsv ? {
+          columns: preview?.targetDraft?.columns.length ?? 0,
+          confirmed: false,
+          onOpen: () => navigate(ROUTES.aiTargetPreview),
+          onSetBronzeNext: next => navigate(next === 'target' ? ROUTES.aiTargetPreview : ROUTES.profiling),
+        } : undefined}
         onOpenStage={(i) => navigate(STAGE_ROUTES[i])}
         onOpenHistory={() => navigate(ROUTES.history)}
         onPickMember={picking ? picker.open : undefined}

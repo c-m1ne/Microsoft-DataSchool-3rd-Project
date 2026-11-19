@@ -11,6 +11,8 @@ import { StageFrame } from '../../layout/StageFrame';
 import { stageSteps } from '../../layout/stageSteps';
 import { ROUTES } from '../../routes';
 import { useSession } from '../../session/SessionContext';
+import { useDirectCsvSession } from '../ai/DirectCsvSession';
+import { targetOutputNames } from '../aiLocal/targetOutputNames';
 
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 const card = { background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '18px 24px' } as const;
@@ -22,6 +24,9 @@ const btn = (primary: boolean, enabled: boolean) => ({ font: 'inherit', fontSize
 export function GoldPage() {
   const provider = useDataProvider();
   const { session } = useSession();
+  const { drafts } = useDirectCsvSession();
+  const previewNames = [...new Set(drafts.map(({ workspace }) =>
+    targetOutputNames(workspace.physicalName)?.goldBaseName).filter(Boolean))];
   const toast = useToast();
   const navigate = useNavigate();
   const [gold, setGold] = useState<GoldResult | null | undefined>(undefined);
@@ -59,6 +64,11 @@ export function GoldPage() {
 
   return (
     <StageFrame steps={stageSteps(gold?.reflected ? 7 : 6)} current={6} kicker="7단계 · 수동" chip={gold?.reflected ? '완료' : '지금 할 일'} title="Gold" actions={actions}>
+      {!!previewNames.length && <aside style={{ ...card, marginBottom: 16 }} aria-label="예상 Gold 이름">
+        <strong>예상 Gold 이름</strong>
+        <p>CSV 검토 세션의 출력 예시입니다. Gold 반영 상태는 아래 서버 결과를 따릅니다.</p>
+        <ul>{previewNames.map(name => <li key={name}><code>{name}</code></li>)}</ul>
+      </aside>}
       {gold === undefined ? null : gold === null ? (
         // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사 기준으로 안내]하려고 빈 화면 안내 문구 수정
         <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
