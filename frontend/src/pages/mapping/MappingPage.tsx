@@ -33,17 +33,33 @@ export function MappingPage() {
   const batchId = useSelectedBatch()?.id;
   const { preview, workspace } = useDirectCsvSession();
   const [enteredBatch, setEnteredBatch] = useState<string>();
-  useEffect(() => setEnteredBatch(undefined), [batchId, provider]);
+  const [previewEntered, setPreviewEntered] = useState(false);
+  useEffect(() => {
+    setEnteredBatch(undefined);
+    setPreviewEntered(false);
+  }, [batchId, provider, preview?.previewId]);
   const direct = session?.role === 'admin' && provider.directCsvAssistant && preview?.mapping ? preview : undefined;
   if (batchId && enteredBatch === batchId) return <MappingReview key={batchId} />;
   const uncheckedSteps = stageSteps(0).map((step, index) => ({
     title: step.title, state: index === 5 ? 'now' as const : 'next' as const,
   }));
+  if (previewEntered && direct) return <div className="maps-mapping-gate">
+    <StageFrame steps={uncheckedSteps} current={5} kicker="DEV 시연 · 읽기 전용" chip="DQ 완료 가정" title="Source–Target 매핑 미리보기">
+      <section className="maps-local-card" role="status" style={{ marginBottom: 16 }}>
+        <strong>DQ 완료를 가정한 시연 화면 · 운영 승인 및 저장 불가</strong>
+        <p>현재 배치의 DQ·표준화 완료 증거는 확인되지 않았으며, CSV 분석 결과를 읽기 전용으로 검토합니다.</p>
+        <button type="button" className="maps-local-button" onClick={() => setPreviewEntered(false)}>완료 조건으로 돌아가기</button>
+      </section>
+      <DirectCsvReview key={direct.previewId} preview={direct} />
+    </StageFrame>
+  </div>;
   return <div className="maps-mapping-gate">
     <StageFrame steps={uncheckedSteps} current={5} kicker="6단계 · 수동" chip="진입 전" title="AI 매핑">
-    <MappingReadinessPanel targetLabel={direct ? workspace?.logicalName || '직접 CSV 미저장 초안' : undefined}
-      onEnter={setEnteredBatch} />
-    {direct && <DirectCsvReview key={direct.previewId} preview={direct} />}
+      <MappingReadinessPanel key={direct?.previewId ?? 'no-preview'}
+        targetLabel={direct ? workspace?.logicalName || '직접 CSV 미저장 초안' : undefined}
+        onEnter={setEnteredBatch}
+        onPreviewEnter={direct ? () => setPreviewEntered(true) : undefined} />
+      {direct && <p role="status">CSV 분석 결과가 준비됐습니다. DQ 완료 가정 시연을 선택하면 읽기 전용 매핑·Agent를 확인할 수 있습니다.</p>}
     </StageFrame>
   </div>;
 }

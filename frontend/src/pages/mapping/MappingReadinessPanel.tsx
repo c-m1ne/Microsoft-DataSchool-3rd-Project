@@ -25,17 +25,24 @@ const unknown = (reason: string) => ({ state: 'unknown' as const, reason });
 const isComplete = (value: MappingReadiness | null) =>
   value?.canEnter === true && value.standardization.state === 'complete' && value.dq.state === 'complete';
 
-export function MappingReadinessPanel({ targetLabel, onEnter }: { targetLabel?: string; onEnter: (batchId: string) => void }) {
+export function MappingReadinessPanel({ targetLabel, onEnter, onPreviewEnter }: {
+  targetLabel?: string;
+  onEnter: (batchId: string) => void;
+  onPreviewEnter?: () => void;
+}) {
   const batch = useSelectedBatch();
   const batchId = batch?.id;
   const read = useDataProvider().getMappingReadiness;
   const [entry, setEntry] = useState<MappingReadiness | null>(null);
   const [pending, setPending] = useState(false);
+  const [assumeDqForPreview, setAssumeDqForPreview] = useState(false);
+  const canDemoPreview = import.meta.env.MODE === 'development' && !!onPreviewEnter;
   const [requestedBatch, setRequestedBatch] = useState<string>();
   const active = useRef<AbortController>();
   const result = entry?.batchId === batchId ? entry : null;
   const busy = !!batchId && (pending || requestedBatch !== batchId) && !!read;
   useEffect(() => {
+    setAssumeDqForPreview(false);
     setEntry(null);
     setRequestedBatch(batchId);
     if (!batchId || !read) return;
@@ -92,5 +99,19 @@ export function MappingReadinessPanel({ targetLabel, onEnter }: { targetLabel?: 
         <button type="button" disabled={busy || !isComplete(result)} onClick={() => void enter()}>AI 매핑 시작</button>
       </div>
     </section>
+    {canDemoPreview && <section className="maps-local-card" aria-label="DEV 시연용 DQ 가정" style={{ marginTop: 16 }}>
+      <h3>DEV 시연 · DQ 완료 가정</h3>
+      <p>실제 DQ 상태와 표준화 확정 상태는 위에 표시된 서버 조회 결과를 유지합니다. 아래 선택은 운영 완료 판정을 변경하지 않습니다.</p>
+      <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBlock: 12 }}>
+        <input type="checkbox" checked={assumeDqForPreview}
+          onChange={event => setAssumeDqForPreview(event.target.checked)} />
+        <span>시연을 위해 DQ 완료를 가정합니다. 승인·저장·Gold 반영은 수행하지 않습니다.</span>
+      </label>
+      <button type="button" className="maps-local-button dark"
+        disabled={!assumeDqForPreview || busy} onClick={() => onPreviewEnter?.()}>
+        읽기 전용 AI 매핑 미리보기 시작
+      </button>
+      <p role="status">이 기능은 DEV 개발 빌드의 관리자 CSV 분석 결과에서만 사용할 수 있습니다.</p>
+    </section>}
   </>;
 }
