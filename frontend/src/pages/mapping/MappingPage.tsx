@@ -103,6 +103,12 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
   return (
     <div className="maps-mapping-gate maps-demo-mapping">
     <AiWorkflowProgress />
+    <div className="maps-local-page" style={{ paddingBottom: 0 }}>
+      <section className="maps-local-card" role="status" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <span style={{ flex: 1, minWidth: 240 }}><strong>DEV 시연 · DQ 완료 가정</strong> · 읽기 전용 매핑 검토</span>
+        <button type="button" className="maps-local-button" onClick={onExit}>완료 조건으로 돌아가기</button>
+      </section>
+    </div>
     <StageFrame steps={[]} current={5} kicker="AI 매핑 · Source–Target 매핑 검토" chip="DEV 시연 · DQ 완료 가정" title="Source–Target 매핑 검토">
       <p style={{ color: 'var(--f6E6E73)', fontSize: 13, marginTop: 0 }}>
         DEV 서버의 매핑 후보를 읽기 전용으로 확인합니다. 이 화면의 DQ 가정은 운영 완료·승인·Gold 반영에 적용되지 않습니다.
@@ -143,7 +149,7 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
         <p>세션 Target {flow.designedTargets.length}개 · DEV 서버의 검토 후보</p>
         {!(flow.designedTargets.length > 0) && <p role="alert">Target 설계 화면에서 서버 검토용 초안을 만들 수 있어요.</p>}
       </section>
-      <GateCards ready={ready} columns={columns.length} onExit={onExit} />
+      <GateCards ready={ready} columns={columns.length} />
       {!ready ? (
         <section className="am-locked" aria-live="polite">
           <span className="am-locked-icon"><AgentIcon name="lock" size={22} /></span>
@@ -254,8 +260,9 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
             </AgentSplitLayout>
           )}
 
-          <section className="am-mapping-finish" aria-label="매핑 후보 및 다음 화면">
-            <div><strong>③ 매핑 후보 검토</strong><span>서버 제안 {progress.total}개 · 운영 확정 없음</span></div>
+          <section className="am-waiting" aria-live="polite" aria-label="매핑 후보 및 다음 화면">
+            <strong>③ 매핑 후보 검토</strong>
+            <span>서버 제안 {progress.total}개 · 운영 확정 없음</span>
             <Link className="maps-local-button dark" to={ROUTES.aiMappingErd}>ERD 보기</Link>
           </section>
 
@@ -272,7 +279,7 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
   );
 }
 
-function GateCards({ ready, columns, onExit }: { ready: boolean; columns: number; onExit: () => void }) {
+function GateCards({ ready, columns }: { ready: boolean; columns: number }) {
   const items = [
     { key: 'dq', title: 'DQ 검사 · 리뷰', tone: 'assumed', icon: 'search' as const, state: '시연 가정',
       detail: '운영 DQ 상태는 완료 조건 화면에서 확인할 수 있어요', link: ROUTES.dqReview, linkLabel: 'DQ 리뷰로' },
@@ -297,7 +304,7 @@ function GateCards({ ready, columns, onExit }: { ready: boolean; columns: number
       ))}
       <div className={`am-gate-result${ready ? ' assumed' : ''}`}>
         <strong>{ready ? '읽기 전용 검토' : '매핑 잠김'}</strong>
-        <button type="button" onClick={onExit}>완료 조건으로 돌아가기</button>
+        <span>운영 승인·저장 미연동</span>
       </div>
     </section>
   );

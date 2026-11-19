@@ -280,20 +280,27 @@ export function TargetDesignPage() {
     <PageHeading number="SCR-017 · 타겟 설계 분기" title="Target 테이블 설계"
       subtitle="오른쪽 AI Agent에게 필요한 업무 용어를 말하면 원본 스키마에서 찾아 컬럼으로 추가합니다. DEV 서버가 CSV를 분석합니다."
       right={<>
-        <input ref={sourcePicker} type="file" accept=".csv,text/csv" aria-label="Source CSV" hidden onChange={event => {
-          const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) { setPrompt(null); void flow.analyze(file); }
-        }} />
         <input ref={targetPicker} type="file" accept=".csv,.json" aria-label="선택 Target 메타데이터" hidden onChange={event => {
           const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) { setPrompt(null); flow.setTargetFile(file); }
         }} />
         <button type="button" className="maps-local-button" disabled={viewOnly || flow.busy} title="CSV 헤더: column_name, data_type, standard_term" onClick={() => targetPicker.current?.click()}>Target 메타데이터</button>
-        <button type="button" className="maps-local-button maps-target-source-upload" disabled={viewOnly || flow.busy} onClick={() => sourcePicker.current?.click()}>CSV 업로드</button>
         <button type="button" className="maps-local-button" disabled={viewOnly} onClick={() => { flow.reset(); setPrompt(null); setPendingDelete(null); setNotification(''); setDdlOpen(false); setSelectedIds([]); }}>현재 설계 초기화</button>
       </>} />
-    <p role="status">{flow.busy ? 'DEV 서버 검증 중' : flow.file ? `${flow.file.name} · 서버 스키마 컬럼 ${flow.availableColumns}개` : 'Source CSV를 선택하세요.'}
-      {flow.targetFile && <> · Target: {flow.targetFile.name} <button type="button" className="maps-local-link-button" disabled={flow.busy} onClick={() => flow.setTargetFile()}>Target 파일 제외</button></>}
-      {flow.result && <> · 공공표준 판본 {flow.result.references.public}</>}
-    </p>
+    <section className="maps-local-card maps-local-upload" aria-label="원본 데이터 업로드">
+      <div className="maps-local-upload-text">
+        <strong>{flow.result && flow.file ? `원본 1개 업로드됨 · 최근 ${flow.file.name.replace(/\.csv$/i, '')} · 컬럼 ${flow.availableColumns}개` : '원본 데이터를 올려 표준화를 시작하세요'}</strong>
+        <span role="status">{flow.busy ? 'DEV 서버에서 원본을 분석하고 있어요.' : flow.result
+          ? `서버 분석 · 표준 후보가 있는 컬럼 ${flow.result.standardization.filter(column => column.candidates.length).length}개 · 공공표준 판본 ${flow.result.references.public}`
+          : 'CSV(UTF-8, 1 MiB 이하)를 분석하면 AI Agent에서 서버가 제안한 Target 컬럼 후보를 확인할 수 있어요.'}</span>
+      </div>
+      <input ref={sourcePicker} type="file" accept=".csv,text/csv" aria-label="Source CSV" hidden onChange={event => {
+          const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) { setPrompt(null); void flow.analyze(file); }
+        }} />
+      <button type="button" className="maps-local-upload-button" disabled={viewOnly || flow.busy} onClick={() => sourcePicker.current?.click()}>
+        {flow.busy ? '분석 중…' : flow.result && flow.file ? '원본 데이터 다시 업로드' : '원본 데이터 업로드'}
+      </button>
+    </section>
+    {flow.targetFile && <p>선택 Target: {flow.targetFile.name} <button type="button" className="maps-local-link-button" disabled={flow.busy} onClick={() => flow.setTargetFile()}>Target 파일 제외</button></p>}
     <CustomerTargetSummary />
     {flow.designedTargets.length > 0 && <div className="maps-local-completed-note" role="status">
       세션 미리보기 Target {flow.designedTargets.length}개가 있습니다.
