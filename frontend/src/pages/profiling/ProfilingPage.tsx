@@ -103,7 +103,8 @@ export function ProfilingPage() {
       ) : result === null ? (
         // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사 기준으로 안내]하려고 빈 화면 안내 문구 수정
         <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
-      ) : result.files.length === 0 && result.processing ? (
+      ) : // 2026-11-19(목) [다시 시작하면 이전 시도의 프로파일링 결과가 남아 처리 중 화면으로 돌아가지 않아서] 끝난 파일이 하나도 없는 실행 중에는 처리 중 화면을 보이도록 수정
+      result.processing && (result.files.length === 0 || (!result.processing.failedText && !result.processing.files.some((f) => f.status === '끝'))) ? (
         <ProcessingView info={result.processing} onRetry={onRetry} />
       ) : (
         <>
