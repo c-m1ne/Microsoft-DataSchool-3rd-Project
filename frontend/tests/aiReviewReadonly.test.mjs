@@ -18,7 +18,9 @@ function snapshot() {
     capabilities: { recommendations: true, decisions: false, publish: false },
     preparation: { silver: 'unknown', dq: 'unknown' },
     standardization: [{ id: 'col-1', tableId: 'table-1', sourceName: 'STATUS_CD', state: 'held',
+      selectedCandidateId: 'candidate-1',
       candidates: [{ id: 'candidate-1', basis: 'project', logicalName: 'Status code', version: 'v1',
+        matchEvidence: ['source_name_alias_match'], evidence: ['business_meaning_not_validated'],
         confidence: { publicStandard: score, businessConcept: score } }] }],
   };
 }
@@ -27,6 +29,9 @@ test('parse verified preview without manufacturing confidence', () => {
   const result = parseAiReviewSnapshot(snapshot());
   assert.equal(result.standardization[0].sourceName, 'STATUS_CD');
   assert.equal(result.capabilities.decisions, false);
+  assert.equal(result.standardization[0].selectedCandidateId, 'candidate-1');
+  assert.deepEqual(result.standardization[0].candidates[0].matchEvidence, ['source_name_alias_match']);
+  assert.deepEqual(result.standardization[0].candidates[0].reviewReasons, ['business_meaning_not_validated']);
   assert.equal(measuredScore(result.standardization[0].candidates[0].confidence.publicStandard), '미측정');
 });
 
@@ -54,21 +59,35 @@ test('invalid or unverified score is not promoted to measured confidence', () =>
 
 test('authenticated read never logs or mutates the AI result', async () => {
   const seen = [];
+  const batchId = snapshot().batchId;
   const result = await fetchAiReviewSnapshot('https://api.example.test',
-    async () => ({ Authorization: 'Bearer synthetic-token' }), 'synthetic-batch',
+    async () => ({ Authorization: 'Bearer synthetic-token' }), batchId,
     async (url, init) => {
       seen.push({ url, init });
       return { ok: true, status: 200, json: async () => snapshot() };
     });
   assert.equal(result.mode, 'live');
   assert.equal(seen.length, 1);
-  assert.equal(seen[0].url, 'https://api.example.test/api/batches/synthetic-batch/ai-review');
+  assert.equal(seen[0].url, `https://api.example.test/api/batches/${batchId}/ai-review`);
   assert.equal(seen[0].init.method, 'GET');
   assert.equal(seen[0].init.cache, 'no-store');
+});
+
+test('a valid snapshot for a different batch is rejected', async () => {
+  await assert.rejects(fetchAiReviewSnapshot('https://api.example.test', async () => ({}),
+    '00000000-0000-4000-8000-000000000002', async () => ({ status: 200, ok: true, json: async () => snapshot() })),
+  /could not be verified/);
 });
 
 test('failure does not show backend response body', async () => {
   await assert.rejects(fetchAiReviewSnapshot('https://api.example.test', async () => ({}),
     'synthetic-batch', async () => ({ status: 502, ok: false, text: async () => 'secret-in-error' })),
   error => error.message === 'AI review result could not be verified');
+});
+
+test('a missing result is distinguishable from failure and forbidden access', async () => {
+  for (const [status, reason] of [[404, 'missing'], [403, 'forbidden'], [502, 'failure']]) {
+    await assert.rejects(fetchAiReviewSnapshot('https://api.example.test', async () => ({}),
+      snapshot().batchId, async () => ({ status, ok: false })), { reason });
+  }
 });

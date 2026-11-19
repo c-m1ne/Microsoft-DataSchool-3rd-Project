@@ -136,7 +136,10 @@ public static class AiPreviewValidator
                     Check(candidateIds.Add(candidateId), "Ambiguous preview candidate");
                     var score = new AiReviewScore(null, "not_measured", null, false);
                     candidates.Add(new(candidateId, version, basis, Text(candidate.GetProperty("name")),
-                        "", "", "", "unregistered", new(score, score), Reasons(candidate.GetProperty("hold_reasons"))));
+                        "", "", "", "unregistered", new(score, score), Reasons(candidate.GetProperty("hold_reasons")))
+                    {
+                        MatchEvidence = MatchEvidence(candidate),
+                    });
                 }
             }
             columns.Add(new(id, Text(identity.GetProperty("table_id")), Text(row.GetProperty("column_name")),
@@ -146,6 +149,25 @@ public static class AiPreviewValidator
             new(false, true, false, false, false, false, false), new("unknown", "unknown"),
             new(null, "absent", null), AiReviewSnapshot.EmptyPolicy(), columns.ToArray(), [],
             new("not_ready", null, false));
+    }
+
+    static string[] MatchEvidence(JsonElement candidate)
+    {
+        var evidence = new List<string>();
+        if (candidate.TryGetProperty("matched_aliases", out var aliases) &&
+            aliases.ValueKind == JsonValueKind.Array && aliases.GetArrayLength() > 0)
+            evidence.Add("source_name_alias_match");
+        if (candidate.TryGetProperty("business_lexical_evidence", out var lexical) &&
+            lexical.ValueKind == JsonValueKind.Object)
+        {
+            if (lexical.TryGetProperty("explicit_concept_label_match", out var concept) &&
+                concept.ValueKind == JsonValueKind.True)
+                evidence.Add("business_concept_label_match");
+            if (lexical.TryGetProperty("description_exact_label_mention", out var description) &&
+                description.ValueKind == JsonValueKind.True)
+                evidence.Add("business_description_label_match");
+        }
+        return evidence.ToArray();
     }
 
     // Match Python's ensure_ascii=False JSON representation for generated results.
