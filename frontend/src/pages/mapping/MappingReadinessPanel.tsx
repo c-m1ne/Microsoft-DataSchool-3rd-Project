@@ -1,0 +1,96 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useDataProvider } from '../../data/DataProviderContext';
+import { ROUTES } from '../../routes';
+import { useSelectedBatch } from '../../session/selectedBatch';
+import { AgentIcon } from '../aiLocal/AgentIcons';
+import './mappingReadiness.css';
+
+type State = 'complete' | 'incomplete' | 'unknown';
+export type MappingReadiness = { batchId: string; standardization: { state: State; reason: string };
+  dq: { state: State; reason: string }; canEnter: boolean };
+const labels: Record<State, string> = { complete: '완료', incomplete: '미완료', unknown: '확인 불가' };
+const descriptions: Record<string, string> = {
+  standardization_evidence_unavailable: '현재 Source 판본에 연결된 서버 표준화 확정 증거가 없어요.',
+  dq_not_started: '현재 배치의 DQ를 시작하지 않았어요.',
+  dq_not_completed: '현재 배치의 DQ가 아직 끝나지 않았어요.',
+  dq_review_not_completed: '현재 결과의 파일별 DQ 리뷰가 끝나지 않았어요.',
+  dq_source_revision_unverified: 'DQ 결과와 현재 Source 판본이 같은지 입증할 수 없어요.',
+  dq_run_revision_unverified: '현재 실행에 대응하는 DQ 결과 판본을 확인할 수 없어요.',
+  batch_revision_changed: '조회 중 배치 실행 판본이 바뀌었어요.',
+  loading: '서버 상태를 확인하고 있어요.',
+  no_batch: '처리할 회원사와 배치를 먼저 선택하세요.',
+};
+const unknown = (reason: string) => ({ state: 'unknown' as const, reason });
+const isComplete = (value: MappingReadiness | null) =>
+  value?.canEnter === true && value.standardization.state === 'complete' && value.dq.state === 'complete';
+
+export function MappingReadinessPanel({ targetLabel, onEnter }: { targetLabel?: string; onEnter: (batchId: string) => void }) {
+  const batch = useSelectedBatch();
+  const batchId = batch?.id;
+  const read = useDataProvider().getMappingReadiness;
+  const [entry, setEntry] = useState<MappingReadiness | null>(null);
+  const [pending, setPending] = useState(false);
+  const [requestedBatch, setRequestedBatch] = useState<string>();
+  const active = useRef<AbortController>();
+  const result = entry?.batchId === batchId ? entry : null;
+  const busy = !!batchId && (pending || requestedBatch !== batchId) && !!read;
+  useEffect(() => {
+    setEntry(null);
+    setRequestedBatch(batchId);
+    if (!batchId || !read) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setPending(true);
+    void read(batchId, controller.signal).then(value => {
+      if (!controller.signal.aborted) setEntry(value);
+    }).catch(() => { if (!controller.signal.aborted) setEntry(null); })
+      .finally(() => { if (!controller.signal.aborted) setPending(false); });
+    return () => active.current?.abort();
+  }, [batchId, read]);
+
+  async function enter() {
+    if (!batchId || !read || busy || !isComplete(result)) return;
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    setPending(true);
+    try {
+      const next = await read(batchId, controller.signal);
+      if (controller.signal.aborted) return;
+      setEntry(next);
+      if (next.batchId === batchId && isComplete(next)) onEnter(batchId);
+    } catch { if (!controller.signal.aborted) setEntry(null); }
+    finally { if (!controller.signal.aborted) setPending(false); }
+  }
+
+  const fallback = unknown(!batchId ? 'no_batch' : busy ? 'loading' : 'unavailable');
+  const items = [
+    { key: 'standardization', title: '표준화 완료', check: result?.standardization ?? fallback, path: ROUTES.aiTargetPreview, button: 'Target 설계로' },
+    { key: 'dq', title: 'DQ 완료', check: result?.dq ?? fallback, path: ROUTES.dqReview, button: 'DQ 리뷰로' },
+  ] as const;
+  return <>
+    <section className="maps-local-card" aria-label="매핑할 Target 테이블">
+      <div className="am-target-picker-label">매핑할 Target 테이블</div>
+      <div className="am-target-picker"><div className="am-target-picker-current">
+        <span className="am-target-picker-caption">현재 검토 대상</span>
+        <strong>{targetLabel ?? '서버 Target 확인 전'}</strong>
+      </div></div>
+      <p>미저장 CSV 초안은 아래 읽기 전용 검토 영역에서 열 수 있어요. 운영 Target 확정은 별도 서버 증거가 필요합니다.</p>
+    </section>
+    <section className="am-gate" aria-label="매핑 시작 조건" aria-busy={busy}>
+      {items.map(item => <div key={item.key} className={`am-gate-card${item.check.state === 'complete' ? ' done' : ''}`}>
+        <span className="am-gate-icon"><AgentIcon name={item.check.state === 'complete' ? 'check' : 'lock'} size={20} /></span>
+        <div className="am-gate-text">
+          <span className="am-gate-state">{labels[item.check.state]}</span><strong>{item.title}</strong>
+          <span>{descriptions[item.check.reason] ?? '현재 배치의 서버 증거를 확인할 수 없어요.'}</span>
+        </div>
+        <div className="am-gate-actions"><Link to={item.path}>{item.button}</Link></div>
+      </div>)}
+      <div className={`am-gate-result${isComplete(result) && !busy ? ' done' : ''}`}>
+        <strong>{isComplete(result) && !busy ? '진입 가능' : '진입 제한'}</strong>
+        <button type="button" disabled={busy || !isComplete(result)} onClick={() => void enter()}>AI 매핑 시작</button>
+      </div>
+    </section>
+  </>;
+}

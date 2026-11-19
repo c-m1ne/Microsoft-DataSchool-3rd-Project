@@ -1,0 +1,43 @@
+.am-gate{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 170px;gap:12px;margin:4px 0 16px;}
+.am-gate-card{display:flex;align-items:center;gap:14px;background:var(--bFFFFFF);border:1.5px dashed var(--fC7C7CC);border-radius:18px;padding:18px 18px;min-width:0;}
+.am-gate-card.done{border:1px solid var(--fE5E5EA);}
+.am-gate-icon{flex:none;width:44px;height:44px;border-radius:13px;background:var(--bF2F2F4);color:var(--f1D1D1F);display:flex;align-items:center;justify-content:center;}
+.am-gate-card.done .am-gate-icon{background:var(--b1D1D1F);color:var(--fFFFFFF);}
+.am-gate-text{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1;}
+.am-gate-text strong{font-size:16px;font-weight:600;}
+.am-gate-text>span:last-child{font-size:12.5px;color:var(--f6E6E73);line-height:1.5;}
+.am-gate-state{align-self:flex-start;font-size:11px;font-weight:650;padding:2px 8px;border-radius:999px;background:var(--bF2F2F4);color:var(--f6E6E73);}
+.am-gate-card.done .am-gate-state{background:#eaf6ee;color:#306349;}
+.am-gate-actions{display:flex;flex-direction:column;gap:6px;align-items:flex-end;flex:none;}
+.am-gate-actions a,.am-gate-actions button{font:inherit;font-size:12.5px;font-weight:500;min-height:34px;padding:0 12px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer;white-space:nowrap;}
+.am-gate-actions a{background:var(--b1D1D1F);color:var(--fFFFFFF);border:0;}
+.am-gate-card.done .am-gate-actions a{background:var(--bFFFFFF);color:var(--f1D1D1F);border:1px solid var(--fE5E5EA);}
+.am-gate-actions button{background:var(--bFFFFFF);color:var(--f1D1D1F);border:1px solid var(--fC7C7CC);}
+.am-gate-actions button:disabled{opacity:.5;cursor:not-allowed;}
+.am-gate-result{border-radius:18px;background:var(--bF2F2F4);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;padding:14px;text-align:center;}
+.am-gate-result strong{font-size:15px;}
+.am-gate-result span{font-size:12px;color:var(--f6E6E73);}
+.am-gate-result.done{background:var(--b1D1D1F);color:var(--fFFFFFF);}
+.am-gate-result.done span{color:var(--fA1A1A6);}
+.am-locked{background:var(--bFFFFFF);border:1px solid var(--fE5E5EA);border-radius:20px;padding:48px 24px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;}
+.am-locked-icon{width:56px;height:56px;border-radius:16px;background:var(--bF2F2F4);display:flex;align-items:center;justify-content:center;margin-bottom:6px;}
+.am-locked strong{font-size:18px;font-weight:600;}
+.am-locked p{margin:0;font-size:14px;color:var(--f6E6E73);}
+.am-target-picker-label { font-size:12px; font-weight:600; color:var(--f6E6E73); margin-bottom:10px; }
+.am-target-picker { width:100%; max-width:620px; margin-bottom:14px; }
+.am-target-picker summary::marker { content:""; }
+.am-target-picker summary::-webkit-details-marker { display:none; }
+.am-target-picker summary:hover { border-color:var(--f1D1D1F); background:var(--bF5F5F7); }
+.am-target-picker[open] summary { border-color:var(--f1D1D1F); box-shadow:0 0 0 3px rgba(29,29,31,.06); }
+.am-target-picker summary[aria-disabled="true"] { opacity:.56; cursor:not-allowed; }
+.am-target-picker-current { min-width:0; display:flex; flex:1; flex-direction:column; align-items:flex-start; gap:3px; }
+.am-target-picker-caption { font-size:11px; font-weight:600; color:var(--f6E6E73); }
+.am-target-picker-current strong { font-size:15px; font-weight:650; overflow-wrap:anywhere; }
+.am-target-picker code { font-size:12px; color:var(--f6E6E73); overflow-wrap:anywhere; }
+.am-target-picker-controls { display:flex; flex:none; flex-direction:column; align-items:flex-end; justify-content:center; gap:8px; }
+.am-target-picker-status { font-size:11px; font-weight:600; color:var(--f6E6E73); }
+.am-target-picker-status.done { color:#306349; }
+.am-target-picker[open] .am-target-picker-chevron { transform:translateY(2px) rotate(225deg); }
+.am-target-picker :is(summary,button):focus-visible { outline:2px solid var(--f1D1D1F); outline-offset:3px; }
+@media(max-width:1100px){.am-gate{grid-template-columns:1fr;}}
+.am-gate-result button{font:inherit; padding:8px;border:1px solid var(--fE5E5EA); border-radius:8px;}

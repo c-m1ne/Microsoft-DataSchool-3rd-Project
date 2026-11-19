@@ -12,6 +12,8 @@ import { useSession } from '../../session/SessionContext';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { DirectCsvAssistantPanel } from '../ai/DirectCsvAssistantPanel';
 import { DirectCsvMappingPanel } from '../ai/DirectCsvMappingPanel';
+import { useSelectedBatch } from '../../session/selectedBatch';
+import { MappingReadinessPanel } from './MappingReadinessPanel';
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
 
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
@@ -27,10 +29,36 @@ const bars = (c: number) => Math.max(1, Math.round(c * 4));
 /** SCR-009 AI 매핑 (관리자 결정 · 조회자 보기) */
 export function MappingPage() {
   const provider = useDataProvider();
+  const { session } = useSession();
+  const batchId = useSelectedBatch()?.id;
+  const { preview, workspace } = useDirectCsvSession();
+  const [enteredBatch, setEnteredBatch] = useState<string>();
+  useEffect(() => setEnteredBatch(undefined), [batchId, provider]);
+  const direct = session?.role === 'admin' && provider.directCsvAssistant && preview?.mapping ? preview : undefined;
+  if (batchId && enteredBatch === batchId) return <MappingReview key={batchId} />;
+  return <StageFrame steps={stageSteps(5)} current={5} kicker="6단계 · 수동" chip="진입 전" title="AI 매핑">
+    <MappingReadinessPanel targetLabel={direct ? workspace?.logicalName || '직접 CSV 미저장 초안' : undefined}
+      onEnter={setEnteredBatch} />
+    {direct && <DirectCsvReview key={direct.previewId} preview={direct} />}
+  </StageFrame>;
+}
+
+function DirectCsvReview({ preview }: { preview: NonNullable<ReturnType<typeof useDirectCsvSession>['preview']> }) {
+  const [agentFocus, setAgentFocus] = useState<{ sourceId: string }>();
+  return <AgentSplitLayout storageKey="mapping" defaultAgentWidth={360} agent={
+    <DirectCsvAssistantPanel key={preview.previewId} result={preview} focus={agentFocus} />
+  }>
+    <section className="air-notice" aria-label="직접 CSV 매핑 결과">
+      <h2>Source CSV 직접 검증 · 읽기 전용</h2>
+      <DirectCsvMappingPanel result={preview} onAsk={sourceId => setAgentFocus({ sourceId })} />
+    </section>
+  </AgentSplitLayout>;
+}
+
+function MappingReview() {
+  const provider = useDataProvider();
   const toast = useToast();
   const { session } = useSession();
-  const { preview } = useDirectCsvSession();
-  const [agentFocus, setAgentFocus] = useState<{ sourceId: string }>();
   const [result, setResult] = useState<MappingResult | null | undefined>(undefined);
   const [tableId, setTableId] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -47,7 +75,6 @@ export function MappingPage() {
     };
   }, [provider]);
 
-  const directPreview = session?.role === 'admin' && provider.directCsvAssistant && preview?.mapping ? preview : undefined;
   const viewer = session?.role === 'viewer';
   const canDecide = !viewer && !!provider.decideMapping;
   const tables = result?.tables ?? [];
@@ -84,19 +111,9 @@ export function MappingPage() {
 
   return (
     <StageFrame steps={stageSteps(5)} current={5} kicker="6단계 · 수동" chip="지금 할 일" title="AI 매핑">
-      {directPreview && (
-        <AgentSplitLayout storageKey="mapping" defaultAgentWidth={360} agent={
-          <DirectCsvAssistantPanel key={directPreview.previewId} result={directPreview} focus={agentFocus} />
-        }>
-          <section className="air-notice" aria-label="직접 CSV 매핑 결과">
-            <h2>Source CSV 직접 검증 · 읽기 전용</h2>
-            <DirectCsvMappingPanel key={directPreview.previewId} result={directPreview} onAsk={sourceId => setAgentFocus({ sourceId })} />
-          </section>
-        </AgentSplitLayout>
-      )}
       {result === undefined ? null : result === null || !table ? (
         // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사 기준으로 안내]하려고 빈 화면 안내 문구 수정
-        directPreview ? null : <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
+        <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
       ) : (
         <>
           {viewer && <ViewerBanner />}
