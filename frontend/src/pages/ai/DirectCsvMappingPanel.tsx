@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { DirectSourceCsvResult } from '../../data/directSourceCsv';
 import { ReadOnlyMappingGraph } from '../mapping/MappingPage';
 
@@ -5,7 +6,8 @@ const statusLabel = {
   candidate: '연결 후보', unmapped: '미매핑', ambiguous: '복수 연결 · 판단 보류', type_review: '자료형 검토 · 판단 보류',
 };
 
-export function DirectCsvMappingPanel({ result }: { result: DirectSourceCsvResult }) {
+export function DirectCsvMappingPanel({ result, onAsk }: { result: DirectSourceCsvResult; onAsk?: (sourceId: string) => void }) {
+  const [mode, setMode] = useState<'erd' | 'table'>('erd');
   const mapping = result.mapping;
   if (!mapping) return <p role="status">Target 메타데이터를 선택하면 매핑 초안을 검증할 수 있어요.</p>;
 
@@ -28,7 +30,19 @@ export function DirectCsvMappingPanel({ result }: { result: DirectSourceCsvResul
     <p>연결 후보 {mapping.targets.filter(row => row.status === 'candidate').length}개 · 미매핑 Target {
       mapping.targets.filter(row => row.status === 'unmapped').length}개 · 판단 보류 Target {
       mapping.targets.filter(row => row.status === 'type_review' || row.status === 'ambiguous').length}개</p>
-    <ReadOnlyMappingGraph table={table} />
+    <div className="maps-target-tabs" role="group" aria-label="매핑 보기">
+      <button type="button" aria-pressed={mode === 'erd'} onClick={() => setMode('erd')}>Source–Target ERD</button>
+      <button type="button" aria-pressed={mode === 'table'} onClick={() => setMode('table')}>매핑 근거 테이블</button>
+    </div>
+    {mode === 'erd' ? <div className="maps-target-table-wrap"><ReadOnlyMappingGraph table={table} /></div> :
+      <div className="maps-target-table-wrap"><table className="maps-target-table">
+        <thead><tr><th>Target</th><th>자료형</th><th>연결 후보 Source</th><th>판단</th></tr></thead>
+        <tbody>{mapping.targets.map(target => <tr key={target.id}>
+          <td><code>{target.name}</code></td><td>{target.type}</td>
+          <td>{target.candidates.map(candidate => names.get(candidate.sourceId)?.name).join(', ') || '—'}</td>
+          <td>{statusLabel[target.status]}</td>
+        </tr>)}</tbody>
+      </table></div>}
     <ul aria-label="매핑 근거와 변환 후보">
       {mapping.targets.map(target => <li key={target.id}>
         <strong>{target.name} · {statusLabel[target.status]}</strong>
@@ -39,7 +53,8 @@ export function DirectCsvMappingPanel({ result }: { result: DirectSourceCsvResul
             candidate.transform === 'identity' ? '동일 자료형 복사 후보'
               : candidate.transform === 'integer_to_decimal' ? '정수 → 소수 변환 후보 · 정밀도 확인 필요'
               : '변환 판단 보류'
-          }
+          }{onAsk && <> · <button type="button" className="maps-local-button"
+            onClick={() => onAsk(candidate.sourceId)}>Agent에 근거 질문</button></>}
         </p>)}
       </li>)}
     </ul>

@@ -1,0 +1,89 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { AgentSplitLayout } from '../../components/AgentSplitLayout';
+import { ROUTES } from '../../routes';
+import { DirectCsvAssistantPanel } from './DirectCsvAssistantPanel';
+import { useDirectCsvSession } from './DirectCsvSession';
+import './targetDesign.css';
+
+const outputTypes = {
+  string: 'NVARCHAR(MAX)', integer: 'BIGINT', decimal: 'DECIMAL(38, 10)',
+  boolean: 'BIT', date: 'DATE', datetime: 'DATETIME2',
+} as const;
+const sqlName = /^[A-Za-z][A-Za-z0-9_]{0,127}$/;
+const tabs = [['table', '전체 테이블'], ['json', 'JSON'], ['sql', 'SQL DDL']] as const;
+
+export function TargetFinalReviewPage() {
+  const { preview, workspace } = useDirectCsvSession();
+  const [tab, setTab] = useState<(typeof tabs)[number][0]>('table');
+  const [notice, setNotice] = useState('');
+  const draft = preview?.targetDraft;
+  const title = workspace?.logicalName.trim() || '미확정 Target';
+  const physical = workspace?.physicalName.trim() || '';
+  const columns = draft?.columns.map(column => {
+    const source = preview?.standardization.find(item => item.id === column.sourceId);
+    const chosen = source?.candidates.find(item => item.id === workspace?.fields[column.sourceId]?.candidateId);
+    const target = preview?.mapping?.targets.find(item => item.id === column.id);
+    return { ...column, sourceName: source?.sourceName ?? '', standard: chosen?.logicalName ?? null,
+      version: chosen?.version ?? null, mappingStatus: target?.status ?? null };
+  }) ?? [];
+  const json = JSON.stringify({ confirmed: false, revision: preview?.revision, logicalName: title,
+    physicalName: physical || null, columns }, null, 2);
+  const ddl = sqlName.test(physical) && columns.length && columns.every(row => sqlName.test(row.name) && Object.prototype.hasOwnProperty.call(outputTypes, row.type))
+    ? `-- 검토용 예시: 실제 DB에서 실행하지 않은 DDL입니다.\nCREATE TABLE [${physical}] (\n${columns
+      .map(row => `  [${row.name}] ${outputTypes[row.type as keyof typeof outputTypes]}`).join(',\n')}\n);`
+    : '';
+  const output = tab === 'json' ? json : ddl;
+  function download() {
+    if (!output) return;
+    const url = URL.createObjectURL(new Blob([output], { type: tab === 'json' ? 'application/json' : 'text/plain' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${sqlName.test(physical) ? physical : 'target-preview'}.${tab}`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+  return <main className="maps-local-page maps-dev-target">
+    <header className="maps-local-heading">
+      <div><h1>최종 Target 테이블 검토</h1><p>서버가 생성한 초안의 컬럼·원본·판본을 확인합니다.</p></div>
+      <Link to={ROUTES.aiTargetPreview} className="maps-local-button">← Target 설계로</Link>
+    </header>
+    {!preview || !draft ? <p role="status">검토할 Target 초안이 없어요. Target 설계에서 CSV를 분석하고 초안을 생성해 주세요.</p> :
+      <AgentSplitLayout storageKey="target" defaultAgentWidth={400}
+        agent={<DirectCsvAssistantPanel key={preview.previewId} result={preview} />}>
+        <section className="maps-local-card" aria-label="Target 전체 결과">
+          <div className="maps-target-summary">
+            <div><strong>{title}</strong><p>{physical || '물리명 미지정'} · 전체 {columns.length}개 컬럼</p></div>
+            <span className="maps-target-pill">미확정 · 미저장</span>
+          </div>
+          <div className="maps-target-tabs" role="group" aria-label="최종 Target 출력 형식">
+            {tabs.map(([key, label]) => <button key={key} type="button" aria-pressed={tab === key}
+              onClick={() => { setTab(key); setNotice(''); }}>{label}</button>)}
+          </div>
+          {tab === 'table' ? <div className="maps-target-table-wrap"><table className="maps-target-table">
+            <thead><tr><th>업무 용어 / 물리명</th><th>자료형</th><th>원본 및 판본</th><th>상태</th></tr></thead>
+            <tbody>{columns.map(row => <tr key={row.id}>
+              <td><strong>{row.standard ?? '표준 용어 없음'}</strong><br /><code>{row.name}</code></td>
+              <td>{row.type}</td><td>{row.sourceName || '원본 없음'}{row.version && <><br />{row.version}</>}</td>
+              <td>미확정</td>
+            </tr>)}</tbody>
+          </table></div> : <>
+            {output ? <pre aria-label={tab === 'sql' ? '전체 Target SQL DDL' : '전체 Target JSON'}>{output}</pre>
+              : <p role="status">DDL 미리보기를 보려면 Target 설계에서 유효한 테이블 물리명을 입력하세요.</p>}
+            <div className="maps-target-operation">
+              <button type="button" className="maps-local-button" disabled={!output} onClick={async () => {
+                try { await navigator.clipboard.writeText(output); setNotice('복사했습니다.'); }
+                catch { setNotice('복사 권한을 확인해 주세요.'); }
+              }}>복사</button>
+              <button type="button" className="maps-local-button" disabled={!output} onClick={download}>다운로드</button>
+              {notice && <span role="status">{notice}</span>}
+            </div>
+          </>}
+          <footer className="maps-target-next">
+            <span>설계 저장 및 전체 확정 · 미연동</span>
+            <Link to={ROUTES.aiMapping} className="maps-local-button maps-target-primary">읽기 전용 AI 매핑</Link>
+          </footer>
+        </section>
+      </AgentSplitLayout>}
+  </main>;
+}

@@ -17,6 +17,7 @@ export const ROUTES = {
   dqReview: '/dq-review',
   aiMapping: '/ai-mapping',
   aiTargetPreview: '/ai-target-design',
+  aiTargetFinal: '/ai-target-design/final-review',
   gold: '/gold',
   history: '/history',
   members: '/members',

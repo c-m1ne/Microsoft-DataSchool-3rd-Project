@@ -4,7 +4,7 @@ import type { DirectSourceCsvResult, DirectCsvAnswer } from '../../data/directSo
 
 type Turn = { question: string; answer: DirectCsvAnswer };
 
-export function DirectCsvAssistantPanel({ result }: { result: DirectSourceCsvResult }) {
+export function DirectCsvAssistantPanel({ result, focus }: { result: DirectSourceCsvResult; focus?: { sourceId: string; candidateId?: string } }) {
   const ask = useDataProvider().directCsvAssistant;
   const id = useId();
   const [sourceId, setSourceId] = useState(result.standardization[0]?.id ?? '');
@@ -16,6 +16,11 @@ export function DirectCsvAssistantPanel({ result }: { result: DirectSourceCsvRes
   const controllerRef = useRef<AbortController | null>(null);
   const column = result.standardization.find(row => row.id === sourceId);
   useEffect(() => () => controllerRef.current?.abort(), []);
+  useEffect(() => {
+    if (!focus || !result.standardization.some(row => row.id === focus.sourceId)) return;
+    setSourceId(focus.sourceId);
+    setCandidateId(focus.candidateId ?? '');
+  }, [focus, result.standardization]);
 
   async function submit() {
     if (!ask || !column || controllerRef.current || !question.trim()) return;
@@ -41,7 +46,7 @@ export function DirectCsvAssistantPanel({ result }: { result: DirectSourceCsvRes
     }
   }
 
-  return <aside className="air-notice" aria-label="AI Agent 검증 도우미">
+  return <aside className="air-notice maps-target-agent" aria-label="AI Agent 검증 도우미">
     <h2>AI Agent · 근거 도우미</h2>
     <p>규칙·사전 기반 · LLM 미사용. 선택한 결과의 근거, 매핑, 변환 및 판본을 설명합니다.</p>
     {!ask && <p role="status">이 환경에서는 질문 API를 사용할 수 없어요.</p>}

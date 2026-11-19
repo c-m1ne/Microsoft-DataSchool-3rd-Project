@@ -1,5 +1,6 @@
 // 2026-11-04(수) [화면 이동과 공통 제공자 구성 필요]로 앱 라우팅 · 제공자 묶음 추가
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { TargetFinalReviewPage } from './pages/ai/TargetFinalReviewPage';
 import { TargetDesignPage } from './pages/ai/TargetDesignPage';
 import { DirectCsvSessionProvider } from './pages/ai/DirectCsvSession';
 import { AppShell } from './layout/AppShell';
@@ -73,6 +74,7 @@ export function App() {
               <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
               <Route path={ROUTES.dqReview} element={<DqReviewPage />} />
               <Route path={ROUTES.aiTargetPreview} element={<TargetDesignPage />} />
+              <Route path={ROUTES.aiTargetFinal} element={<TargetFinalReviewPage />} />
               <Route path={ROUTES.aiMapping} element={<MappingPage />} />
               <Route path={ROUTES.gold} element={<GoldPage />} />
               <Route path={ROUTES.finished} element={<FinishedPage />} />
