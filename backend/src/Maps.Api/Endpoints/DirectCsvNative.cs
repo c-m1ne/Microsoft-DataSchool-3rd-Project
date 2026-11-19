@@ -1,0 +1,292 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.VisualBasic.FileIO;
+
+namespace Maps.Api.Endpoints;
+
+internal static partial class DirectCsvNative
+{
+    const int MaxFile = 1024 * 1024;
+    const string Edition = "maps-conversion-2026-11-11";
+    const string Catalog = "public-standard-2025-11";
+    static readonly UTF8Encoding Utf8 = new(false, true);
+    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    static readonly HashSet<string> Types = ["string", "integer", "decimal", "boolean", "date", "datetime"];
+    static readonly Lazy<ILookup<string, Term>> Terms = new(LoadTerms);
+    internal sealed record Request(string Csv, string? BusinessContext, string? ReferenceProvider, string? Target, string? TargetFormat, Draft? Draft);
+    internal sealed record Draft(string SourceRevision, Selection[] Selections);
+    internal sealed record Selection(string SourceId, string CandidateId, string Name, string Type, string Version);
+    sealed record Term(string Id, string Label);
+    sealed record Inferred(string Id, string Type, string Status, bool Nullable);
+    sealed record Candidate(string Id, string Basis, string LogicalName, string Version,
+        string[] MatchEvidence, string[] Evidence, object Confidence);
+    sealed record Review(string Id, string TableId, string SourceName, string State,
+        string? SelectedCandidateId, Candidate[] Candidates);
+    sealed record Target(string Id, string Name, string Type, string? SourceId, string? CandidateId, string? Term);
+    sealed record Link(string SourceId, string Evidence, string? TermVersion, string? Transform);
+    sealed record Mapped(string Id, string Name, string Type, string Status, Link[] Candidates);
+    sealed record NativeError(string Code, int Status = 400);
+    sealed class InvalidPreview(string code, int status = 400) : Exception
+    {
+        internal NativeError Error { get; } = new(code, status);
+    }
+
+    internal static async Task<IResult> RunAsync(HttpContext context)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!context.Request.HasJsonContentType()) return Error("INVALID_CSV", 415);
+        if (context.Request.ContentLength > 1_500_000) return Error("INVALID_SIZE", 413);
+        if (context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } max)
+            max.MaxRequestBodySize = 1_500_000;
+        try
+        {
+            var request = await context.Request.ReadFromJsonAsync<Request>(context.RequestAborted);
+            if (request is null) return Error("INVALID_CSV");
+            return DirectCsvAssistant.Publish(context.User, Analyze(request, context.RequestAborted));
+        }
+        catch (InvalidPreview ex) { return Results.Json(ex.Error, statusCode: ex.Error.Status); }
+        catch (JsonException) { return Error("INVALID_CSV"); }
+        catch (InvalidDataException) { return Error("REFERENCE_UNAVAILABLE", 503); }
+    }
+
+    internal static JsonElement Analyze(Request request, CancellationToken ct)
+    {
+        if (request.ReferenceProvider is not (null or "local"))
+            throw new InvalidPreview("AZURE_SEARCH_DISABLED", 503);
+        if (request.BusinessContext is { Length: > 512 } || request.BusinessContext?.Contains('\0') is true)
+            throw new InvalidPreview("INVALID_CONTEXT");
+        if (request.Target is not null && request.Draft is not null) throw new InvalidPreview("INVALID_TARGET");
+        var bytes = Decode(request.Csv, MaxFile, "INVALID_CSV", "INVALID_SIZE");
+        var grid = ParseCsv(bytes, 2001, 64, ct);
+        if (grid.Count < 2) throw new InvalidPreview("INVALID_CSV");
+        var names = grid[0].Select(Normalize).ToArray();
+        if (names.Any(name => !ValidHeader(name))) throw new InvalidPreview("INVALID_HEADER");
+        if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length)
+            throw new InvalidPreview("DUPLICATE_HEADER");
+        var rows = grid.Skip(1).ToArray();
+        if (rows.Any(row => row.Length != names.Length) || !rows.Any(row => row.Any(cell => !string.IsNullOrWhiteSpace(cell))))
+            throw new InvalidPreview("INVALID_CSV");
+
+        var columns = new Inferred[names.Length];
+        var review = new Review[names.Length];
+        var score = new { value = (double?)null, status = "not_measured", validated = false };
+        for (var index = 0; index < names.Length; index++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var id = $"column-{index + 1}";
+            var values = rows.Select(row => row[index].Trim()).ToArray();
+            var kinds = values.Where(value => value.Length != 0).Select(ValueKind).ToHashSet();
+            var kind = kinds.Count switch
+            {
+                0 => "unknown",
+                1 => kinds.Single(),
+                _ when kinds.SetEquals(["integer", "decimal"]) => "decimal",
+                _ => "string"
+            };
+            var status = kinds.Count == 0 ? "empty" : kinds.Count > 1 && kind == "string" ? "mixed" : "inferred";
+            columns[index] = new Inferred(id, kind, status, values.Any(value => value.Length == 0));
+            var matches = Terms.Value[names[index]].Take(11).ToArray();
+            review[index] = new Review(id, "Source CSV", names[index], "held", null, matches.Take(10).Select(term =>
+            {
+                var evidence = new List<string> { "business_meaning_not_validated", "domain_type_unresolved" };
+                if (matches.Length > 1) evidence.Add("ambiguous_public_term");
+                if (kind is "integer" or "decimal") evidence.Add("numeric_precision_not_verified");
+                if (string.IsNullOrWhiteSpace(request.BusinessContext)) evidence.Add("business_context_missing");
+                return new Candidate("public-" + term.Id, "public", term.Label, Edition,
+                    ["source_name_alias_match"], [.. evidence], new { publicStandard = score, businessConcept = score });
+            }).ToArray());
+        }
+        var revision = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        Target[]? targets = request.Draft is not null ? DraftTargets(request.Draft, revision, columns, review)
+            : request.Target is not null ? ParseTargets(request.Target, request.TargetFormat, ct) : null;
+        var mapped = targets is null ? null : Map(targets, columns, review);
+        object? targetDraft = request.Draft is null ? null : new
+        {
+            columns = targets!.Select(row => new { row.Id, row.SourceId, row.Name, row.Type }),
+            confirmed = false
+        };
+        var linked = mapped?.Where(row => row.Status == "candidate").Select(row => row.Candidates[0].SourceId).ToHashSet();
+        return JsonSerializer.SerializeToElement(new
+        {
+            mode = "direct_csv", revision, rowCount = rows.Length, azureSearchUsed = false, modelUsed = false,
+            referenceProvider = "local", searchedColumns = names, approvalEligible = false, executionAllowed = false,
+            inferredColumns = columns, standardization = review, references = new { @public = Edition, project = (string?)null },
+            newStandardColumnIds = review.Where(row => row.Candidates.Length == 0).Select(row => row.Id),
+            targetDraft, mapping = mapped is null ? null : new { targets = mapped,
+                unmappedSourceIds = review.Where(row => !linked!.Contains(row.Id)).Select(row => row.Id) }
+        }, Json);
+    }
+
+    static Target[] DraftTargets(Draft draft, string revision, Inferred[] columns, Review[] review)
+    {
+        if (draft.SourceRevision != revision || draft.Selections is null || draft.Selections.Length == 0 ||
+            draft.Selections.Length > columns.Length) throw new InvalidPreview("INVALID_DRAFT");
+        var sourceIds = new HashSet<string>();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return draft.Selections.Select((item, index) =>
+        {
+            if (item is null || item.Name is null || !Identifier().IsMatch(item.Name) ||
+                !Types.Contains(item.Type) || !sourceIds.Add(item.SourceId) || !names.Add(item.Name))
+                throw new InvalidPreview("INVALID_DRAFT");
+            var pos = Array.FindIndex(columns, row => row.Id == item.SourceId);
+            if (pos < 0 || columns[pos].Status != "inferred") throw new InvalidPreview("INVALID_DRAFT");
+            var candidate = review[pos].Candidates.SingleOrDefault(hit => hit.Id == item.CandidateId && hit.Version == item.Version);
+            if (candidate is null) throw new InvalidPreview("INVALID_DRAFT");
+            return new Target($"target-{index + 1}", item.Name, item.Type, item.SourceId, candidate.Id, candidate.LogicalName);
+        }).ToArray();
+    }
+
+    static Target[] ParseTargets(string file, string? format, CancellationToken ct)
+    {
+        try
+        {
+            var bytes = Decode(file, 64 * 1024, "INVALID_TARGET", "INVALID_TARGET");
+            string[][] rows;
+            if (format == "csv")
+            {
+                var csv = ParseCsv(bytes, 65, 3, ct);
+                if (csv.Count < 2 || !csv[0].Select(Normalize).SequenceEqual(["column_name", "data_type", "standard_term"]))
+                    throw new InvalidPreview("INVALID_TARGET");
+                rows = csv.Skip(1).ToArray();
+            }
+            else if (format == "json")
+            {
+                using var document = JsonDocument.Parse(bytes);
+                if (document.RootElement.ValueKind != JsonValueKind.Array || document.RootElement.GetArrayLength() > 64)
+                    throw new InvalidPreview("INVALID_TARGET");
+                rows = document.RootElement.EnumerateArray().Select(row => new[] {
+                    row.GetProperty("column_name").GetString()!, row.GetProperty("data_type").GetString()!,
+                    row.TryGetProperty("standard_term", out var term) ? term.GetString() ?? "" : ""
+                }).ToArray();
+            }
+            else throw new InvalidPreview("INVALID_TARGET");
+            if (rows.Length == 0) throw new InvalidPreview("INVALID_TARGET");
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return rows.Select((row, index) =>
+            {
+                if (row.Length != 3 || row[0] is null || row[1] is null) throw new InvalidPreview("INVALID_TARGET");
+                var name = Normalize(row[0]);
+                var type = row[1].Trim().ToLowerInvariant();
+                var term = Normalize(row[2]);
+                if (!ValidHeader(name) || !names.Add(name) || !Types.Contains(type) || term.Length > 128 || term.Any(char.IsControl))
+                    throw new InvalidPreview("INVALID_TARGET");
+                return new Target($"target-{index + 1}", name, type, null, null, term);
+            }).ToArray();
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidPreview or KeyNotFoundException or InvalidOperationException)
+        { throw new InvalidPreview("INVALID_TARGET"); }
+    }
+
+    static Mapped[] Map(Target[] targets, Inferred[] columns, Review[] review)
+    {
+        var results = targets.Select(target =>
+        {
+            var links = new List<Link>();
+            var ambiguous = false;
+            for (var pos = 0; pos < columns.Length; pos++)
+            {
+                var col = columns[pos];
+                var source = review[pos];
+                var matches = source.Candidates.Where(hit => target.CandidateId is not null
+                    ? hit.Id == target.CandidateId
+                    : target.Term?.Length > 0 && StringComparer.OrdinalIgnoreCase.Equals(Normalize(hit.LogicalName), target.Term)).ToArray();
+                if (matches.Length == 0 && (target.Term?.Length > 0 ||
+                    !StringComparer.OrdinalIgnoreCase.Equals(target.Name, source.SourceName))) continue;
+                ambiguous |= matches.Length > 1 || matches.Any(hit => hit.Evidence.Contains("ambiguous_public_term"));
+                var conversion = col.Status != "inferred" ? null : col.Type == target.Type ? "identity"
+                    : col.Type == "integer" && target.Type == "decimal" ? "integer_to_decimal" : null;
+                links.Add(new Link(col.Id, matches.Length == 0 ? "exact_column_name" : "dictionary_term",
+                    matches.FirstOrDefault()?.Version, conversion));
+            }
+            var status = links.Count == 0 ? "unmapped" : links.Count > 1 || ambiguous ? "ambiguous"
+                : links[0].Transform is not null ? "candidate" : "type_review";
+            return new Mapped(target.Id, target.Name, target.Type, status, [.. links]);
+        }).ToArray();
+        var duplicates = results.Where(row => row.Status == "candidate").GroupBy(row => row.Candidates[0].SourceId)
+            .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet();
+        return results.Select(row => row.Status == "candidate" && duplicates.Contains(row.Candidates[0].SourceId)
+            ? row with { Status = "ambiguous" } : row).ToArray();
+    }
+
+    static ILookup<string, Term> LoadTerms()
+    {
+        using var embedded = typeof(DirectCsvNative).Assembly.GetManifestResourceStream("Maps.PublicTerms.json.gz")
+            ?? throw new InvalidDataException("Public dictionary resource is unavailable.");
+        using var gzip = new GZipStream(embedded, CompressionMode.Decompress);
+        using var document = JsonDocument.Parse(gzip);
+        var root = document.RootElement;
+        if (root.GetProperty("version").GetString() != Edition || root.GetProperty("catalog").GetString() != Catalog ||
+            root.GetProperty("terms").GetArrayLength() != 13159) throw new InvalidDataException("Wrong public dictionary edition.");
+        return root.GetProperty("terms").EnumerateArray().SelectMany(row =>
+        {
+            var term = new Term(row[0].GetString()!, row[1].GetString()!);
+            return row[2].EnumerateArray().Select(alias => Normalize(alias.GetString()!)).Append(Normalize(term.Label))
+                .Where(alias => alias.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Select(alias => (alias, term));
+        }).ToLookup(pair => pair.alias, pair => pair.term, StringComparer.OrdinalIgnoreCase);
+    }
+
+    static List<string[]> ParseCsv(byte[] bytes, int rowLimit, int columnLimit, CancellationToken ct)
+    {
+        string content;
+        try { content = Utf8.GetString(bytes); }
+        catch (DecoderFallbackException) { throw new InvalidPreview("INVALID_ENCODING"); }
+        if (content.StartsWith('\uFEFF')) content = content[1..];
+        if (content.Contains('\0')) throw new InvalidPreview("INVALID_CSV");
+        using var parser = new TextFieldParser(new StringReader(content)) { HasFieldsEnclosedInQuotes = true, TrimWhiteSpace = false };
+        parser.SetDelimiters(",");
+        var rows = new List<string[]>();
+        var cells = 0;
+        try
+        {
+            while (!parser.EndOfData)
+            {
+                ct.ThrowIfCancellationRequested();
+                var fields = parser.ReadFields();
+                if (fields is null) break;
+                cells += fields.Length;
+                if (rows.Count >= rowLimit || fields.Length > columnLimit || cells > 100_000)
+                    throw new InvalidPreview("CSV_LIMIT");
+                rows.Add(fields);
+            }
+        }
+        catch (MalformedLineException) { throw new InvalidPreview("INVALID_CSV"); }
+        if (rows.Count == 0) throw new InvalidPreview("INVALID_CSV");
+        return rows;
+    }
+
+    static byte[] Decode(string? input, int size, string formatError, string sizeError)
+    {
+        if (string.IsNullOrEmpty(input) || input.Length > 4 * ((size + 2) / 3)) throw new InvalidPreview(sizeError, 413);
+        try
+        {
+            var bytes = Convert.FromBase64String(input);
+            if (bytes.Length == 0 || bytes.Length > size) throw new InvalidPreview(sizeError, 413);
+            return bytes;
+        }
+        catch (FormatException) { throw new InvalidPreview(formatError); }
+    }
+
+    static string Normalize(string value) => value.Trim().Normalize(NormalizationForm.FormKC);
+    static bool ValidHeader(string name) => name.Length is > 0 and <= 128 && !name.Any(char.IsControl) &&
+        !name.StartsWith("__maps_meta_", StringComparison.OrdinalIgnoreCase);
+    static string ValueKind(string value)
+    {
+        if (bool.TryParse(value, out _)) return "boolean";
+        if (Integer().IsMatch(value)) return "integer";
+        if (Decimal().IsMatch(value)) return "decimal";
+        if (DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) return "date";
+        if (Timestamp().IsMatch(value) &&
+            DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) return "datetime";
+        return "string";
+    }
+
+    static IResult Error(string code, int status = 400) => Results.Json(new { code }, statusCode: status);
+    [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9_]{0,127}\z")] private static partial Regex Identifier();
+    [GeneratedRegex(@"\A[+-]?(?:0|[1-9][0-9]{0,17})\z")] private static partial Regex Integer();
+    [GeneratedRegex(@"\A[+-]?(?:0|[1-9][0-9]{0,17})\.[0-9]{1,18}\z")] private static partial Regex Decimal();
+    [GeneratedRegex(@"\A[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-][0-9]{2}:[0-9]{2})?\z")] private static partial Regex Timestamp();
+}

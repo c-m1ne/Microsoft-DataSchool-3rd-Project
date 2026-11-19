@@ -1,0 +1,180 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Caching.Memory;
+
+namespace Maps.Api.Endpoints;
+
+internal static class DirectCsvAssistant
+{
+    static readonly MemoryCache Previews = new(new MemoryCacheOptions { SizeLimit = 64 });
+    static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
+    sealed record Preview(string Owner, JsonElement Result);
+    sealed record Question(string? PreviewId, string? SourceId, string? CandidateId, string? Text);
+    sealed record Evidence(string Detail, string? Version = null);
+
+    internal static IResult Publish(ClaimsPrincipal user, JsonElement result)
+    {
+        var previewId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        var ownedResult = result.Clone();
+        Previews.Set(previewId, new Preview(Owner(user), ownedResult),
+            new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = Lifetime });
+        var payload = ownedResult.EnumerateObject().ToDictionary(field => field.Name, field => (object)field.Value);
+        payload.Add("previewId", previewId);
+        return Results.Json(payload);
+    }
+
+    internal static async Task<IResult> AskAsync(HttpContext context)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!context.Request.HasJsonContentType()) return Error(415, "INVALID_QUESTION");
+        const int limit = 4096;
+        if (context.Request.ContentLength > limit) return Error(413, "INVALID_QUESTION");
+        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
+            size.MaxRequestBodySize = limit;
+        Question? request;
+        try { request = await context.Request.ReadFromJsonAsync<Question>(context.RequestAborted); }
+        catch (JsonException) { return Error(400, "INVALID_QUESTION"); }
+        if (request?.Text?.Trim() is not { Length: > 0 and <= 240 } question || question.Any(char.IsControl) ||
+            request.PreviewId is not { Length: 64 } id || request.SourceId is not { Length: > 0 and <= 64 } ||
+            request.CandidateId is { Length: > 256 })
+            return Error(400, "INVALID_QUESTION");
+        if (!Previews.TryGetValue<Preview>(id, out var preview) || preview is null || preview.Owner != Owner(context.User))
+            return Error(404, "PREVIEW_UNAVAILABLE");
+
+        var result = preview.Result;
+        var column = Find(result.GetProperty("standardization"), request.SourceId);
+        if (column.ValueKind == JsonValueKind.Undefined) return Error(404, "EVIDENCE_UNAVAILABLE");
+        var candidates = column.GetProperty("candidates");
+        var candidate = request.CandidateId is null ? default : Find(candidates, request.CandidateId);
+        if (request.CandidateId is not null && candidate.ValueKind == JsonValueKind.Undefined)
+            return Error(404, "EVIDENCE_UNAVAILABLE");
+
+        var kind = Classify(question);
+        var evidence = new List<Evidence>();
+        var name = Read(column, "sourceName");
+        var inferred = Find(result.GetProperty("inferredColumns"), request.SourceId);
+        var type = Read(inferred, "type");
+        var references = result.GetProperty("references");
+        var version = Read(references, "public");
+        string answer;
+        switch (kind)
+        {
+            case "mapping":
+                answer = DescribeMapping(result.GetProperty("mapping"), request.SourceId, name, type, evidence);
+                break;
+            case "candidate":
+                if (candidate.ValueKind == JsonValueKind.Undefined)
+                {
+                    answer = candidates.GetArrayLength() > 0
+                        ? $"{name}에 후보 {candidates.GetArrayLength()}개가 있습니다. 근거를 볼 후보를 선택해 주세요."
+                        : $"{name}의 현재 검증 결과에 표시할 표준화 후보가 없습니다.";
+                    break;
+                }
+                var basis = Read(candidate, "basis") == "public" ? "공공표준" : "프로젝트표준";
+                var candidateVersion = Read(candidate, "version");
+                answer = $"{name}의 검토 후보는 {Read(candidate, "logicalName")}입니다. 출처는 {basis}이며 담당자 검토가 필요합니다.";
+                foreach (var match in candidate.GetProperty("matchEvidence").EnumerateArray())
+                    evidence.Add(new Evidence(MatchLabel(match.GetString()), candidateVersion));
+                foreach (var reason in candidate.GetProperty("evidence").EnumerateArray())
+                    evidence.Add(new Evidence(ReviewLabel(reason.GetString()), candidateVersion));
+                break;
+            case "type":
+                answer = $"{name}의 추정 자료형은 {type}입니다.";
+                evidence.Add(new Evidence(Read(inferred, "status") switch
+                {
+                    "mixed" => "혼합 자료형이 관찰되어 문자열로 처리합니다.",
+                    "empty" => "값이 비어 있어 자료형 근거가 부족합니다.",
+                    _ => "Source CSV에서 관찰한 값의 형태를 기준으로 추정했습니다."
+                }));
+                break;
+            case "version":
+                answer = $"공공표준 판본은 {version}입니다. 프로젝트표준 판본은 {Read(references, "project") ?? "미연결"}입니다.";
+                evidence.Add(new Evidence(Read(result, "referenceProvider") == "local" ? "로컬 공공표준 스냅샷" : "Azure 검색 설정으로 생성한 검증 결과", version));
+                break;
+            default:
+                answer = "지원 범위는 선택한 컬럼의 표준화 근거, 매핑·변환, 추정 자료형과 판본입니다.";
+                break;
+        }
+        return Results.Ok(new { mode = "evidence_assistant", modelUsed = false, azureSearchUsed = false,
+            previewId = id, revision = Read(result, "revision"), kind, answer, evidence,
+            referenceVersion = version, referenceProvider = Read(result, "referenceProvider") });
+    }
+
+    static string DescribeMapping(JsonElement mapping, string sourceId, string? name, string? type, List<Evidence> evidence)
+    {
+        if (mapping.ValueKind == JsonValueKind.Null) return $"{name}의 Target 매핑 비교가 아직 생성되지 않았습니다.";
+        var matches = 0;
+        foreach (var target in mapping.GetProperty("targets").EnumerateArray())
+        foreach (var hit in target.GetProperty("candidates").EnumerateArray())
+        {
+            if (Read(hit, "sourceId") != sourceId) continue;
+            matches++;
+            var basis = Read(hit, "evidence") == "dictionary_term" ? "같은 표준 용어" : "컬럼 이름 일치";
+            var status = Read(target, "status") switch
+            {
+                "ambiguous" => "복수 연결 · 판단 보류",
+                "type_review" => "자료형 검토 · 판단 보류",
+                _ => "연결 후보"
+            };
+            var transform = Read(hit, "transform") switch
+            {
+                "integer_to_decimal" => "정수 → 소수 변환 후보 · 정밀도 확인 필요",
+                "identity" => "동일 자료형 복사 후보",
+                _ => "변환 판단 보류"
+            };
+            evidence.Add(new Evidence($"{Read(target, "name")} ({Read(target, "type")}) · {status} · {basis} · {transform}", Read(hit, "termVersion")));
+        }
+        return matches > 0 ? $"{name} ({type})의 비교 결과에 연결 근거가 있는 Target이 {matches}개 있습니다."
+            : $"{name}에 연결할 Target 후보가 없어 현재 미매핑입니다.";
+    }
+
+    static string Classify(string question)
+    {
+        string[] mapping = ["매핑", "변환", "연결", "target", "mapping", "convert"];
+        string[] versions = ["판본", "버전", "출처", "version"];
+        string[] types = ["자료형", "타입", "type"];
+        string[] candidates = ["후보", "표준", "근거", "이유", "왜", "보류", "candidate", "evidence", "why"];
+        bool Contains(string hint) => question.Contains(hint, StringComparison.OrdinalIgnoreCase);
+        if (mapping.Any(Contains)) return "mapping";
+        if (versions.Any(Contains)) return "version";
+        if (types.Any(Contains)) return "type";
+        return candidates.Any(Contains) ? "candidate" : "unsupported";
+    }
+
+    static string MatchLabel(string? tag) => tag switch
+    {
+        "source_name_alias_match" => "Source 이름과 사전 별칭 일치",
+        "business_concept_label_match" => "업무 개념 명칭 일치",
+        "business_description_label_match" => "업무 설명에서 후보 명칭 일치",
+        _ => "기타 추천 근거"
+    };
+
+    static string ReviewLabel(string? tag) => tag switch
+    {
+        "business_meaning_not_validated" => "업무 의미 검토 필요",
+        "business_context_missing" => "업무 맥락 미제공",
+        "current_project_approval_not_verified" => "현재 프로젝트 승인 미확인",
+        "ambiguous_public_term" => "복수 공공표준 용어 일치",
+        "ambiguous_project_term" => "복수 프로젝트표준 용어 일치",
+        "numeric_precision_not_verified" => "숫자 정밀도 미확인",
+        "domain_type_unresolved" => "도메인 자료형 미확인",
+        "domain_type_conflict" or "source_domain_type_conflict" => "도메인 자료형 불일치",
+        _ => "추가 검토 필요"
+    };
+
+    static JsonElement Find(JsonElement rows, string id) =>
+        rows.EnumerateArray().FirstOrDefault(row => Read(row, "id") == id);
+
+    static string? Read(JsonElement item, string property) =>
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(property, out var value) &&
+        value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    static string Owner(ClaimsPrincipal user) => string.Join('|', user.Identity?.AuthenticationType,
+        user.FindFirstValue("tid") ?? user.FindFirstValue("http://schemas.microsoft.com/identity/claims/tenantid"),
+        user.FindFirstValue("oid") ?? user.FindFirstValue("http://schemas.microsoft.com/identity/claims/objectidentifier") ??
+        user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.Identity?.Name);
+
+    static IResult Error(int status, string code) => Results.Json(new { code }, statusCode: status);
+}
