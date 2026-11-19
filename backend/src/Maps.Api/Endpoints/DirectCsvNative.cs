@@ -20,7 +20,30 @@ internal static partial class DirectCsvNative
     internal sealed record Request(string Csv, string? BusinessContext, string? ReferenceProvider, string? Target, string? TargetFormat, Draft? Draft);
     internal sealed record Draft(string SourceRevision, Selection[] Selections);
     internal sealed record Selection(string SourceId, string CandidateId, string Name, string Type, string Version);
-    sealed record Term(string Id, string Label);
+    sealed record Term(string Id, string Label, string[] Aliases);
+    static readonly Lazy<Term[]> CatalogTerms = new(() => Terms.Value.SelectMany(group => group)
+        .DistinctBy(term => term.Id).OrderBy(term => term.Label, StringComparer.Ordinal).ThenBy(term => term.Id, StringComparer.Ordinal).ToArray());
+
+    internal static object BrowseTerms(string query, int page)
+    {
+        const int pageSize = 20;
+        var normalized = Normalize(query);
+        var filtered = (normalized.Length == 0 ? CatalogTerms.Value : CatalogTerms.Value.Where(term =>
+            Normalize(term.Label).Contains(normalized, StringComparison.OrdinalIgnoreCase) ||
+            term.Aliases.Any(alias => Normalize(alias).Contains(normalized, StringComparison.OrdinalIgnoreCase))).ToArray());
+        return new { catalog = Catalog, version = Edition, source = "server_snapshot",
+            page, pageSize, total = filtered.Length, terms = filtered.Skip((page - 1) * pageSize).Take(pageSize) };
+    }
+
+    internal static object? DescribeTerm(string id, string kind)
+    {
+        var term = CatalogTerms.Value.FirstOrDefault(row => row.Id == id);
+        if (term is null) return null;
+        var text = kind == "scope"
+            ? $"{term.Label}은 공개 스냅샷의 표준용어입니다. 프로젝트 승인과 실제 업무 적합성은 이 항목에서 확인할 수 없습니다."
+            : $"{term.Label} · {(term.Aliases.Length == 0 ? "등록된 별칭 없음" : $"별칭 {string.Join(", ", term.Aliases)}")}";
+        return new { text, term, version = Edition, modelUsed = false };
+    }
     sealed record Inferred(string Id, string Type, string Status, bool Nullable);
     sealed record Candidate(string Id, string Basis, string LogicalName, string Version,
         string[] MatchEvidence, string[] Evidence, object Confidence);
@@ -223,8 +246,8 @@ internal static partial class DirectCsvNative
             root.GetProperty("terms").GetArrayLength() != 13159) throw new InvalidDataException("Wrong public dictionary edition.");
         return root.GetProperty("terms").EnumerateArray().SelectMany(row =>
         {
-            var term = new Term(row[0].GetString()!, row[1].GetString()!);
-            return row[2].EnumerateArray().Select(alias => Normalize(alias.GetString()!)).Append(Normalize(term.Label))
+            var term = new Term(row[0].GetString()!, row[1].GetString()!, row[2].EnumerateArray().Select(alias => alias.GetString()!).ToArray());
+            return term.Aliases.Select(Normalize).Append(Normalize(term.Label))
                 .Where(alias => alias.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Select(alias => (alias, term));
         }).ToLookup(pair => pair.alias, pair => pair.term, StringComparer.OrdinalIgnoreCase);
     }

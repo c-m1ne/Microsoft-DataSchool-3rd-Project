@@ -140,6 +140,7 @@ app.MapMembers();
 app.MapBatches();
 app.MapDecisions();
 app.MapDirectSourceCsv();
+app.MapPublicTermSnapshot();
 // 2026-11-19(목) [프로파일링 · DQ 결과 조회]를 위해 결과 엔드포인트 등록 추가
 app.MapResults();
 // 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]을 보내려고 알림 엔드포인트 연결
