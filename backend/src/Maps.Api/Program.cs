@@ -104,8 +104,14 @@ if (!string.IsNullOrWhiteSpace(entraTenant) && !string.IsNullOrWhiteSpace(entraC
 else
     builder.Services.AddSingleton<IEntraDirectory, NotConfiguredEntraDirectory>();
 builder.Services.AddScoped<IAiMappingService, NotConfiguredAiMappingService>();
-builder.Services.AddHttpClient<AzurePublicStandards>(client => client.Timeout = TimeSpan.FromSeconds(45))
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddKeyedSingleton<Azure.Core.TokenCredential>("public-standards", (_, _) =>
+    AzurePublicStandards.CreateCredential(builder.Configuration["WEBSITE_INSTANCE_ID"]));
+builder.Services.AddHttpClient("public-standards", client => client.Timeout = TimeSpan.FromSeconds(45))
+    .RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .AddTypedClient((client, services) => new AzurePublicStandards(client,
+        services.GetRequiredKeyedService<Azure.Core.TokenCredential>("public-standards"),
+        services.GetRequiredService<IConfiguration>()));
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])
     .AllowAnyHeader().AllowAnyMethod()));
