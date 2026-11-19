@@ -34,16 +34,20 @@ public partial class FabricBronzeReader(string connectionString, ILogger<FabricB
         await using var conn = new SqlConnection(connectionString);
         await conn.OpenAsync(ct);
 
-        var columns = new Dictionary<string, List<string>>();
+        var columns = new Dictionary<(string Schema, string Name), List<string>>();
         await using (var cmd = new SqlCommand(
-            "SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME LIKE 'bronze[_]file[_]%' ORDER BY TABLE_NAME, ORDINAL_POSITION", conn))
+            """
+            SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA IN ('bronze', 'dbo') AND TABLE_NAME LIKE 'bronze[_]file[_]%'
+            ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION
+            """, conn))
         await using (var r = await cmd.ExecuteReaderAsync(ct))
             while (await r.ReadAsync(ct))
             {
-                var table = r.GetString(0);
-                if (!TableName().IsMatch(table)) continue;
+                var table = (Schema: r.GetString(0), Name: r.GetString(1));
+                if (table.Schema is not ("bronze" or "dbo") || !TableName().IsMatch(table.Name)) continue;
                 if (!columns.TryGetValue(table, out var list)) columns[table] = list = [];
-                list.Add(r.GetString(1));
+                list.Add(r.GetString(2));
             }
 
         var candidates = columns.Where(t => t.Value.Contains(MetaBatch) && t.Value.Contains(MetaSource)).Select(t => t.Key).ToList();
@@ -52,20 +56,23 @@ public partial class FabricBronzeReader(string connectionString, ILogger<FabricB
         if (candidates.Count == 0) return [];
 
         var sql = string.Join(" UNION ALL ", candidates.Select(t =>
-            $"SELECT '{t}' AS t, COUNT(*) AS n, MIN(CAST([{MetaSource}] AS nvarchar(400))) AS f FROM [dbo].[{t}] WHERE CAST([{MetaBatch}] AS varchar(36)) = @b"));
-        var found = new List<BronzeTableInfo>();
+            $"SELECT '{t.Schema}' AS s, '{t.Name}' AS t, COUNT_BIG(*) AS n, MIN(CAST([{MetaSource}] AS nvarchar(400))) AS f FROM [{t.Schema}].[{t.Name}] WHERE CAST([{MetaBatch}] AS varchar(36)) = @b"));
+        var found = new Dictionary<string, BronzeTableInfo>(StringComparer.Ordinal);
         await using (var cmd = new SqlCommand(sql, conn))
         {
             cmd.Parameters.AddWithValue("@b", batchId.ToString());
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {
-                var rows = Convert.ToInt64(r.GetValue(1));
+                var rows = r.GetInt64(2);
                 if (rows == 0) continue;
-                var name = r.GetString(0);
-                found.Add(new BronzeTableInfo(name, r.IsDBNull(2) ? "" : r.GetString(2), rows, columns[name].Where(c => !c.StartsWith("__maps_meta_")).ToList()));
+                var table = (Schema: r.GetString(0), Name: r.GetString(1));
+                // The same batch can be reloaded into the new schema while the legacy table remains.
+                if (table.Schema == "dbo" && found.ContainsKey(table.Name)) continue;
+                found[table.Name] = new BronzeTableInfo(table.Name, r.IsDBNull(3) ? "" : r.GetString(3),
+                    rows, columns[table].Where(c => !c.StartsWith("__maps_meta_", StringComparison.Ordinal)).ToList());
             }
         }
-        return found.OrderBy(t => t.SourceFileName, StringComparer.Ordinal).ToList();
+        return found.Values.OrderBy(t => t.SourceFileName, StringComparer.Ordinal).ToList();
     }
 }
