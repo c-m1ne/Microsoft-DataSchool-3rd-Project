@@ -4,7 +4,10 @@ public record AiReviewScore(double? Value, string Status, string? MethodVersion,
 public record AiReviewConfidence(AiReviewScore PublicStandard, AiReviewScore BusinessConcept);
 public record AiReviewCandidate(string Id, string Version, string Basis, string LogicalName,
     string PhysicalName, string Definition, string DataType, string DictionaryStatus,
-    AiReviewConfidence Confidence, string[] Evidence);
+    AiReviewConfidence Confidence, string[] Evidence)
+{
+    public string[] MatchEvidence { get; init; } = [];
+}
 public record AiReviewColumn(string Id, string TableId, string SourceName, bool Required,
     string State, string Validation, bool EligibleForBulk, string? SelectedCandidateId,
     AiReviewCandidate[] Candidates);

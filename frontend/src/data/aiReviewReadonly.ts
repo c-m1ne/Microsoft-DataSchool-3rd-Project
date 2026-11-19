@@ -10,6 +10,8 @@ export interface AiPreviewCandidate {
   basis: 'public' | 'project';
   logicalName: string;
   version: string;
+  matchEvidence: string[];
+  reviewReasons: string[];
   confidence: {
     publicStandard: AiPreviewScore;
     businessConcept: AiPreviewScore;
@@ -21,6 +23,7 @@ export interface AiPreviewColumn {
   sourceName: string;
   tableId: string;
   state: string;
+  selectedCandidateId: string | null;
   candidates: AiPreviewCandidate[];
 }
 
@@ -66,6 +69,12 @@ function score(value: unknown): AiPreviewScore {
   return { status, validated, value: number as number | null };
 }
 
+function evidenceCodes(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 256) throw new Error('Invalid AI review snapshot');
+  return value.map(code => string(code, 512));
+}
+
 export function parseAiReviewSnapshot(value: unknown): AiReviewReadonlySnapshot {
   const payload = object(value);
   if (payload.schemaVersion !== '1.0' || (payload.mode !== 'live' && payload.mode !== 'unconfigured')) {
@@ -93,17 +102,25 @@ export function parseAiReviewSnapshot(value: unknown): AiReviewReadonlySnapshot 
         basis: c.basis,
         logicalName: string(c.logicalName),
         version: string(c.version, 256),
+        matchEvidence: evidenceCodes(c.matchEvidence),
+        reviewReasons: evidenceCodes(c.evidence),
         confidence: {
           publicStandard: score(confidence.publicStandard),
           businessConcept: score(confidence.businessConcept),
         },
       };
     });
+    const selectedCandidateId = row.selectedCandidateId == null ? null : string(row.selectedCandidateId, 256);
+    if (new Set(candidates.map(candidate => candidate.id)).size !== candidates.length ||
+        (selectedCandidateId !== null && !candidates.some(candidate => candidate.id === selectedCandidateId))) {
+      throw new Error('Invalid AI review snapshot');
+    }
     return {
       id,
       sourceName: string(row.sourceName),
       tableId: string(row.tableId, 256),
       state: string(row.state, 64),
+      selectedCandidateId,
       candidates,
     };
   });
@@ -122,6 +139,12 @@ export function parseAiReviewSnapshot(value: unknown): AiReviewReadonlySnapshot 
   };
 }
 
+export class AiReviewUnavailable extends Error {
+  constructor(readonly reason: 'forbidden' | 'missing' | 'failure', message: string) {
+    super(message);
+  }
+}
+
 /** Never copy response bodies or object paths into frontend API logs. */
 export async function fetchAiReviewSnapshot(
   baseUrl: string,
@@ -134,11 +157,13 @@ export async function fetchAiReviewSnapshot(
     { method: 'GET', headers: { Accept: 'application/json', ...await authHeaders() }, cache: 'no-store' },
   );
   if (response.status === 401 || response.status === 403) {
-    throw new Error('AI review access is not authorized');
+    throw new AiReviewUnavailable('forbidden', 'AI review access is not authorized');
   }
-  if (response.status === 404) throw new Error('AI review result is not available');
-  if (!response.ok) throw new Error('AI review result could not be verified');
-  return parseAiReviewSnapshot(await response.json() as unknown);
+  if (response.status === 404) throw new AiReviewUnavailable('missing', 'AI review result is not available');
+  if (!response.ok) throw new AiReviewUnavailable('failure', 'AI review result could not be verified');
+  const snapshot = parseAiReviewSnapshot(await response.json() as unknown);
+  if (snapshot.batchId.toLowerCase() !== batchId.toLowerCase()) throw new Error('AI review result could not be verified');
+  return snapshot;
 }
 
 export function measuredScore(value: AiPreviewScore): string {
