@@ -263,18 +263,45 @@ paths:
   /api/batches/{batchId}/bronze/confirm:
     post:
       tags: [Bronze 적재 (SCR-005 · 012)]
-      summary: 관리자 적재 확인 · 다음 단계로 (프로파일링 · DQ 검사를 이어서 실행)
+      summary: 관리자 적재 확인 · 다음 단계로 (프로파일링 · DQ 검사를 이어서 실행). 2026-11-19(목) [적재와 프로파일링 · DQ를 두 파이프라인으로 나눠서] 두 번째 파이프라인을 파일 ID와 함께 시작하도록 수정
+      description: Fabric 적재를 거친 건이면 Bronze 테이블 이름에서 파일 ID(하이픈 형식 UUID)를 구해 `Fabric:ProfilingPipelineId` 파이프라인을 `file_ids`(JSON 배열 문자열)와 함께 시작한다. 시작에 실패하면 확인을 기록하지 않아 다시 누를 수 있다. `Fabric:ProfilingPipelineId`가 없으면 시작하지 않고 확인만 기록한다.
       x-roles: [admin]
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
-      responses: { '202': { description: 작업 접수, content: { application/json: { schema: { $ref: '#/components/schemas/TaskRef' } } } } }
+      responses:
+        '202': { description: "작업 접수. profilingRunId는 시작한 실행 ID (시작하지 않았으면 null)", content: { application/json: { schema: { type: object, properties: { reviewedAt: { type: string }, profilingRunId: { type: string, nullable: true } } } } } }
+        '409': { description: "이미 확인했거나 제출 전이거나 종료된 건, 또는 Bronze 결과가 아직 안 보임 (code BRONZE_NOT_READY, retry true)" }
+        '502': { description: "파일 ID를 구하지 못했거나 (code FILE_ID) 파이프라인을 시작하지 못함" }
+  /api/batches/{batchId}/profiling/run:
+    get:
+      tags: [프로파일링 (SCR-006)]
+      summary: 프로파일링 · DQ 파이프라인 실행 상태. 2026-11-19(목) 추가
+      x-roles: [admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses:
+        '200': { description: "status는 notStarted · running · succeeded · failed · unknown. 실패 시 message에 안내 문구만 담고 Fabric 오류 원문은 주지 않는다", content: { application/json: { schema: { $ref: '#/components/schemas/BatchRun' } } } }
+        '502': { description: Fabric 상태를 읽지 못함 }
+  /api/batches/{batchId}/profiling/retry:
+    post:
+      tags: [프로파일링 (SCR-006)]
+      summary: 실패한 프로파일링 · DQ 파이프라인 다시 시작. 2026-11-19(목) 추가
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses:
+        '202': { description: "다시 시작함. profilingRunId가 새 실행 ID로 바뀐다" }
+        '409': { description: 실패한 실행이 아니거나 시작한 검사가 없거나 종료된 건 }
+        '502': { description: 상태를 확인하지 못했거나 시작하지 못함 }
 
   /api/batches/{batchId}/profiling:
     get:
       tags: [프로파일링 (SCR-006)]
-      summary: 프로파일링 결과 (또는 처리 중 상태)
+      summary: 프로파일링 결과 (또는 처리 중 상태). 2026-11-19(목) [Fabric META 결과를 읽도록] 수정
+      description: "Fabric META 레이크하우스의 `profiling.column_profile`(가장 최근 프로파일)과 `dbo.dq_run_history`(파일별 DQ 실행)를 읽는다. 프로파일이 보이는 파일부터 `files`에 담고, 파이프라인이 끝나지 않았거나 DQ가 안 끝난 파일이 있으면 `processing`을 채운다(진행률은 끝난 파일 수로만 계산, 시간 추정 없음). `pii`는 항상 false, `matchRate`는 null, `samples`는 빈 배열, `categoricalCount`는 null, `piiByFile`은 빈 배열이다(읽을 곳이 없음, 데이터 · AI 팀 영역). `range`는 추정 형식이 숫자 · 날짜로 읽힐 때만 최솟값 ~ 최댓값이고 나머지는 글자 수 범위다(개인정보가 섞일 수 있어서)."
       x-roles: [admin, viewer]
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
-      responses: { '200': { description: 결과, content: { application/json: { schema: { $ref: '#/components/schemas/ProfilingResult' } } } } }
+      responses:
+        '200': { description: 결과, content: { application/json: { schema: { $ref: '#/components/schemas/ProfilingResult' } } } }
+        '404': { description: "아직 검사를 시작하지 않았거나, META 설정이 없거나, Bronze 결과가 아직 안 보임 (retry true). 반려한 제출도 404" }
+        '502': { description: Fabric 읽기 실패 }
   /api/batches/{batchId}/agent:
     post:
       tags: [프로파일링 (SCR-006)]
@@ -287,10 +314,14 @@ paths:
   /api/batches/{batchId}/dq:
     get:
       tags: [DQ 검사 (SCR-007)]
-      summary: DQ 검사 결과 (정상 비율 · 파일별 · 사유 · 파일×규칙 분포)
+      summary: DQ 검사 결과 (정상 비율 · 파일별 · 사유 · 파일×규칙 분포). 2026-11-19(목) [Fabric META 결과를 읽도록] 수정
+      description: "DQ 실행이 끝난 파일의 가장 최근 실행만 쓴다. `reasons`는 `dbo.dq_rule_result`의 규칙별 `affected_row_count` 합이다(제목 = rule_id, code = rule_set_version). 이 건수가 격리 건수인지 경고 건수인지는 확인 안 됨. 격리는 2026-11-20 회의에서 정하므로 `ok` · `quarantined`는 null이다. 검사 대상(total)은 규칙의 `evaluated_row_count` 최댓값(없으면 Bronze 건수)이다."
       x-roles: [admin, viewer]
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
-      responses: { '200': { description: 결과, content: { application/json: { schema: { $ref: '#/components/schemas/DqCheckResult' } } } } }
+      responses:
+        '200': { description: 결과, content: { application/json: { schema: { $ref: '#/components/schemas/DqCheckResult' } } } }
+        '404': { description: "DQ 검사가 끝난 파일이 아직 없음 (retry true) 또는 시작 전 · 설정 없음" }
+        '502': { description: Fabric 읽기 실패 }
   /api/batches/{batchId}/quarantine:
     get:
       tags: [DQ 검사 (SCR-007)]
@@ -317,10 +348,14 @@ paths:
   /api/batches/{batchId}/dq-review:
     get:
       tags: [DQ 리뷰 (SCR-008)]
-      summary: 리뷰 대상 파일 목록
+      summary: 리뷰 대상 파일 목록. 2026-11-19(목) [Fabric META 결과를 읽도록] 수정
+      description: "상태: DQ 실행 전 · 중 = `검사 중`, 실패 = `검사 실패`, 끝남 = `승인 대기`(우리 DB의 유효한 결정이 있으면 `Silver 반영 완료` 또는 `반려`). `ok` · `quarantined`는 null, 격리 행은 빈 배열이다. 실행 상태 문자열(run_status) 값 목록은 확인 안 됨이라 `completed_at`이 있고 실패 단계 · 오류 코드가 없으면 끝난 것으로 본다."
       x-roles: [admin, viewer]
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
-      responses: { '200': { description: 목록, content: { application/json: { schema: { $ref: '#/components/schemas/DqReviewResult' } } } } }
+      responses:
+        '200': { description: 목록, content: { application/json: { schema: { $ref: '#/components/schemas/DqReviewResult' } } } }
+        '404': { description: 시작 전 · 설정 없음 · Bronze 결과가 안 보임 }
+        '502': { description: Fabric 읽기 실패 }
   /api/batches/{batchId}/dq-review/decisions:
     post:
       tags: [DQ 리뷰 (SCR-008)]

@@ -25,6 +25,19 @@ public class FabricStartTests : IClassFixture<FabricStartTests.Factory>
             return Task.FromResult<string?>("11111111-2222-3333-4444-555555555555");
         }
         public Task<FabricRunInfo?> GetRunAsync(string fabricRunId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(Run);
+        // 2026-11-19(목) [적재와 프로파일링 · DQ를 두 파이프라인으로 나눠서] 두 번째 파이프라인 시작 · 상태 흉내 추가
+        public PipelineStartRequest? LastProfiling { get; private set; }
+        public IReadOnlyList<string>? LastFileIds { get; private set; }
+        public bool ProfilingFail { get; set; }
+        public int ProfilingStarts { get; private set; }
+        public FabricRunInfo ProfilingRun { get; set; } = new("running", null, null, null, []);
+        public Task<string?> StartProfilingAsync(PipelineStartRequest request, IReadOnlyList<string> fileIds, CancellationToken ct)
+        {
+            if (ProfilingFail) throw new HttpRequestException("boom");
+            LastProfiling = request; LastFileIds = fileIds; ProfilingStarts++;
+            return Task.FromResult<string?>($"aaaaaaaa-bbbb-cccc-dddd-{ProfilingStarts:000000000000}");
+        }
+        public Task<FabricRunInfo?> GetProfilingRunAsync(string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(ProfilingRun);
     }
 
     public class Factory : WebApplicationFactory<Program>

@@ -8,27 +8,30 @@ using Azure.Core;
 
 namespace Maps.Api.Integrations;
 
-public class FabricGateway(HttpClient http, TokenCredential credential, string workspaceId, string pipelineId, ILogger<FabricGateway> log) : IFabricGateway
+// 2026-11-19(목) [적재와 프로파일링 · DQ를 두 파이프라인으로 나눠서] 두 번째 파이프라인 ID(profilingPipelineId)를 받도록 수정 (비어 있으면 두 번째 파이프라인은 시작하지 않는다)
+public class FabricGateway(HttpClient http, TokenCredential credential, string workspaceId, string pipelineId, string? profilingPipelineId, ILogger<FabricGateway> log) : IFabricGateway
 {
     static readonly string[] Scope = ["https://api.fabric.microsoft.com/.default"];
 
-    public async Task<string?> StartPipelineAsync(PipelineStartRequest request, CancellationToken ct)
+    public Task<string?> StartPipelineAsync(PipelineStartRequest request, CancellationToken ct) => StartAsync(pipelineId, request, null, ct);
+
+    public Task<string?> StartProfilingAsync(PipelineStartRequest request, IReadOnlyList<string> fileIds, CancellationToken ct) =>
+        string.IsNullOrWhiteSpace(profilingPipelineId) ? Task.FromResult<string?>(null) : StartAsync(profilingPipelineId, request, fileIds, ct);
+
+    async Task<string?> StartAsync(string targetPipelineId, PipelineStartRequest request, IReadOnlyList<string>? fileIds, CancellationToken ct)
     {
         // 매개 변수 전달 형식(executionData.parameters)은 문서로 확인하지 못해 호출 시험으로 확인한다
-        var body = new
+        var parameters = new Dictionary<string, string>
         {
-            executionData = new
-            {
-                parameters = new Dictionary<string, string>
-                {
-                    ["ingest_date"] = request.IngestDate,
-                    ["batch_id"] = request.BatchId,
-                    ["customer_id"] = request.CustomerId,
-                    ["customer_name"] = request.CustomerName,
-                },
-            },
+            ["ingest_date"] = request.IngestDate,
+            ["batch_id"] = request.BatchId,
+            ["customer_id"] = request.CustomerId,
+            ["customer_name"] = request.CustomerName,
         };
-        using var res = await SendAsync(HttpMethod.Post, $"v1/workspaces/{workspaceId}/items/{pipelineId}/jobs/instances?jobType=Pipeline", body, ct);
+        // 파이프라인의 file_ids는 문자열 매개 변수라 JSON 배열 문자열로 넘긴다 (ForEach가 @json(...)으로 읽는다)
+        if (fileIds is not null) parameters["file_ids"] = JsonSerializer.Serialize(fileIds);
+        var body = new { executionData = new { parameters } };
+        using var res = await SendAsync(HttpMethod.Post, $"v1/workspaces/{workspaceId}/items/{targetPipelineId}/jobs/instances?jobType=Pipeline", body, ct);
         if (res.StatusCode != HttpStatusCode.Accepted)
             throw new HttpRequestException($"Fabric 실행 요청이 거부됐어요. {(int)res.StatusCode} {Trim(await res.Content.ReadAsStringAsync(ct))}");
 
@@ -38,9 +41,14 @@ public class FabricGateway(HttpClient http, TokenCredential credential, string w
         return id;
     }
 
-    public async Task<FabricRunInfo?> GetRunAsync(string fabricRunId, CancellationToken ct)
+    public Task<FabricRunInfo?> GetRunAsync(string fabricRunId, CancellationToken ct) => ReadRunAsync(pipelineId, fabricRunId, ct);
+
+    public Task<FabricRunInfo?> GetProfilingRunAsync(string runId, CancellationToken ct) =>
+        string.IsNullOrWhiteSpace(profilingPipelineId) ? Task.FromResult<FabricRunInfo?>(null) : ReadRunAsync(profilingPipelineId, runId, ct);
+
+    async Task<FabricRunInfo?> ReadRunAsync(string targetPipelineId, string fabricRunId, CancellationToken ct)
     {
-        using var res = await SendAsync(HttpMethod.Get, $"v1/workspaces/{workspaceId}/items/{pipelineId}/jobs/instances/{fabricRunId}", null, ct);
+        using var res = await SendAsync(HttpMethod.Get, $"v1/workspaces/{workspaceId}/items/{targetPipelineId}/jobs/instances/{fabricRunId}", null, ct);
         if (!res.IsSuccessStatusCode)
             throw new HttpRequestException($"Fabric 상태 조회가 실패했어요. {(int)res.StatusCode} {Trim(await res.Content.ReadAsStringAsync(ct))}");
 

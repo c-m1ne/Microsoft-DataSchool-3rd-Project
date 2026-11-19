@@ -224,10 +224,78 @@ public static class BatchEndpoints
                 x => x.SubmittedAt = DateTime.UtcNow, x => new { submittedAt = x.SubmittedAt }, accepted: false);
         }).RequireAuthorization(Policies.RequesterOnly);
 
-        g.MapPost("{batchId:guid}/bronze/confirm", (Guid batchId, MapsDbContext db, ClaimsPrincipal u) =>
-            Advance(db, batchId, u, "Bronze 적재", "적재 확인", b => Finished(b) ?? (b.ReviewedAt is not null ? "이미 확인했어요." : b.SubmittedAt is null ? "회원사가 아직 제출하지 않았어요." : null),
-                b => b.ReviewedAt = DateTime.UtcNow, b => new { reviewedAt = b.ReviewedAt }, accepted: true))
-            .RequireAuthorization(Policies.AdminOnly);
+        // 2026-11-19(목) [적재와 프로파일링 · DQ를 두 파이프라인으로 나눠서] 적재 확인을 누르면 파일별 프로파일링 · DQ 파이프라인을 시작하도록 수정 (시작하지 못하면 확인으로 기록하지 않아 다시 누를 수 있다)
+        g.MapPost("{batchId:guid}/bronze/confirm", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, BronzeSnapshotService snapshots, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
+        {
+            if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
+            var why = Finished(b) ?? (b.ReviewedAt is not null ? "이미 확인했어요." : b.SubmittedAt is null ? "회원사가 아직 제출하지 않았어요." : null);
+            if (why is not null) return Results.Conflict(new { message = why });
+
+            string? profilingRunId = null;
+            // Fabric 적재를 거친 건만 두 번째 파이프라인을 시작한다 (Fabric 설정이 없는 개발 환경은 확인만 기록한다)
+            if (b.FabricRunId is not null)
+            {
+                var started = await StartProfilingAsync(b, db, fabric, snapshots, log, ct);
+                if (started.Error is not null) return started.Error;
+                profilingRunId = started.RunId;
+            }
+
+            b.ReviewedAt = DateTime.UtcNow;
+            b.ProfilingRunId = profilingRunId;
+            db.Decisions.Add(new Decision { BatchId = b.Id, Stage = "Bronze 적재", Action = "적재 확인", Target = b.RunId, Actor = u.Identity?.Name ?? "" });
+            await db.SaveChangesAsync(ct);
+            return Results.Accepted($"/api/batches/{batchId}", new { reviewedAt = b.ReviewedAt, profilingRunId });
+        }).RequireAuthorization(Policies.AdminOnly);
+
+        // 2026-11-19(목) [프로파일링 · DQ 화면이 진행 상태를 보여주려고] 두 번째 파이프라인의 실행 상태 조회 추가 (적재 상태 조회와 같은 모양, Fabric 오류 원문은 로그에만 남김)
+        g.MapGet("{batchId:guid}/profiling/run", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, ILogger<Program> log, CancellationToken ct) =>
+        {
+            if (await db.Batches.AsNoTracking().FirstOrDefaultAsync(x => x.Id == batchId, ct) is not { } b) return Results.NotFound();
+            if (b.ReviewedAt is null) return Results.Ok(new { status = "notStarted", steps = Array.Empty<object>() });
+            if (b.ProfilingRunId is null) return Results.Ok(new { status = "unknown", steps = Array.Empty<object>() });
+            try
+            {
+                var run = await fabric.GetProfilingRunAsync(b.ProfilingRunId, ct);
+                if (run is null) return Results.Ok(new { status = "unknown", steps = Array.Empty<object>() });
+                if (run.FailureReason is not null) log.LogWarning("프로파일링 · DQ 실행 실패 batch={BatchId} reason={Reason}", batchId, run.FailureReason);
+                return Results.Ok(new
+                {
+                    status = run.Status,
+                    startedAt = run.StartedAt,
+                    endedAt = run.EndedAt,
+                    message = run.Status == "failed" ? "프로파일링 · DQ 검사를 마치지 못했어요. 다시 시도하거나 데이터 팀에 문의해 주세요." : null,
+                    steps = run.Steps.Select(x => new { name = x.Name, status = x.Status }),
+                });
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogError(ex, "프로파일링 · DQ 상태 조회에 실패했어요. batch={BatchId}", batchId);
+                return Results.Json(new { message = "검사 상태를 읽지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+            }
+        }).RequireAuthorization(Policies.AdminOrViewer);
+
+        // 2026-11-19(목) [프로파일링 · DQ 실행이 실패하면 다시 시작할 방법이 없어서] 실패한 실행만 다시 시작하는 재시도 추가 (실행 중이거나 성공한 건은 막는다)
+        g.MapPost("{batchId:guid}/profiling/retry", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, BronzeSnapshotService snapshots, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
+        {
+            if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
+            if (Finished(b) is { } done) return Results.Conflict(new { message = done });
+            if (b.ReviewedAt is null || b.ProfilingRunId is null) return Results.Conflict(new { message = "시작한 검사가 없어요." });
+            FabricRunInfo? run;
+            try { run = await fabric.GetProfilingRunAsync(b.ProfilingRunId, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogError(ex, "프로파일링 · DQ 재시도 전 상태 확인에 실패했어요. batch={BatchId}", batchId);
+                return Results.Json(new { message = "검사 상태를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+            }
+            if (run?.Status != "failed") return Results.Conflict(new { message = "실패한 검사만 다시 시작할 수 있어요." });
+
+            var started = await StartProfilingAsync(b, db, fabric, snapshots, log, ct);
+            if (started.Error is not null) return started.Error;
+            b.ProfilingRunId = started.RunId;
+            db.Decisions.Add(new Decision { BatchId = b.Id, Stage = "프로파일링", Action = "재시도", Target = b.RunId, Actor = u.Identity?.Name ?? "" });
+            await db.SaveChangesAsync(ct);
+            return Results.Accepted($"/api/batches/{batchId}", new { profilingRunId = b.ProfilingRunId });
+        }).RequireAuthorization(Policies.AdminOnly);
 
         // 2026-11-18(수) [종료(SCR-013)로 FinishedAt을 채워 처리 중 목록에서 빼려고] 관리자 종료 추가 (Gold · 내보내기는 아직 연동 전이라 Bronze 확인 이후면 종료할 수 있다)
         g.MapPost("{batchId:guid}/finish", (Guid batchId, MapsDbContext db, ClaimsPrincipal u) =>
@@ -326,6 +394,35 @@ public static class BatchEndpoints
                 startedAt = b.StartedAt, submittedAt = b.SubmittedAt, reviewedAt = b.ReviewedAt, finishedAt = b.FinishedAt, rejectedAt = b.RejectedAt,
             });
         }).RequireAuthorization(Policies.AdminOrViewer);
+    }
+
+    // 2026-11-19(목) [적재 확인과 재시도가 같은 방식으로 두 번째 파이프라인을 시작하려고] 적재된 파일 ID를 읽어 파이프라인을 시작하는 함수 추가
+    static async Task<(string? RunId, IResult? Error)> StartProfilingAsync(Batch b, MapsDbContext db, IFabricGateway fabric, BronzeSnapshotService snapshots, ILogger<Program> log, CancellationToken ct)
+    {
+        var company = await db.Companies.FindAsync([b.CompanyId], ct);
+        if (company is null) return (null, Results.NotFound());
+        try
+        {
+            var (status, snap) = await snapshots.GetAsync(b, ct);
+            if (status != BronzeLookup.Ok || snap is null)
+                return (null, Results.Conflict(new { code = "BRONZE_NOT_READY", message = "적재 결과를 아직 읽을 수 없어요. 잠시 뒤 다시 눌러 주세요.", retry = true }));
+
+            var ids = snap.Tables.Select(t => t.FileId).ToList();
+            if (ids.Count == 0 || ids.Any(x => x is null))
+            {
+                log.LogError("적재된 테이블에서 파일 ID를 구하지 못했어요. batch={BatchId} tables={Tables}", b.Id, string.Join(",", snap.Tables.Select(t => t.Name)));
+                return (null, Results.Json(new { code = "FILE_ID", message = "적재된 파일의 ID를 읽지 못했어요. 데이터 팀에 문의해 주세요." }, statusCode: StatusCodes.Status502BadGateway));
+            }
+
+            var runId = await fabric.StartProfilingAsync(
+                new PipelineStartRequest(b.IngestDate.ToString("yyyy-MM-dd"), b.Id.ToString(), company.Id.ToString(), company.Name), ids.Select(x => x!).ToList(), ct);
+            return (runId, null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "프로파일링 · DQ 시작에 실패했어요. batch={BatchId}", b.Id);
+            return (null, Results.Json(new { message = "검사를 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway));
+        }
     }
 
     // 2026-11-18(수) [회원사 화면과 관리자 화면이 같은 API를 쓰되 용어는 다르게 보여주려고] 로그인한 역할에 맞는 문구를 고르는 함수 추가

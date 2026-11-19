@@ -1,0 +1,80 @@
+// 2026-11-19(목) [프로파일링 · DQ 결과를 화면에 보여주려고] Fabric META 레이크하우스(SQL 분석 엔드포인트)에서 배치별 프로파일링 · DQ 결과 테이블을 읽는 구현 추가
+using Microsoft.Data.SqlClient;
+
+namespace Maps.Api.Integrations;
+
+public record ProfileColumnRow(string FileId, int Position, string Name, string? InferredType, long TotalCount, long NullCount, long EmptyCount, long DistinctCount, int? MinLength, int? MaxLength, string? MinValue, string? MaxValue);
+
+public record DqRunRow(string DqRunId, int AttemptNo, string FileId, string? RunKind, string? RunStatus, DateTime? StartedAt, DateTime? CompletedAt, string? FailedStage, string? ErrorCode, string? PublishStatus);
+
+public record DqRuleRow(string DqRunId, int AttemptNo, string FileId, string? RuleSetVersion, string RuleId, long AffectedRowCount, long EvaluatedRowCount, double? WarningRate);
+
+public record MetaResults(IReadOnlyList<ProfileColumnRow> Columns, IReadOnlyList<DqRunRow> Runs, IReadOnlyList<DqRuleRow> Rules)
+{
+    public static readonly MetaResults Empty = new([], [], []);
+    public bool IsEmpty => Columns.Count == 0 && Runs.Count == 0 && Rules.Count == 0;
+}
+
+public interface IMetaReader
+{
+    /// <summary>배치의 프로파일링 · DQ 결과를 읽는다. 설정이 없으면 null.</summary>
+    Task<MetaResults?> GetAsync(Guid batchId, CancellationToken ct);
+}
+
+public class NotConfiguredMetaReader : IMetaReader
+{
+    public Task<MetaResults?> GetAsync(Guid batchId, CancellationToken ct) => Task.FromResult<MetaResults?>(null);
+}
+
+public class FabricMetaReader(string connectionString) : IMetaReader
+{
+    // 같은 파일 · 컬럼을 다시 돌리면 행이 쌓이므로 가장 최근 프로파일만 쓴다
+    const string ColumnsSql = """
+        SELECT file_id, column_position, column_name, inferred_data_type, total_count, null_count, empty_count, distinct_count, min_length, max_length, min_value, max_value
+        FROM (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY file_id, column_name ORDER BY profiled_at DESC) AS rn
+            FROM profiling.column_profile WHERE batch_id = @b
+        ) x WHERE rn = 1 ORDER BY file_id, column_position
+        """;
+    const string RunsSql = """
+        SELECT dq_run_id, attempt_no, file_id, run_kind, run_status, started_at, completed_at, failed_stage, error_code, publish_status
+        FROM dbo.dq_run_history WHERE source_batch_id = @b
+        """;
+    const string RulesSql = """
+        SELECT dq_run_id, attempt_no, file_id, rule_set_version, rule_id, affected_row_count, evaluated_row_count, warning_rate
+        FROM dbo.dq_rule_result WHERE source_batch_id = @b
+        """;
+
+    public static string BuildConnectionString(string sqlEndpoint, string database) => FabricBronzeReader.BuildConnectionString(sqlEndpoint, database);
+
+    public async Task<MetaResults?> GetAsync(Guid batchId, CancellationToken ct)
+    {
+        await using var conn = new SqlConnection(connectionString);
+        await conn.OpenAsync(ct);
+        var b = batchId.ToString();
+
+        var columns = await Read(conn, ColumnsSql, b, r =>
+            new ProfileColumnRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Long(r, 4), Long(r, 5), Long(r, 6), Long(r, 7), IntOrNull(r, 8), IntOrNull(r, 9), Str(r, 10), Str(r, 11)), ct);
+        var runs = await Read(conn, RunsSql, b, r =>
+            new DqRunRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Str(r, 4), Time(r, 5), Time(r, 6), Str(r, 7), Str(r, 8), Str(r, 9)), ct);
+        var rules = await Read(conn, RulesSql, b, r =>
+            new DqRuleRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), r.GetString(4), Long(r, 5), Long(r, 6), r.IsDBNull(7) ? null : Convert.ToDouble(r.GetValue(7))), ct);
+        return new MetaResults(columns, runs, rules);
+    }
+
+    static async Task<List<T>> Read<T>(SqlConnection conn, string sql, string batchId, Func<SqlDataReader, T> map, CancellationToken ct)
+    {
+        await using var cmd = new SqlCommand(sql, conn);
+        cmd.Parameters.AddWithValue("@b", batchId);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        var list = new List<T>();
+        while (await r.ReadAsync(ct)) list.Add(map(r));
+        return list;
+    }
+
+    static string? Str(SqlDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
+    static int? IntOrNull(SqlDataReader r, int i) => r.IsDBNull(i) ? null : Convert.ToInt32(r.GetValue(i));
+    static int Int(SqlDataReader r, int i) => r.IsDBNull(i) ? 0 : Convert.ToInt32(r.GetValue(i));
+    static long Long(SqlDataReader r, int i) => r.IsDBNull(i) ? 0 : Convert.ToInt64(r.GetValue(i));
+    static DateTime? Time(SqlDataReader r, int i) => r.IsDBNull(i) ? null : r.GetDateTime(i);
+}

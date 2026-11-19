@@ -50,7 +50,8 @@ else
     builder.Services.AddScoped<IFabricGateway>(sp => new FabricGateway(
         sp.GetRequiredService<IHttpClientFactory>().CreateClient("fabric"),
         sp.GetRequiredService<Azure.Core.TokenCredential>(),
-        fabricWorkspace, fabricPipeline, sp.GetRequiredService<ILogger<FabricGateway>>()));
+        // 2026-11-19(목) [적재와 프로파일링 · DQ를 두 파이프라인으로 나눠서] Fabric:ProfilingPipelineId 설정이 있으면 두 번째 파이프라인도 시작하도록 수정
+        fabricWorkspace, fabricPipeline, builder.Configuration["Fabric:ProfilingPipelineId"], sp.GetRequiredService<ILogger<FabricGateway>>()));
 }
 // 2026-11-16(월) [SQL 엔드포인트 동기화 지연]을 줄이려고 Fabric:SqlEndpointId 설정이 있으면 메타데이터 새로고침을 쓰도록 추가
 var fabricSqlEndpointId = builder.Configuration["Fabric:SqlEndpointId"];
@@ -68,9 +69,25 @@ if (string.IsNullOrWhiteSpace(fabricSqlEndpoint) || string.IsNullOrWhiteSpace(fa
     builder.Services.AddSingleton<IBronzeReader, NotConfiguredBronzeReader>();
 else
     builder.Services.AddSingleton<IBronzeReader>(sp => new FabricBronzeReader(FabricBronzeReader.BuildConnectionString(fabricSqlEndpoint, fabricBronzeDb), sp.GetRequiredService<ILogger<FabricBronzeReader>>()));
+// 2026-11-19(목) [프로파일링 · DQ 결과를 화면에 보여주려고] Fabric:SqlEndpoint · MetaDatabase 설정이 있으면 META 레이크하우스 읽기를 쓰도록 추가 (SQL 엔드포인트 호스트가 다르면 Fabric:MetaSqlEndpoint로 따로 정한다, META 메타데이터 새로고침은 Fabric:MetaSqlEndpointId)
+var fabricMetaDb = builder.Configuration["Fabric:MetaDatabase"];
+var fabricMetaEndpoint = builder.Configuration["Fabric:MetaSqlEndpoint"] ?? fabricSqlEndpoint;
+if (string.IsNullOrWhiteSpace(fabricMetaEndpoint) || string.IsNullOrWhiteSpace(fabricMetaDb))
+    builder.Services.AddSingleton<IMetaReader, NotConfiguredMetaReader>();
+else
+    builder.Services.AddSingleton<IMetaReader>(_ => new FabricMetaReader(FabricMetaReader.BuildConnectionString(fabricMetaEndpoint, fabricMetaDb)));
+var fabricMetaEndpointId = builder.Configuration["Fabric:MetaSqlEndpointId"];
+if (string.IsNullOrWhiteSpace(fabricWorkspace) || string.IsNullOrWhiteSpace(fabricPipeline) || string.IsNullOrWhiteSpace(fabricMetaEndpointId))
+    builder.Services.AddSingleton<IMetaSqlEndpointRefresher, NotConfiguredMetaSqlEndpointRefresher>();
+else
+    builder.Services.AddSingleton<IMetaSqlEndpointRefresher>(sp => new MetaSqlEndpointRefresher(new FabricSqlEndpointRefresher(
+        sp.GetRequiredService<IHttpClientFactory>().CreateClient("fabric"),
+        sp.GetRequiredService<Azure.Core.TokenCredential>(),
+        fabricWorkspace, fabricMetaEndpointId, sp.GetRequiredService<ILogger<FabricSqlEndpointRefresher>>())));
 // 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]을 보내려고 Teams 웹후크 주소가 있으면 전송기를 쓰도록 추가 (적재 결과는 같은 건수를 쓰도록 캐시 서비스 등록)
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<BronzeSnapshotService>();
+builder.Services.AddScoped<ProfilingResultService>();
 var teamsAdminUrl = builder.Configuration["Teams:AdminWebhookUrl"];
 var teamsRequesterUrl = builder.Configuration["Teams:RequesterWebhookUrl"];
 if (string.IsNullOrWhiteSpace(teamsAdminUrl) && string.IsNullOrWhiteSpace(teamsRequesterUrl))
@@ -122,6 +139,8 @@ app.MapCompanies();
 app.MapMembers();
 app.MapBatches();
 app.MapDecisions();
+// 2026-11-19(목) [프로파일링 · DQ 결과 조회]를 위해 결과 엔드포인트 등록 추가
+app.MapResults();
 // 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]을 보내려고 알림 엔드포인트 연결
 app.MapNotifications();
 // 2026-11-04(수) [화면이 로그인 역할을 확인할 필요]로 현재 사용자 조회 추가

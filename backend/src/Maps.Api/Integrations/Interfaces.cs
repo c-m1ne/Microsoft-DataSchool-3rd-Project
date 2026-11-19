@@ -14,6 +14,11 @@ public interface IFabricGateway
     Task<string?> StartPipelineAsync(PipelineStartRequest request, CancellationToken ct);
     /// <summary>실행 상태와 단계별 상태를 읽는다. 설정이 없으면 null.</summary>
     Task<FabricRunInfo?> GetRunAsync(string fabricRunId, CancellationToken ct);
+    // 2026-11-19(목) [적재와 프로파일링 · DQ를 두 파이프라인으로 나눠서] 관리자가 적재 확인을 누르면 파일별로 도는 두 번째 파이프라인을 시작하고 상태를 읽는 함수 추가
+    /// <summary>프로파일링 · DQ 파이프라인 실행을 요청한다. fileIds는 이 배치에서 적재된 파일 ID 목록이다. 설정이 없으면 null.</summary>
+    Task<string?> StartProfilingAsync(PipelineStartRequest request, IReadOnlyList<string> fileIds, CancellationToken ct);
+    /// <summary>프로파일링 · DQ 파이프라인의 실행 상태를 읽는다. 설정이 없으면 null.</summary>
+    Task<FabricRunInfo?> GetProfilingRunAsync(string runId, CancellationToken ct);
 }
 
 public interface IAiMappingService
@@ -25,6 +30,8 @@ public class NotConfiguredFabricGateway : IFabricGateway
 {
     public Task<string?> StartPipelineAsync(PipelineStartRequest request, CancellationToken ct) => Task.FromResult<string?>(null);
     public Task<FabricRunInfo?> GetRunAsync(string fabricRunId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(null);
+    public Task<string?> StartProfilingAsync(PipelineStartRequest request, IReadOnlyList<string> fileIds, CancellationToken ct) => Task.FromResult<string?>(null);
+    public Task<FabricRunInfo?> GetProfilingRunAsync(string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(null);
 }
 
 public class NotConfiguredAiMappingService : IAiMappingService

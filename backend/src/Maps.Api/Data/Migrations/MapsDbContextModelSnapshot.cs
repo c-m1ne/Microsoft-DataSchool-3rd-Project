@@ -52,6 +52,11 @@ namespace Maps.Api.Data.Migrations
                     b.Property<DateOnly>("IngestDate")
                         .HasColumnType("date");
 
+                    b.Property<string>("ProfilingRunId")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
                     b.Property<DateTime?>("RejectedAt")
                         .HasColumnType("datetime2");
 

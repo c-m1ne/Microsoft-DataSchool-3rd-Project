@@ -1,0 +1,215 @@
+// 2026-11-19(목) [프로파일링 · DQ 검사 · DQ 리뷰 결과가 Fabric META 값 그대로 화면 모양이 되는지 확인]하려고 META 읽기를 흉내 내는 테스트 추가
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Maps.Api.Data;
+using Maps.Api.Integrations;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Maps.Api.Tests;
+
+public class ResultsTests : IClassFixture<ResultsTests.Factory>
+{
+    public class FakeMeta : IMetaReader
+    {
+        public MetaResults? Results { get; set; } = MetaResults.Empty;
+        public Task<MetaResults?> GetAsync(Guid batchId, CancellationToken ct) => Task.FromResult(Results);
+    }
+
+    public class Factory : WebApplicationFactory<Program>
+    {
+        public FabricStartTests.FakeFabric Fabric { get; } = new();
+        public BronzeResultTests.FakeBronze Bronze { get; } = new();
+        public FakeMeta Meta { get; } = new();
+        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder b) =>
+            b.ConfigureServices(s =>
+            {
+                foreach (var x in s.Where(x => x.ServiceType.FullName!.Contains("DbContextOptions")).ToList()) s.Remove(x);
+                s.AddDbContext<MapsDbContext>(o => o.UseInMemoryDatabase("results"));
+                s.AddSingleton<IFabricGateway>(Fabric);
+                s.AddSingleton<IBronzeReader>(Bronze);
+                s.AddSingleton<IMetaReader>(Meta);
+            });
+    }
+
+    const string A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    const string B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    static readonly DateTime T0 = new(2026, 11, 19, 1, 0, 0, DateTimeKind.Utc);
+
+    readonly Factory f;
+    public ResultsTests(Factory f) => this.f = f;
+
+    HttpClient As(string role)
+    {
+        var c = f.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Dev-Role", role);
+        return c;
+    }
+
+    static BronzeTableInfo Table(char c, string file, long rows = 100) => new("bronze_file_" + new string(c, 32), file, rows, ["x"]);
+    static ProfileColumnRow Col(string file, int pos, string name, string type, long total, long distinct, string? min, string? max, int? lo = 1, int? hi = 9) =>
+        new(file, pos, name, type, total, 0, 0, distinct, lo, hi, min, max);
+    static DqRunRow Run(string file, string id, int attempt, DateTime? done, string status = "succeeded", string? failedStage = null, DateTime? start = null) =>
+        new(id, attempt, file, "technical", status, start ?? T0, done, failedStage, null, null);
+    static DqRuleRow Rule(string file, string run, string rule, long affected, long evaluated = 100, int attempt = 1) =>
+        new(run, attempt, file, "v1", rule, affected, evaluated, null);
+
+    // 두 파일을 적재 · 제출 · 확인까지 마쳐서 프로파일링 파이프라인이 시작된 배치
+    async Task<string> Confirmed(string name, string runStatus, MetaResults meta)
+    {
+        await As("admin").PostAsJsonAsync("/api/companies", new { name, industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0] });
+        var members = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
+        var companyId = members.EnumerateArray().First(t => t.GetProperty("company").GetString() == name).GetProperty("id").GetString()!;
+        var created = await As("requester").PostAsJsonAsync("/api/batches", new { companyId });
+        var batch = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+        await As("requester").PostAsync($"/api/batches/{batch}/start", null);
+        f.Fabric.Run = new("succeeded", T0, T0, null, []);
+        f.Bronze.Tables = [Table('a', "상담내역.csv", 100), Table('b', "고객정보.csv", 50)];
+        await As("requester").PostAsync($"/api/batches/{batch}/bronze/submit", null);
+        f.Fabric.ProfilingRun = new(runStatus, T0, null, null, []);
+        Assert.Equal(HttpStatusCode.Accepted, (await As("admin").PostAsync($"/api/batches/{batch}/bronze/confirm", null)).StatusCode);
+        f.Meta.Results = meta;
+        return batch;
+    }
+
+    async Task<JsonElement> Get(string role, string url)
+    {
+        var res = await As(role).GetAsync(url);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        return JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement;
+    }
+
+    static MetaResults Done() => new(
+        [Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100"), Col(A, 2, "고객명", "string", 100, 90, "가나다", "힣힣힣", 2, 4), Col(B, 1, "상담ID", "string", 50, 50, "A1", "Z9", 2, 2)],
+        [Run(A, "dqa", 1, T0.AddMinutes(5)), Run(B, "dqb", 1, T0.AddMinutes(9))],
+        [Rule(A, "dqa", "REQUIRED", 7), Rule(A, "dqa", "FORMAT", 30), Rule(B, "dqb", "FORMAT", 5, 50)]);
+
+    [Fact] public async Task 시작하기_전에는_모두_404()
+    {
+        await As("admin").PostAsJsonAsync("/api/companies", new { name = "결과사0", industry = "금융", status = "활성", memo = "", retention = "완료 후 30일", consent = true, contacts = new object[0] });
+        var members = JsonDocument.Parse(await As("requester").GetStringAsync("/api/members/selectable")).RootElement;
+        var companyId = members.EnumerateArray().First(t => t.GetProperty("company").GetString() == "결과사0").GetProperty("id").GetString()!;
+        var created = await As("requester").PostAsJsonAsync("/api/batches", new { companyId });
+        var batch = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+        foreach (var path in new[] { "profiling", "dq", "dq-review" })
+            Assert.Equal(HttpStatusCode.NotFound, (await As("admin").GetAsync($"/api/batches/{batch}/{path}")).StatusCode);
+    }
+
+    [Fact] public async Task 프로파일링이_진행_중이면_끝난_파일부터_보이고_처리_중_정보가_붙는다()
+    {
+        var batch = await Confirmed("결과사A", "running", new([Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100")], [], []));
+        var r = await Get("admin", $"/api/batches/{batch}/profiling");
+        var proc = r.GetProperty("processing");
+        var files = proc.GetProperty("files").EnumerateArray().ToList();
+        Assert.Equal("DQ 검사 중", files.First(x => x.GetProperty("id").GetString() == A).GetProperty("status").GetString());
+        Assert.Equal("프로파일링 중", files.First(x => x.GetProperty("id").GetString() == B).GetProperty("status").GetString());
+        Assert.Equal(25, proc.GetProperty("percent").GetInt32());
+        Assert.Equal(JsonValueKind.Null, proc.GetProperty("failedText").ValueKind);
+        Assert.Single(r.GetProperty("files").EnumerateArray());
+    }
+
+    [Fact] public async Task 프로파일링_컬럼은_META_값_그대로_옮기고_없는_값은_만들지_않는다()
+    {
+        var batch = await Confirmed("결과사B", "succeeded", Done());
+        var r = await Get("viewer", $"/api/batches/{batch}/profiling");
+        Assert.Equal(JsonValueKind.Null, r.GetProperty("processing").ValueKind);
+        var file = r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == A);
+        Assert.Equal("상담내역", file.GetProperty("label").GetString());
+        Assert.Equal("CSV · 100건", file.GetProperty("kindText").GetString());
+        Assert.Equal(JsonValueKind.Null, file.GetProperty("categoricalCount").ValueKind);
+        var cols = file.GetProperty("columns").EnumerateArray().ToList();
+        Assert.Equal("1 ~ 100", cols[0].GetProperty("range").GetString());
+        Assert.Equal("2~4자", cols[1].GetProperty("range").GetString());
+        Assert.Equal(90, cols[1].GetProperty("unique").GetInt64());
+        Assert.Equal(JsonValueKind.Null, cols[1].GetProperty("matchRate").ValueKind);
+        Assert.False(cols[1].GetProperty("pii").GetBoolean());
+        Assert.Empty(cols[1].GetProperty("samples").EnumerateArray());
+        Assert.Empty(r.GetProperty("piiByFile").EnumerateArray());
+    }
+
+    [Fact] public async Task 실행이_실패하면_처리_중_정보에_실패_문구가_붙는다()
+    {
+        var batch = await Confirmed("결과사C", "failed", new([Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100")], [], []));
+        var proc = (await Get("admin", $"/api/batches/{batch}/profiling")).GetProperty("processing");
+        Assert.Contains("마치지 못했어요", proc.GetProperty("failedText").GetString());
+    }
+
+    [Fact] public async Task DQ_검사는_규칙별_해당_건수를_많은_순으로_주고_정상_격리는_비운다()
+    {
+        var batch = await Confirmed("결과사D", "succeeded", Done());
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        Assert.Equal(150, r.GetProperty("total").GetInt64());
+        Assert.Equal(JsonValueKind.Null, r.GetProperty("ok").ValueKind);
+        Assert.Equal(JsonValueKind.Null, r.GetProperty("quarantined").ValueKind);
+        var reasons = r.GetProperty("reasons").EnumerateArray().ToList();
+        Assert.Equal(["FORMAT", "REQUIRED"], reasons.Select(x => x.GetProperty("id").GetString()).ToArray());
+        Assert.Equal(35, reasons[0].GetProperty("count").GetInt64());
+        Assert.Equal("v1", reasons[0].GetProperty("code").GetString());
+        var a = r.GetProperty("matrix").EnumerateArray().First(x => x.GetProperty("fileId").GetString() == A);
+        Assert.Equal([30, 7], a.GetProperty("counts").EnumerateArray().Select(x => x.GetInt64()).ToArray());
+    }
+
+    [Fact] public async Task DQ가_끝난_파일이_없으면_404와_다시_확인_표시()
+    {
+        var batch = await Confirmed("결과사E", "running", new([Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100")], [Run(A, "dqa", 1, null)], []));
+        var res = await As("admin").GetAsync($"/api/batches/{batch}/dq");
+        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+        Assert.True(JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("retry").GetBoolean());
+    }
+
+    [Fact] public async Task 같은_파일을_다시_돌렸으면_가장_최근_실행만_쓴다()
+    {
+        var meta = new MetaResults(
+            [Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100"), Col(B, 1, "상담ID", "string", 50, 50, "A1", "Z9")],
+            [Run(A, "old", 1, T0.AddMinutes(5)), Run(A, "new", 2, T0.AddHours(1), start: T0.AddMinutes(50)), Run(B, "dqb", 1, T0.AddMinutes(9))],
+            [Rule(A, "old", "FORMAT", 99), Rule(A, "new", "FORMAT", 3, attempt: 2), Rule(B, "dqb", "FORMAT", 1, 50)]);
+        var batch = await Confirmed("결과사F", "succeeded", meta);
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        Assert.Equal(4, r.GetProperty("reasons")[0].GetProperty("count").GetInt64());
+    }
+
+    [Fact] public async Task DQ_리뷰는_상태와_결정을_합치고_격리_칸은_비운다()
+    {
+        var meta = new MetaResults([Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100"), Col(B, 1, "상담ID", "string", 50, 50, "A1", "Z9")],
+            [Run(A, "dqa", 1, T0.AddMinutes(5)), Run(B, "dqb", 1, null)], [Rule(A, "dqa", "FORMAT", 30), Rule(A, "dqa", "REQUIRED", 7)]);
+        var batch = await Confirmed("결과사G", "running", meta);
+        var r = await Get("admin", $"/api/batches/{batch}/dq-review");
+        var a = r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == A);
+        var b = r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == B);
+        Assert.Equal("승인 대기", a.GetProperty("status").GetString());
+        Assert.Equal("검사 중", b.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, a.GetProperty("ok").ValueKind);
+        Assert.Equal("dqa", a.GetProperty("runId").GetString());
+        Assert.Equal(["FORMAT", "REQUIRED"], a.GetProperty("ruleBars").EnumerateArray().Select(x => x.GetProperty("title").GetString()).ToArray());
+        Assert.Contains("남은 파일 1개", r.GetProperty("waitingText").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await As("admin").PostAsJsonAsync($"/api/batches/{batch}/dq-review/decisions", new { fileIds = new[] { A }, decision = "silver" })).StatusCode);
+        r = await Get("admin", $"/api/batches/{batch}/dq-review");
+        Assert.Equal("Silver 반영 완료", r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == A).GetProperty("status").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await As("admin").PostAsJsonAsync($"/api/batches/{batch}/dq-review/decisions/undo", new { fileIds = new[] { A } })).StatusCode);
+        r = await Get("admin", $"/api/batches/{batch}/dq-review");
+        Assert.Equal("승인 대기", r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == A).GetProperty("status").GetString());
+    }
+
+    [Fact] public async Task 실패한_DQ_실행은_검사_실패로_보인다()
+    {
+        var meta = new MetaResults([Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100")], [Run(A, "dqa", 1, T0.AddMinutes(5), "failed", "Technical_dq")], []);
+        var batch = await Confirmed("결과사H", "failed", meta);
+        var r = await Get("admin", $"/api/batches/{batch}/dq-review");
+        Assert.Equal("검사 실패", r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == A).GetProperty("status").GetString());
+    }
+
+    [Fact] public async Task META_설정이_없으면_404이고_회원사는_읽을_수_없다()
+    {
+        var batch = await Confirmed("결과사I", "succeeded", Done());
+        f.Meta.Results = null;
+        var res = await As("admin").GetAsync($"/api/batches/{batch}/profiling");
+        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+        f.Meta.Results = Done();
+        Assert.Equal(HttpStatusCode.Forbidden, (await As("requester").GetAsync($"/api/batches/{batch}/profiling")).StatusCode);
+    }
+}

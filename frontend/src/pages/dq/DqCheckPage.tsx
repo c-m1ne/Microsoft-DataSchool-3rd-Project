@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Donut } from '../../components/Donut';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
+import { LoadErrorNote } from '../../components/LoadErrorNote';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { DqCheckResult } from '../../data/types';
 import { StageFrame } from '../../layout/StageFrame';
@@ -13,8 +14,11 @@ import { QuarantineModal } from './QuarantineModal';
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 const card = { background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '20px 24px' } as const;
 
-const pct = (ok: number, total: number) => (total === 0 ? 0 : Math.round((ok / total) * 1000) / 10);
+// 2026-11-19(목) [격리 방식을 2026-11-20 회의에서 정해서 정상 · 격리 건수가 아직 없어] 값이 null이면 비율을 계산하지 않고 "데이터 없음"으로 보여주도록 수정
+const pct = (ok: number | null, total: number): number | null => (ok === null ? null : total === 0 ? 0 : Math.round((ok / total) * 1000) / 10);
 const n = (v: number) => v.toLocaleString('ko-KR');
+const NONE = '데이터 없음';
+const num = (v: number | null) => (v === null ? <span style={{ fontSize: 16, fontWeight: 500, color: 'var(--f6E6E73)' }}>{NONE}</span> : n(v));
 
 function headline(p: number): string {
   if (p >= 95) return '거의 모두 바로 쓸 수 있어요';
@@ -29,14 +33,31 @@ export function DqCheckPage() {
   const [result, setResult] = useState<DqCheckResult | null | undefined>(undefined);
   const [fileId, setFileId] = useState<string>('all');
   const [qOpen, setQOpen] = useState(false);
+  // 2026-11-19(목) [DQ 검사가 끝나는 대로 화면에 나타나게] 읽기 실패 안내 · 결과가 아직 없을 때 10초 간격 다시 읽기 추가
+  const [loadError, setLoadError] = useState(false);
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     let alive = true;
-    provider.getDqCheck().then((r) => alive && setResult(r));
+    provider.getDqCheck().then(
+      (r) => {
+        if (!alive) return;
+        setResult(r);
+        setLoadError(false);
+      },
+      () => alive && setLoadError(true),
+    );
     return () => {
       alive = false;
     };
-  }, [provider]);
+  }, [provider, tick]);
+
+  const waiting = provider.kind === 'api' && result === null;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(() => setTick((x) => x + 1), 10000);
+    return () => clearInterval(t);
+  }, [waiting]);
 
   const actions = result ? (
     <button type="button" onClick={() => navigate(ROUTES.dqReview)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
@@ -46,7 +67,9 @@ export function DqCheckPage() {
 
   return (
     <StageFrame steps={stageSteps(result ? 4 : 3)} current={3} kicker="4단계 · 자동" chip={result ? '완료' : '다음 단계'} title="DQ 검사" actions={actions}>
-      {result === undefined ? null : result === null ? (
+      {result === undefined ? (
+        loadError ? <LoadErrorNote onRetry={() => setTick((x) => x + 1)} /> : null
+      ) : result === null ? (
         // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사 기준으로 안내]하려고 빈 화면 안내 문구 수정
         <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
       ) : (
@@ -67,17 +90,17 @@ function Body({ result, fileId, onFile, onQuarantine }: { result: DqCheckResult;
     <>
       <section aria-label="품질 검사 결과" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '28px 32px 24px', marginBottom: 16 }}>
         <div style={{ display: 'grid', gridTemplateColumns: '220px minmax(0, 1fr)', gap: 44, alignItems: 'center' }}>
-          <Donut size={220} stroke={22} okPercent={p}>
+          <Donut size={220} stroke={22} okPercent={p ?? 0}>
             <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
               <span style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>정상 비율</span>
-              <span style={{ fontSize: 46, fontWeight: 700, letterSpacing: -1.4, lineHeight: 1.1 }}>{p}%</span>
+              <span style={{ fontSize: p === null ? 22 : 46, fontWeight: 700, letterSpacing: -1.4, lineHeight: 1.1 }}>{p === null ? NONE : `${p}%`}</span>
               <span style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>{n(cur.total)}건 중</span>
             </div>
           </Donut>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginBottom: 4 }}>{scope}</div>
-            <h2 style={{ margin: 0, fontSize: 28, fontWeight: 700, letterSpacing: -0.4 }}>{headline(p)}</h2>
-            <p style={{ margin: '6px 0 22px', fontSize: 15, color: 'var(--f6E6E73)' }}>격리된 데이터는 지우지 않고 보관해요. 처리는 회원사와 협의해서 정해요.</p>
+            <h2 style={{ margin: 0, fontSize: 28, fontWeight: 700, letterSpacing: -0.4 }}>{p === null ? '규칙별 검사 결과를 먼저 보여줘요' : headline(p)}</h2>
+            <p style={{ margin: '6px 0 22px', fontSize: 15, color: 'var(--f6E6E73)' }}>{p === null ? '정상 · 격리 건수는 아직 연결되지 않았어요.' : '격리된 데이터는 지우지 않고 보관해요. 처리는 회원사와 협의해서 정해요.'}</p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', borderTop: '1px solid var(--fF0F0F2)' }}>
               <div style={{ padding: '16px 16px 0 0' }}>
                 <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>검사 대상</div>
@@ -86,13 +109,13 @@ function Body({ result, fileId, onFile, onQuarantine }: { result: DqCheckResult;
               </div>
               <div style={{ padding: '16px 16px 0', borderLeft: '1px solid var(--fF0F0F2)' }}>
                 <div style={{ fontSize: 13, color: 'var(--f6E6E73)', display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 8, height: 8, borderRadius: 4, background: 'var(--f1D1D1F)' }} />정상</div>
-                <div style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.6 }}>{n(cur.ok)}</div>
+                <div style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.6 }}>{num(cur.ok)}</div>
                 <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>Silver 후보</div>
               </div>
               <div style={{ padding: '16px 0 0 16px', borderLeft: '1px solid var(--fF0F0F2)' }}>
                 <div style={{ fontSize: 13, color: 'var(--f6E6E73)', display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 8, height: 8, borderRadius: 4, background: 'var(--fAEAEB2)' }} />격리</div>
-                <div style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.6 }}>{n(cur.quarantined)}</div>
-                <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>{Math.round((100 - p) * 10) / 10}% · 보관</div>
+                <div style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.6 }}>{num(cur.quarantined)}</div>
+                <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>{p === null ? '' : `${Math.round((100 - p) * 10) / 10}% · 보관`}</div>
               </div>
             </div>
             <button type="button" onClick={onQuarantine} style={{ font: 'inherit', marginTop: 22, fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
@@ -106,11 +129,11 @@ function Body({ result, fileId, onFile, onQuarantine }: { result: DqCheckResult;
             const fp = pct(f.ok, f.total);
             return (
               <button key={f.id} type="button" role="radio" aria-checked={on} onClick={() => onFile(f.id)} className="e-dqf" style={{ font: 'inherit', display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, padding: 10, borderRadius: 14, border: on ? '1.5px solid var(--f1D1D1F)' : '1px solid var(--fE5E5EA)', background: on ? 'var(--bF5F5F7)' : 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer', textAlign: 'left' }}>
-                <Donut size={44} stroke={6} okPercent={fp} />
+                <Donut size={44} stroke={6} okPercent={fp ?? 0} />
                 <span style={{ minWidth: 0 }}>
                   <span style={{ display: 'block', fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.label}</span>
-                  <span style={{ display: 'block', fontSize: 15, fontWeight: 600 }}>{fp}%</span>
-                  <span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)', whiteSpace: 'nowrap' }}>격리 {n(f.quarantined)}건</span>
+                  <span style={{ display: 'block', fontSize: 15, fontWeight: 600 }}>{fp === null ? '—' : `${fp}%`}</span>
+                  <span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)', whiteSpace: 'nowrap' }}>{f.quarantined === null ? `${n(f.total)}건 검사` : `격리 ${n(f.quarantined)}건`}</span>
                 </span>
               </button>
             );
@@ -125,12 +148,14 @@ function Body({ result, fileId, onFile, onQuarantine }: { result: DqCheckResult;
             <div key={f.id} className="e-it" style={{ marginBottom: 16 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginBottom: 6 }}>
                 <span style={{ fontWeight: 500 }}>{f.label}</span>
-                <span style={{ color: 'var(--f6E6E73)' }}>정상 {n(f.ok)} · 격리 {n(f.quarantined)}</span>
+                <span style={{ color: 'var(--f6E6E73)' }}>{f.ok === null || f.quarantined === null ? `검사 ${n(f.total)}건` : `정상 ${n(f.ok)} · 격리 ${n(f.quarantined)}`}</span>
               </div>
-              <div style={{ display: 'flex', height: 8, borderRadius: 4, overflow: 'hidden', background: 'var(--fEDEDF0)' }}>
-                <div className="e-bar" style={{ width: `${pct(f.ok, f.total)}%`, background: 'var(--b1D1D1F)' }} />
-                <div style={{ flex: 1, background: 'repeating-linear-gradient(135deg,var(--bC7C7CC) 0 3px,var(--bEDEDF0) 3px 6px)' }} />
-              </div>
+              {f.ok !== null && (
+                <div style={{ display: 'flex', height: 8, borderRadius: 4, overflow: 'hidden', background: 'var(--fEDEDF0)' }}>
+                  <div className="e-bar" style={{ width: `${pct(f.ok, f.total) ?? 0}%`, background: 'var(--b1D1D1F)' }} />
+                  <div style={{ flex: 1, background: 'repeating-linear-gradient(135deg,var(--bC7C7CC) 0 3px,var(--bEDEDF0) 3px 6px)' }} />
+                </div>
+              )}
             </div>
           ))}
         </section>

@@ -1,0 +1,171 @@
+// 2026-11-19(목) [프로파일링 · DQ 검사 · DQ 리뷰 화면이 같은 Fabric 결과를 쓰도록] 배치별 결과 조회를 한 곳으로 모으고 화면 모양으로 바꾸는 서비스 추가
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Maps.Api.Domain;
+using Microsoft.Extensions.Caching.Memory;
+
+namespace Maps.Api.Integrations;
+
+public interface IMetaSqlEndpointRefresher : ISqlEndpointRefresher;
+
+public class MetaSqlEndpointRefresher(ISqlEndpointRefresher inner) : IMetaSqlEndpointRefresher
+{
+    public Task RefreshAsync(CancellationToken ct) => inner.RefreshAsync(ct);
+}
+
+public class NotConfiguredMetaSqlEndpointRefresher : IMetaSqlEndpointRefresher
+{
+    public Task RefreshAsync(CancellationToken ct) => Task.CompletedTask;
+}
+
+public enum ResultsLookup { NotStarted, NotConfigured, NotVisible, Ok }
+
+public record ResultsSnapshot(IReadOnlyList<BronzeTableInfo> Tables, FabricRunInfo? Run, MetaResults Meta);
+
+public class ProfilingResultService(IFabricGateway fabric, BronzeSnapshotService bronze, IMetaReader meta, IMetaSqlEndpointRefresher refresher, IMemoryCache cache, ILogger<ProfilingResultService> log)
+{
+    // 한 화면이 세 번 연달아 읽어도 Fabric SQL을 한 번만 부르도록 잠깐만 기억한다
+    static readonly TimeSpan Keep = TimeSpan.FromSeconds(8);
+    static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(30);
+
+    public async Task<(ResultsLookup Status, ResultsSnapshot? Snapshot)> GetAsync(Batch b, CancellationToken ct)
+    {
+        if (b.ReviewedAt is null || b.ProfilingRunId is null) return (ResultsLookup.NotStarted, null);
+        var key = $"results:{b.Id}";
+        if (cache.TryGetValue(key, out ResultsSnapshot? hit) && hit is not null) return (ResultsLookup.Ok, hit);
+
+        var (status, snap) = await bronze.GetAsync(b, ct);
+        if (status != BronzeLookup.Ok || snap is null) return (ResultsLookup.NotVisible, null);
+
+        var run = await fabric.GetProfilingRunAsync(b.ProfilingRunId, ct);
+        var rows = await meta.GetAsync(b.Id, ct);
+        if (rows is null) return (ResultsLookup.NotConfigured, null);
+
+        // 새 행이 SQL 엔드포인트에 늦게 보이는 경우를 줄이려고 파일이 다 안 보이면 메타데이터를 새로고침한 뒤 한 번 더 읽는다 (배치당 30초에 한 번)
+        if ((run?.Status is "running" or "succeeded") && !AllVisible(snap.Tables, rows) && !cache.TryGetValue($"results-refresh:{b.Id}", out _))
+        {
+            cache.Set($"results-refresh:{b.Id}", true, RefreshEvery);
+            await refresher.RefreshAsync(ct);
+            rows = await meta.GetAsync(b.Id, ct) ?? rows;
+            log.LogInformation("프로파일링 · DQ 결과 새로고침 batch={BatchId} 컬럼={Columns} 실행={Runs} 규칙={Rules}", b.Id, rows.Columns.Count, rows.Runs.Count, rows.Rules.Count);
+        }
+
+        var result = new ResultsSnapshot(snap.Tables, run, rows);
+        cache.Set(key, result, Keep);
+        return (ResultsLookup.Ok, result);
+    }
+
+    static bool AllVisible(IReadOnlyList<BronzeTableInfo> tables, MetaResults rows) =>
+        tables.All(t => t.FileId is { } id && rows.Columns.Any(c => c.FileId == id) && rows.Runs.Any(r => r.FileId == id && r.CompletedAt is not null));
+}
+
+public record ProfilingColumnDto(string Name, bool Pii, string InferredFormat, int? MatchRate, string[] Samples, long Unique, string Range);
+public record ProfilingFileDto(string Id, string Label, string KindText, ProfilingColumnDto[] Columns, int? CategoricalCount);
+public record ProcessingFileDto(string Id, string Name, string KindText, int ProfilingPercent, int DqPercent, string Status, string? QuarantineSummary);
+public record ProcessingDto(int? Percent, string EtaText, string SummaryText, string AiText, ProcessingFileDto[] Files, string? FailedText);
+public record ProfilingDto(ProcessingDto? Processing, ProfilingFileDto[] Files, object[] PiiByFile);
+
+public record DqFileDto(string Id, string Label, long Total, long? Ok, long? Quarantined);
+public record DqReasonDto(string Id, string Title, string Code, long Count);
+public record DqMatrixDto(string FileId, long[] Counts);
+public record DqCheckDto(long Total, long? Ok, long? Quarantined, DqFileDto[] Files, DqReasonDto[] Reasons, DqMatrixDto[] Matrix);
+
+public record KeyValueDto(string Key, string Value);
+public record RuleBarDto(string Title, long Count);
+public record DqReviewFileDto(string Id, string Label, string FileName, string RunId, string Status, long? Ok, long? Quarantined, KeyValueDto[] Summary, RuleBarDto[] RuleBars, string[] QuarantineColumns, object[] QuarantineRows);
+public record DqReviewDto(DqReviewFileDto[] Files, string? WaitingText);
+
+/// <summary>Fabric 결과를 화면 타입으로 바꾼다. 격리는 2026-11-20 회의에서 정하므로 정상 · 격리 건수는 값을 만들지 않고 null로 둔다.</summary>
+public static partial class ResultsMapper
+{
+    // 추정 형식 이름 목록은 확인 안 됨. 숫자 · 날짜로 읽히는 것만 값 범위를 보여주고, 나머지는 개인정보가 섞일 수 있어 글자 수 범위만 보여준다
+    [GeneratedRegex("int|long|short|byte|decimal|numeric|double|float|number|date|time|숫자|날짜", RegexOptions.IgnoreCase)]
+    private static partial Regex RangeType();
+    [GeneratedRegex("fail|error|abort|cancel|실패|오류", RegexOptions.IgnoreCase)]
+    private static partial Regex FailedText();
+
+    record FileState(BronzeTableInfo Table, string Id, List<ProfileColumnRow> Columns, DqRunRow? Run, List<DqRuleRow> Rules)
+    {
+        public bool Profiled => Columns.Count > 0;
+        public bool DqFailed => Run is { } r && (r.FailedStage is { Length: > 0 } || r.ErrorCode is { Length: > 0 } || (r.RunStatus is { } s && FailedText().IsMatch(s)));
+        public bool DqDone => Run is { CompletedAt: not null } && !DqFailed;
+        public string Label => Path.GetFileNameWithoutExtension(Table.SourceFileName);
+        public long Rows => Columns.Count > 0 ? Columns.Max(c => c.TotalCount) : Table.RowCount;
+        public long Evaluated => Rules.Count > 0 ? Rules.Max(r => r.EvaluatedRowCount) : Table.RowCount;
+    }
+
+    static List<FileState> States(ResultsSnapshot s) =>
+        s.Tables.Where(t => t.FileId is not null).Select(t =>
+        {
+            var id = t.FileId!;
+            var run = s.Meta.Runs.Where(r => r.FileId == id).OrderByDescending(r => r.StartedAt ?? DateTime.MinValue).ThenByDescending(r => r.AttemptNo).FirstOrDefault();
+            var rules = run is null ? [] : s.Meta.Rules.Where(r => r.FileId == id && r.DqRunId == run.DqRunId && r.AttemptNo == run.AttemptNo).ToList();
+            return new FileState(t, id, s.Meta.Columns.Where(c => c.FileId == id).OrderBy(c => c.Position).ToList(), run, rules);
+        }).ToList();
+
+    static string Kind(FileState f) => $"{Path.GetExtension(f.Table.SourceFileName).TrimStart('.').ToUpperInvariant()} · {f.Rows.ToString("N0", CultureInfo.InvariantCulture)}건";
+
+    static string RangeOf(ProfileColumnRow c)
+    {
+        if (c.InferredType is { } t && RangeType().IsMatch(t) && c.MinValue is { } min && c.MaxValue is { } max) return $"{min} ~ {max}";
+        return c.MinLength is { } lo && c.MaxLength is { } hi ? $"{lo}~{hi}자" : "-";
+    }
+
+    public static ProfilingDto ToProfiling(ResultsSnapshot s)
+    {
+        var states = States(s);
+        var runStatus = s.Run?.Status ?? "unknown";
+        var firstWaiting = states.FirstOrDefault(f => !f.Profiled);
+        var files = states.Where(f => f.Profiled).Select(f => new ProfilingFileDto(
+            f.Id, f.Label, Kind(f),
+            f.Columns.Select(c => new ProfilingColumnDto(c.Name, false, c.InferredType ?? "알 수 없음", null, [], c.DistinctCount, RangeOf(c))).ToArray(),
+            null)).ToArray();
+
+        var allDone = states.Count > 0 && states.All(f => f.DqDone);
+        ProcessingDto? processing = null;
+        if (!(runStatus == "succeeded" && allDone))
+        {
+            var rows = states.Select(f => new ProcessingFileDto(
+                f.Id, f.Label, Kind(f), f.Profiled ? 100 : 0, f.DqDone ? 100 : 0,
+                f.DqDone ? "끝" : f.Profiled ? "DQ 검사 중" : runStatus == "running" && f == firstWaiting ? "프로파일링 중" : "대기 중",
+                null)).ToArray();
+            var done = rows.Count(r => r.Status == "끝");
+            int? percent = rows.Length == 0 ? null : (int)Math.Round(rows.Sum(r => r.ProfilingPercent + r.DqPercent) / (2.0 * rows.Length));
+            processing = new ProcessingDto(
+                percent, "", $"파일 {rows.Length}개 중 {done}개가 끝났어요", "AI 분석은 아직 연결되지 않았어요", rows,
+                runStatus == "failed" ? "프로파일링 · DQ 검사를 마치지 못했어요. 다시 시도하거나 데이터 팀에 문의해 주세요." : null);
+        }
+        return new ProfilingDto(processing, files, []);
+    }
+
+    /// <summary>DQ 검사가 끝난 파일이 하나도 없으면 null</summary>
+    public static DqCheckDto? ToDqCheck(ResultsSnapshot s)
+    {
+        var done = States(s).Where(f => f.DqDone).ToList();
+        if (done.Count == 0) return null;
+        var reasons = done.SelectMany(f => f.Rules)
+            .GroupBy(r => r.RuleId)
+            .Select(g => new DqReasonDto(g.Key, g.Key, g.Select(x => x.RuleSetVersion).FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "", g.Sum(x => x.AffectedRowCount)))
+            .OrderByDescending(r => r.Count).ThenBy(r => r.Id, StringComparer.Ordinal).ToArray();
+        var files = done.Select(f => new DqFileDto(f.Id, f.Label, f.Evaluated, null, null)).ToArray();
+        var matrix = done.Select(f => new DqMatrixDto(f.Id, reasons.Select(r => f.Rules.Where(x => x.RuleId == r.Id).Sum(x => x.AffectedRowCount)).ToArray())).ToArray();
+        return new DqCheckDto(files.Sum(f => f.Total), null, null, files, reasons, matrix);
+    }
+
+    /// <param name="decisions">파일 ID → 지금 유효한 결정("Silver 반영" 또는 "반려")</param>
+    public static DqReviewDto? ToDqReview(ResultsSnapshot s, IReadOnlyDictionary<string, string> decisions)
+    {
+        var states = States(s);
+        if (states.Count == 0) return null;
+        var files = states.Select(f =>
+        {
+            var status = f.DqFailed ? "검사 실패" : !f.DqDone ? "검사 중" : decisions.TryGetValue(f.Id, out var d) ? (d == "Silver 반영" ? "Silver 반영 완료" : "반려") : "승인 대기";
+            var summary = new List<KeyValueDto> { new("파일", f.Table.SourceFileName), new("DQ 실행 ID", f.Run?.DqRunId ?? "-"), new("검사 대상", f.DqDone ? $"{f.Evaluated.ToString("N0", CultureInfo.InvariantCulture)}건" : "-"), new("Silver 후보", "데이터 없음"), new("격리", "데이터 없음") };
+            if (f.DqFailed) summary.Add(new("검사 상태", "검사를 마치지 못했어요"));
+            return new DqReviewFileDto(f.Id, f.Label, f.Table.SourceFileName, f.Run?.DqRunId ?? "", status, null, null, summary.ToArray(),
+                f.Rules.OrderByDescending(r => r.AffectedRowCount).ThenBy(r => r.RuleId, StringComparer.Ordinal).Select(r => new RuleBarDto(r.RuleId, r.AffectedRowCount)).ToArray(), [], []);
+        }).ToArray();
+        var waiting = files.Count(f => f.Status is "검사 중" or "검사 실패");
+        return new DqReviewDto(files, waiting > 0 ? $"검사가 끝난 파일부터 리뷰할 수 있어요 · 남은 파일 {waiting}개" : null);
+    }
+}

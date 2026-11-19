@@ -23,6 +23,9 @@ export interface DataProvider {
   // 2026-11-04(수) [SCR-006 구현]으로 프로파일링 결과 · 에이전트 선택 함수 자리 추가
   /** 프로파일링 결과. 아직 없으면 null */
   getProfiling(): Promise<ProfilingResult | null>;
+  // 2026-11-19(목) [프로파일링 · DQ 파이프라인이 실패했을 때 다시 시작할 수 있게] 재시도 함수 추가. 연동 전에는 없다
+  /** 실패한 프로파일링 · DQ 검사를 다시 시작한다 */
+  retryProfiling?(): Promise<void>;
   /** 분야별 에이전트 선택 (AI 연동 전에는 없다) */
   chooseAgent?(domain: string): Promise<void>;
   // 2026-11-04(수) [SCR-007 · POP-006 구현]으로 DQ 검사 결과 · 격리 데이터 조회 · 내려받기 함수 자리 추가

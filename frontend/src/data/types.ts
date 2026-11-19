@@ -128,6 +128,8 @@ export interface ProcessingInfo {
     /** 격리 건수와 사유 (끝난 파일만) */
     quarantineSummary?: string;
   }>;
+  // 2026-11-19(목) [프로파일링 · DQ 파이프라인이 실패하면 처리 중 화면에 계속 머물러서] 실패 문구 추가 (있으면 실패한 것이다)
+  failedText?: string | null;
 }
 
 export interface ProfilingColumn {
@@ -146,8 +148,9 @@ export interface ProfilingFile {
   label: string;
   kindText: string;
   columns: ProfilingColumn[];
-  /** 범주형 컬럼 수 */
-  categoricalCount: number;
+  // 2026-11-19(목) [Fabric 결과에 범주형 컬럼 수가 없어서] 값이 없으면 null로 두고 화면에 "—"로 보여주도록 수정
+  /** 범주형 컬럼 수. 아직 읽을 곳이 없으면 null */
+  categoricalCount: number | null;
 }
 
 export interface DomainDetection {
@@ -190,8 +193,9 @@ export interface DqFile {
   id: string;
   label: string;
   total: number;
-  ok: number;
-  quarantined: number;
+  // 2026-11-19(목) [격리 방식을 2026-11-20 회의에서 정해서 값이 아직 없어] 정상 · 격리 건수는 없으면 null로 두고 "데이터 없음"으로 보여주도록 수정
+  ok: number | null;
+  quarantined: number | null;
 }
 
 export interface DqReason {
@@ -204,8 +208,8 @@ export interface DqReason {
 
 export interface DqCheckResult {
   total: number;
-  ok: number;
-  quarantined: number;
+  ok: number | null;
+  quarantined: number | null;
   files: DqFile[];
   reasons: DqReason[];
   /** 파일 × 규칙 격리 분포. counts는 reasons 순서와 같다 */
@@ -233,7 +237,8 @@ export interface QuarantineRow {
 }
 
 // 2026-11-04(수) [SCR-008 구현]으로 DQ 리뷰 데이터 타입 추가
-export type DqReviewStatus = '승인 대기' | '검사 중' | 'Silver 반영 완료' | '반려';
+// 2026-11-19(목) [DQ 실행이 실패한 파일을 구분하려고] '검사 실패' 상태 추가
+export type DqReviewStatus = '승인 대기' | '검사 중' | '검사 실패' | 'Silver 반영 완료' | '반려';
 
 export interface DqReviewFile {
   id: string;
@@ -241,8 +246,8 @@ export interface DqReviewFile {
   fileName: string;
   runId: string;
   status: DqReviewStatus;
-  ok: number;
-  quarantined: number;
+  ok: number | null;
+  quarantined: number | null;
   /** 요약 탭의 행 (파일 · DQ 실행 ID · Silver 후보 · 격리) */
   summary: Array<{ key: string; value: string }>;
   /** 규칙 결과 탭: 규칙별 격리 건수 (많은 순) */
