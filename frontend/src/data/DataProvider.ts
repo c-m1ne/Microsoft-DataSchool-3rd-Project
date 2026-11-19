@@ -11,6 +11,7 @@ import type { UploadFilesFn } from './upload';
  */
 export interface DataProvider {
   readonly aiMaterials?: MaterialApi;
+  recommendationJobs?: ReturnType<typeof import('./aiReviewReadonly').createRecommendationJobs>;
   getAiReviewPreview?(): Promise<AiReviewReadonlySnapshot | null>;
   readonly kind: 'empty' | 'api';
   /** 진행 현황 (SCR-003). 데이터가 아직 없으면 null */

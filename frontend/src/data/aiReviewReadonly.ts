@@ -170,3 +170,46 @@ export function measuredScore(value: AiPreviewScore): string {
   if (!value.validated || value.status !== 'measured' || value.value === null) return '미측정';
   return value.value.toFixed(2);
 }
+
+export type RecommendationJob = {
+  state: 'not_configured' | 'waiting_source' | 'ready' | 'queued' | 'running' | 'completed' | 'failed';
+  requestId: string | null;
+  sourceRevision: string | null;
+  revision: string | null;
+  code?: string | null;
+};
+
+export function createRecommendationJobs(
+  base: string, auth: () => Promise<Record<string, string>>, request: typeof fetch = fetch,
+) {
+  async function send(batch: string, signal: AbortSignal, body?: { requestId: string; sourceRevision: string }): Promise<RecommendationJob> {
+    const response = await request(base + `/api/batches/${encodeURIComponent(batch)}/ai-recommendations/jobs`, {
+      method: body ? 'POST' : 'GET',
+      headers: { ...await auth(), ...(body && { 'Content-Type': 'application/json' }) },
+      body: body ? JSON.stringify(body) : undefined, cache: 'no-store', signal,
+    });
+    if (response.status === 401 || response.status === 403) throw new Error('추천 작업을 실행하거나 조회할 권한이 없어요.');
+    if (response.status === 409) throw new Error('원본 판본 또는 요청이 변경됐어요. 준비 상태를 다시 확인해 주세요.');
+    if (response.status === 404 || response.status === 503) {
+      const problem: { code?: string } | null = response.status === 503
+        ? await response.json().catch(() => null) : null;
+      return { state: 'not_configured', requestId: null, sourceRevision: null, revision: null,
+        code: problem?.code === 'RECOMMENDATION_STORAGE_ACCESS_REQUIRED' || problem?.code === 'FABRIC_ACCESS_REQUIRED' ? problem.code : null };
+    }
+    if (!response.ok) throw new Error('추천 작업 상태를 확인하지 못했어요.');
+    const value: RecommendationJob = await response.json();
+    const revision = (input: unknown) => typeof input === 'string' && /^[a-f0-9]{64}$/.test(input);
+    if (!['not_configured', 'waiting_source', 'ready', 'queued', 'running', 'completed', 'failed'].includes(value?.state) ||
+        (value.sourceRevision != null && !revision(value.sourceRevision)) ||
+        (value.state === 'completed' && (!revision(value.sourceRevision) || !revision(value.revision) ||
+          typeof value.requestId !== 'string' || !/^[a-f0-9]{32}$/.test(value.requestId)))) {
+      throw new Error('추천 작업 상태를 확인하지 못했어요.');
+    }
+    return value;
+  }
+  return {
+    status: (batch: string, signal: AbortSignal) => send(batch, signal),
+    submit: (batch: string, requestId: string, sourceRevision: string, signal: AbortSignal) =>
+      send(batch, signal, { requestId, sourceRevision }),
+  };
+}
