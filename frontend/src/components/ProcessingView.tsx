@@ -2,7 +2,8 @@
 import type { ProcessingInfo } from '../data/types';
 
 /** 프로파일링 · DQ 검사 처리 중 화면 (화면설계서 SCR-006 · 처리 중) */
-export function ProcessingView({ info, onResult, onStartReview }: { info: ProcessingInfo; onResult?: (id: string) => void; onStartReview?: (id: string) => void }) {
+// 2026-11-19(목) [파이프라인이 실패했을 때 처리 중 화면에 갇히지 않도록] 실패 문구와 다시 시작 버튼 추가
+export function ProcessingView({ info, onResult, onStartReview, onRetry }: { info: ProcessingInfo; onResult?: (id: string) => void; onStartReview?: (id: string) => void; onRetry?: () => void }) {
   const pct = info.percent === null ? '계산 중' : `${info.percent}%`;
   return (
     <section aria-label="처리 중" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '26px 28px 10px' }}>
@@ -18,6 +19,14 @@ export function ProcessingView({ info, onResult, onStartReview }: { info: Proces
         <span aria-hidden="true">·</span>
         <span>{info.aiText}</span>
       </div>
+      {info.failedText && (
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--bF5F5F7)', borderRadius: 12, padding: '12px 16px', marginTop: 10, fontSize: 14, color: 'var(--f3A3A3C)' }}>
+          <span style={{ flex: 1 }}>{info.failedText}</span>
+          {onRetry && (
+            <button type="button" onClick={onRetry} style={{ font: 'inherit', fontSize: 13, fontWeight: 500, minHeight: 34, padding: '0 14px', borderRadius: 9, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer', whiteSpace: 'nowrap' }}>다시 시작</button>
+          )}
+        </div>
+      )}
       <div style={{ marginTop: 14 }}>
         {info.files.map((f) => (
           <div key={f.id} style={{ borderTop: '1px solid var(--fF0F0F2)' }}>

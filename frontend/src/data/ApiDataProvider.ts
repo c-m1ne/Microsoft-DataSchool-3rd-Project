@@ -1,6 +1,6 @@
 // 2026-11-04(수) [백엔드 골격이 생겨 회원사 · 회원사 선택을 실제 API로 받을 필요]로 API 데이터 제공자 추가
 import { emptyProvider, type DataProvider } from './DataProvider';
-import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, HistoryEntry, IngestRun, MyCompany, RejectResult, SelectableMember } from './types';
+import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DqCheckResult, DqReviewResult, HistoryEntry, IngestRun, MyCompany, ProfilingResult, RejectResult, SelectableMember } from './types';
 // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
 import { BatchCancelledError, BatchInProgressError } from './batchErrors';
 // 2026-11-18(수) [회원사 계정 연결]로 회원사 접근 · 저장 오류 연결 추가
@@ -103,6 +103,17 @@ export function createApiProvider(
     return err;
   };
   const messageOf = (err: unknown, fallback: string): string => parseBody(err).message ?? fallback;
+  // 2026-11-19(목) [프로파일링 · DQ 결과 조회]를 위해 결과가 아직 없을 때(404)만 null로 돌려주는 읽기 함수 추가
+  const readResult = async <T>(path: string): Promise<T | null> => {
+    try {
+      const id = await activeBatchId();
+      return id ? await call<T>(`/api/batches/${id}${path}`) : null;
+    } catch (err) {
+      if ((err as { status?: number }).status === 404) return null;
+      throw err;
+    }
+  };
+
   const post = (path: string, body?: unknown) => call<void>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
 
   return {
@@ -271,6 +282,14 @@ export function createApiProvider(
         if (signal?.aborted) return null;
       }
     },
+    // 2026-11-19(목) [프로파일링 · DQ 검사 · DQ 리뷰를 Fabric 결과로 보여주려고] 결과 조회 연결. 404는 아직 결과가 없는 것이라 빈 상태(null)로 두고 그 밖의 오류는 던진다
+    getProfiling: () => readResult<ProfilingResult>('/profiling'),
+    getDqCheck: () => readResult<DqCheckResult>('/dq'),
+    getDqReview: () => readResult<DqReviewResult>('/dq-review'),
+    retryProfiling: () =>
+      withBatch((id) => post(`/api/batches/${id}/profiling/retry`)).catch((err) => {
+        throw new Error(messageOf(err, '다시 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
+      }),
     getCompanyRuns: (id) => call<CompanyRun[]>(`/api/companies/${id}/runs`),
     // 2026-11-12(목) [원본 파일명 그대로 저장]하도록 업로드 주소 요청에서 데이터 종류를 제거
     // 2026-11-10(화) [업로드를 저장소로 연결]하려고 배치 생성 → 업로드 주소 요청 → 저장소 업로드 추가

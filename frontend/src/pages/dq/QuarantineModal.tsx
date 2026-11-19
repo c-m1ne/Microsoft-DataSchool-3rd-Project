@@ -35,8 +35,9 @@ export function QuarantineModal({ onClose }: { onClose: () => void }) {
   if (detail === null) {
     return (
       <Modal label="격리 데이터" width={560} onClose={onClose}>
-        <div style={{ fontSize: 16, fontWeight: 600 }}>격리 데이터가 아직 없어요</div>
-        <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 6 }}>DQ 검사가 끝나면 이곳에서 볼 수 있어요.</div>
+        {/* 2026-11-19(목) [격리 방식을 2026-11-20 회의에서 정해서 Fabric에서 읽을 곳이 아직 없어] 데이터 없음 안내로 문구 수정 */}
+        <div style={{ fontSize: 16, fontWeight: 600 }}>데이터 없음</div>
+        <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 6 }}>격리 데이터는 아직 연결되지 않았어요.</div>
       </Modal>
     );
   }

@@ -2,7 +2,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
+import { LoadErrorNote } from '../../components/LoadErrorNote';
 import { ProcessingView } from '../../components/ProcessingView';
+import { useToast } from '../../components/Toast';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { ProfilingColumn, ProfilingFile, ProfilingResult } from '../../data/types';
 // 2026-11-04(수) [POP-004 구현]으로 분야별 에이전트 고르기 팝업 연결 추가
@@ -10,6 +12,7 @@ import { AgentPickerModal } from './AgentPickerModal';
 import { StageFrame } from '../../layout/StageFrame';
 import { stageSteps } from '../../layout/stageSteps';
 import { ROUTES } from '../../routes';
+import { useSession } from '../../session/SessionContext';
 
 const FORMAT_THRESHOLD = 99;
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
@@ -26,14 +29,46 @@ export function ProfilingPage() {
   const [badOnly, setBadOnly] = useState(false);
   const [sort, setSort] = useState<'orig' | 'rate'>('orig');
   const [pickerOpen, setPickerOpen] = useState(false);
+  // 2026-11-19(목) [프로파일링 · DQ가 도는 동안 화면이 저절로 갱신되게] 읽기 실패 안내 · 다시 읽기 · 진행 중 5초 간격 갱신 · 실패 재시도 추가
+  const [loadError, setLoadError] = useState(false);
+  const [tick, setTick] = useState(0);
+  const toast = useToast();
+  const { session } = useSession();
 
   useEffect(() => {
     let alive = true;
-    provider.getProfiling().then((r) => alive && setResult(r));
+    provider.getProfiling().then(
+      (r) => {
+        if (!alive) return;
+        setResult(r);
+        setLoadError(false);
+      },
+      () => alive && setLoadError(true),
+    );
     return () => {
       alive = false;
     };
-  }, [provider]);
+  }, [provider, tick]);
+
+  const polling = !!result?.processing && !result.processing.failedText;
+  useEffect(() => {
+    if (!polling) return;
+    const t = setInterval(() => setTick((x) => x + 1), 5000);
+    return () => clearInterval(t);
+  }, [polling]);
+
+  const onRetry =
+    session?.role !== 'viewer' && provider.retryProfiling
+      ? async () => {
+          try {
+            await provider.retryProfiling?.();
+            toast.show('프로파일링 · DQ 검사를 다시 시작했어요');
+            setTick((x) => x + 1);
+          } catch (e) {
+            toast.show((e as Error).message);
+          }
+        }
+      : undefined;
 
   const file: ProfilingFile | undefined = result?.files.find((f) => f.id === fileId) ?? result?.files[0];
   const rows = useMemo(() => {
@@ -49,16 +84,21 @@ export function ProfilingPage() {
 
   return (
     <StageFrame steps={stageSteps(running ? 2 : 3)} current={2} kicker="3단계 · 자동" chip={running ? '실행 중' : '완료'} title="프로파일링">
-      {result === undefined ? null : result === null ? (
+      {result === undefined ? (
+        loadError ? <LoadErrorNote onRetry={() => setTick((x) => x + 1)} /> : null
+      ) : result === null ? (
         // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사 기준으로 안내]하려고 빈 화면 안내 문구 수정
         <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
       ) : result.files.length === 0 && result.processing ? (
-        <ProcessingView info={result.processing} />
+        <ProcessingView info={result.processing} onRetry={onRetry} />
       ) : (
         <>
           {result.processing && (
             <div role="note" style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--bF5F5F7)', borderRadius: 12, padding: '12px 16px', marginBottom: 16, fontSize: 14, color: 'var(--f3A3A3C)' }}>
-              <span style={{ flex: 1 }}>프로파일링이 끝났어요. DQ 검사는 계속 진행 중이에요 · {result.processing.etaText}</span>
+              <span style={{ flex: 1 }}>{result.processing.failedText ?? `끝난 파일부터 보여줘요 · ${result.processing.summaryText}`}</span>
+              {result.processing.failedText && onRetry && (
+                <button type="button" onClick={() => void onRetry()} style={{ font: 'inherit', fontSize: 13, fontWeight: 500, minHeight: 34, padding: '0 14px', borderRadius: 9, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer', whiteSpace: 'nowrap' }}>다시 시작</button>
+              )}
             </div>
           )}
 
@@ -158,7 +198,7 @@ export function ProfilingPage() {
                   </span>
                   <span style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontSize: 14 }}>
                     <span style={{ color: 'var(--f6E6E73)' }}>범주형 컬럼</span>
-                    <span>{f.categoricalCount}</span>
+                    <span>{f.categoricalCount ?? '—'}</span>
                   </span>
                 </button>
               );

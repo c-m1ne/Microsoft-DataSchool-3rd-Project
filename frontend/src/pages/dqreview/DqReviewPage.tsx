@@ -1,6 +1,7 @@
 // 2026-11-04(수) [화면설계서 SCR-008 구현]으로 DQ 리뷰 화면(파일 카드 · 탭 · 결정 버튼) 추가
 import { useEffect, useState } from 'react';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
+import { LoadErrorNote } from '../../components/LoadErrorNote';
 import { useToast } from '../../components/Toast';
 import { ViewerBanner } from '../../components/ViewerBanner';
 import { useDataProvider } from '../../data/DataProviderContext';
@@ -12,9 +13,11 @@ import { useSession } from '../../session/SessionContext';
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 const TABS = ['요약', '규칙 결과', '격리 데이터'] as const;
 const n = (v: number) => v.toLocaleString('ko-KR');
+// 2026-11-19(목) [격리 방식을 2026-11-20 회의에서 정해서 정상 · 격리 건수가 아직 없어] 값이 null이면 "데이터 없음"으로 보여주도록 수정
+const num = (v: number | null) => (v === null ? <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--f6E6E73)' }}>데이터 없음</span> : n(v));
 
 function chip(status: DqReviewStatus) {
-  const waiting = status === '승인 대기' || status === '검사 중';
+  const waiting = status === '승인 대기' || status === '검사 중' || status === '검사 실패';
   return { bg: waiting ? 'var(--bF2F2F4)' : 'var(--b1D1D1F)', fg: waiting ? 'var(--f3A3A3C)' : 'var(--fFFFFFF)' };
 }
 
@@ -28,13 +31,30 @@ export function DqReviewPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]>('요약');
 
   const load = () => provider.getDqReview().then(setResult);
+  // 2026-11-19(목) [DQ 검사가 끝나는 대로 리뷰할 수 있게] 읽기 실패 안내 · 결과가 없거나 검사 중인 파일이 있으면 10초 간격 다시 읽기 추가
+  const [loadError, setLoadError] = useState(false);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
-    provider.getDqReview().then((r) => alive && setResult(r));
+    provider.getDqReview().then(
+      (r) => {
+        if (!alive) return;
+        setResult(r);
+        setLoadError(false);
+      },
+      () => alive && setLoadError(true),
+    );
     return () => {
       alive = false;
     };
-  }, [provider]);
+  }, [provider, tick]);
+
+  const waitingMore = provider.kind === 'api' && (result === null || !!result?.waitingText);
+  useEffect(() => {
+    if (!waitingMore) return;
+    const t = setInterval(() => setTick((x) => x + 1), 10000);
+    return () => clearInterval(t);
+  }, [waitingMore]);
 
   const viewer = session?.role === 'viewer';
   const canDecide = !viewer && !!provider.decideDqReview;
@@ -69,7 +89,9 @@ export function DqReviewPage() {
 
   return (
     <StageFrame steps={stageSteps(4)} current={4} kicker="5단계 · 수동" chip={pending.length || !result ? '지금 할 일' : '완료'} title="DQ 리뷰" actions={actions}>
-      {result === undefined ? null : result === null ? (
+      {result === undefined ? (
+        loadError ? <LoadErrorNote onRetry={() => setTick((x) => x + 1)} /> : null
+      ) : result === null ? (
         // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사 기준으로 안내]하려고 빈 화면 안내 문구 수정
         <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
       ) : (
@@ -92,8 +114,8 @@ export function DqReviewPage() {
                   </span>
                   <span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)', marginTop: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{b.fileName}</span>
                   <span style={{ display: 'flex', gap: 20, marginTop: 14 }}>
-                    <span><span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)' }}>정상</span><span style={{ fontSize: 20, fontWeight: 500 }}>{n(b.ok)}</span></span>
-                    <span><span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)' }}>격리</span><span style={{ fontSize: 20, fontWeight: 500 }}>{n(b.quarantined)}</span></span>
+                    <span><span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)' }}>정상</span><span style={{ fontSize: 20, fontWeight: 500 }}>{num(b.ok)}</span></span>
+                    <span><span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)' }}>격리</span><span style={{ fontSize: 20, fontWeight: 500 }}>{num(b.quarantined)}</span></span>
                   </span>
                 </button>
               );
@@ -123,6 +145,7 @@ export function DqReviewPage() {
 
               {tab === '규칙 결과' && (
                 <section style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '18px 24px' }}>
+                  {file.ruleBars.length === 0 && <div style={{ padding: '20px 0', fontSize: 14, color: 'var(--f6E6E73)' }}>데이터 없음</div>}
                   {file.ruleBars.map((r) => {
                     const max = Math.max(1, ...file.ruleBars.map((x) => x.count));
                     return (
@@ -135,11 +158,16 @@ export function DqReviewPage() {
                       </div>
                     );
                   })}
-                  <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 6 }}>격리 {n(file.quarantined)}건 · 많은 순</div>
+                  <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 6 }}>{file.quarantined === null ? '규칙별 해당 건수 · 많은 순' : `격리 ${n(file.quarantined)}건 · 많은 순`}</div>
                 </section>
               )}
 
-              {tab === '격리 데이터' && (
+              {tab === '격리 데이터' && file.quarantineRows.length === 0 && (
+                <section style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '28px 24px', fontSize: 14, color: 'var(--f6E6E73)' }}>
+                  데이터 없음 · 격리 데이터는 아직 연결되지 않았어요
+                </section>
+              )}
+              {tab === '격리 데이터' && file.quarantineRows.length > 0 && (
                 <section style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '8px 24px 16px' }}>
                   <div style={{ overflowX: 'auto' }}>
                     <div style={{ minWidth: 760 }}>
