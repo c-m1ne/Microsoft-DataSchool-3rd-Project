@@ -25,3 +25,7 @@
 | 운영계 배포 | `AZURE_FRONT_TOKEN_PROD` | PROD 레포 |
 
 프론트 실행: `cd frontend && npm install && npm run dev`
+
+## Contribution workflow
+
+Create a feature branch for each change, open a pull request targeting `develop`, and request review before merging.
