@@ -2,6 +2,7 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { TargetDesignPage } from './pages/ai/TargetDesignPage';
 import { DirectCsvSessionProvider } from './pages/ai/DirectCsvSession';
+import { PublicTermSnapshotPage } from './pages/ai/PublicTermSnapshotPage';
 import { AppShell } from './layout/AppShell';
 import { DataProviderRoot } from './data/DataProviderContext';
 import { ToastProvider } from './components/Toast';
@@ -74,6 +75,7 @@ export function App() {
               <Route path={ROUTES.dqReview} element={<DqReviewPage />} />
               <Route path={ROUTES.aiTargetPreview} element={<TargetDesignPage />} />
               <Route path={ROUTES.aiMapping} element={<MappingPage />} />
+              <Route path={ROUTES.publicTermSnapshot} element={<PublicTermSnapshotPage />} />
               <Route path={ROUTES.gold} element={<GoldPage />} />
               <Route path={ROUTES.finished} element={<FinishedPage />} />
               <Route path={ROUTES.processing} element={<ProcessingPage />} />

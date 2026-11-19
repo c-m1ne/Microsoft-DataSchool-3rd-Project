@@ -19,6 +19,7 @@ export const ROUTES = {
   aiTargetPreview: '/ai-target-design',
   gold: '/gold',
   history: '/history',
+  publicTermSnapshot: '/standard-dictionary',
   members: '/members',
 } as const;
 
@@ -35,6 +36,7 @@ export function navFor(role: Role): NavItem[] {
     { label: 'DQ 리뷰', path: ROUTES.dqReview },
     { label: 'AI 매핑', path: ROUTES.aiMapping },
     { label: 'Gold', path: ROUTES.gold },
+    { label: '표준사전', path: ROUTES.publicTermSnapshot },
     { label: '결정 이력', path: ROUTES.history },
   ];
   if (role === 'admin' && (import.meta.env.MODE === 'development' || import.meta.env.VITE_APP_ENV === 'development'))

@@ -9,6 +9,7 @@ import type { UploadFilesFn } from './upload';
  */
 export interface DataProvider {
   readonly kind: 'empty' | 'api';
+  publicTermSnapshot?: ReturnType<typeof import('./publicTermSnapshot').createPublicTermSnapshotApi>;
   directCsvAssistant?: ReturnType<typeof import('./directSourceCsv').createDirectCsvAssistantApi>;
   directSourceCsv?: ReturnType<typeof import('./directSourceCsv').createDirectSourceCsvApi>;
   /** 진행 현황 (SCR-003). 데이터가 아직 없으면 null */
