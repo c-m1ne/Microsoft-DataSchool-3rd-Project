@@ -4,6 +4,7 @@ using Maps.Api.Auth;
 using Maps.Api.Data;
 using Maps.Api.Integrations;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Maps.Api.Endpoints;
 
@@ -23,13 +24,15 @@ public static class ResultEndpoints
             .RequireAuthorization(Policies.AdminOrViewer);
 
         // 결정은 우리 DB에 있어서 파일별로 지금 유효한 결정만 모아 상태에 반영한다 (되돌린 결정은 빼고 결정 대상은 파일 ID)
-        g.MapGet("{batchId:guid}/dq-review", async (Guid batchId, MapsDbContext db, ProfilingResultService results, ILogger<Program> log, CancellationToken ct) =>
+        g.MapGet("{batchId:guid}/dq-review", async (Guid batchId, MapsDbContext db, ProfilingResultService results, IFabricGateway fabric, IMemoryCache cache, ILogger<Program> log, CancellationToken ct) =>
         {
+            // 2026-11-20(금) [승인과 반영을 나눠서] 반영 시작 기록은 결정과 따로 읽고, Silver 적재 실행 상태를 합쳐서 반영 중 · 완료 · 실패를 보여주도록 수정
             var active = (await db.Decisions.AsNoTracking()
-                    .Where(d => d.BatchId == batchId && d.Stage == "DQ 리뷰" && d.Action != "되돌림" && d.RevertedByDecisionId == null)
+                    .Where(d => d.BatchId == batchId && d.Stage == "DQ 리뷰" && d.Action != "되돌림" && d.Action != SilverLoad.StartAction && d.RevertedByDecisionId == null)
                     .OrderBy(d => d.At).ToListAsync(ct))
                 .GroupBy(d => d.Target).ToDictionary(x => x.Key, x => x.Last().Action);
-            return await Read(batchId, db, results, log, ct, s => ResultsMapper.ToDqReview(s, active));
+            var silver = await SilverLoad.StatusesAsync(db, fabric, cache, batchId, log, ct);
+            return await Read(batchId, db, results, log, ct, s => ResultsMapper.ToDqReview(s, active, silver));
         }).RequireAuthorization(Policies.AdminOrViewer);
     }
 

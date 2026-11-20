@@ -170,14 +170,24 @@ public static partial class ResultsMapper
         return new DqCheckDto(files.Sum(f => f.Total), null, null, files, reasons, matrix);
     }
 
-    /// <param name="decisions">파일 ID → 지금 유효한 결정("Silver 반영" 또는 "반려")</param>
-    public static DqReviewDto? ToDqReview(ResultsSnapshot s, IReadOnlyDictionary<string, string> decisions)
+    // 2026-11-20(금) [승인과 반영을 나눠서] 승인됨 · Silver 반영 중 · Silver 반영 실패 상태를 추가하고, Silver 반영 완료는 META의 반영 상태(PUBLISHED)나 성공한 Silver 적재 실행으로 정하도록 수정
+    /// <param name="decisions">파일 ID → 지금 유효한 결정("승인", 이전 방식의 "Silver 반영", "반려")</param>
+    /// <param name="silver">파일 ID → 가장 최근 Silver 적재 실행 상태(running · succeeded · failed · unknown). 시작한 적이 없으면 없다</param>
+    public static DqReviewDto? ToDqReview(ResultsSnapshot s, IReadOnlyDictionary<string, string> decisions, IReadOnlyDictionary<string, string>? silver = null)
     {
         var states = States(s);
         if (states.Count == 0) return null;
         var files = states.Select(f =>
         {
-            var status = f.DqFailed ? "검사 실패" : !f.DqDone ? "검사 중" : decisions.TryGetValue(f.Id, out var d) ? (d == "Silver 반영" ? "Silver 반영 완료" : "반려") : "승인 대기";
+            var run = silver is not null && silver.TryGetValue(f.Id, out var rs) ? rs : null;
+            var status = f.DqFailed ? "검사 실패"
+                : !f.DqDone ? "검사 중"
+                : f.Run?.PublishStatus == "PUBLISHED" || run == "succeeded" ? "Silver 반영 완료"
+                : !decisions.TryGetValue(f.Id, out var d) ? "승인 대기"
+                : d == "반려" ? "반려"
+                : run is null ? "승인됨"
+                : run == "failed" ? "Silver 반영 실패"
+                : "Silver 반영 중";
             var summary = new List<KeyValueDto> { new("파일", f.Table.SourceFileName), new("DQ 실행 ID", f.Run?.DqRunId ?? "-"), new("검사 대상", f.DqDone ? $"{f.Evaluated.ToString("N0", CultureInfo.InvariantCulture)}건" : "-"), new("Silver 후보", "데이터 없음"), new("격리", "데이터 없음") };
             if (f.DqFailed) summary.Add(new("검사 상태", "검사를 마치지 못했어요"));
             return new DqReviewFileDto(f.Id, f.Label, f.Table.SourceFileName, f.Run?.DqRunId ?? "", status, null, null, summary.ToArray(),

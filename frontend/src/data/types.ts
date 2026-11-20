@@ -243,7 +243,8 @@ export interface QuarantineRow {
 
 // 2026-11-04(수) [SCR-008 구현]으로 DQ 리뷰 데이터 타입 추가
 // 2026-11-19(목) [DQ 실행이 실패한 파일을 구분하려고] '검사 실패' 상태 추가
-export type DqReviewStatus = '승인 대기' | '검사 중' | '검사 실패' | 'Silver 반영 완료' | '반려';
+// 2026-11-20(금) [승인과 Silver 반영을 나눠서] '승인됨' · 'Silver 반영 중' · 'Silver 반영 실패' 상태 추가
+export type DqReviewStatus = '승인 대기' | '검사 중' | '검사 실패' | '승인됨' | 'Silver 반영 중' | 'Silver 반영 실패' | 'Silver 반영 완료' | '반려';
 
 export interface DqReviewFile {
   id: string;

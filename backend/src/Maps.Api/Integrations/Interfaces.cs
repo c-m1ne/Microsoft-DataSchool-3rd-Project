@@ -19,6 +19,11 @@ public interface IFabricGateway
     Task<string?> StartProfilingAsync(PipelineStartRequest request, IReadOnlyList<string> fileIds, CancellationToken ct);
     /// <summary>프로파일링 · DQ 파이프라인의 실행 상태를 읽는다. 설정이 없으면 null.</summary>
     Task<FabricRunInfo?> GetProfilingRunAsync(string runId, CancellationToken ct);
+    // 2026-11-20(금) [승인한 파일만 Silver에 반영하려고] Silver 적재 파이프라인을 시작하고 상태를 읽는 함수 추가
+    /// <summary>승인한 파일만 Silver에 반영하는 파이프라인 실행을 요청한다. fileIds는 반영할 파일 ID 목록이다. 설정이 없으면 null.</summary>
+    Task<string?> StartSilverLoadAsync(string batchId, IReadOnlyList<string> fileIds, CancellationToken ct);
+    /// <summary>Silver 적재 파이프라인의 실행 상태를 읽는다. 설정이 없으면 null.</summary>
+    Task<FabricRunInfo?> GetSilverRunAsync(string runId, CancellationToken ct);
 }
 
 public interface IAiMappingService
@@ -32,6 +37,8 @@ public class NotConfiguredFabricGateway : IFabricGateway
     public Task<FabricRunInfo?> GetRunAsync(string fabricRunId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(null);
     public Task<string?> StartProfilingAsync(PipelineStartRequest request, IReadOnlyList<string> fileIds, CancellationToken ct) => Task.FromResult<string?>(null);
     public Task<FabricRunInfo?> GetProfilingRunAsync(string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(null);
+    public Task<string?> StartSilverLoadAsync(string batchId, IReadOnlyList<string> fileIds, CancellationToken ct) => Task.FromResult<string?>(null);
+    public Task<FabricRunInfo?> GetSilverRunAsync(string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(null);
 }
 
 public class NotConfiguredAiMappingService : IAiMappingService

@@ -186,7 +186,15 @@ export function createApiProvider(
       return id ? call<HistoryEntry[]>(`/api/batches/${id}/history`) : [];
     },
     decideDqReview: (fileIds, decision) => withBatch((id) => post(`/api/batches/${id}/dq-review/decisions`, { fileIds, decision })),
-    undoDqReview: (fileIds) => withBatch((id) => post(`/api/batches/${id}/dq-review/decisions/undo`, { fileIds })),
+    undoDqReview: (fileIds) =>
+      withBatch((id) => post(`/api/batches/${id}/dq-review/decisions/undo`, { fileIds })).catch((err) => {
+        throw new Error(messageOf(err, '되돌리지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
+      }),
+    // 2026-11-20(금) [승인한 파일만 Silver에 반영하려고] Silver 적재 시작 호출 추가 (서버 안내 문구를 그대로 보여준다)
+    startSilverLoad: (fileIds) =>
+      withBatch((id) => post(`/api/batches/${id}/dq-review/silver-load`, { fileIds })).catch((err) => {
+        throw new Error(messageOf(err, 'Silver 반영을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
+      }),
     decideMapping: (targetId, decision) => withBatch((id) => post(`/api/batches/${id}/mapping/${encodeURIComponent(targetId)}/decision`, { decision })),
     approveSureMappings: (scope, tableId) => withBatch((id) => post(`/api/batches/${id}/mapping/approve-sure`, { scope, tableId })),
     // 2026-11-16(월) [적재 시작을 Fabric 파이프라인 실행으로 연결]하려고 적재 시작 · 진행 상태 조회 연결

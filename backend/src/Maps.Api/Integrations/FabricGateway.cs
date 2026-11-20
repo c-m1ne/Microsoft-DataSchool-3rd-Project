@@ -9,7 +9,8 @@ using Azure.Core;
 namespace Maps.Api.Integrations;
 
 // 2026-11-19(목) [적재와 프로파일링 · DQ를 두 파이프라인으로 나눠서] 두 번째 파이프라인 ID(profilingPipelineId)를 받도록 수정 (비어 있으면 두 번째 파이프라인은 시작하지 않는다)
-public class FabricGateway(HttpClient http, TokenCredential credential, string workspaceId, string pipelineId, string? profilingPipelineId, ILogger<FabricGateway> log) : IFabricGateway
+// 2026-11-20(금) [승인한 파일만 Silver에 반영하려고] 세 번째 파이프라인 ID(silverPipelineId)를 받도록 수정 (비어 있으면 Silver 적재는 시작하지 않는다)
+public class FabricGateway(HttpClient http, TokenCredential credential, string workspaceId, string pipelineId, string? profilingPipelineId, string? silverPipelineId, ILogger<FabricGateway> log) : IFabricGateway
 {
     static readonly string[] Scope = ["https://api.fabric.microsoft.com/.default"];
 
@@ -18,7 +19,16 @@ public class FabricGateway(HttpClient http, TokenCredential credential, string w
     public Task<string?> StartProfilingAsync(PipelineStartRequest request, IReadOnlyList<string> fileIds, CancellationToken ct) =>
         string.IsNullOrWhiteSpace(profilingPipelineId) ? Task.FromResult<string?>(null) : StartAsync(profilingPipelineId, request, fileIds, ct);
 
-    async Task<string?> StartAsync(string targetPipelineId, PipelineStartRequest request, IReadOnlyList<string>? fileIds, CancellationToken ct)
+    // 2026-11-20(금) [Silver 적재는 batch_id와 file_ids만 필요해서] 매개 변수 딕셔너리를 받아 실행하는 공통 함수로 분리
+    public Task<string?> StartSilverLoadAsync(string batchId, IReadOnlyList<string> fileIds, CancellationToken ct) =>
+        string.IsNullOrWhiteSpace(silverPipelineId)
+            ? Task.FromResult<string?>(null)
+            : RunAsync(silverPipelineId, new Dictionary<string, string> { ["batch_id"] = batchId, ["file_ids"] = JsonSerializer.Serialize(fileIds) }, ct);
+
+    public Task<FabricRunInfo?> GetSilverRunAsync(string runId, CancellationToken ct) =>
+        string.IsNullOrWhiteSpace(silverPipelineId) ? Task.FromResult<FabricRunInfo?>(null) : ReadRunAsync(silverPipelineId, runId, ct);
+
+    Task<string?> StartAsync(string targetPipelineId, PipelineStartRequest request, IReadOnlyList<string>? fileIds, CancellationToken ct)
     {
         // 매개 변수 전달 형식(executionData.parameters)은 문서로 확인하지 못해 호출 시험으로 확인한다
         var parameters = new Dictionary<string, string>
@@ -30,6 +40,11 @@ public class FabricGateway(HttpClient http, TokenCredential credential, string w
         };
         // 파이프라인의 file_ids는 문자열 매개 변수라 JSON 배열 문자열로 넘긴다 (ForEach가 @json(...)으로 읽는다)
         if (fileIds is not null) parameters["file_ids"] = JsonSerializer.Serialize(fileIds);
+        return RunAsync(targetPipelineId, parameters, ct);
+    }
+
+    async Task<string?> RunAsync(string targetPipelineId, Dictionary<string, string> parameters, CancellationToken ct)
+    {
         var body = new { executionData = new { parameters } };
         using var res = await SendAsync(HttpMethod.Post, $"v1/workspaces/{workspaceId}/items/{targetPipelineId}/jobs/instances?jobType=Pipeline", body, ct);
         if (res.StatusCode != HttpStatusCode.Accepted)

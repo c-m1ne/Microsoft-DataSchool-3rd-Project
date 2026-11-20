@@ -349,7 +349,7 @@ paths:
     get:
       tags: [DQ 리뷰 (SCR-008)]
       summary: 리뷰 대상 파일 목록. 2026-11-19(목) [Fabric META 결과를 읽도록] 수정
-      description: "상태: DQ 실행 전 · 중 = `검사 중`, 실패 = `검사 실패`, 끝남 = `승인 대기`(우리 DB의 유효한 결정이 있으면 `Silver 반영 완료` 또는 `반려`). `ok` · `quarantined`는 null, 격리 행은 빈 배열이다. 실행 상태 문자열(run_status) 값 목록은 확인 안 됨이라 `completed_at`이 있고 실패 단계 · 오류 코드가 없으면 끝난 것으로 본다."
+      description: "상태: DQ 실행 전 · 중 = `검사 중`, 실패 = `검사 실패`, 끝남 = `승인 대기`(우리 DB의 유효한 결정이 있으면 `승인됨` 또는 `반려`). 승인한 파일에 Silver 적재를 시작하면 `Silver 반영 중` · `Silver 반영 실패`, META가 PUBLISHED로 알리거나 파이프라인이 성공하면 `Silver 반영 완료`. `ok` · `quarantined`는 null, 격리 행은 빈 배열이다. 실행 상태 문자열(run_status) 값 목록은 확인 안 됨이라 `completed_at`이 있고 실패 단계 · 오류 코드가 없으면 끝난 것으로 본다."
       x-roles: [admin, viewer]
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
       responses:
@@ -359,11 +359,25 @@ paths:
   /api/batches/{batchId}/dq-review/decisions:
     post:
       tags: [DQ 리뷰 (SCR-008)]
-      summary: Silver 반영 또는 반려 (일괄 포함)
+      summary: 2026-11-20(금) [승인과 반영을 나눠서] 승인(silver) 또는 반려(reject) 결정만 기록 (일괄 포함). Silver 반영은 silver-load로 따로 시작
       x-roles: [admin]
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [fileIds, decision], properties: { fileIds: { type: array, items: { type: string } }, decision: { type: string, enum: [silver, reject] } } } } } }
-      responses: { '204': { description: 반영됨 } }
+      responses: { '204': { description: 기록됨 } }
+  /api/batches/{batchId}/dq-review/silver-load:
+    post:
+      tags: [DQ 리뷰 (SCR-008)]
+      summary: 2026-11-20(금) [승인한 파일만 Silver에 반영하려고] 승인한 파일의 Silver 적재 파이프라인 시작
+      description: "승인됨 상태인 파일만 시작한다. 시작한 파일은 되돌릴 수 없고, 실패(`Silver 반영 실패`)한 파일은 다시 시작할 수 있다."
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [fileIds], properties: { fileIds: { type: array, items: { type: string } } } } } } }
+      responses:
+        '202': { description: 시작함, content: { application/json: { schema: { type: object, properties: { silverRunId: { type: string } } } } } }
+        '400': { description: 파일 없음 }
+        '404': { description: 배치 없음 }
+        '409': { description: 승인 안 됨 · 반려 · 이미 반영 중/완료 · 설정 없음(code SILVER_NOT_CONFIGURED) }
+        '502': { description: Fabric 시작 실패 (기록 안 남김) }
   /api/batches/{batchId}/dq-review/decisions/undo:
     post:
       tags: [DQ 리뷰 (SCR-008)]
@@ -371,7 +385,7 @@ paths:
       x-roles: [admin]
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
       requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { fileIds: { type: array, items: { type: string } } } } } } }
-      responses: { '204': { description: 되돌림 } }
+      responses: { '204': { description: 되돌림 }, '409': { description: Silver 반영을 시작한 파일 } }
 
   /api/batches/{batchId}/mapping:
     get:

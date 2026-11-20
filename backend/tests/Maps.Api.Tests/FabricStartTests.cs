@@ -38,6 +38,22 @@ public class FabricStartTests : IClassFixture<FabricStartTests.Factory>
             return Task.FromResult<string?>($"aaaaaaaa-bbbb-cccc-dddd-{ProfilingStarts:000000000000}");
         }
         public Task<FabricRunInfo?> GetProfilingRunAsync(string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(ProfilingRun);
+        // 2026-11-20(금) [승인한 파일만 Silver에 반영하려고] Silver 적재 파이프라인 시작 · 상태 흉내 추가 (n번째로 시작한 실행의 상태를 SilverStatus[n]으로 정한다. 없으면 running)
+        public string? LastSilverBatch { get; private set; }
+        public IReadOnlyList<string>? LastSilverFileIds { get; private set; }
+        public bool SilverFail { get; set; }
+        public bool SilverNotConfigured { get; set; }
+        public int SilverStarts { get; private set; }
+        public Dictionary<int, string> SilverStatus { get; } = new();
+        public Task<string?> StartSilverLoadAsync(string batchId, IReadOnlyList<string> fileIds, CancellationToken ct)
+        {
+            if (SilverFail) throw new HttpRequestException("boom");
+            if (SilverNotConfigured) return Task.FromResult<string?>(null);
+            LastSilverBatch = batchId; LastSilverFileIds = fileIds; SilverStarts++;
+            return Task.FromResult<string?>($"silver-run-{SilverStarts}");
+        }
+        public Task<FabricRunInfo?> GetSilverRunAsync(string runId, CancellationToken ct) =>
+            Task.FromResult<FabricRunInfo?>(new(SilverStatus.GetValueOrDefault(int.Parse(runId["silver-run-".Length..]), "running"), null, null, null, []));
     }
 
     public class Factory : WebApplicationFactory<Program>
