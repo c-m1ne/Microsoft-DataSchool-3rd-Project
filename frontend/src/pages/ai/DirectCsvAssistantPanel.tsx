@@ -53,7 +53,7 @@ export function DirectCsvAssistantPanel({ result, focus, onChoose }: { result: D
   return <aside className={`maps-agent-panel${expanded ? ' maps-dev-agent-expanded' : ''}`} aria-label="AI Agent 검증 도우미">
     <header className="maps-agent-header">
       <span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
-      <div className="maps-agent-header-title"><strong>AI Agent</strong><span>서버 근거 · LLM 미사용</span></div>
+      <div className="maps-agent-header-title"><strong>AI Agent</strong><span>서버 근거 기반 응답</span></div>
       <button type="button" className="maps-agent-tool" aria-expanded={historyOpen} onClick={() => setHistoryOpen(v => !v)}>
         <AgentIcon name="history" /><span>기록</span></button>
       <button type="button" className="maps-agent-tool" disabled={pending} onClick={() => { setTurns([]); setError(''); }}>
@@ -97,6 +97,7 @@ export function DirectCsvAssistantPanel({ result, focus, onChoose }: { result: D
           <span className="maps-agent-avatar" aria-hidden="true"><AgentIcon name="sparkle" size={14} /></span>
           <div className="maps-agent-turn-body">
             <div className="maps-agent-answer">{turn.answer.answer}</div>
+            {turn.answer.modelUsed && <small>Azure OpenAI 생성 설명 · 승인 아님</small>}
             {turn.answer.evidence.length > 0 && <ul aria-label="답변 근거">
               {turn.answer.evidence.map((item, itemIndex) =>
                 <li key={itemIndex}>{item.detail}{item.version && ` · ${item.version}`}</li>)}

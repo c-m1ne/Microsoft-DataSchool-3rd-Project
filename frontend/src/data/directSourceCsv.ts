@@ -133,6 +133,7 @@ function validMapping(mapping: DirectMapping, ids: Set<string>): boolean {
 
 export type DirectCsvAnswer = {
   answer: string;
+  modelUsed: boolean;
   referenceVersion: string;
   evidence: { detail: string; version: string | null }[];
 };
@@ -147,15 +148,16 @@ export function createDirectCsvAssistantApi(base: string, auth: () => Promise<Re
     });
     if (response.status === 404) throw new Error('질문할 분석 근거가 없거나 만료됐어요. CSV를 다시 분석해 주세요.');
     if (response.status === 401 || response.status === 403) throw new Error('질문 API를 사용할 권한이 없어요.');
+    if (response.status === 503) throw new Error('Azure OpenAI 연결이 일시적으로 불가능해요. 서버 설정과 권한을 확인해 주세요.');
     if (!response.ok) throw new Error('답변을 받지 못했어요. 질문과 연결 상태를 확인해 주세요.');
     const value = await response.json().catch(() => null);
-    if (value?.mode !== 'evidence_assistant' || value.modelUsed !== false || value.azureSearchUsed !== false ||
+    if (value?.mode !== 'evidence_assistant' || typeof value.modelUsed !== 'boolean' || value.azureSearchUsed !== false ||
         value.previewId !== result.previewId || value.revision !== result.revision ||
         value.referenceVersion !== result.references.public || value.referenceProvider !== result.referenceProvider ||
         typeof value.answer !== 'string' || !value.answer || !Array.isArray(value.evidence) ||
         !value.evidence.every((item: DirectCsvAnswer['evidence'][number]) =>
           item && typeof item.detail === 'string' && (item.version === null || typeof item.version === 'string')))
       throw new Error('선택한 분석의 답변과 근거를 확인하지 못했어요.');
-    return { answer: value.answer, referenceVersion: value.referenceVersion, evidence: value.evidence };
+    return { answer: value.answer, modelUsed: value.modelUsed, referenceVersion: value.referenceVersion, evidence: value.evidence };
   };
 }

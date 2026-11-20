@@ -97,7 +97,18 @@ internal static class DirectCsvAssistant
                 answer = "지원 범위는 선택한 컬럼의 표준화 근거, 매핑·변환, 추정 자료형과 판본입니다.";
                 break;
         }
-        return Results.Ok(new { mode = "evidence_assistant", modelUsed = false, azureSearchUsed = false,
+        var modelUsed = false;
+        if (AzureOpenAiEvidenceAssistant.IsEnabled(context.RequestServices.GetRequiredService<IConfiguration>()))
+        {
+            try
+            {
+                answer = await AzureOpenAiEvidenceAssistant.GenerateAsync(context, question, name, type,
+                    Read(candidate, "logicalName"), version, evidence.Select(item => item.Detail).ToArray());
+                modelUsed = true;
+            }
+            catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
+        }
+        return Results.Ok(new { mode = "evidence_assistant", modelUsed, azureSearchUsed = false,
             previewId = id, revision = Read(result, "revision"), kind, answer, evidence,
             referenceVersion = version, referenceProvider = Read(result, "referenceProvider") });
     }

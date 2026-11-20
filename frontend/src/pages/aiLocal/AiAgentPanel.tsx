@@ -191,6 +191,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
             </section>}
             {turn.pending ? <p className="maps-agent-thinking">답변을 준비하고 있어요…</p> : <>
               <div className="maps-agent-answer">{turn.text}</div>
+              {turn.modelUsed === true && <small>Azure OpenAI 생성 설명 · 승인 아님</small>}
               {turn.code && <pre className="maps-agent-ddl">{turn.code}</pre>}
               {!!turn.proposals?.length && <ProposalCard turn={turn} picked={picked[turn.id] ?? []} viewOnly={isViewer}
                 existing={flow.columns.map(c => c.physicalName.toUpperCase())}

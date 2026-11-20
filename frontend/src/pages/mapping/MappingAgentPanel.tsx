@@ -122,7 +122,7 @@ export function MappingAgentPanel({ table, focusId, onClose }: {
   const panel = <aside className="maps-agent-panel maps-agent-mapping" aria-label="AI Agent 매핑 검토">
     <header className="maps-agent-header">
       <span className="maps-agent-logo" aria-hidden="true"><AgentIcon name="sparkle" size={17} /></span>
-      <div className="maps-agent-header-title"><strong>AI Agent</strong><span>매핑 · {'서버 근거 · LLM 미사용'}</span></div>
+      <div className="maps-agent-header-title"><strong>AI Agent</strong><span>매핑 · 서버 근거 기반 응답</span></div>
       {isRunning ? <button type="button" className="maps-agent-tool" onClick={() => { request.current?.abort(); request.current = undefined; setBusyRemote(false); setPhase('stopped'); setStepsOpen(false); }}><AgentIcon name="stop" size={16} />중지</button> : <>
         <button type="button" className="maps-agent-tool" aria-expanded={historyOpen} aria-label={`대화 기록 ${history.length}개`} title="대화 기록" onClick={() => setHistoryOpen(value => !value)}><AgentIcon name="history" />{history.length > 0 && <span className="maps-agent-tool-count">{history.length}</span>}<span className="maps-agent-tool-label">기록</span></button>
         <button type="button" className="maps-agent-tool" aria-label="새 채팅" title="새 채팅" disabled={busyRemote} onClick={resetChat}><AgentIcon name="newChat" /><span className="maps-agent-tool-label">새 채팅</span></button>
@@ -152,7 +152,7 @@ export function MappingAgentPanel({ table, focusId, onClose }: {
         </div>
         <div className="maps-agent-recents"><strong>질문 예시</strong><button type="button" onClick={() => chooseCommand('evidence')}>이 연결은 왜 추천됐나요?</button><button type="button" onClick={() => chooseCommand('distribution')}>원본 데이터 값 분포는 어때요?</button></div>
       </> : <>
-        {messages.map(item => <div key={item.id} className={`maps-agent-turn ${item.role}`}><p>{item.text}</p></div>)}
+        {messages.map(item => <div key={item.id} className={`maps-agent-turn ${item.role}`}><p>{item.text}</p>{item.role === 'assistant' && item.modelUsed === true && <small>Azure OpenAI 생성 설명 · 승인 아님</small>}</div>)}
         {(isRunning || !!response) && <section className="maps-agent-progress" aria-live="polite">
           <button type="button" className="maps-agent-progress-header" onClick={() => setStepsOpen(open => !open)}><span className={`maps-agent-status-dot${isRunning ? ' pulse' : ''}`} /><strong>매핑 후보 확인 · {'서버 근거'}</strong><span>{isRunning ? '조회 중' : phase === 'stopped' ? '중지됨' : '확인 완료'}</span><span aria-hidden="true">{stepsOpen ? '⌃' : '⌄'}</span></button>
           {stepsOpen && <div className="maps-agent-steps">{steps.map((item, index) => <div key={index}><span>✓</span>{item}</div>)}</div>}

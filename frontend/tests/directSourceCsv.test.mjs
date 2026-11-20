@@ -59,3 +59,36 @@ test('assistant sends only scoped references and rejects a response from another
   assert.deepEqual(JSON.parse(send.mock.calls[0].arguments[1].body),
     { previewId, sourceId: 'column-1', candidateId: null, text: '근거는?' });
 });
+
+test('assistant accepts successful Azure model responses without changing request scope', async t => {
+  const sent = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    mode: 'evidence_assistant', previewId, revision, modelUsed: true, azureSearchUsed: false,
+    referenceVersion: version, referenceProvider: 'local', answer: 'Synthetic model explanation',
+    evidence: [{ detail: 'Synthetic evidence', version: null }]
+  }));
+  const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
+  const answer = await ask(preview, 'column-1', null, 'Evidence?', signal);
+  assert.equal(answer.modelUsed, true);
+  assert.equal(answer.answer, 'Synthetic model explanation');
+  assert.deepEqual(JSON.parse(sent.mock.calls[0].arguments[1].body),
+    { previewId, sourceId: 'column-1', candidateId: null, text: 'Evidence?' });
+});
+
+test('assistant preserves rule-based modelUsed false and rejects invalid provenance', async t => {
+  const valid = {
+    mode: 'evidence_assistant', previewId, revision, modelUsed: false, azureSearchUsed: false,
+    referenceVersion: version, referenceProvider: 'local', answer: 'Synthetic rule evidence', evidence: []
+  };
+  const sent = t.mock.method(globalThis, 'fetch', async () => Response.json(valid));
+  const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
+  assert.equal((await ask(preview, 'column-1', null, 'Evidence?', signal)).modelUsed, false);
+  sent.mock.mockImplementation(async () => Response.json({ ...valid, modelUsed: 'true' }));
+  await assert.rejects(ask(preview, 'column-1', null, 'Evidence?', signal), /답변과 근거/);
+});
+
+test('assistant reports Azure model unavailability without returning an invented answer', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json(
+    { code: 'AZURE_OPENAI_UNAVAILABLE' }, { status: 503 }));
+  const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
+  await assert.rejects(ask(preview, 'column-1', null, 'Evidence?', signal), /Azure OpenAI/);
+});

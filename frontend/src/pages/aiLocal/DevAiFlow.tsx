@@ -11,7 +11,7 @@ import type { ColumnProposal, LinkOverrides } from './targetAgentModel';
 
 type Scope = 'target' | 'mapping';
 export interface ChatTurn {
-  id: string; role: 'user' | 'assistant'; text: string; pending?: boolean; steps?: string[];
+  id: string; role: 'user' | 'assistant'; text: string; pending?: boolean; steps?: string[]; modelUsed?: boolean;
   proposals?: ColumnProposal[]; code?: string; appliedKeys?: string[];
 }
 type Chat = { id: string; scope: Scope; title: string; createdAt: string; previewId: string; turns: ChatTurn[] };
@@ -200,7 +200,7 @@ function useFlowState() {
     const answer = await provider.directCsvAssistant(result, sourceId, candidateId, text.slice(0, 240), signal);
     if (signal.aborted) return;
     lastQuestion.current[scope] = { preview: result.previewId, sourceId, candidateId };
-    return { text: answer.answer, steps: [`공공표준 판본 · ${answer.referenceVersion}`, ...answer.evidence.map(item => item.detail)],
+    return { text: answer.answer, modelUsed: answer.modelUsed, steps: [`공공표준 판본 · ${answer.referenceVersion}`, ...answer.evidence.map(item => item.detail)],
       proposals: scope === 'target' ? recommended.filter(item => item.sourceId === sourceId).slice(0, 6) : [] };
   }
 
