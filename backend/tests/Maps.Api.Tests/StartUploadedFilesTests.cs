@@ -82,6 +82,25 @@ public class StartUploadedFilesTests : IClassFixture<StartUploadedFilesTests.Fac
         Assert.Equal(HttpStatusCode.Accepted, (await As("requester").PostAsync($"/api/batches/{batch}/start", null)).StatusCode);
     }
 
+    // 2026-11-20(금) [Bronze가 웹이 발급한 file_id를 그대로 저장하게 되어] 적재 시작이 저장소에 올라온 파일만 file_id · file_name으로 넘기는지 시험 추가
+    [Fact] public async Task 적재_시작은_올라온_파일만_발급한_file_id와_파일명으로_넘긴다()
+    {
+        var batch = await NewBatch("파일확인F");
+        var paths = await IssueSas(batch, "a.csv", "b.csv");
+        f.Storage.Present.Add(paths[0]);
+
+        Assert.Equal(HttpStatusCode.Accepted, (await As("requester").PostAsync($"/api/batches/{batch}/start", null)).StatusCode);
+
+        var sent = f.Fabric.Last!.Files!;
+        var item = Assert.Single(sent);
+        Assert.Equal("a.csv", item.FileName);
+        Assert.Matches(@"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", item.FileId);
+        using var scope = f.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Maps.Api.Data.MapsDbContext>();
+        Assert.Equal(item.FileId, db.BatchFiles.Single(x => x.BatchId == Guid.Parse(batch) && x.Name == "a.csv").Id.ToString("D"));
+        Assert.Equal("[{\"file_id\":\"" + item.FileId + "\",\"file_name\":\"a.csv\"}]", JsonSerializer.Serialize(sent));
+    }
+
     [Fact] public async Task 저장소를_확인하지_못하면_502로_멈춘다()
     {
         var batch = await NewBatch("파일확인D");

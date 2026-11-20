@@ -3,7 +3,9 @@ namespace Maps.Api.Integrations;
 
 // 2026-11-16(월) [사이트에서 Fabric 파이프라인을 실행하고 상태를 읽어야 해서] 실행 요청 값과 실행 상태 타입, 상태 조회 추가
 /// <summary>파이프라인 매개 변수. 값은 ADLS 경로(ingest_date, batch_id, customer_id, customer_name)와 같다.</summary>
-public record PipelineStartRequest(string IngestDate, string BatchId, string CustomerId, string CustomerName);
+// 2026-11-20(금) [Bronze가 file_id를 만들지 않고 웹이 정한 값을 그대로 저장하게 되어] 적재 시작 때 파일별 file_id · file_name을 함께 넘기도록 Files 추가
+public record PipelineFile([property: System.Text.Json.Serialization.JsonPropertyName("file_id")] string FileId, [property: System.Text.Json.Serialization.JsonPropertyName("file_name")] string FileName);
+public record PipelineStartRequest(string IngestDate, string BatchId, string CustomerId, string CustomerName, IReadOnlyList<PipelineFile>? Files = null);
 public record FabricStep(string Name, string Status);
 /// <summary>Status: running · succeeded · failed · unknown</summary>
 public record FabricRunInfo(string Status, DateTime? StartedAt, DateTime? EndedAt, string? FailureReason, IReadOnlyList<FabricStep> Steps);
