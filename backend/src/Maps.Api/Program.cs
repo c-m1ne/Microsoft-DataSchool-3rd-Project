@@ -86,6 +86,8 @@ else
         fabricWorkspace, fabricMetaEndpointId, sp.GetRequiredService<ILogger<FabricSqlEndpointRefresher>>())));
 // 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]을 보내려고 Teams 웹후크 주소가 있으면 전송기를 쓰도록 추가 (적재 결과는 같은 건수를 쓰도록 캐시 서비스 등록)
 builder.Services.AddMemoryCache();
+// The Azure model client is opt-in and never called during application startup.
+builder.Services.AddHttpClient("maps-openai", client => client.Timeout = TimeSpan.FromSeconds(25));
 builder.Services.AddScoped<BronzeSnapshotService>();
 builder.Services.AddScoped<ProfilingResultService>();
 var teamsAdminUrl = builder.Configuration["Teams:AdminWebhookUrl"];
