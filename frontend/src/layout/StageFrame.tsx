@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { STAGE_ROUTES } from '../routes';
 import { useSession } from '../session/SessionContext';
+import { useLiveStages } from './useLiveStages';
 
 export interface StageStep {
   title: string;
@@ -25,9 +26,13 @@ interface Props {
 }
 
 /** 단계 화면 공통 틀: 단계 내비 + 단계 제목줄 */
-export function StageFrame({ steps, current, narrow, onStep, kicker, chip, title, actions, children }: Props) {
+export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, chip, title, actions, children }: Props) {
   const navigate = useNavigate();
   const { session } = useSession();
+  // 2026-11-20(금) [프로파일링 중인데 DQ 검사 · 리뷰까지 끝난 것처럼 보여서] 단계 상태를 화면별 고정값이 아니라 실제 진행 상태로 보이도록 수정
+  const live = useLiveStages(!narrow && pageSteps.length === STAGE_ROUTES.length);
+  const steps: StageStep[] = live ? pageSteps.map((st, i) => ({ ...st, state: live.stages[i]?.state ?? st.state })) : pageSteps;
+  const doing = live ? live.stages.find((st) => st.state === 'run' || st.state === 'err') : undefined;
   // 회원사는 2단계만 보여 주는 한 줄 흐름이라 단계 이름으로 옮겨 다니지 않는다
   const moves = !narrow && steps.length === STAGE_ROUTES.length;
   const openStep = (i: number) => {
@@ -81,7 +86,10 @@ export function StageFrame({ steps, current, narrow, onStep, kicker, chip, title
                         boxSizing: 'border-box',
                         background: filled ? (on ? 'var(--bFFFFFF)' : 'var(--b1D1D1F)') : 'transparent',
                         border: filled ? '0' : s.state === 'now' || s.state === 'run' ? `2px solid ${on ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)'}` : '1.5px solid var(--f8E8E93)',
+                        // 실행 중인 단계는 한쪽이 비어 빙글빙글 돈다
+                        ...(s.state === 'run' ? { borderTopColor: 'transparent' } : null),
                       }}
+                      className={s.state === 'run' ? 'e-spin' : undefined}
                     />
                     {s.title}
                   </button>
@@ -96,6 +104,17 @@ export function StageFrame({ steps, current, narrow, onStep, kicker, chip, title
               );
             })}
           </nav>
+          {/* 2026-11-20(금) [지금 무엇을 하는지 한눈에 보이게] 실행 중이거나 멈춘 단계의 안내 문구를 단계 표시줄 오른쪽에 추가 */}
+          {doing && (
+            <span role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 500, color: 'var(--f1D1D1F)', whiteSpace: 'nowrap' }}>
+              <span
+                aria-hidden="true"
+                className={doing.state === 'run' ? 'e-spin' : undefined}
+                style={{ width: 12, height: 12, borderRadius: '50%', boxSizing: 'border-box', border: '2px solid var(--f1D1D1F)', borderTopColor: doing.state === 'run' ? 'transparent' : 'var(--f1D1D1F)' }}
+              />
+              {doing.caption}
+            </span>
+          )}
         </div>
       </div>
       <main className="e-in e-pg" style={{ maxWidth: 1360, margin: '0 auto', padding: '32px 40px 64px' }}>
