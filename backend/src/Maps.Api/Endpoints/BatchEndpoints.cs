@@ -110,12 +110,14 @@ public static class BatchEndpoints
             if (await InProgress(db, company.Id, b.Id) is { } busy) return BusyResult(busy);
 
             // 2026-11-19(목) [파일이 올라가지 않은 채 제출해 Bronze_Load가 폴더를 못 찾고 실패한 일]이 있어서 저장소에 이 제출의 파일이 하나도 없으면 파이프라인을 시작하지 않도록 추가
+            // 2026-11-20(금) [Bronze가 폴더에 있는 파일과 files 항목이 정확히 맞아야 해서] 저장소에 실제로 올라온 파일만 files로 넘기려고 올라온 경로를 밖에서 보관
+            HashSet<string>? present = null;
             if (issuer.IsConfigured)
             {
                 try
                 {
                     var registered = await db.BatchFiles.AsNoTracking().Where(x => x.BatchId == b.Id).Select(x => x.BlobPath).ToListAsync(ct);
-                    var present = await issuer.ListPathsAsync($"{BatchFolder(cfg, b)}/");
+                    present = await issuer.ListPathsAsync($"{BatchFolder(cfg, b)}/");
                     if (!registered.Any(present.Contains))
                         return Results.Conflict(new { code = "NO_UPLOADED_FILES", message = "업로드된 파일이 없어요. 관리자에게 문의해 주세요." });
                 }
@@ -126,11 +128,15 @@ public static class BatchEndpoints
                 }
             }
 
+            var sendFiles = (await db.BatchFiles.AsNoTracking().Where(x => x.BatchId == b.Id).OrderBy(x => x.Name).ToListAsync(ct))
+                .Where(x => present is null || present.Contains(x.BlobPath))
+                .Select(x => new PipelineFile(x.Id.ToString("D"), x.Name)).ToList();
+
             string? fabricRunId;
             try
             {
                 fabricRunId = await fabric.StartPipelineAsync(
-                    new PipelineStartRequest(b.IngestDate.ToString("yyyy-MM-dd"), b.Id.ToString(), company.Id.ToString(), company.Name), ct);
+                    new PipelineStartRequest(b.IngestDate.ToString("yyyy-MM-dd"), b.Id.ToString(), company.Id.ToString(), company.Name, sendFiles), ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -40,6 +40,8 @@ public class FabricGateway(HttpClient http, TokenCredential credential, string w
         };
         // 파이프라인의 file_ids는 문자열 매개 변수라 JSON 배열 문자열로 넘긴다 (ForEach가 @json(...)으로 읽는다)
         if (fileIds is not null) parameters["file_ids"] = JsonSerializer.Serialize(fileIds);
+        // 2026-11-20(금) [Bronze가 웹이 발급한 file_id를 그대로 저장하게 되어] 적재 파이프라인에는 files(JSON 배열 문자열)를 함께 넘긴다
+        if (fileIds is null && request.Files is { Count: > 0 }) parameters["files"] = JsonSerializer.Serialize(request.Files);
         return RunAsync(targetPipelineId, parameters, ct);
     }
 
