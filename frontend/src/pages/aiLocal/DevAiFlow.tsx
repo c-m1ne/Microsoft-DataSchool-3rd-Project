@@ -8,6 +8,7 @@ import { physicalSqlIdentifier, removePreviewColumn, restorePreviewColumn, type 
 import type { CompletedTarget } from './completedTargetModel';
 import type { SourceTable } from './schemaMetadata';
 import type { ColumnProposal, LinkOverrides } from './targetAgentModel';
+import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind, type CustomerContextUpload } from './customerContext';
 
 type Scope = 'target' | 'mapping';
 export interface ChatTurn {
@@ -58,6 +59,9 @@ function useFlowState() {
   const state = useDirectCsvSession();
   const [file, setFile] = useState<File>();
   const [targetFile, setTargetFile] = useState<File>();
+  const [contextUploads, setContextUploads] = useState<Partial<Record<CustomerContextKind, CustomerContextUpload>>>({});
+  const [contextBusy, setContextBusy] = useState(false);
+  const contextEpoch = useRef(0);
   const [tableName, setTableName] = useState('');
   const [physicalName, setPhysicalName] = useState('');
   const [columns, setColumns] = useState<TargetColumn[]>([]);
@@ -93,6 +97,7 @@ function useFlowState() {
 
   function reset() {
     controller.current?.abort();
+    contextEpoch.current++; setContextUploads({}); setContextBusy(false);
     setBusy(false); setFile(undefined); setTargetFile(undefined); setTableName(''); setPhysicalName('');
     setColumns([]); setLastRemoved(null); setDesignError(''); setActiveDesign(''); setHiddenSources([]); setOverrides({});
     state.setPreview(undefined);
@@ -105,6 +110,7 @@ function useFlowState() {
 
   async function analyze(input: File, suppliedTarget: File | null | undefined = targetFile) {
     if (!admin || !provider.directSourceCsv) return;
+    if (input !== file) { contextEpoch.current++; setContextUploads({}); setContextBusy(false); }
     controller.current?.abort();
     const request = new AbortController();
     controller.current = request;
@@ -123,6 +129,18 @@ function useFlowState() {
     } catch (e) {
       if (!request.signal.aborted) setDesignError(e instanceof Error ? e.message : 'CSV 분석에 실패했습니다.');
     } finally { if (controller.current === request && !request.signal.aborted) setBusy(false); }
+  }
+
+  async function uploadContext(kind: CustomerContextKind, input: File) {
+    if (!admin || !result || busy || contextBusy) throw new Error('Source preview is required before reference upload.');
+    const epoch = contextEpoch.current;
+    setContextBusy(true);
+    try {
+      const columns = result.standardization.map(item => item.sourceName);
+      const parsed = await parseCustomerContext(input, kind, columns);
+      if (contextEpoch.current !== epoch) return;
+      setContextUploads(current => ({ ...current, [kind]: parsed }));
+    } finally { if (contextEpoch.current === epoch) setContextBusy(false); }
   }
 
   function addProposals(proposals: ColumnProposal[]) {
@@ -182,6 +200,7 @@ function useFlowState() {
     const draft = state.drafts.find(item => item.preview.previewId === id);
     if (!draft) return;
     state.openDraft(draft);
+    contextEpoch.current++; setContextUploads({}); setContextBusy(false);
     setFile(draft.workspace.source); setTargetFile(draft.workspace.suppliedTarget); setTableName(draft.workspace.logicalName);
     setPhysicalName(draft.workspace.physicalName); setColumns(targetFor(draft).columns);
     setActiveDesign(id); setHiddenSources([]); setOverrides({}); setLastRemoved(null); setDesignError('');
@@ -197,7 +216,13 @@ function useFlowState() {
     if (!sourceId) throw new Error('이 질문에 연결할 Source 컬럼이 없습니다.');
     const candidateId = named?.sourceId === sourceId ? named.candidateId : workspace?.fields[sourceId]?.candidateId ??
       (last?.preview === result.previewId && last.sourceId === sourceId ? last.candidateId : null) ?? null;
-    const answer = await provider.directCsvAssistant(result, sourceId, candidateId, text.slice(0, 240), signal);
+    const sourceName = result.standardization.find(item => item.id === sourceId)?.sourceName;
+    const columnKey = sourceName ? normalizeContextColumn(sourceName) : '';
+    const customerContext = {
+      customerMetadata: contextUploads.customer_metadata?.notes[columnKey],
+      businessDefinition: contextUploads.business_concept?.notes[columnKey],
+    };
+    const answer = await provider.directCsvAssistant(result, sourceId, candidateId, text.slice(0, 240), signal, customerContext);
     if (signal.aborted) return;
     lastQuestion.current[scope] = { preview: result.previewId, sourceId, candidateId };
     return { text: answer.answer, modelUsed: answer.modelUsed, steps: [`공공표준 판본 · ${answer.referenceVersion}`, ...answer.evidence.map(item => item.detail)],
@@ -215,6 +240,7 @@ function useFlowState() {
   }
 
   return { admin, tableName, physicalName, setTableName, setPhysicalName, columns, file, targetFile, busy, designError, result, availableColumns,
+    contextUploads, contextBusy, uploadContext,
     customerName: batch?.company ?? '선택한 회원사 없음', lastRemoved, recommended, designedTargets: saved, mappingTasks, activeDesignId,
     selectedSources: current?.sourceIds.filter(id => !hiddenSources.includes(id)) ?? [], sources,
     linkOverrides,

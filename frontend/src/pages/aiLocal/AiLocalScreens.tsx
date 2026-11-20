@@ -214,6 +214,9 @@ export function TargetDesignPage() {
   const starters = flow.recommended.slice(0, 8);
   const sourcePicker = useRef<HTMLInputElement>(null);
   const targetPicker = useRef<HTMLInputElement>(null);
+  const metadataPicker = useRef<HTMLInputElement>(null);
+  const businessPicker = useRef<HTMLInputElement>(null);
+  const [contextError, setContextError] = useState('');
   const ask = (text: string) => setPrompt({ text, nonce: Date.now() });
 
   useEffect(() => {
@@ -299,6 +302,26 @@ export function TargetDesignPage() {
       <button type="button" className="maps-local-upload-button" disabled={viewOnly || flow.busy} onClick={() => sourcePicker.current?.click()}>
         {flow.busy ? '분석 중…' : flow.result && flow.file ? '원본 데이터 다시 업로드' : '원본 데이터 업로드'}
       </button>
+      {!viewOnly && <>
+        <input ref={metadataPicker} type="file" accept=".csv,.json" aria-label="고객 메타데이터 파일" hidden
+          onChange={event => { const selected = event.currentTarget.files?.[0]; event.currentTarget.value = '';
+            if (selected) { setContextError(''); void flow.uploadContext('customer_metadata', selected)
+              .catch(error => setContextError(error instanceof Error ? error.message : '파일을 확인하지 못했습니다.')); } }} />
+        <button type="button" className="maps-local-upload-button" disabled={!flow.result || flow.busy || flow.contextBusy}
+          onClick={() => metadataPicker.current?.click()}>고객 메타데이터 업로드</button>
+        <input ref={businessPicker} type="file" accept=".csv,.json" aria-label="업무개념데이터 파일" hidden
+          onChange={event => { const selected = event.currentTarget.files?.[0]; event.currentTarget.value = '';
+            if (selected) { setContextError(''); void flow.uploadContext('business_concept', selected)
+              .catch(error => setContextError(error instanceof Error ? error.message : '파일을 확인하지 못했습니다.')); } }} />
+        <button type="button" className="maps-local-upload-button" disabled={!flow.result || flow.busy || flow.contextBusy}
+          onClick={() => businessPicker.current?.click()}>업무개념데이터 업로드</button>
+      </>}
+      <div className="maps-local-context-status" role="status">
+        <span>참조 자료는 현재 화면 세션에서만 유지됩니다. CSV/JSON, 최대 256 KiB. AI 질문 시 일치한 컬럼의 설명만 모델에 전달됩니다.</span>
+        {flow.contextUploads.customer_metadata && <span>고객 메타데이터: 연결 {flow.contextUploads.customer_metadata.linked}개 · 미연결 {flow.contextUploads.customer_metadata.unmatched}개 · 중복 {flow.contextUploads.customer_metadata.ambiguous}개</span>}
+        {flow.contextUploads.business_concept && <span>업무개념데이터: 연결 {flow.contextUploads.business_concept.linked}개 · 미연결 {flow.contextUploads.business_concept.unmatched}개 · 중복 {flow.contextUploads.business_concept.ambiguous}개</span>}
+        {contextError && <span className="maps-local-context-error" role="alert">{contextError}</span>}
+      </div>
     </section>
     {flow.targetFile && <p>선택 Target: {flow.targetFile.name} <button type="button" className="maps-local-link-button" disabled={flow.busy} onClick={() => flow.setTargetFile()}>Target 파일 제외</button></p>}
     <CustomerTargetSummary />

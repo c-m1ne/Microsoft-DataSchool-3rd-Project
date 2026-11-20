@@ -5,6 +5,8 @@
 .maps-local-upload-button {font:inherit;font-size:15px;font-weight:600;min-height:48px;padding:0 26px;border:0;border-radius:12px;background:#c8282e;color:#fff;cursor:pointer;}
 .maps-local-upload-button:hover:not(:disabled) {background:#ad1f25;}
 .maps-local-upload-button:disabled {opacity:.55;cursor:not-allowed;}
+.maps-local-context-status {display:flex;flex-basis:100%;gap:5px;flex-direction:column;font-size:12px;color:var(--f6E6E73);}
+.maps-local-context-error {color:#c8282e;font-weight:600;}
 .maps-dev-target .maps-local-heading-actions { align-items:center; }
 @media(max-width:720px) {
   .maps-dev-target .maps-local-heading-actions { flex-wrap:wrap; max-width:100%; }

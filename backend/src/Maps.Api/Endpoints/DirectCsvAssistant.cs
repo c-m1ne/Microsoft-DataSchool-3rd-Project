@@ -11,7 +11,8 @@ internal static class DirectCsvAssistant
     static readonly MemoryCache Previews = new(new MemoryCacheOptions { SizeLimit = 64 });
     static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
     sealed record Preview(string Owner, JsonElement Result);
-    sealed record Question(string? PreviewId, string? SourceId, string? CandidateId, string? Text);
+    sealed record Question(string? PreviewId, string? SourceId, string? CandidateId, string? Text,
+        string? CustomerMetadata = null, string? BusinessDefinition = null);
     sealed record Evidence(string Detail, string? Version = null);
 
     internal static IResult Publish(ClaimsPrincipal user, JsonElement result)
@@ -38,7 +39,8 @@ internal static class DirectCsvAssistant
         catch (JsonException) { return Error(400, "INVALID_QUESTION"); }
         if (request?.Text?.Trim() is not { Length: > 0 and <= 240 } question || question.Any(char.IsControl) ||
             request.PreviewId is not { Length: 64 } id || request.SourceId is not { Length: > 0 and <= 64 } ||
-            request.CandidateId is { Length: > 256 })
+            request.CandidateId is { Length: > 256 } || InvalidCustomerContext(request.CustomerMetadata) ||
+            InvalidCustomerContext(request.BusinessDefinition))
             return Error(400, "INVALID_QUESTION");
         if (!Previews.TryGetValue<Preview>(id, out var preview) || preview is null || preview.Owner != Owner(context.User))
             return Error(404, "PREVIEW_UNAVAILABLE");
@@ -103,7 +105,8 @@ internal static class DirectCsvAssistant
             try
             {
                 answer = await AzureOpenAiEvidenceAssistant.GenerateAsync(context, question, name, type,
-                    Read(candidate, "logicalName"), version, evidence.Select(item => item.Detail).ToArray());
+                    Read(candidate, "logicalName"), version, evidence.Select(item => item.Detail).ToArray(),
+                    request.CustomerMetadata, request.BusinessDefinition);
                 modelUsed = true;
             }
             catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
@@ -140,6 +143,9 @@ internal static class DirectCsvAssistant
         return matches > 0 ? $"{name} ({type})의 비교 결과에 연결 근거가 있는 Target이 {matches}개 있습니다."
             : $"{name}에 연결할 Target 후보가 없어 현재 미매핑입니다.";
     }
+
+    static bool InvalidCustomerContext(string? value) =>
+        value is { Length: > 240 } || (value is not null && value.Any(char.IsControl));
 
     static string Classify(string question)
     {

@@ -74,6 +74,37 @@ public sealed class AzureOpenAiEvidenceTests
     }
 
     [Fact]
+    public async Task Customer_supplied_context_is_separated_from_verified_evidence()
+    {
+        var handler = new StubModelHandler(HttpStatusCode.OK,
+            """{"choices":[{"message":{"content":"Synthetic unverified context explanation"}}]}""");
+        await using var factory = new WebApplicationFactory<Program>();
+        using var app = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Development")
+            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(Settings()))
+            .ConfigureTestServices(services =>
+            {
+                services.AddSingleton<TokenCredential>(new SyntheticCredential());
+                services.AddHttpClient("maps-openai").ConfigurePrimaryHttpMessageHandler(() => handler);
+            }));
+        using var client = Client(app);
+        var previewId = await CreatePreview(client);
+        using var response = await client.PostAsJsonAsync(Route + "/assistant", new
+        {
+            previewId, sourceId = "column-1", candidateId = (string?)null, text = "Explain the source type.",
+            customerMetadata = "Customer description", businessDefinition = "Inbound consultation identifier"
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(handler.Body!);
+        var context = body.RootElement.GetProperty("messages")[1].GetProperty("content").GetString();
+        using var nested = JsonDocument.Parse(context!);
+        var uploaded = nested.RootElement.GetProperty("customerProvidedContext");
+        Assert.Equal("Customer description", uploaded.GetProperty("metadata").GetString());
+        Assert.Equal("Inbound consultation identifier", uploaded.GetProperty("businessDefinition").GetString());
+        Assert.False(uploaded.GetProperty("verified").GetBoolean());
+        Assert.DoesNotContain("private-row-marker", handler.Body!);
+    }
+
+    [Fact]
     public async Task Model_failure_does_not_fall_back_to_a_misleading_success()
     {
         var handler = new StubModelHandler(HttpStatusCode.TooManyRequests, "{}");

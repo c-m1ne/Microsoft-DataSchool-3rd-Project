@@ -92,3 +92,19 @@ test('assistant reports Azure model unavailability without returning an invented
   const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
   await assert.rejects(ask(preview, 'column-1', null, 'Evidence?', signal), /Azure OpenAI/);
 });
+
+
+test('assistant sends bounded customer context only for the selected question', async t => {
+  const sent = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    mode: 'evidence_assistant', previewId, revision, modelUsed: true, azureSearchUsed: false,
+    referenceVersion: version, referenceProvider: 'local', answer: 'Unverified context considered', evidence: []
+  }));
+  const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
+  await ask(preview, 'column-1', null, 'What does this mean?', signal, {
+    customerMetadata: 'Customer supplied description', businessDefinition: 'Customer supplied business meaning'
+  });
+  assert.deepEqual(JSON.parse(sent.mock.calls[0].arguments[1].body), {
+    previewId, sourceId: 'column-1', candidateId: null, text: 'What does this mean?',
+    customerMetadata: 'Customer supplied description', businessDefinition: 'Customer supplied business meaning'
+  });
+});

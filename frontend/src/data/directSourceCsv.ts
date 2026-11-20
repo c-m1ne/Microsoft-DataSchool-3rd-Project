@@ -131,6 +131,8 @@ function validMapping(mapping: DirectMapping, ids: Set<string>): boolean {
       (hit.transform === null || ['identity', 'integer_to_decimal'].includes(hit.transform))));
 }
 
+export type DirectCsvQuestionContext = { customerMetadata?: string; businessDefinition?: string };
+
 export type DirectCsvAnswer = {
   answer: string;
   modelUsed: boolean;
@@ -140,11 +142,13 @@ export type DirectCsvAnswer = {
 
 export function createDirectCsvAssistantApi(base: string, auth: () => Promise<Record<string, string>>) {
   return async (result: DirectSourceCsvResult, sourceId: string, candidateId: string | null,
-    text: string, signal: AbortSignal): Promise<DirectCsvAnswer> => {
+    text: string, signal: AbortSignal, context?: DirectCsvQuestionContext): Promise<DirectCsvAnswer> => {
     const response = await fetch(base + '/api/ai-validation/source-csv/assistant', {
       method: 'POST', cache: 'no-store', signal,
       headers: { ...await auth(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ previewId: result.previewId, sourceId, candidateId, text }),
+      body: JSON.stringify({ previewId: result.previewId, sourceId, candidateId, text,
+        ...(context?.customerMetadata ? { customerMetadata: context.customerMetadata } : {}),
+        ...(context?.businessDefinition ? { businessDefinition: context.businessDefinition } : {}) }),
     });
     if (response.status === 404) throw new Error('질문할 분석 근거가 없거나 만료됐어요. CSV를 다시 분석해 주세요.');
     if (response.status === 401 || response.status === 403) throw new Error('질문 API를 사용할 권한이 없어요.');
