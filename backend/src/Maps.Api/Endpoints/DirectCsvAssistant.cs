@@ -66,55 +66,71 @@ internal static class DirectCsvAssistant
         string answer;
         if (kind == "candidate")
         {
-            if (candidates.GetArrayLength() > 0)
+            var found = candidates.GetArrayLength();
+            recommendationSource = found > 0 ? "existing_standard" : "held";
+            if (found > 0)
             {
                 var chosen = candidate.ValueKind == JsonValueKind.Object ? candidate : candidates[0];
                 var options = candidates.EnumerateArray().Take(3)
-                    .Select(item => Read(item, "logicalName")).Where(item => !string.IsNullOrWhiteSpace(item));
-                var basis = Read(chosen, "basis") == "project" ? "프로젝트표준" : "공공표준";
-                recommendationSource = "existing_standard";
-                suggestedTerm = candidates.GetArrayLength() == 1 ? Read(chosen, "logicalName") : null;
-                answer = $"{name}: 기존 표준 추천 ({basis}, 로컬 사전 정확 일치 검색). " +
-                    $"후보 {candidates.GetArrayLength()}개: {string.Join(", ", options)}. " +
-                    "기존 후보가 실제 업무 의미에 적합한지는 담당자 검토가 필요하며 자동 승인하지 않습니다.";
+                    .Select(item => $"{Read(item, "logicalName")} ({(Read(item, "basis") == "project" ? "프로젝트표준" : "공공표준")})")
+                    .ToArray();
+                suggestedTerm = found == 1 ? Read(chosen, "logicalName") : null;
+                answer = $"{name}\n[MAPS 표준 추천 · 로컬 사전]\n" +
+                    $"로컬 사전의 이름·별칭 정확 일치 후보 {found}개: {string.Join(", ", options)}. " +
+                    "업무 의미의 적합성과 최종 승인은 별도 검토가 필요합니다.";
                 foreach (var match in chosen.GetProperty("matchEvidence").EnumerateArray())
                     evidence.Add(new Evidence(MatchLabel(match.GetString()), Read(chosen, "version")));
                 foreach (var reason in chosen.GetProperty("evidence").EnumerateArray())
                     evidence.Add(new Evidence(ReviewLabel(reason.GetString()), Read(chosen, "version")));
             }
-            else if (AzureOpenAiEvidenceAssistant.IsEnabled(context.RequestServices.GetRequiredService<IConfiguration>()))
+            else
             {
-                AiDraftCandidate draft;
+                answer = $"{name}\n[MAPS 표준 추천 · 로컬 사전]\n" +
+                    "로컬 사전의 이름·별칭 정확 일치 후보가 없습니다. " +
+                    "Azure AI Search 의미 검색은 수행하지 않았으므로 표준사전에 없다고 확정할 수 없습니다.";
+            }
+
+            // Run the model independently even when the local dictionary has a candidate.
+            if (AzureOpenAiEvidenceAssistant.IsEnabled(context.RequestServices.GetRequiredService<IConfiguration>()))
+            {
                 try
                 {
-                    draft = await AzureOpenAiCandidateAssistant.GenerateAsync(context, name, type,
+                    var draft = await AzureOpenAiCandidateAssistant.GenerateAsync(context, name, type,
                         request.CustomerMetadata, request.BusinessDefinition);
+                    modelUsed = true;
+                    if (draft.Term is not null)
+                    {
+                        if (found == 0)
+                        {
+                            recommendationSource = "ai_new";
+                            suggestedTerm = draft.Term;
+                        }
+                        answer += $"\n\n[Azure OpenAI(GPT) 독립 추천]\n" +
+                            $"{(found == 0 ? "AI 신규생성 후보" : "AI 별도 추천 후보")}: {draft.Term}. " +
+                            $"생성 이유(미검증): {draft.Reason} " +
+                            "기존 표준 등록 여부는 검증하지 않았으며 자동 적용·승인하지 않습니다.";
+                    }
+                    else
+                    {
+                        answer += "\n\n[Azure OpenAI(GPT) 독립 추천]\n" +
+                            $"추천 보류: {draft.Reason} " +
+                            "업무 정의를 보강한 뒤 다시 검토해 주세요.";
+                    }
                 }
-                catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
-                modelUsed = true;
-                if (draft.Term is not null)
+                catch (AzureEvidenceUnavailableException)
                 {
-                    recommendationSource = "ai_new";
-                    suggestedTerm = draft.Term;
-                    answer = $"{name}: AI 신규생성 후보 '{draft.Term}'. " +
-                        $"생성 이유(미검증): {draft.Reason} " +
-                        "현재 로컬 사전의 정확 일치 검색에서 기존 후보가 없었습니다. " +
-                        "Azure AI Search 전체 검색은 수행하지 않았으므로 사전에 없는 용어라고 확정할 수 없습니다. " +
-                        "공공표준·프로젝트표준으로 등록되지 않았으며 검토 전 자동 적용·승인되지 않습니다.";
-                }
-                else
-                {
-                    recommendationSource = "held";
-                    answer = $"{name}: AI 신규생성 보류. {draft.Reason} " +
-                        "로컬 사전 정확 일치 후보가 없으며 Azure AI Search는 조회하지 않았습니다. 업무 정의를 추가하고 재검토해 주세요.";
+                    // Keep the verified local results visible when the independent model fails.
+                    if (found == 0) return Error(503, "AZURE_OPENAI_UNAVAILABLE");
+                    answer += "\n\n[Azure OpenAI(GPT) 독립 추천]\n" +
+                        "모델 호출 실패. 기존 MAPS 표준 후보만 제공하며 AI 결과를 생성했다고 주장하지 않습니다.";
                 }
             }
             else
             {
-                recommendationSource = "held";
-                answer = $"{name}: 기존 표준 후보가 로컬 정확 일치 검색에서 발견되지 않았습니다. " +
-                    "AI 신규생성 기능을 사용할 수 없어 검토 보류했습니다. Azure AI Search는 조회하지 않았습니다.";
+                answer += "\n\n[Azure OpenAI(GPT) 독립 추천]\n" +
+                    "현재 모델 기능이 비활성 상태입니다. MAPS 표준 후보만 확인할 수 있습니다.";
             }
+            answer += "\n\n두 추천 모두 승인 전 검토 대상이며 실제 마이그레이션·표준 등록에는 반영되지 않았습니다.";
         }
         else
         {

@@ -216,7 +216,7 @@ function useFlowState() {
     if (!col && !named && genericRecommendation && result.standardization.length > 1) {
       const withCandidates = result.standardization.filter(item => item.candidates.length).length;
       const examples = result.standardization.slice(0, 8).map(item => item.sourceName).join(', ');
-      return { text: `현재 CSV의 ${result.standardization.length}개 컬럼 중 로컬 사전 후보가 있는 컬럼은 ${withCandidates}개입니다. AI 신규생성은 컬럼별로 실행합니다. 추천할 컬럼명을 지정해 주세요. 예: ${result.standardization[0].sourceName} 컬럼의 표준용어 추천해줘. Source 컬럼: ${examples}`, modelUsed: false, recommendationSource: 'not_applicable' as const, steps: [], proposals: [] };
+      return { text: `현재 CSV의 ${result.standardization.length}개 컬럼 중 로컬 사전 후보가 있는 컬럼은 ${withCandidates}개입니다. MAPS 표준과 Azure OpenAI의 독립 추천 비교는 컬럼별로 실행합니다. 추천할 컬럼명을 지정해 주세요. 예: ${result.standardization[0].sourceName} 컬럼의 표준용어 추천해줘. Source 컬럼: ${examples}`, modelUsed: false, recommendationSource: 'not_applicable' as const, steps: [], proposals: [] };
     }
     const sourceId = col?.id ?? named?.sourceId ?? (last?.preview === result.previewId ? last.sourceId : result.standardization[0]?.id);
     if (!sourceId) throw new Error('이 질문에 연결할 Source 컬럼이 없습니다.');

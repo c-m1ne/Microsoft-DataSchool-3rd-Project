@@ -147,6 +147,8 @@ public sealed class AzureOpenAiEvidenceTests
         Assert.Equal("ai_new", payload.GetProperty("recommendationSource").GetString());
         Assert.Equal("상담 식별자", payload.GetProperty("suggestedTerm").GetString());
         Assert.True(payload.GetProperty("modelUsed").GetBoolean());
+        Assert.Contains("MAPS 표준", payload.GetProperty("answer").GetString());
+        Assert.Contains("Azure OpenAI(GPT) 독립 추천", payload.GetProperty("answer").GetString());
         Assert.Contains("AI 신규생성 후보", payload.GetProperty("answer").GetString());
         Assert.False(payload.GetProperty("azureSearchUsed").GetBoolean());
         Assert.Equal(1, handler.RequestCount);
@@ -154,9 +156,10 @@ public sealed class AzureOpenAiEvidenceTests
     }
 
     [Fact]
-    public async Task Existing_dictionary_match_is_labeled_and_skips_model_generation()
+    public async Task Existing_dictionary_match_also_gets_an_independent_model_suggestion()
     {
-        var handler = new StubModelHandler(HttpStatusCode.OK, "{}");
+        var handler = new StubModelHandler(HttpStatusCode.OK,
+            """{"choices":[{"message":{"content":"{\"status\":\"suggested\",\"term\":\"고객 이름\",\"reason\":\"컬럼명의 의미를 독립 추정했습니다.\"}"}}]}""");
         await using var factory = new WebApplicationFactory<Program>();
         using var app = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Development")
             .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(Settings()))
@@ -171,9 +174,17 @@ public sealed class AzureOpenAiEvidenceTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("existing_standard", payload.GetProperty("recommendationSource").GetString());
-        Assert.False(payload.GetProperty("modelUsed").GetBoolean());
-        Assert.Contains("기존 표준 추천", payload.GetProperty("answer").GetString());
-        Assert.Equal(0, handler.RequestCount);
+        Assert.True(payload.GetProperty("modelUsed").GetBoolean());
+        Assert.Contains("MAPS 표준", payload.GetProperty("answer").GetString());
+        Assert.Contains("고객명", payload.GetProperty("answer").GetString());
+        Assert.Contains("Azure OpenAI(GPT) 독립 추천", payload.GetProperty("answer").GetString());
+        Assert.Contains("고객 이름", payload.GetProperty("answer").GetString());
+        Assert.Equal(1, handler.RequestCount);
+        Assert.DoesNotContain("localExactDictionaryCandidates", handler.Body);
+        Assert.DoesNotContain("고객명", handler.Body);
+        Assert.DoesNotContain("dictionaryRevision", handler.Body);
+        Assert.DoesNotContain("verifiedEvidence", handler.Body);
+        Assert.DoesNotContain("SYNTHETIC_A", handler.Body);
     }
 
     [Fact]
