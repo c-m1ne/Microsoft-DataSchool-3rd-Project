@@ -126,6 +126,79 @@ public sealed class AzureOpenAiEvidenceTests
         Assert.Equal(1, handler.RequestCount);
     }
 
+    [Fact]
+    public async Task Missing_dictionary_match_generates_separately_labeled_ai_draft()
+    {
+        var handler = new StubModelHandler(HttpStatusCode.OK,
+            """{"choices":[{"message":{"content":"{\"status\":\"suggested\",\"term\":\"상담 식별자\",\"reason\":\"식별자 이름에서 의미를 추정했습니다.\"}"}}]}""");
+        await using var factory = new WebApplicationFactory<Program>();
+        using var app = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Development")
+            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(Settings()))
+            .ConfigureTestServices(services =>
+            {
+                services.AddSingleton<TokenCredential>(new SyntheticCredential());
+                services.AddHttpClient("maps-openai").ConfigurePrimaryHttpMessageHandler(() => handler);
+            }));
+        using var client = Client(app);
+        var previewId = await CreatePreview(client, "UNLISTED_SYNTH_FIELD\nprivate-row-marker\n");
+        using var response = await client.PostAsJsonAsync(Route + "/assistant", Question(previewId, "표준용어 추천해줘"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("ai_new", payload.GetProperty("recommendationSource").GetString());
+        Assert.Equal("상담 식별자", payload.GetProperty("suggestedTerm").GetString());
+        Assert.True(payload.GetProperty("modelUsed").GetBoolean());
+        Assert.Contains("AI 신규생성 후보", payload.GetProperty("answer").GetString());
+        Assert.False(payload.GetProperty("azureSearchUsed").GetBoolean());
+        Assert.Equal(1, handler.RequestCount);
+        Assert.DoesNotContain("private-row-marker", handler.Body);
+    }
+
+    [Fact]
+    public async Task Existing_dictionary_match_is_labeled_and_skips_model_generation()
+    {
+        var handler = new StubModelHandler(HttpStatusCode.OK, "{}");
+        await using var factory = new WebApplicationFactory<Program>();
+        using var app = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Development")
+            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(Settings()))
+            .ConfigureTestServices(services =>
+            {
+                services.AddSingleton<TokenCredential>(new SyntheticCredential());
+                services.AddHttpClient("maps-openai").ConfigurePrimaryHttpMessageHandler(() => handler);
+            }));
+        using var client = Client(app);
+        var previewId = await CreatePreview(client, "CUST_NM\nSYNTHETIC_A\n");
+        using var response = await client.PostAsJsonAsync(Route + "/assistant", Question(previewId, "기존 표준 후보 추천해줘"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("existing_standard", payload.GetProperty("recommendationSource").GetString());
+        Assert.False(payload.GetProperty("modelUsed").GetBoolean());
+        Assert.Contains("기존 표준 추천", payload.GetProperty("answer").GetString());
+        Assert.Equal(0, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task Ai_uncertainty_returns_review_hold_instead_of_a_made_up_standard()
+    {
+        var handler = new StubModelHandler(HttpStatusCode.OK,
+            """{"choices":[{"message":{"content":"{\"status\":\"held\",\"term\":\"\",\"reason\":\"업무 의미가 불분명합니다.\"}"}}]}""");
+        await using var factory = new WebApplicationFactory<Program>();
+        using var app = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Development")
+            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(Settings()))
+            .ConfigureTestServices(services =>
+            {
+                services.AddSingleton<TokenCredential>(new SyntheticCredential());
+                services.AddHttpClient("maps-openai").ConfigurePrimaryHttpMessageHandler(() => handler);
+            }));
+        using var client = Client(app);
+        var previewId = await CreatePreview(client, "UNLISTED_SYNTH_FIELD\nprivate-row-marker\n");
+        using var response = await client.PostAsJsonAsync(Route + "/assistant", Question(previewId, "표준용어 추천해줘"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("held", payload.GetProperty("recommendationSource").GetString());
+        Assert.Equal(JsonValueKind.Null, payload.GetProperty("suggestedTerm").ValueKind);
+        Assert.True(payload.GetProperty("modelUsed").GetBoolean());
+    }
+
     private static Dictionary<string, string?> Settings(string endpoint = "https://synthetic-openai.openai.azure.com", string deployment = "test-deployment") => new()
     {
         ["DirectSourceCsv:Enabled"] = "true",
@@ -146,9 +219,9 @@ public sealed class AzureOpenAiEvidenceTests
         return client;
     }
 
-    private static async Task<string?> CreatePreview(HttpClient client)
+    private static async Task<string?> CreatePreview(HttpClient client, string source = "CUSTOMER_COUNT\nprivate-row-marker\n")
     {
-        var csv = Convert.ToBase64String("CUSTOMER_COUNT\nprivate-row-marker\n"u8);
+        var csv = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(source));
         using var response = await client.PostAsJsonAsync(Route, new { csv });
         response.EnsureSuccessStatusCode();
         var value = await response.Content.ReadFromJsonAsync<JsonElement>();

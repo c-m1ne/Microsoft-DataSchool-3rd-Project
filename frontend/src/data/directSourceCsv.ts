@@ -133,9 +133,13 @@ function validMapping(mapping: DirectMapping, ids: Set<string>): boolean {
 
 export type DirectCsvQuestionContext = { customerMetadata?: string; businessDefinition?: string };
 
+export type DirectCsvRecommendationSource = 'not_applicable' | 'existing_standard' | 'ai_new' | 'held';
+
 export type DirectCsvAnswer = {
   answer: string;
   modelUsed: boolean;
+  recommendationSource: DirectCsvRecommendationSource;
+  suggestedTerm: string | null;
   referenceVersion: string;
   evidence: { detail: string; version: string | null }[];
 };
@@ -158,10 +162,15 @@ export function createDirectCsvAssistantApi(base: string, auth: () => Promise<Re
     if (value?.mode !== 'evidence_assistant' || typeof value.modelUsed !== 'boolean' || value.azureSearchUsed !== false ||
         value.previewId !== result.previewId || value.revision !== result.revision ||
         value.referenceVersion !== result.references.public || value.referenceProvider !== result.referenceProvider ||
-        typeof value.answer !== 'string' || !value.answer || !Array.isArray(value.evidence) ||
+        typeof value.answer !== 'string' || !value.answer ||
+        !['not_applicable', 'existing_standard', 'ai_new', 'held'].includes(value.recommendationSource) ||
+        (value.suggestedTerm !== null && (typeof value.suggestedTerm !== 'string' || value.suggestedTerm.length > 40)) ||
+        (value.recommendationSource === 'ai_new' && (!value.modelUsed || !value.suggestedTerm)) ||
+        !Array.isArray(value.evidence) ||
         !value.evidence.every((item: DirectCsvAnswer['evidence'][number]) =>
           item && typeof item.detail === 'string' && (item.version === null || typeof item.version === 'string')))
       throw new Error('선택한 분석의 답변과 근거를 확인하지 못했어요.');
-    return { answer: value.answer, modelUsed: value.modelUsed, referenceVersion: value.referenceVersion, evidence: value.evidence };
+    return { answer: value.answer, modelUsed: value.modelUsed, recommendationSource: value.recommendationSource,
+      suggestedTerm: value.suggestedTerm, referenceVersion: value.referenceVersion, evidence: value.evidence };
   };
 }

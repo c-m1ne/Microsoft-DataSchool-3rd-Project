@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
-import type { DirectSourceCsvResult, DirectTargetSelection } from '../../data/directSourceCsv';
+import type { DirectSourceCsvResult, DirectTargetSelection, DirectCsvRecommendationSource } from '../../data/directSourceCsv';
 import { useSession } from '../../session/SessionContext';
 import { useSelectedBatch } from '../../session/selectedBatch';
 import { useDirectCsvSession, type ReviewDraft } from '../ai/DirectCsvSession';
@@ -13,7 +13,7 @@ import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind,
 type Scope = 'target' | 'mapping';
 export interface ChatTurn {
   id: string; role: 'user' | 'assistant'; text: string; pending?: boolean; steps?: string[]; modelUsed?: boolean;
-  proposals?: ColumnProposal[]; code?: string; appliedKeys?: string[];
+  proposals?: ColumnProposal[]; code?: string; appliedKeys?: string[]; recommendationSource?: DirectCsvRecommendationSource;
 }
 type Chat = { id: string; scope: Scope; title: string; createdAt: string; previewId: string; turns: ChatTurn[] };
 const types: Record<string, string> = { string: 'VARCHAR(100)', integer: 'INTEGER', decimal: 'DECIMAL(18,2)', date: 'DATE', datetime: 'DATETIME', boolean: 'BOOLEAN' };
@@ -212,6 +212,12 @@ function useFlowState() {
     const col = result.standardization.find(item => item.sourceName === columnName) ??
       result.standardization.find(item => normalized.includes(item.sourceName.toLocaleLowerCase()));
     const last = lastQuestion.current[scope];
+    const genericRecommendation = /추천|생성|suggest|recommend/i.test(text);
+    if (!col && !named && genericRecommendation && result.standardization.length > 1) {
+      const withCandidates = result.standardization.filter(item => item.candidates.length).length;
+      const examples = result.standardization.slice(0, 8).map(item => item.sourceName).join(', ');
+      return { text: `현재 CSV의 ${result.standardization.length}개 컬럼 중 로컬 사전 후보가 있는 컬럼은 ${withCandidates}개입니다. AI 신규생성은 컬럼별로 실행합니다. 추천할 컬럼명을 지정해 주세요. 예: ${result.standardization[0].sourceName} 컬럼의 표준용어 추천해줘. Source 컬럼: ${examples}`, modelUsed: false, recommendationSource: 'not_applicable' as const, steps: [], proposals: [] };
+    }
     const sourceId = col?.id ?? named?.sourceId ?? (last?.preview === result.previewId ? last.sourceId : result.standardization[0]?.id);
     if (!sourceId) throw new Error('이 질문에 연결할 Source 컬럼이 없습니다.');
     const candidateId = named?.sourceId === sourceId ? named.candidateId : workspace?.fields[sourceId]?.candidateId ??
@@ -225,7 +231,11 @@ function useFlowState() {
     const answer = await provider.directCsvAssistant(result, sourceId, candidateId, text.slice(0, 240), signal, customerContext);
     if (signal.aborted) return;
     lastQuestion.current[scope] = { preview: result.previewId, sourceId, candidateId };
-    return { text: answer.answer, modelUsed: answer.modelUsed, steps: [`공공표준 판본 · ${answer.referenceVersion}`, ...answer.evidence.map(item => item.detail)],
+    const provenance = answer.recommendationSource === 'existing_standard' ? '기존 표준 추천 · 로컬 사전'
+      : answer.recommendationSource === 'ai_new' ? 'AI 신규생성 후보 · 미검증'
+      : answer.recommendationSource === 'held' ? '추천 보류 · 추가 근거 필요' : null;
+    return { text: answer.answer, modelUsed: answer.modelUsed, recommendationSource: answer.recommendationSource,
+      steps: [provenance, `공공표준 판본 · ${answer.referenceVersion}`, ...answer.evidence.map(item => item.detail)].filter((item): item is string => !!item),
       proposals: scope === 'target' ? recommended.filter(item => item.sourceId === sourceId).slice(0, 6) : [] };
   }
 

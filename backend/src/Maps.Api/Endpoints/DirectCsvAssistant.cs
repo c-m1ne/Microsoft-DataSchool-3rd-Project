@@ -60,59 +60,101 @@ internal static class DirectCsvAssistant
         var type = Read(inferred, "type");
         var references = result.GetProperty("references");
         var version = Read(references, "public");
-        string answer;
-        switch (kind)
-        {
-            case "mapping":
-                answer = DescribeMapping(result.GetProperty("mapping"), request.SourceId, name, type, evidence);
-                break;
-            case "candidate":
-                if (candidate.ValueKind == JsonValueKind.Undefined)
-                {
-                    answer = candidates.GetArrayLength() > 0
-                        ? $"{name}에 후보 {candidates.GetArrayLength()}개가 있습니다. 근거를 볼 후보를 선택해 주세요."
-                        : $"{name}의 현재 검증 결과에 표시할 표준화 후보가 없습니다.";
-                    break;
-                }
-                var basis = Read(candidate, "basis") == "public" ? "공공표준" : "프로젝트표준";
-                var candidateVersion = Read(candidate, "version");
-                answer = $"{name}의 검토 후보는 {Read(candidate, "logicalName")}입니다. 출처는 {basis}이며 담당자 검토가 필요합니다.";
-                foreach (var match in candidate.GetProperty("matchEvidence").EnumerateArray())
-                    evidence.Add(new Evidence(MatchLabel(match.GetString()), candidateVersion));
-                foreach (var reason in candidate.GetProperty("evidence").EnumerateArray())
-                    evidence.Add(new Evidence(ReviewLabel(reason.GetString()), candidateVersion));
-                break;
-            case "type":
-                answer = $"{name}의 추정 자료형은 {type}입니다.";
-                evidence.Add(new Evidence(Read(inferred, "status") switch
-                {
-                    "mixed" => "혼합 자료형이 관찰되어 문자열로 처리합니다.",
-                    "empty" => "값이 비어 있어 자료형 근거가 부족합니다.",
-                    _ => "Source CSV에서 관찰한 값의 형태를 기준으로 추정했습니다."
-                }));
-                break;
-            case "version":
-                answer = $"공공표준 판본은 {version}입니다. 프로젝트표준 판본은 {Read(references, "project") ?? "미연결"}입니다.";
-                evidence.Add(new Evidence(Read(result, "referenceProvider") == "local" ? "로컬 공공표준 스냅샷" : "Azure 검색 설정으로 생성한 검증 결과", version));
-                break;
-            default:
-                answer = "지원 범위는 선택한 컬럼의 표준화 근거, 매핑·변환, 추정 자료형과 판본입니다.";
-                break;
-        }
         var modelUsed = false;
-        if (AzureOpenAiEvidenceAssistant.IsEnabled(context.RequestServices.GetRequiredService<IConfiguration>()))
+        var recommendationSource = "not_applicable";
+        string? suggestedTerm = null;
+        string answer;
+        if (kind == "candidate")
         {
-            try
+            if (candidates.GetArrayLength() > 0)
             {
-                answer = await AzureOpenAiEvidenceAssistant.GenerateAsync(context, question, name, type,
-                    Read(candidate, "logicalName"), version, evidence.Select(item => item.Detail).ToArray(),
-                    request.CustomerMetadata, request.BusinessDefinition);
-                modelUsed = true;
+                var chosen = candidate.ValueKind == JsonValueKind.Object ? candidate : candidates[0];
+                var options = candidates.EnumerateArray().Take(3)
+                    .Select(item => Read(item, "logicalName")).Where(item => !string.IsNullOrWhiteSpace(item));
+                var basis = Read(chosen, "basis") == "project" ? "프로젝트표준" : "공공표준";
+                recommendationSource = "existing_standard";
+                suggestedTerm = candidates.GetArrayLength() == 1 ? Read(chosen, "logicalName") : null;
+                answer = $"{name}: 기존 표준 추천 ({basis}, 로컬 사전 정확 일치 검색). " +
+                    $"후보 {candidates.GetArrayLength()}개: {string.Join(", ", options)}. " +
+                    "기존 후보가 실제 업무 의미에 적합한지는 담당자 검토가 필요하며 자동 승인하지 않습니다.";
+                foreach (var match in chosen.GetProperty("matchEvidence").EnumerateArray())
+                    evidence.Add(new Evidence(MatchLabel(match.GetString()), Read(chosen, "version")));
+                foreach (var reason in chosen.GetProperty("evidence").EnumerateArray())
+                    evidence.Add(new Evidence(ReviewLabel(reason.GetString()), Read(chosen, "version")));
             }
-            catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
+            else if (AzureOpenAiEvidenceAssistant.IsEnabled(context.RequestServices.GetRequiredService<IConfiguration>()))
+            {
+                AiDraftCandidate draft;
+                try
+                {
+                    draft = await AzureOpenAiCandidateAssistant.GenerateAsync(context, name, type,
+                        request.CustomerMetadata, request.BusinessDefinition);
+                }
+                catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
+                modelUsed = true;
+                if (draft.Term is not null)
+                {
+                    recommendationSource = "ai_new";
+                    suggestedTerm = draft.Term;
+                    answer = $"{name}: AI 신규생성 후보 '{draft.Term}'. " +
+                        $"생성 이유(미검증): {draft.Reason} " +
+                        "현재 로컬 사전의 정확 일치 검색에서 기존 후보가 없었습니다. " +
+                        "Azure AI Search 전체 검색은 수행하지 않았으므로 사전에 없는 용어라고 확정할 수 없습니다. " +
+                        "공공표준·프로젝트표준으로 등록되지 않았으며 검토 전 자동 적용·승인되지 않습니다.";
+                }
+                else
+                {
+                    recommendationSource = "held";
+                    answer = $"{name}: AI 신규생성 보류. {draft.Reason} " +
+                        "로컬 사전 정확 일치 후보가 없으며 Azure AI Search는 조회하지 않았습니다. 업무 정의를 추가하고 재검토해 주세요.";
+                }
+            }
+            else
+            {
+                recommendationSource = "held";
+                answer = $"{name}: 기존 표준 후보가 로컬 정확 일치 검색에서 발견되지 않았습니다. " +
+                    "AI 신규생성 기능을 사용할 수 없어 검토 보류했습니다. Azure AI Search는 조회하지 않았습니다.";
+            }
+        }
+        else
+        {
+            switch (kind)
+            {
+                case "mapping":
+                    answer = DescribeMapping(result.GetProperty("mapping"), request.SourceId, name, type, evidence);
+                    break;
+                case "type":
+                    answer = $"{name}의 추정 자료형은 {type}입니다.";
+                    evidence.Add(new Evidence(Read(inferred, "status") switch
+                    {
+                        "mixed" => "혼합 자료형이 관찰되어 문자열로 처리합니다.",
+                        "empty" => "값이 비어 있어 자료형 근거가 부족합니다.",
+                        _ => "Source CSV에서 관찰한 값의 형태를 기준으로 추정했습니다."
+                    }));
+                    break;
+                case "version":
+                    answer = $"공공표준 판본은 {version}입니다. 프로젝트표준 판본은 {Read(references, "project") ?? "미연결"}입니다.";
+                    evidence.Add(new Evidence(Read(result, "referenceProvider") == "local" ? "로컬 공공표준 스냅샷" : "Azure 검색 설정으로 생성한 검증 결과", version));
+                    break;
+                default:
+                    answer = "지원 범위는 특정 컬럼의 표준 추천·AI 신규생성 후보, 매핑, 자료형 및 판본입니다.";
+                    break;
+            }
+            if (AzureOpenAiEvidenceAssistant.IsEnabled(context.RequestServices.GetRequiredService<IConfiguration>()))
+            {
+                try
+                {
+                    answer = await AzureOpenAiEvidenceAssistant.GenerateAsync(context, question, name, type,
+                        Read(candidate, "logicalName"), version, evidence.Select(item => item.Detail).ToArray(),
+                        request.CustomerMetadata, request.BusinessDefinition);
+                    modelUsed = true;
+                }
+                catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
+            }
         }
         return Results.Ok(new { mode = "evidence_assistant", modelUsed, azureSearchUsed = false,
             previewId = id, revision = Read(result, "revision"), kind, answer, evidence,
+            recommendationSource, suggestedTerm,
             referenceVersion = version, referenceProvider = Read(result, "referenceProvider") });
     }
 
@@ -154,6 +196,7 @@ internal static class DirectCsvAssistant
         string[] types = ["자료형", "타입", "type"];
         string[] candidates = ["후보", "표준", "근거", "이유", "왜", "보류", "candidate", "evidence", "why"];
         bool Contains(string hint) => question.Contains(hint, StringComparison.OrdinalIgnoreCase);
+        if (new[] { "추천", "생성", "suggest", "recommend" }.Any(Contains)) return "candidate";
         if (mapping.Any(Contains)) return "mapping";
         if (versions.Any(Contains)) return "version";
         if (types.Any(Contains)) return "type";

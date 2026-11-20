@@ -52,7 +52,8 @@ test('preview parser rejects a response granting writes', async t => {
 test('assistant sends only scoped references and rejects a response from another revision', async t => {
   const send = t.mock.method(globalThis, 'fetch', async () => Response.json({
     mode: 'evidence_assistant', previewId, revision: 'c'.repeat(64), modelUsed: false, azureSearchUsed: false,
-    referenceVersion: version, referenceProvider: 'local', answer: 'test', evidence: []
+    referenceVersion: version, referenceProvider: 'local', answer: 'test', evidence: [],
+    recommendationSource: 'not_applicable', suggestedTerm: null
   }));
   const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
   await assert.rejects(ask(preview, 'column-1', null, '근거는?', signal), /답변과 근거/);
@@ -64,6 +65,7 @@ test('assistant accepts successful Azure model responses without changing reques
   const sent = t.mock.method(globalThis, 'fetch', async () => Response.json({
     mode: 'evidence_assistant', previewId, revision, modelUsed: true, azureSearchUsed: false,
     referenceVersion: version, referenceProvider: 'local', answer: 'Synthetic model explanation',
+    recommendationSource: 'not_applicable', suggestedTerm: null,
     evidence: [{ detail: 'Synthetic evidence', version: null }]
   }));
   const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
@@ -77,7 +79,8 @@ test('assistant accepts successful Azure model responses without changing reques
 test('assistant preserves rule-based modelUsed false and rejects invalid provenance', async t => {
   const valid = {
     mode: 'evidence_assistant', previewId, revision, modelUsed: false, azureSearchUsed: false,
-    referenceVersion: version, referenceProvider: 'local', answer: 'Synthetic rule evidence', evidence: []
+    referenceVersion: version, referenceProvider: 'local', answer: 'Synthetic rule evidence', evidence: [],
+    recommendationSource: 'not_applicable', suggestedTerm: null
   };
   const sent = t.mock.method(globalThis, 'fetch', async () => Response.json(valid));
   const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
@@ -97,7 +100,8 @@ test('assistant reports Azure model unavailability without returning an invented
 test('assistant sends bounded customer context only for the selected question', async t => {
   const sent = t.mock.method(globalThis, 'fetch', async () => Response.json({
     mode: 'evidence_assistant', previewId, revision, modelUsed: true, azureSearchUsed: false,
-    referenceVersion: version, referenceProvider: 'local', answer: 'Unverified context considered', evidence: []
+    referenceVersion: version, referenceProvider: 'local', answer: 'Unverified context considered', evidence: [],
+    recommendationSource: 'not_applicable', suggestedTerm: null
   }));
   const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
   await ask(preview, 'column-1', null, 'What does this mean?', signal, {
@@ -107,4 +111,18 @@ test('assistant sends bounded customer context only for the selected question', 
     previewId, sourceId: 'column-1', candidateId: null, text: 'What does this mean?',
     customerMetadata: 'Customer supplied description', businessDefinition: 'Customer supplied business meaning'
   });
+});
+
+
+test('assistant accepts an AI-new recommendation and rejects invented provenance', async t => {
+  const answer = { mode: 'evidence_assistant', previewId, revision, modelUsed: true, azureSearchUsed: false,
+    referenceVersion: version, referenceProvider: 'local', answer: 'AI-generated draft only', evidence: [],
+    recommendationSource: 'ai_new', suggestedTerm: '상담 식별자' };
+  const sent = t.mock.method(globalThis, 'fetch', async () => Response.json(answer));
+  const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
+  assert.equal((await ask(preview, 'column-1', null, '추천해줘', signal)).suggestedTerm, '상담 식별자');
+  sent.mock.mockImplementation(async () => Response.json({ ...answer, modelUsed: false }));
+  await assert.rejects(ask(preview, 'column-1', null, '추천해줘', signal), /답변과 근거/);
+  sent.mock.mockImplementation(async () => Response.json({ ...answer, recommendationSource: 'public_standard' }));
+  await assert.rejects(ask(preview, 'column-1', null, '추천해줘', signal), /답변과 근거/);
 });
