@@ -44,10 +44,13 @@ export interface DataProvider {
   // 2026-11-04(수) [SCR-008 구현]으로 DQ 리뷰 조회 · 결정 · 되돌리기 함수 자리 추가
   /** DQ 리뷰 대상. 아직 없으면 null */
   getDqReview(): Promise<DqReviewResult | null>;
-  /** Silver 반영 또는 반려 (연동 전에는 없다) */
+  /** 승인(silver) 또는 반려(reject) 기록 (연동 전에는 없다) */
   decideDqReview?(fileIds: string[], decision: 'silver' | 'reject'): Promise<void>;
-  /** 직전 DQ 리뷰 결정 되돌리기 (연동 전에는 없다) */
+  /** 직전 DQ 리뷰 결정 되돌리기. Silver 반영을 시작한 파일은 서버가 거절한다 (연동 전에는 없다) */
   undoDqReview?(fileIds: string[]): Promise<void>;
+  // 2026-11-20(금) [승인한 파일만 Silver에 반영하려고] 승인한 파일의 Silver 적재 시작 함수 자리 추가
+  /** 승인한 파일의 Silver 적재 시작. 시작하면 되돌릴 수 없다 (연동 전에는 없다) */
+  startSilverLoad?(fileIds: string[]): Promise<void>;
   /** 조회자의 권한 요청 (방식 미정, 연동 전에는 없다) */
   requestApproverRole?(): Promise<void>;
   // 2026-11-04(수) [SCR-009 · POP-001 구현]으로 AI 매핑 조회 · 결정 · 근거 · 매핑 도우미 함수 자리 추가

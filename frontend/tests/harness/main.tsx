@@ -77,7 +77,9 @@ const provider: DataProvider = {
   getDqCheck: async () => (q.get('dq') ? dqFixture.result : null),
   getQuarantineDetail: async () => (q.get('dq') ? dqFixture.detail(q.get('dq') === 'deleted') : null),
   getQuarantineRows: async () => dqFixture.rows,
-  getDqReview: async () => (q.get('dqr') === 'wait' ? { ...dqReviewFixture, files: dqReviewFixture.files.map((f) => ({ ...f, status: '검사 중' as const })), waitingText: '검사가 끝난 파일부터 리뷰할 수 있어요 · 남은 파일 5개' } : q.get('dqr') ? dqReviewFixture : null),
+  getDqReview: async () => (q.get('dqr') === 'wait' ? { ...dqReviewFixture, files: dqReviewFixture.files.map((f) => ({ ...f, status: '검사 중' as const })), waitingText: '검사가 끝난 파일부터 리뷰할 수 있어요 · 남은 파일 5개' } : q.get('dqr') === 'load' ? { ...dqReviewFixture, files: dqReviewFixture.files.map((f, i) => ({ ...f, status: (['승인됨', '승인됨', 'Silver 반영 중', 'Silver 반영 실패', 'Silver 반영 완료'] as const)[i] ?? f.status })) } : q.get('dqr') ? dqReviewFixture : null),
+  // 2026-11-20(금) [승인과 Silver 반영 화면 비교]로 ?dqr=load(승인됨 · 반영 중 · 실패 · 완료 섞인 상태) 가짜 응답 추가
+  startSilverLoad: async () => undefined,
   decideDqReview: async () => undefined,
   getMapping: async () => (q.get('ai') ? mappingFixture : null),
   decideMapping: async () => undefined,

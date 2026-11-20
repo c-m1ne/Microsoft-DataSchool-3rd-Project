@@ -45,8 +45,18 @@ export function buildProgress(summary: BatchSummary, profiling: ProfilingResult 
     if (pending > 0) {
       stages[4] = { state: 'now', big: String(pending), unit: '개 파일', caption: '승인을 기다려요', nowCta: '리뷰 시작' };
       todo = { title: 'DQ 리뷰를 해 주세요', description: `파일 ${pending}개가 승인을 기다려요`, ctaLabel: 'DQ 리뷰 열기', targetStage: 4 };
-    } else if (review && review.files.length > 0 && review.files.every((f) => f.status === 'Silver 반영 완료' || f.status === '반려')) {
-      stages[4] = { state: 'done', big: String(review.files.length), unit: '개 파일', caption: '모든 파일을 결정했어요' };
+    } else if (review && review.files.length > 0) {
+      // 2026-11-20(금) [승인과 Silver 반영을 나눠서] 승인만 하고 반영 전 · 반영 중 · 반영 실패 파일이 있으면 아직 진행 중으로 안내
+      const toLoad = review.files.filter((f) => f.status === '승인됨' || f.status === 'Silver 반영 실패').length;
+      const loading = review.files.filter((f) => f.status === 'Silver 반영 중').length;
+      if (toLoad > 0) {
+        stages[4] = { state: 'now', big: String(toLoad), unit: '개 파일', caption: 'Silver 반영을 기다려요', nowCta: '리뷰 이어서' };
+        todo = { title: 'Silver에 반영해 주세요', description: `승인한 파일 ${toLoad}개가 아직 Silver에 반영되지 않았어요`, ctaLabel: 'DQ 리뷰 열기', targetStage: 4 };
+      } else if (loading > 0) {
+        stages[4] = { state: 'run', big: String(loading), unit: '개 파일', caption: 'Silver에 반영 중이에요' };
+      } else if (review.files.every((f) => f.status === 'Silver 반영 완료' || f.status === '반려')) {
+        stages[4] = { state: 'done', big: String(review.files.length), unit: '개 파일', caption: '모든 파일을 결정했어요' };
+      }
     }
 
     if (!todo && stages.some((s) => s.state === 'run')) {

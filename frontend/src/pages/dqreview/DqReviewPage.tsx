@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
 import { LoadErrorNote } from '../../components/LoadErrorNote';
+import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { ViewerBanner } from '../../components/ViewerBanner';
 import { useDataProvider } from '../../data/DataProviderContext';
@@ -18,10 +19,20 @@ const n = (v: number) => v.toLocaleString('ko-KR');
 // 2026-11-19(목) [격리 방식을 2026-11-20 회의에서 정해서 정상 · 격리 건수가 아직 없어] 값이 null이면 "데이터 없음"으로 보여주도록 수정
 const num = (v: number | null) => (v === null ? <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--f6E6E73)' }}>데이터 없음</span> : n(v));
 
+// 2026-11-20(금) [승인과 Silver 반영을 나눠서] 승인됨은 옅은 테두리 칩, 반영 완료만 진한 칩으로 구분하도록 수정
 function chip(status: DqReviewStatus) {
-  const waiting = status === '승인 대기' || status === '검사 중' || status === '검사 실패';
-  return { bg: waiting ? 'var(--bF2F2F4)' : 'var(--b1D1D1F)', fg: waiting ? 'var(--f3A3A3C)' : 'var(--fFFFFFF)' };
+  if (status === 'Silver 반영 완료' || status === '반려') return { bg: 'var(--b1D1D1F)', fg: 'var(--fFFFFFF)' };
+  if (status === '승인됨' || status === 'Silver 반영 중') return { bg: 'var(--bE8E8ED)', fg: 'var(--f1D1D1F)' };
+  return { bg: 'var(--bF2F2F4)', fg: 'var(--f3A3A3C)' };
 }
+
+// 2026-11-20(금) [승인한 파일만 Silver에 반영하려고] 파일 상태별 안내 문구 추가
+const statusNote: Partial<Record<DqReviewStatus, string>> = {
+  '승인됨': '승인했어요. 아래 Silver에 반영 버튼을 누를 때까지는 되돌릴 수 있어요.',
+  'Silver 반영 중': 'Silver에 반영하고 있어요. 끝나면 이 화면에 저절로 나타나요.',
+  'Silver 반영 실패': 'Silver 반영에 실패했어요. 다시 반영해 볼 수 있어요.',
+  'Silver 반영 완료': 'Silver에 반영했어요.',
+};
 
 /** SCR-008 DQ 리뷰 (관리자 결정 · 조회자 보기) */
 export function DqReviewPage() {
@@ -52,7 +63,8 @@ export function DqReviewPage() {
     };
   }, [provider, tick]);
 
-  const waitingMore = provider.kind === 'api' && (result === null || !!result?.waitingText);
+  const loading = (result?.files ?? []).some((f) => f.status === 'Silver 반영 중');
+  const waitingMore = provider.kind === 'api' && (result === null || !!result?.waitingText || loading);
   useEffect(() => {
     if (!waitingMore) return;
     const t = setInterval(() => setTick((x) => x + 1), 10000);
@@ -67,33 +79,73 @@ export function DqReviewPage() {
   // 2026-11-20(금) [프로파일링 · DQ 검사가 덜 끝났는데도 리뷰 화면이 열려서] 끝난 파일이 하나도 없으면 리뷰 화면 대신 대기 안내를 보이도록 추가
   const notReady = files.length > 0 && files.every((f) => f.status === '검사 중');
 
-  const decide = async (ids: string[], decision: 'silver' | 'reject', message: string) => {
-    if (viewer) {
-      toast.show('조회 권한으로는 할 수 없어요');
-      return;
+  // 2026-11-20(금) [승인과 Silver 반영을 나눠서] 승인 · 반려는 되돌릴 수 있게 기록만 하고, Silver 반영은 확인 창을 거쳐 따로 시작하도록 수정
+  const [confirming, setConfirming] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const loadable = files.filter((f) => f.status === '승인됨' || f.status === 'Silver 반영 실패');
+
+  const guarded = async (fn: () => Promise<void>) => {
+    try {
+      await fn();
+    } catch (err) {
+      toast.show((err as Error).message);
+      await load().catch(() => undefined);
     }
-    await provider.decideDqReview?.(ids, decision);
-    await load();
-    toast.show(message, provider.undoDqReview ? async () => { await provider.undoDqReview?.(ids); await load(); toast.show('결정을 되돌렸어요'); } : undefined);
+  };
+
+  const decide = (ids: string[], decision: 'silver' | 'reject', message: string) =>
+    guarded(async () => {
+      if (viewer) {
+        toast.show('조회 권한으로는 할 수 없어요');
+        return;
+      }
+      await provider.decideDqReview?.(ids, decision);
+      await load();
+      toast.show(message, provider.undoDqReview ? () => void undo(ids) : undefined);
+    });
+
+  const undo = (ids: string[]) =>
+    guarded(async () => {
+      await provider.undoDqReview?.(ids);
+      await load();
+      toast.show('결정을 되돌렸어요');
+    });
+
+  const startLoad = async () => {
+    const ids = loadable.map((f) => f.id);
+    setStarting(true);
+    await guarded(async () => {
+      await provider.startSilverLoad?.(ids);
+      setConfirming(false);
+      await load();
+      setTick((x) => x + 1);
+      toast.show(`${ids.length}개 파일을 Silver에 반영하기 시작했어요`);
+    });
+    setStarting(false);
   };
 
   const btn = (label: string, primary: boolean, enabled: boolean, onClick: () => void) => (
     <button type="button" disabled={!enabled && !viewer} onClick={onClick} title={viewer ? '조회 권한으로는 할 수 없어요' : !provider.decideDqReview ? '백엔드 연동 후 사용할 수 있어요' : undefined}
-      style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: primary ? (canDecide ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)') : 'var(--bE8E8ED)', color: primary ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', cursor: canDecide ? 'pointer' : 'not-allowed', opacity: viewer || !canDecide ? 0.5 : 1, whiteSpace: 'nowrap' }}>
+      style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: primary ? (canDecide && enabled ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)') : 'var(--bE8E8ED)', color: primary ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', cursor: canDecide && enabled ? 'pointer' : 'not-allowed', opacity: viewer || !canDecide || !enabled ? 0.5 : 1, whiteSpace: 'nowrap' }}>
       {label}
     </button>
   );
 
+  const canStart = canDecide && !!provider.startSilverLoad && loadable.length > 0;
+  const undoable = file && (file.status === '승인됨' || file.status === '반려');
   const actions = file && !notReady ? (
     <>
-      {btn('모두 Silver에 반영', false, canDecide && pending.length > 0, () => void decide(pending.map((f) => f.id), 'silver', `${pending.length}개 파일을 Silver에 반영했어요`))}
-      {btn('반려', false, canDecide && file.status === '승인 대기', () => void decide([file.id], 'reject', `${file.label} 리뷰를 반려했어요`))}
-      {btn('Silver에 반영', true, canDecide && file.status === '승인 대기', () => void decide([file.id], 'silver', `${file.label} 리뷰를 Silver에 반영했어요`))}
+      {btn('모두 승인', false, canDecide && pending.length > 0, () => void decide(pending.map((f) => f.id), 'silver', `${pending.length}개 파일을 승인했어요`))}
+      {undoable
+        ? btn('되돌리기', false, canDecide && !!provider.undoDqReview, () => void undo([file.id]))
+        : btn('반려', false, canDecide && file.status === '승인 대기', () => void decide([file.id], 'reject', `${file.label} 리뷰를 반려했어요`))}
+      {btn('승인', false, canDecide && file.status === '승인 대기', () => void decide([file.id], 'silver', `${file.label} 리뷰를 승인했어요`))}
+      {btn(loadable.length > 0 ? `Silver에 반영 · ${loadable.length}` : 'Silver에 반영', true, canStart, () => setConfirming(true))}
     </>
   ) : null;
 
   return (
-    <StageFrame steps={stageSteps(4)} current={4} kicker="5단계 · 수동" chip={notReady ? '대기 중' : pending.length || !result ? '지금 할 일' : '완료'} title="DQ 리뷰" actions={actions}>
+    <StageFrame steps={stageSteps(4)} current={4} kicker="5단계 · 수동" chip={notReady ? '대기 중' : pending.length || loadable.length || !result ? '지금 할 일' : loading ? '진행 중' : '완료'} title="DQ 리뷰" actions={actions}>
       {result === undefined ? (
         loadError ? <LoadErrorNote onRetry={() => setTick((x) => x + 1)} /> : null
       ) : result === null ? (
@@ -113,6 +165,21 @@ export function DqReviewPage() {
       ) : (
         <>
           {viewer && <ViewerBanner />}
+          {confirming && (
+            <Modal label="Silver 반영 확인" width={420} onClose={() => !starting && setConfirming(false)}>
+              <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>Silver에 반영할까요?</h2>
+              <p style={{ margin: '10px 0 0', fontSize: 15, lineHeight: 1.5, color: 'var(--f3A3A3C)' }}>
+                승인한 파일 {loadable.length}개를 Silver에 반영해요. 시작하면 되돌릴 수 없어요.
+              </p>
+              <ul style={{ margin: '12px 0 0', padding: '0 0 0 18px', fontSize: 14, color: 'var(--f3A3A3C)' }}>
+                {loadable.map((f) => <li key={f.id}>{f.label}</li>)}
+              </ul>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 22 }}>
+                <button type="button" disabled={starting} onClick={() => setConfirming(false)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--bE8E8ED)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>취소</button>
+                <button type="button" disabled={starting} onClick={() => void startLoad()} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: starting ? 'wait' : 'pointer', opacity: starting ? 0.6 : 1 }}>{starting ? '시작하는 중이에요' : '반영 시작'}</button>
+              </div>
+            </Modal>
+          )}
           {result.waitingText && (
             <div role="note" style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--bF5F5F7)', borderRadius: 12, padding: '12px 16px', marginBottom: 16, fontSize: 14, color: 'var(--f3A3A3C)' }}>
               <span style={{ flex: 1 }}>{result.waitingText}</span>
@@ -138,6 +205,9 @@ export function DqReviewPage() {
             })}
           </div>
 
+          {file && statusNote[file.status] && (
+            <div role="note" style={{ background: 'var(--bF5F5F7)', borderRadius: 12, padding: '12px 16px', marginBottom: 14, fontSize: 14, color: 'var(--f3A3A3C)' }}>{statusNote[file.status]}</div>
+          )}
           {file && (
             <>
               <div role="tablist" style={{ display: 'inline-flex', background: 'var(--bE8E8ED)', borderRadius: 9, padding: 2, marginBottom: 14 }}>

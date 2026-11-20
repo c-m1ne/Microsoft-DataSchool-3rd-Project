@@ -229,13 +229,85 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         Assert.Equal(["FORMAT", "REQUIRED"], a.GetProperty("ruleBars").EnumerateArray().Select(x => x.GetProperty("title").GetString()).ToArray());
         Assert.Contains("남은 파일 1개", r.GetProperty("waitingText").GetString());
 
+        // 2026-11-20(금) [승인과 반영을 나눠서] silver 결정은 승인됨까지만 만들고 Silver 반영은 따로 시작한다
         Assert.Equal(HttpStatusCode.NoContent, (await As("admin").PostAsJsonAsync($"/api/batches/{batch}/dq-review/decisions", new { fileIds = new[] { A }, decision = "silver" })).StatusCode);
         r = await Get("admin", $"/api/batches/{batch}/dq-review");
-        Assert.Equal("Silver 반영 완료", r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == A).GetProperty("status").GetString());
+        Assert.Equal("승인됨", r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == A).GetProperty("status").GetString());
 
         Assert.Equal(HttpStatusCode.NoContent, (await As("admin").PostAsJsonAsync($"/api/batches/{batch}/dq-review/decisions/undo", new { fileIds = new[] { A } })).StatusCode);
         r = await Get("admin", $"/api/batches/{batch}/dq-review");
         Assert.Equal("승인 대기", r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == A).GetProperty("status").GetString());
+    }
+
+    string StatusOf(JsonElement review, string id) => review.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == id).GetProperty("status").GetString()!;
+
+    // 2026-11-20(금) [승인한 파일만 Silver에 반영하려고] 반영 시작 조건 · 상태 따라가기 · 되돌리기 막기 · 실패 뒤 다시 시작 시험 추가
+    [Fact] public async Task Silver_반영은_승인한_파일만_시작하고_상태를_따라간다()
+    {
+        var meta = new MetaResults([Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100"), Col(B, 1, "상담ID", "string", 50, 50, "A1", "Z9")],
+            [Run(A, "dqa", 1, T0.AddMinutes(5)), Run(B, "dqb", 1, T0.AddMinutes(6))], [Rule(A, "dqa", "FORMAT", 3), Rule(B, "dqb", "FORMAT", 1, 50)]);
+        var batch = await Confirmed("결과사S", "succeeded", meta);
+        var admin = As("admin");
+        var load = (params string[] ids) => admin.PostAsJsonAsync($"/api/batches/{batch}/dq-review/silver-load", new { fileIds = ids });
+        var n = f.Fabric.SilverStarts;
+
+        Assert.Equal(HttpStatusCode.Conflict, (await load(A)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await load()).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await As("viewer").PostAsJsonAsync($"/api/batches/{batch}/dq-review/silver-load", new { fileIds = new[] { A } })).StatusCode);
+        Assert.Equal(n, f.Fabric.SilverStarts);
+
+        await admin.PostAsJsonAsync($"/api/batches/{batch}/dq-review/decisions", new { fileIds = new[] { A, B }, decision = "silver" });
+        f.Fabric.SilverStatus[n + 1] = "failed";
+        Assert.Equal(HttpStatusCode.Accepted, (await load(A)).StatusCode);
+        Assert.Equal(batch, f.Fabric.LastSilverBatch);
+        Assert.Equal([A], f.Fabric.LastSilverFileIds);
+        var r = await Get("admin", $"/api/batches/{batch}/dq-review");
+        Assert.Equal("Silver 반영 실패", StatusOf(r, A));
+        Assert.Equal("승인됨", StatusOf(r, B));
+
+        f.Fabric.SilverStatus[n + 2] = "running";
+        Assert.Equal(HttpStatusCode.Accepted, (await load(A)).StatusCode);
+        Assert.Equal("Silver 반영 중", StatusOf(await Get("admin", $"/api/batches/{batch}/dq-review"), A));
+        Assert.Equal(HttpStatusCode.Conflict, (await load(A)).StatusCode);
+        Assert.Equal(n + 2, f.Fabric.SilverStarts);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/batches/{batch}/dq-review/decisions/undo", new { fileIds = new[] { A } })).StatusCode);
+
+        f.Fabric.SilverStatus[n + 3] = "succeeded";
+        Assert.Equal(HttpStatusCode.Accepted, (await load(B)).StatusCode);
+        r = await Get("admin", $"/api/batches/{batch}/dq-review");
+        Assert.Equal("Silver 반영 완료", StatusOf(r, B));
+        Assert.Equal("Silver 반영 중", StatusOf(r, A));
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/batches/{batch}/dq-review/decisions/undo", new { fileIds = new[] { B } })).StatusCode);
+    }
+
+    [Fact] public async Task Silver_적재_설정이_없거나_시작에_실패하면_기록을_남기지_않는다()
+    {
+        var meta = new MetaResults([Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100")], [Run(A, "dqa", 1, T0.AddMinutes(5))], [Rule(A, "dqa", "FORMAT", 3)]);
+        var batch = await Confirmed("결과사T", "succeeded", meta);
+        var admin = As("admin");
+        await admin.PostAsJsonAsync($"/api/batches/{batch}/dq-review/decisions", new { fileIds = new[] { A }, decision = "silver" });
+
+        f.Fabric.SilverNotConfigured = true;
+        var res = await admin.PostAsJsonAsync($"/api/batches/{batch}/dq-review/silver-load", new { fileIds = new[] { A } });
+        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+        Assert.Equal("SILVER_NOT_CONFIGURED", JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("code").GetString());
+        f.Fabric.SilverNotConfigured = false;
+
+        f.Fabric.SilverFail = true;
+        Assert.Equal(HttpStatusCode.BadGateway, (await admin.PostAsJsonAsync($"/api/batches/{batch}/dq-review/silver-load", new { fileIds = new[] { A } })).StatusCode);
+        f.Fabric.SilverFail = false;
+
+        // 시작 기록이 없으니 아직 승인됨이고 되돌릴 수 있다
+        Assert.Equal("승인됨", StatusOf(await Get("admin", $"/api/batches/{batch}/dq-review"), A));
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync($"/api/batches/{batch}/dq-review/decisions/undo", new { fileIds = new[] { A } })).StatusCode);
+    }
+
+    [Fact] public async Task META가_반영됨으로_알려주면_Silver_반영_완료로_보인다()
+    {
+        var published = new DqRunRow("dqa", 1, A, "technical", "succeeded", T0, T0.AddMinutes(5), null, null, "PUBLISHED");
+        var meta = new MetaResults([Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100")], [published], [Rule(A, "dqa", "FORMAT", 3)]);
+        var batch = await Confirmed("결과사U", "succeeded", meta);
+        Assert.Equal("Silver 반영 완료", StatusOf(await Get("admin", $"/api/batches/{batch}/dq-review"), A));
     }
 
     [Fact] public async Task 실패한_DQ_실행은_검사_실패로_보인다()
