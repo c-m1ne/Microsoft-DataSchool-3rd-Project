@@ -1,5 +1,6 @@
 // 2026-11-04(수) [화면설계서 SCR-008 구현]으로 DQ 리뷰 화면(파일 카드 · 탭 · 결정 버튼) 추가
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
 import { LoadErrorNote } from '../../components/LoadErrorNote';
 import { useToast } from '../../components/Toast';
@@ -8,6 +9,7 @@ import { useDataProvider } from '../../data/DataProviderContext';
 import type { DqReviewFile, DqReviewResult, DqReviewStatus } from '../../data/types';
 import { StageFrame } from '../../layout/StageFrame';
 import { stageSteps } from '../../layout/stageSteps';
+import { ROUTES } from '../../routes';
 import { useSession } from '../../session/SessionContext';
 
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
@@ -25,6 +27,7 @@ function chip(status: DqReviewStatus) {
 export function DqReviewPage() {
   const provider = useDataProvider();
   const toast = useToast();
+  const navigate = useNavigate();
   const { session } = useSession();
   const [result, setResult] = useState<DqReviewResult | null | undefined>(undefined);
   const [fileId, setFileId] = useState<string | null>(null);
@@ -61,6 +64,8 @@ export function DqReviewPage() {
   const files = result?.files ?? [];
   const file: DqReviewFile | undefined = files.find((f) => f.id === fileId) ?? files[0];
   const pending = files.filter((f) => f.status === '승인 대기');
+  // 2026-11-20(금) [프로파일링 · DQ 검사가 덜 끝났는데도 리뷰 화면이 열려서] 끝난 파일이 하나도 없으면 리뷰 화면 대신 대기 안내를 보이도록 추가
+  const notReady = files.length > 0 && files.every((f) => f.status === '검사 중');
 
   const decide = async (ids: string[], decision: 'silver' | 'reject', message: string) => {
     if (viewer) {
@@ -79,7 +84,7 @@ export function DqReviewPage() {
     </button>
   );
 
-  const actions = file ? (
+  const actions = file && !notReady ? (
     <>
       {btn('모두 Silver에 반영', false, canDecide && pending.length > 0, () => void decide(pending.map((f) => f.id), 'silver', `${pending.length}개 파일을 Silver에 반영했어요`))}
       {btn('반려', false, canDecide && file.status === '승인 대기', () => void decide([file.id], 'reject', `${file.label} 리뷰를 반려했어요`))}
@@ -88,12 +93,23 @@ export function DqReviewPage() {
   ) : null;
 
   return (
-    <StageFrame steps={stageSteps(4)} current={4} kicker="5단계 · 수동" chip={pending.length || !result ? '지금 할 일' : '완료'} title="DQ 리뷰" actions={actions}>
+    <StageFrame steps={stageSteps(4)} current={4} kicker="5단계 · 수동" chip={notReady ? '대기 중' : pending.length || !result ? '지금 할 일' : '완료'} title="DQ 리뷰" actions={actions}>
       {result === undefined ? (
         loadError ? <LoadErrorNote onRetry={() => setTick((x) => x + 1)} /> : null
       ) : result === null ? (
         // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사 기준으로 안내]하려고 빈 화면 안내 문구 수정
         <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
+      ) : notReady ? (
+        <EmptyStage
+          icon={INBOX_ICON}
+          title="아직 검사 중이에요"
+          description="프로파일링과 DQ 검사가 끝난 파일부터 리뷰할 수 있어요. 끝나면 이 화면에 저절로 나타나요."
+          actions={
+            <button type="button" onClick={() => navigate(ROUTES.profiling)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
+              진행 상황 보기
+            </button>
+          }
+        />
       ) : (
         <>
           {viewer && <ViewerBanner />}

@@ -60,7 +60,13 @@ let submittedAt: string | undefined;
 let cancelNow = false;
 const provider: DataProvider = {
   kind: 'empty',
-  getProgress: async () => (q.get('data') === 'dq' ? dqReviewWaiting : null),
+  // 2026-11-20(금) [프로파일링 중 단계 표시줄 · DQ 리뷰 대기 화면 비교]로 ?data=run(프로파일링 실행 중), ?dqr=wait(모든 파일 검사 중) 추가
+  getProgress: async () =>
+    q.get('data') === 'dq'
+      ? dqReviewWaiting
+      : q.get('data') === 'run'
+        ? { ...dqReviewWaiting, stages: dqReviewWaiting.stages.map((st, i) => (i < 2 ? st : i === 2 ? { ...st, state: 'run' as const, caption: '프로파일링 중이에요' } : { ...st, state: 'next' as const })) }
+        : null,
   getBronzeResult: async () => (q.get('bronze') ? { ...bronzeFixture(q.get('bronze') as string), ...(submittedAt ? { submittedAt } : {}) } : null),
   submitBronzeReview: async () => {
     submittedAt = '08:07';
@@ -71,7 +77,7 @@ const provider: DataProvider = {
   getDqCheck: async () => (q.get('dq') ? dqFixture.result : null),
   getQuarantineDetail: async () => (q.get('dq') ? dqFixture.detail(q.get('dq') === 'deleted') : null),
   getQuarantineRows: async () => dqFixture.rows,
-  getDqReview: async () => (q.get('dqr') ? dqReviewFixture : null),
+  getDqReview: async () => (q.get('dqr') === 'wait' ? { ...dqReviewFixture, files: dqReviewFixture.files.map((f) => ({ ...f, status: '검사 중' as const })), waitingText: '검사가 끝난 파일부터 리뷰할 수 있어요 · 남은 파일 5개' } : q.get('dqr') ? dqReviewFixture : null),
   decideDqReview: async () => undefined,
   getMapping: async () => (q.get('ai') ? mappingFixture : null),
   decideMapping: async () => undefined,

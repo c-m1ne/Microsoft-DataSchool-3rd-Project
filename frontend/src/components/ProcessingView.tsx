@@ -18,6 +18,25 @@ function useElapsedText(startedAt?: string | null): string | null {
   return m > 0 ? `${m}분 ${sec % 60}초째 실행 중이에요` : `${sec}초째 실행 중이에요`;
 }
 
+// 2026-11-20(금) [대기 · 진행 · 완료를 한눈에 보이게] 파일별 단계 동그라미 추가
+function StepDot({ label, state }: { label: string; state: 'wait' | 'now' | 'done' }) {
+  const done = state === 'done';
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, color: state === 'wait' ? 'var(--f8E8E93)' : 'var(--f1D1D1F)', fontWeight: state === 'now' ? 600 : 500, whiteSpace: 'nowrap' }}>
+      <span
+        aria-hidden="true"
+        className={done ? 'e-wbar' : undefined}
+        style={{ width: 18, height: 18, borderRadius: '50%', boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: done ? 'var(--b1D1D1F)' : 'transparent', border: done ? 0 : state === 'now' ? '2.5px solid var(--f1D1D1F)' : '2px solid var(--fAEAEB2)' }}
+      >
+        {done && (
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--fFFFFFF)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2 5.2 4.2 7.4 8 3" /></svg>
+        )}
+      </span>
+      {label}
+    </span>
+  );
+}
+
 /** 프로파일링 · DQ 검사 처리 중 화면 (화면설계서 SCR-006 · 처리 중) */
 // 2026-11-19(목) [파이프라인이 실패했을 때 처리 중 화면에 갇히지 않도록] 실패 문구와 다시 시작 버튼 추가
 export function ProcessingView({ info, onResult, onStartReview, onRetry }: { info: ProcessingInfo; onResult?: (id: string) => void; onStartReview?: (id: string) => void; onRetry?: () => void }) {
@@ -62,16 +81,11 @@ export function ProcessingView({ info, onResult, onStartReview, onRetry }: { inf
                 <span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.kindText}</span>
               </div>
               <div>
-                <div style={{ display: 'flex', gap: 3, height: 6 }}>
-                  {[f.profilingPercent, f.dqPercent].map((w, i) => (
-                    <span key={i} style={{ flex: 1, borderRadius: i ? '0 3px 3px 0' : '3px 0 0 3px', background: 'var(--bE8E8ED)', overflow: 'hidden' }}>
-                      <span className="e-wbar" style={{ display: 'block', height: '100%', width: `${w}%`, background: 'var(--b1D1D1F)', transition: 'width .4s ease' }} />
-                    </span>
-                  ))}
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--fAEAEB2)', marginTop: 5 }}>
-                  <span>프로파일링</span>
-                  <span>DQ 검사</span>
+                {/* 2026-11-20(금) [대기 줄이 가늘어 상태가 잘 안 보여서] 파일별 프로파일링 · DQ 검사 막대를 큰 동그라미 단계 표시로 수정 */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <StepDot label="프로파일링" state={f.profilingPercent >= 100 || f.status === 'DQ 검사 중' || f.status === '끝' ? 'done' : f.status === '프로파일링 중' ? 'now' : 'wait'} />
+                  <span aria-hidden="true" style={{ flex: 1, minWidth: 16, height: 2, borderRadius: 1, background: 'var(--bE8E8ED)' }} />
+                  <StepDot label="DQ 검사" state={f.dqPercent >= 100 || f.status === '끝' ? 'done' : f.status === 'DQ 검사 중' ? 'now' : 'wait'} />
                 </div>
               </div>
               <span style={{ fontSize: 13, fontWeight: 600, color: f.status === '끝' ? 'var(--f1D1D1F)' : 'var(--f6E6E73)' }}>{f.status === '끝' ? '완료' : f.status}</span>
