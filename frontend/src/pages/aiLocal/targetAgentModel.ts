@@ -7,6 +7,7 @@ export interface ColumnProposal {
   sourceId?: string;
   basis?: 'public' | 'project' | 'unregistered';
   candidateId?: string;
+  needsPhysicalNameReview?: boolean;
   logicalName: string;
   physicalName: string;
   type: string;
@@ -15,6 +16,43 @@ export interface ColumnProposal {
   sources: SourceRef[];
   /** 스키마 메타데이터에서 대응 원본 컬럼을 찾았는지 */
   matched: boolean;
+}
+
+export function proposeTargetPhysicalName(
+  source: { id: string; sourceName: string },
+  allColumns: ReadonlyArray<{ id: string; sourceName: string }>,
+): { physicalName: string; needsPhysicalNameReview: boolean } | null {
+  const existingName = physicalSqlIdentifier(source.sourceName);
+  if (existingName) return { physicalName: existingName, needsPhysicalNameReview: false };
+  const index = allColumns.findIndex(item => item.id === source.id);
+  if (index < 0) return null;
+  const reserved = new Set(allColumns.map(item => physicalSqlIdentifier(item.sourceName)).filter(
+    (name): name is string => name !== null));
+  // Reserve valid Source names and generate a distinct, visibly provisional name.
+  for (let suffix = 0; suffix <= allColumns.length; suffix++) {
+    const candidate = `PENDING_COLUMN_${index + 1}${suffix ? `_${suffix}` : ''}`;
+    if (!reserved.has(candidate)) return { physicalName: candidate, needsPhysicalNameReview: true };
+  }
+  return null;
+}
+
+export function selectApplicableTargetProposals(
+  selected: ReadonlyArray<ColumnProposal>,
+  existingSourceIds: Iterable<string>,
+  dictionary: ReadonlyArray<ColumnProposal>,
+  scopedAi: ReadonlyArray<ColumnProposal>,
+): ColumnProposal[] {
+  const seen = new Set(existingSourceIds);
+  const allowed = [...dictionary, ...scopedAi];
+  return selected.filter(proposal => {
+    if (!proposal.sourceId || seen.has(proposal.sourceId)) return false;
+    const current = allowed.some(item => item.key === proposal.key &&
+      item.sourceId === proposal.sourceId && item.logicalName === proposal.logicalName &&
+      item.basis === proposal.basis);
+    if (!current) return false;
+    seen.add(proposal.sourceId);
+    return true;
+  });
 }
 
 export type LinkDecision = 'pending' | 'approved' | 'rejected';

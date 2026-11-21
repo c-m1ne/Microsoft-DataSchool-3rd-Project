@@ -129,9 +129,13 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
       usedSources.add(p.sourceId);
       return true;
     });
-    const added = flow.addProposals(chosen);
-    flow.updateTurn('target', turn.id, { appliedKeys: [...(turn.appliedKeys ?? []), ...chosen.map(p => p.key)] });
-    onNotice(added ? `AI Agent 제안 ${added}개를 Target 표에 추가했어요. 표에서 이름·자료형을 고치고 확정하세요.` : '선택한 컬럼은 이미 표에 있어요.');
+    const appliedKeys = flow.addProposals(chosen);
+    if (appliedKeys.length) flow.updateTurn('target', turn.id, {
+      appliedKeys: [...(turn.appliedKeys ?? []), ...appliedKeys],
+    });
+    onNotice(appliedKeys.length
+      ? `AI Agent 제안 ${appliedKeys.length}개를 Target 표에 추가했어요. 표에서 이름·자료형을 검토하세요.`
+      : '선택한 후보를 추가하지 못했습니다. 이미 추가됐거나 최신 추천 결과와 다를 수 있습니다.');
   };
   const togglePick = (turnIdValue: string, key: string) =>
     setPicked(prev => {

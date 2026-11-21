@@ -6,6 +6,7 @@ export interface TargetColumn {
   id: string;
   sourceId?: string;
   candidateId?: string;
+  needsPhysicalNameReview?: boolean;
   mappingStatus?: 'unmapped' | 'ambiguous' | 'candidate' | 'type_review';
   logicalName: string;
   physicalName: string;
