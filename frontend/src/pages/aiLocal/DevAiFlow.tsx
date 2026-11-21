@@ -38,7 +38,8 @@ function targetFor(draft: ReviewDraft): CompletedTarget {
       const col = preview.standardization.find(item => item.id === hit.sourceId);
       return col ? [{ tableId: source.id, column: col.sourceName, mapping: hit.evidence }] : [];
     }) : [];
-    return { id: target.id, logicalName: chosen?.logicalName || target.name, physicalName: target.name,
+    return { id: target.id, logicalName: chosen?.logicalName || original?.logicalName || target.name,
+      physicalName: target.name,
       type: types[target.type] ?? target.type, domain: '—', score: null, dictionary: chosen?.basis ?? 'unregistered', words: [],
       definition: target.candidates.map(hit => {
         const col = preview.standardization.find(item => item.id === hit.sourceId);
@@ -75,6 +76,7 @@ function useFlowState() {
   const [activeDesignId, setActiveDesign] = useState('');
   const lastQuestion = useRef<Partial<Record<Scope, { preview: string; sourceId: string; candidateId: string | null }>>>({});
   const controller = useRef<AbortController>();
+  const scopedAiProposals = useRef<{ previewId: string; proposals: ColumnProposal[] }>();
   const admin = session?.role === 'admin' && !!provider.directSourceCsv;
   const result = state.preview;
   const workspace = state.workspace;
@@ -97,6 +99,7 @@ function useFlowState() {
 
   function reset() {
     controller.current?.abort();
+    scopedAiProposals.current = undefined;
     contextEpoch.current++; setContextUploads({}); setContextBusy(false);
     setBusy(false); setFile(undefined); setTargetFile(undefined); setTableName(''); setPhysicalName('');
     setColumns([]); setLastRemoved(null); setDesignError(''); setActiveDesign(''); setHiddenSources([]); setOverrides({});
@@ -112,6 +115,7 @@ function useFlowState() {
     if (!admin || !provider.directSourceCsv) return;
     if (input !== file) { contextEpoch.current++; setContextUploads({}); setContextBusy(false); }
     controller.current?.abort();
+    scopedAiProposals.current = undefined;
     const request = new AbortController();
     controller.current = request;
     state.setPreview(undefined);
@@ -148,8 +152,14 @@ function useFlowState() {
     const seen = new Set(columns.map(col => col.sourceId));
     const accepted = proposals.filter(proposal => {
       if (!proposal.sourceId || seen.has(proposal.sourceId)) return false;
-      const original = recommended.find(item => item.key === proposal.key);
-      if (!original) return false;
+      const dictionary = recommended.find(item => item.key === proposal.key &&
+        item.sourceId === proposal.sourceId && item.logicalName === proposal.logicalName);
+      const scoped = scopedAiProposals.current;
+      const ai = scoped && result && scoped.previewId === result.previewId
+        ? scoped.proposals.find(item => item.key === proposal.key &&
+          item.sourceId === proposal.sourceId && item.logicalName === proposal.logicalName &&
+          item.basis === 'unregistered') : undefined;
+      if (!dictionary && !ai) return false;
       seen.add(proposal.sourceId);
       return true;
     });
@@ -163,13 +173,20 @@ function useFlowState() {
   async function saveTargetDesign() {
     if (!admin || !result || !file || !provider.directSourceCsv || busy) return false;
     const fields: ReviewDraft['workspace']['fields'] = {};
-    const selections: DirectTargetSelection[] = columns.flatMap(row => {
+    const selections: DirectTargetSelection[] = columns.flatMap((row): DirectTargetSelection[] => {
       const column = result.standardization.find(item => item.id === row.sourceId);
       const candidate = column?.candidates.find(item => item.id === row.candidateId);
       const name = physicalSqlIdentifier(row.physicalName), type = apiType(row.type);
-      if (!column || !candidate || !name || !type) return [];
-      fields[column.id] = { candidateId: candidate.id, name, type };
-      return [{ sourceId: column.id, candidateId: candidate.id, name, type, version: candidate.version }];
+      if (!column || !name || !type) return [];
+      if (candidate) {
+        fields[column.id] = { candidateId: candidate.id, name, type };
+        return [{ sourceId: column.id, candidateId: candidate.id, name, type, version: candidate.version }];
+      }
+      if (row.candidateId || row.dictionary !== 'unregistered' ||
+          row.decision !== 'approved-preview' ||
+          row.logicalName.trim().length < 2 || row.logicalName.trim().length > 40) return [];
+      return [{ sourceId: column.id, candidateId: null, name, type, version: null,
+        aiTerm: row.logicalName.trim(), reviewAcknowledged: true }];
     });
     if (!physicalSqlIdentifier(physicalName) || !tableName.trim() || !columns.length ||
         (targetFile ? !result.mapping : selections.length !== columns.length)) {
@@ -213,10 +230,38 @@ function useFlowState() {
       result.standardization.find(item => normalized.includes(item.sourceName.toLocaleLowerCase()));
     const last = lastQuestion.current[scope];
     const genericRecommendation = /추천|생성|suggest|recommend/i.test(text);
-    if (!col && !named && genericRecommendation && result.standardization.length > 1) {
-      const withCandidates = result.standardization.filter(item => item.candidates.length).length;
-      const examples = result.standardization.slice(0, 8).map(item => item.sourceName).join(', ');
-      return { text: `현재 CSV의 ${result.standardization.length}개 컬럼 중 로컬 사전 후보가 있는 컬럼은 ${withCandidates}개입니다. MAPS 표준과 Azure OpenAI의 독립 추천 비교는 컬럼별로 실행합니다. 추천할 컬럼명을 지정해 주세요. 예: ${result.standardization[0].sourceName} 컬럼의 표준용어 추천해줘. Source 컬럼: ${examples}`, modelUsed: false, recommendationSource: 'not_applicable' as const, steps: [], proposals: [] };
+    if (scope === 'target' && !col && !named && genericRecommendation) {
+      const columnContexts = result.standardization.flatMap(item => {
+        const key = normalizeContextColumn(item.sourceName);
+        const customerMetadata = contextUploads.customer_metadata?.notes[key];
+        const businessDefinition = contextUploads.business_concept?.notes[key];
+        return customerMetadata || businessDefinition
+          ? [{ sourceId: item.id, customerMetadata, businessDefinition }] : [];
+      });
+      const answer = await provider.directCsvAssistant(result, '__all__', null,
+        '전체 Source 컬럼의 Target 명칭 후보 추천해줘', signal, { columnContexts });
+      if (signal.aborted) return;
+      const aiProposals = (answer.bulkRecommendations ?? []).flatMap(item => {
+        if (item.status !== 'suggested' || !item.term) return [];
+        const source = result.standardization.find(col => col.id === item.sourceId);
+        const inferred = result.inferredColumns.find(col => col.id === item.sourceId);
+        const physicalName = source && physicalSqlIdentifier(source.sourceName);
+        if (!source || !inferred || !physicalName) return [];
+        const proposal: ColumnProposal = { key: `ai-${result.revision}-${item.sourceId}`,
+          sourceId: source.id, basis: 'unregistered', logicalName: item.term, physicalName,
+          type: types[inferred.type] ?? types.string, domain: '—',
+          definition: `Azure OpenAI 독립 추천 · 미검증: ${item.reason}`,
+          sources: [{ tableId: result.revision, column: source.sourceName }], matched: true };
+        return [proposal];
+      });
+      scopedAiProposals.current = { previewId: result.previewId, proposals: aiProposals };
+      // Keep both options visible for sources with a dictionary match.
+      const proposals = [...recommended, ...aiProposals];
+      return { text: answer.answer, modelUsed: answer.modelUsed,
+        recommendationSource: answer.recommendationSource,
+        steps: [`Source 전체 ${result.standardization.length}개 컬럼 분석`,
+          'MAPS 표준사전 후보 확인', 'Azure OpenAI 독립 추천', '검토 전 후보 확인'],
+        proposals };
     }
     const sourceId = col?.id ?? named?.sourceId ?? (last?.preview === result.previewId ? last.sourceId : result.standardization[0]?.id);
     if (!sourceId) throw new Error('이 질문에 연결할 Source 컬럼이 없습니다.');

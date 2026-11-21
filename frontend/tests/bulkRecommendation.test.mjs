@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import ts from 'typescript';
+
+const source = readFileSync(new URL('../src/data/directSourceCsv.ts', import.meta.url), 'utf8');
+const compiled = ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+}).outputText;
+const module = { exports: {} };
+new Function('exports', 'require', 'module', compiled)(module.exports,
+  name => {
+    assert.equal(name, './aiPreviewColumns');
+    return { parseAiReviewColumns: () => [] };
+  }, module);
+
+const { createDirectCsvAssistantApi } = module.exports;
+const previewId = 'b'.repeat(64);
+const revision = 'a'.repeat(64);
+const version = 'synthetic-reference';
+const preview = {
+  previewId, revision, referenceProvider: 'local', references: { public: version, project: null },
+  standardization: [{ id: 'column-2', sourceName: 'FIELD_B' }]
+};
+const signal = new AbortController().signal;
+const headers = async () => ({ Authorization: 'Bearer synthetic-test' });
+
+test('all-column request sends one scoped batch without row values', async t => {
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    mode: 'evidence_assistant', previewId, revision, modelUsed: true, azureSearchUsed: false,
+    referenceVersion: version, referenceProvider: 'local', recommendationSource: 'not_applicable',
+    suggestedTerm: null, answer: '22 review-only recommendations', evidence: [],
+    bulkRecommendations: [{ sourceId: 'column-2', sourceName: 'FIELD_B',
+      status: 'suggested', term: '합성 업무 컬럼', reason: '열 이름을 바탕으로 추정했습니다.' }]
+  }));
+  const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
+  const response = await ask(preview, '__all__', null, '전체 컬럼 추천해줘', signal, {
+    columnContexts: [{ sourceId: 'column-2', businessDefinition: 'Synthetic definition' }]
+  });
+  assert.equal(response.modelUsed, true);
+  assert.match(response.answer, /22 review-only/);
+  assert.equal(response.bulkRecommendations[0].term, '합성 업무 컬럼');
+  assert.equal(fetchMock.mock.callCount(), 1);
+  const [url, request] = fetchMock.mock.calls[0].arguments;
+  assert.equal(url, 'https://api.example.test/api/ai-validation/source-csv/assistant');
+  assert.deepEqual(JSON.parse(request.body), {
+    previewId, sourceId: '__all__', candidateId: null, text: '전체 컬럼 추천해줘',
+    columnContexts: [{ sourceId: 'column-2', businessDefinition: 'Synthetic definition' }]
+  });
+});
+
+
+test('rejects a mismatched bulk recommendation identity', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    mode: 'evidence_assistant', previewId, revision, modelUsed: true, azureSearchUsed: false,
+    referenceVersion: version, referenceProvider: 'local', recommendationSource: 'not_applicable',
+    suggestedTerm: null, answer: 'Synthetic response', evidence: [],
+    bulkRecommendations: [{ sourceId: 'column-99', sourceName: 'FIELD_B',
+      status: 'suggested', term: '합성 명칭', reason: '합성 근거' }]
+  }));
+  const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
+  await assert.rejects(
+    ask(preview, '__all__', null, '전체 컬럼 추천해줘', signal),
+    /검증하지 못했어요/
+  );
+});

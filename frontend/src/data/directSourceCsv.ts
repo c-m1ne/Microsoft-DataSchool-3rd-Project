@@ -11,8 +11,10 @@ export interface DirectMapping {
 
 export type CsvReferenceProvider = 'local' | 'azure_search';
 
-export type DirectTargetSelection = { sourceId: string; candidateId: string; name: string; type: string;
-  version: string };
+export type DirectTargetSelection =
+  | { sourceId: string; candidateId: string; name: string; type: string; version: string }
+  | { sourceId: string; candidateId: null; name: string; type: string; version: null;
+      aiTerm: string; reviewAcknowledged: true };
 export type DirectTargetDraftRequest = { sourceRevision: string; selections: DirectTargetSelection[] };
 
 export interface DirectSourceCsvResult {
@@ -25,7 +27,8 @@ export interface DirectSourceCsvResult {
   references: { public: string; project: string | null };
   newStandardColumnIds: string[];
   mapping: DirectMapping | null;
-  targetDraft: { columns: Array<{ id: string; sourceId: string; name: string; type: string }>; confirmed: false } | null;
+  targetDraft: { columns: Array<{ id: string; sourceId: string; name: string; type: string;
+    logicalName?: string | null; standardVerified?: boolean }>; confirmed: false } | null;
   standardization: AiPreviewColumn[];
   inferredColumns: Array<{ id: string; type: string; status: string; nullable: boolean }>;
 }
@@ -131,7 +134,12 @@ function validMapping(mapping: DirectMapping, ids: Set<string>): boolean {
       (hit.transform === null || ['identity', 'integer_to_decimal'].includes(hit.transform))));
 }
 
-export type DirectCsvQuestionContext = { customerMetadata?: string; businessDefinition?: string };
+export type DirectCsvQuestionContext = { customerMetadata?: string; businessDefinition?: string;
+  columnContexts?: Array<{ sourceId: string; customerMetadata?: string; businessDefinition?: string }> };
+export type BulkReviewRecommendation = {
+  sourceId: string; sourceName: string; status: 'suggested' | 'held';
+  term: string | null; reason: string;
+};
 
 export type DirectCsvRecommendationSource = 'not_applicable' | 'existing_standard' | 'ai_new' | 'held';
 
@@ -140,6 +148,7 @@ export type DirectCsvAnswer = {
   modelUsed: boolean;
   recommendationSource: DirectCsvRecommendationSource;
   suggestedTerm: string | null;
+  bulkRecommendations?: BulkReviewRecommendation[];
   referenceVersion: string;
   evidence: { detail: string; version: string | null }[];
 };
@@ -152,7 +161,8 @@ export function createDirectCsvAssistantApi(base: string, auth: () => Promise<Re
       headers: { ...await auth(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ previewId: result.previewId, sourceId, candidateId, text,
         ...(context?.customerMetadata ? { customerMetadata: context.customerMetadata } : {}),
-        ...(context?.businessDefinition ? { businessDefinition: context.businessDefinition } : {}) }),
+        ...(context?.businessDefinition ? { businessDefinition: context.businessDefinition } : {}),
+        ...(context?.columnContexts?.length ? { columnContexts: context.columnContexts } : {}) }),
     });
     if (response.status === 404) throw new Error('질문할 분석 근거가 없거나 만료됐어요. CSV를 다시 분석해 주세요.');
     if (response.status === 401 || response.status === 403) throw new Error('질문 API를 사용할 권한이 없어요.');
@@ -170,7 +180,23 @@ export function createDirectCsvAssistantApi(base: string, auth: () => Promise<Re
         !value.evidence.every((item: DirectCsvAnswer['evidence'][number]) =>
           item && typeof item.detail === 'string' && (item.version === null || typeof item.version === 'string')))
       throw new Error('선택한 분석의 답변과 근거를 확인하지 못했어요.');
+    const bulk = value.bulkRecommendations;
+    if (sourceId === '__all__') {
+      if (!value.modelUsed || !Array.isArray(bulk) || !Array.isArray(result.standardization) ||
+          bulk.length !== result.standardization.length ||
+          !bulk.every((item: BulkReviewRecommendation, index: number) =>
+            item && item.sourceId === result.standardization[index].id &&
+            item.sourceName === result.standardization[index].sourceName &&
+            ['suggested', 'held'].includes(item.status) &&
+            (item.status === 'held' ? item.term === null :
+              typeof item.term === 'string' && item.term.length >= 2 && item.term.length <= 40) &&
+            typeof item.reason === 'string' && item.reason.length > 0 && item.reason.length <= 160))
+        throw new Error('전체 컬럼 추천 근거를 검증하지 못했어요.');
+    } else if (bulk !== undefined) {
+      throw new Error('전체 컬럼 응답이 단일 컬럼 결과와 혼합되었습니다.');
+    }
     return { answer: value.answer, modelUsed: value.modelUsed, recommendationSource: value.recommendationSource,
-      suggestedTerm: value.suggestedTerm, referenceVersion: value.referenceVersion, evidence: value.evidence };
+      suggestedTerm: value.suggestedTerm, bulkRecommendations: bulk,
+      referenceVersion: value.referenceVersion, evidence: value.evidence };
   };
 }

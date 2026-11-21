@@ -12,7 +12,9 @@ internal static class DirectCsvAssistant
     static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
     sealed record Preview(string Owner, JsonElement Result);
     sealed record Question(string? PreviewId, string? SourceId, string? CandidateId, string? Text,
-        string? CustomerMetadata = null, string? BusinessDefinition = null);
+        string? CustomerMetadata = null, string? BusinessDefinition = null,
+        ColumnContext[]? ColumnContexts = null);
+    sealed record ColumnContext(string? SourceId, string? CustomerMetadata, string? BusinessDefinition);
     sealed record Evidence(string Detail, string? Version = null);
 
     internal static IResult Publish(ClaimsPrincipal user, JsonElement result)
@@ -30,7 +32,7 @@ internal static class DirectCsvAssistant
     {
         context.Response.Headers.CacheControl = "no-store";
         if (!context.Request.HasJsonContentType()) return Error(415, "INVALID_QUESTION");
-        const int limit = 4096;
+        const int limit = 49152;
         if (context.Request.ContentLength > limit) return Error(413, "INVALID_QUESTION");
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
             size.MaxRequestBodySize = limit;
@@ -40,12 +42,23 @@ internal static class DirectCsvAssistant
         if (request?.Text?.Trim() is not { Length: > 0 and <= 240 } question || question.Any(char.IsControl) ||
             request.PreviewId is not { Length: 64 } id || request.SourceId is not { Length: > 0 and <= 64 } ||
             request.CandidateId is { Length: > 256 } || InvalidCustomerContext(request.CustomerMetadata) ||
-            InvalidCustomerContext(request.BusinessDefinition))
+            InvalidCustomerContext(request.BusinessDefinition) || request.ColumnContexts is { Length: > 64 } ||
+            (request.ColumnContexts?.Any(item => item is null ||
+                item.SourceId is not { Length: > 0 and <= 64 } ||
+                InvalidCustomerContext(item.CustomerMetadata) ||
+                InvalidCustomerContext(item.BusinessDefinition)) ?? false))
             return Error(400, "INVALID_QUESTION");
         if (!Previews.TryGetValue<Preview>(id, out var preview) || preview is null || preview.Owner != Owner(context.User))
             return Error(404, "PREVIEW_UNAVAILABLE");
 
         var result = preview.Result;
+        if (request.SourceId == "__all__")
+        {
+            if (request.CandidateId is not null || Classify(question) != "candidate")
+                return Error(400, "INVALID_QUESTION");
+            return await RecommendAllAsync(context, id, result, request.ColumnContexts);
+        }
+        if (request.ColumnContexts is { Length: > 0 }) return Error(400, "INVALID_QUESTION");
         var column = Find(result.GetProperty("standardization"), request.SourceId);
         if (column.ValueKind == JsonValueKind.Undefined) return Error(404, "EVIDENCE_UNAVAILABLE");
         var candidates = column.GetProperty("candidates");
@@ -172,6 +185,82 @@ internal static class DirectCsvAssistant
             previewId = id, revision = Read(result, "revision"), kind, answer, evidence,
             recommendationSource, suggestedTerm,
             referenceVersion = version, referenceProvider = Read(result, "referenceProvider") });
+    }
+
+    private static async Task<IResult> RecommendAllAsync(
+        HttpContext context, string previewId, JsonElement result, ColumnContext[]? suppliedContexts)
+    {
+        var review = result.GetProperty("standardization").EnumerateArray().ToArray();
+        var inferred = result.GetProperty("inferredColumns").EnumerateArray()
+            .ToDictionary(item => Read(item, "id")!, item => Read(item, "type"));
+        if (review.Length is < 1 or > 64) return Error(400, "INVALID_QUESTION");
+        var validIds = review.Select(item => Read(item, "id")!).ToHashSet(StringComparer.Ordinal);
+        var contexts = new Dictionary<string, ColumnContext>(StringComparer.Ordinal);
+        foreach (var item in suppliedContexts ?? [])
+        {
+            if (!validIds.Contains(item.SourceId!) || !contexts.TryAdd(item.SourceId!, item))
+                return Error(400, "INVALID_QUESTION");
+        }
+        if (!AzureOpenAiEvidenceAssistant.IsEnabled(context.RequestServices.GetRequiredService<IConfiguration>()))
+            return Error(503, "AZURE_OPENAI_UNAVAILABLE");
+
+        var columns = review.Select(item =>
+        {
+            var sourceId = Read(item, "id")!;
+            contexts.TryGetValue(sourceId, out var supplied);
+            return new BulkSourceColumn(sourceId, Read(item, "sourceName")!, inferred[sourceId],
+                supplied?.CustomerMetadata, supplied?.BusinessDefinition);
+        }).ToArray();
+        IReadOnlyDictionary<string, AiDraftCandidate> aiDrafts;
+        try
+        {
+            aiDrafts = await AzureOpenAiBulkCandidateAssistant.GenerateAsync(context, columns);
+        }
+        catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
+
+        var lines = new List<string>
+        {
+            $"현재 Source CSV 전체 {columns.Length}개 컬럼의 Target 명칭 후보입니다.",
+            "MAPS 표준은 로컬 사전의 이름·별칭 정확 일치 결과입니다. " +
+                "Azure OpenAI의 독립 추천에는 MAPS 사전 내용이나 원본 데이터 행을 전달하지 않았습니다.",
+            "모든 추천은 검토 전 후보이며 표준 등록·Target 저장·승인·매핑을 자동으로 실행하지 않습니다."
+        };
+        for (var index = 0; index < review.Length; index++)
+        {
+            var current = review[index];
+            var source = columns[index];
+            var options = current.GetProperty("candidates").EnumerateArray()
+                .Take(3).Select(item => $"{Read(item, "logicalName")} " +
+                    $"({(Read(item, "basis") == "project" ? "프로젝트표준" : "공공표준")})").ToArray();
+            var dictionary = options.Length == 0 ? "정확 일치 후보 없음" : string.Join(", ", options);
+            var draft = aiDrafts[source.Id];
+            var ai = draft.Term is null ? $"추천 보류 · {draft.Reason}" :
+                $"{draft.Term} · 근거(미검증): {draft.Reason}";
+            lines.Add($"{index + 1}. {source.Name} ({source.Type})\n" +
+                $"   MAPS 표준 후보: {dictionary}\n" +
+                $"   Azure OpenAI 독립 후보: {ai}");
+        }
+        return Results.Ok(new
+        {
+            mode = "evidence_assistant", modelUsed = true, azureSearchUsed = false,
+            previewId, revision = Read(result, "revision"), kind = "candidate",
+            answer = string.Join("\n\n", lines), evidence = Array.Empty<Evidence>(),
+            recommendationSource = "not_applicable", suggestedTerm = (string?)null,
+            referenceVersion = Read(result.GetProperty("references"), "public"),
+            referenceProvider = Read(result, "referenceProvider"),
+            bulkRecommendations = columns.Select(source =>
+            {
+                var recommendation = aiDrafts[source.Id];
+                return new
+                {
+                    sourceId = source.Id,
+                    sourceName = source.Name,
+                    status = recommendation.Term is null ? "held" : "suggested",
+                    term = recommendation.Term,
+                    reason = recommendation.Reason
+                };
+            }).ToArray()
+        });
     }
 
     static string DescribeMapping(JsonElement mapping, string sourceId, string? name, string? type, List<Evidence> evidence)

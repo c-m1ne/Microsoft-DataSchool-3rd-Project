@@ -5,7 +5,7 @@ import type { SourceRef, SourceTable, SourceTableId } from './schemaMetadata';
 export interface ColumnProposal {
   key: string;
   sourceId?: string;
-  basis?: 'public' | 'project';
+  basis?: 'public' | 'project' | 'unregistered';
   candidateId?: string;
   logicalName: string;
   physicalName: string;
