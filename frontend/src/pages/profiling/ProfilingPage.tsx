@@ -18,6 +18,9 @@ import { useSession } from '../../session/SessionContext';
 const FORMAT_THRESHOLD = 99;
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 
+// 2026-11-23(월) [에이전트 선택이 보류라서] 분야 판별 배너 · 에이전트 고르기 팝업 · 작동 중 카드를 화면에서 숨김 (다시 켜려면 true)
+const SHOW_AGENT_UI = false;
+
 const needsCheck = (c: ProfilingColumn) => c.matchRate !== null && c.matchRate < FORMAT_THRESHOLD;
 
 /** SCR-006 프로파일링 (관리자 · 조회자) */
@@ -100,7 +103,8 @@ export function ProfilingPage() {
     <StageFrame
       steps={stageSteps(running ? 2 : 3)}
       current={2}
-      kicker="3단계 · 자동"
+      // 2026-11-23(월) [단계 막대가 5단계로 합쳐져 3단계가 데이터 준비가 돼서] 단계 번호를 빼고 자동 · 수동만 표시하도록 수정
+      kicker="자동"
       chip={running ? '실행 중' : '완료'}
       title="프로파일링"
       actions={
@@ -156,7 +160,7 @@ export function ProfilingPage() {
             </section>
           )}
 
-          {result.domain && !result.agent && (
+          {SHOW_AGENT_UI && result.domain && !result.agent && (
             <section className="e-pop" style={{ background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', borderRadius: 16, padding: '20px 24px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 20 }}>
               <span style={{ width: 44, height: 44, borderRadius: 12, background: 'rgba(var(--paper-rgb),.12)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -182,7 +186,7 @@ export function ProfilingPage() {
             </section>
           )}
 
-          {result.agent && (
+          {SHOW_AGENT_UI && result.agent && (
             <section className="e-pop" aria-label="작동 중인 에이전트" style={{ background: 'var(--bFFFFFF)', border: '1.5px solid var(--f1D1D1F)', borderRadius: 16, padding: '20px 24px', marginBottom: 16 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span className="e-agdot" aria-hidden="true" style={{ width: 8, height: 8 }} />
@@ -325,7 +329,7 @@ export function ProfilingPage() {
           )}
         </>
       )}
-      {pickerOpen && result?.agentOptions && (
+      {SHOW_AGENT_UI && pickerOpen && result?.agentOptions && (
         <AgentPickerModal options={result.agentOptions} onClose={() => setPickerOpen(false)} onConfirm={async (id) => { await provider.chooseAgent?.(id); setPickerOpen(false); }} />
       )}
     </StageFrame>

@@ -43,7 +43,8 @@ export function OperationalMappingPage() {
   }));
   if (previewEntered && direct) return <MappingPage key={batchId} onExit={() => setPreviewEntered(false)} />;
   return <div className="maps-mapping-gate">
-    <StageFrame steps={uncheckedSteps} current={5} kicker="6단계 · 수동" chip="진입 전" title="AI 매핑">
+    // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
+    <StageFrame steps={uncheckedSteps} current={5} kicker="4단계 · 수동" chip="진입 전" title="AI 매핑">
       <MappingReadinessPanel key={direct?.previewId ?? 'no-preview'}
         targetLabel={direct ? workspace?.logicalName || '직접 CSV 미저장 초안' : undefined}
         onEnter={setEnteredBatch}
@@ -108,7 +109,8 @@ function MappingReview() {
   };
 
   return (
-    <StageFrame steps={stageSteps(5)} current={5} kicker="6단계 · 수동" chip="지금 할 일" title="AI 매핑">
+    // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
+    <StageFrame steps={stageSteps(5)} current={5} kicker="4단계 · 수동" chip="지금 할 일" title="AI 매핑">
       {result === undefined ? null : result === null || !table ? (
         // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사 기준으로 안내]하려고 빈 화면 안내 문구 수정
         <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />

@@ -98,7 +98,8 @@ export function SilverLoadPage() {
   ) : null;
 
   return (
-    <StageFrame steps={stageSteps(4)} current={4} kicker="5단계 · 자동" chip={files.length === 0 ? '대기 중' : chipText} title="실버 테이블 적재" actions={actions}>
+    // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
+    <StageFrame steps={stageSteps(4)} current={4} kicker="자동" chip={files.length === 0 ? '대기 중' : chipText} title="실버 테이블 적재" actions={actions}>
       {result === undefined ? (
         loadError ? <LoadErrorNote onRetry={() => setTick((x) => x + 1)} /> : null
       ) : files.length === 0 ? (

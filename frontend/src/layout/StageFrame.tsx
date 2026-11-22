@@ -1,10 +1,14 @@
+// 2026-11-23(월) [프로파일링, 프로파일링 리뷰, 실버 테이블 적재를 데이터 준비 하나로 합쳐서] 단계 막대를 5단계로 줄이고 데이터 준비 화면에서는 단계 카드 줄과 큰 제목 추가
 // 2026-11-04(수) [단계 화면마다 같은 단계 내비와 제목줄]로 단계 화면 공통 틀 추가
 // 2026-11-19(목) [위쪽 단계 이름을 눌러도 이동하지 않았고 관리자는 데이터 등록에 갈 수 없어야 해서] 단계 이름 클릭 이동과 관리자 · 조회자의 데이터 등록 비활성 추가
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { STAGE_ROUTES } from '../routes';
 import { useSession } from '../session/SessionContext';
 import { useLiveStages } from './useLiveStages';
+import { PrepContext } from './PrepContext';
+import { collapseDataPrep, prepTargetIndex } from './stageSteps';
+import { DataPrepStrip } from '../pages/dataprep/DataPrepStrip';
 
 export interface StageStep {
   title: string;
@@ -29,15 +33,20 @@ interface Props {
 export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, chip, title, actions, children }: Props) {
   const navigate = useNavigate();
   const { session } = useSession();
+  const inPrep = useContext(PrepContext);
   // 2026-11-20(금) [프로파일링 중인데 DQ 검사 · 리뷰까지 끝난 것처럼 보여서] 단계 상태를 화면별 고정값이 아니라 실제 진행 상태로 보이도록 수정
   const live = useLiveStages(!narrow && pageSteps.length === STAGE_ROUTES.length);
-  const steps: StageStep[] = live ? pageSteps.map((st, i) => ({ ...st, state: live.stages[i]?.state ?? st.state })) : pageSteps;
+  const sevenSteps: StageStep[] = live ? pageSteps.map((st, i) => ({ ...st, state: live.stages[i]?.state ?? st.state })) : pageSteps;
+  // 7단계로 들어온 목록은 단계 막대에서 5단계(프로파일링 · 리뷰 · 실버 적재가 데이터 준비 하나)로 보여 준다
+  const seven = sevenSteps.length === STAGE_ROUTES.length;
+  const view = seven ? collapseDataPrep(sevenSteps, current) : { steps: sevenSteps, current };
+  const steps = view.steps;
   const doing = live ? live.stages.find((st) => st.state === 'run' || st.state === 'err') : undefined;
   // 회원사는 2단계만 보여 주는 한 줄 흐름이라 단계 이름으로 옮겨 다니지 않는다
-  const moves = !narrow && steps.length === STAGE_ROUTES.length;
+  const moves = !narrow && seven;
   const openStep = (i: number) => {
     if (onStep) onStep(i);
-    else if (moves) navigate(STAGE_ROUTES[i]);
+    else if (moves) navigate(STAGE_ROUTES[prepTargetIndex(i, sevenSteps)]);
   };
   return (
     <>
@@ -45,7 +54,7 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
         <div style={{ maxWidth: 1360, margin: '0 auto', padding: '8px 40px', display: 'flex', alignItems: 'center', gap: 16 }}>
           <nav aria-label="단계" style={{ flex: 1, maxWidth: narrow ? 520 : 'none', margin: narrow ? '0 auto' : 0, display: 'flex', alignItems: 'center' }}>
             {steps.map((s, i) => {
-              const on = i === current;
+              const on = i === view.current;
               const filled = s.state === 'done' || s.state === 'err';
               // 데이터 등록은 회원사가 하는 단계라 관리자 · 조회자는 이동할 수 없다
               const locked = moves && i === 0 && !!session && session.role !== 'requester';
@@ -124,10 +133,12 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
               {kicker}
               <span style={{ fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 6, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>{chip}</span>
             </div>
-            <h1 style={{ margin: '6px 0 0', fontSize: 28, fontWeight: 600, letterSpacing: -0.3 }}>{title}</h1>
+            {/* 2026-11-23(월) [프로파일링이 아래에 있어 보기 불편해서] 데이터 준비 화면의 제목을 데이터 준비 - 단계 이름으로 통일 */}
+            <h1 style={{ margin: '6px 0 0', fontSize: 28, fontWeight: 600, letterSpacing: -0.3 }}>{inPrep ? `데이터 준비 - ${title}` : title}</h1>
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>{actions}</div>
         </div>
+        {inPrep && <DataPrepStrip />}
         {children}
       </main>
     </>

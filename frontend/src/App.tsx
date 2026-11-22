@@ -1,3 +1,4 @@
+// 2026-11-23(월) [프로파일링, 프로파일링 리뷰, 실버 테이블 적재를 한 화면 틀로 합쳐서] 세 경로를 데이터 준비 화면으로 묶음
 // 2026-11-22(일) [실버 적재를 단계로 나눠서] 실버 적재 화면 경로 추가
 // 2026-11-04(수) [화면 이동과 공통 제공자 구성 필요]로 앱 라우팅 · 제공자 묶음 추가
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
@@ -25,11 +26,9 @@ import { GoldPage } from './pages/gold/GoldPage';
 import { FinishedPage } from './pages/finished/FinishedPage';
 import { MappingResultsPage } from './pages/mapping/MappingErd';
 import { OperationalMappingPage } from './pages/mapping/OperationalMappingPage';
-import { SilverLoadPage } from './pages/silver/SilverLoadPage';
-import { DqReviewPage } from './pages/dqreview/DqReviewPage';
+import { DataPrepLayout } from './pages/dataprep/DataPrepLayout';
 import { DqCheckPage } from './pages/dq/DqCheckPage';
 import { MaskingProvider } from './masking/MaskingContext';
-import { ProfilingPage } from './pages/profiling/ProfilingPage';
 import { ProgressPage } from './pages/progress/ProgressPage';
 import { LandingPage } from './pages/landing/LandingPage';
 import { LoginPage } from './pages/login/LoginPage';
@@ -74,10 +73,12 @@ export function App() {
               <Route path={ROUTES.progress} element={<ProgressPage />} />
               <Route path={ROUTES.bronze} element={<BronzePage />} />
               <Route path={ROUTES.submitted} element={<SubmittedPage />} />
-              <Route path={ROUTES.profiling} element={<ProfilingPage />} />
+              <Route element={<DataPrepLayout />}>
+                <Route path={ROUTES.profiling} element={null} />
+                <Route path={ROUTES.dqReview} element={null} />
+                <Route path={ROUTES.silverLoad} element={null} />
+              </Route>
               <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
-              <Route path={ROUTES.dqReview} element={<DqReviewPage />} />
-              <Route path={ROUTES.silverLoad} element={<SilverLoadPage />} />
               <Route path={ROUTES.aiTargetPreview} element={<TargetDesignPage />} />
               <Route path={ROUTES.aiTargetFinal} element={<FinalReviewPage />} />
               <Route path={ROUTES.aiMapping} element={<OperationalMappingPage />} />

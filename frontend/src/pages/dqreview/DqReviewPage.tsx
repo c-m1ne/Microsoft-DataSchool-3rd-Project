@@ -154,7 +154,8 @@ export function DqReviewPage() {
   ) : null;
 
   return (
-    <StageFrame steps={stageSteps(3)} current={3} kicker="4단계 · 수동" chip={notReady ? '대기 중' : pending.length || loadable.length || !result ? '지금 할 일' : '완료'} title="프로파일링 리뷰" actions={actions}>
+    // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
+    <StageFrame steps={stageSteps(3)} current={3} kicker="수동" chip={notReady ? '대기 중' : pending.length || loadable.length || !result ? '지금 할 일' : '완료'} title="프로파일링 리뷰" actions={actions}>
       {result === undefined ? (
         loadError ? <LoadErrorNote onRetry={() => setTick((x) => x + 1)} /> : null
       ) : result === null ? (
