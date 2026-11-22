@@ -42,8 +42,8 @@ export function OperationalMappingPage() {
     title: step.title, state: index === 5 ? 'now' as const : 'next' as const,
   }));
   if (previewEntered && direct) return <MappingPage key={batchId} onExit={() => setPreviewEntered(false)} />;
+  // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
   return <div className="maps-mapping-gate">
-    // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
     <StageFrame steps={uncheckedSteps} current={5} kicker="4단계 · 수동" chip="진입 전" title="AI 매핑">
       <MappingReadinessPanel key={direct?.previewId ?? 'no-preview'}
         targetLabel={direct ? workspace?.logicalName || '직접 CSV 미저장 초안' : undefined}
