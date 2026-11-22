@@ -1,3 +1,4 @@
+// 2026-11-22(일) [단계 이름을 프로파일링 리뷰로 바꿔서] 링크 문구 수정
 // 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 import { useEffect, useId, useRef, useState } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
@@ -100,7 +101,7 @@ export function TargetDesignPage() {
       <><h1>타겟 테이블 설계</h1><p role="status">관리자만 CSV를 직접 분석할 수 있어요.</p></>}
     <nav className="maps-target-operation" aria-label="기존 배치 운영">
       <Link to={ROUTES.bronze}>Bronze 적재 확인</Link>
-      <Link to={ROUTES.dqReview}>기존 DQ 검토</Link>
+      <Link to={ROUTES.dqReview}>프로파일링 리뷰</Link>
     </nav>
   </main>;
 }

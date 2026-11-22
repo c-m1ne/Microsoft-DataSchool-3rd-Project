@@ -1,3 +1,4 @@
+// 2026-11-22(일) [실버 적재를 단계로 나눠서] 실버 적재 화면 경로 추가
 // 2026-11-04(수) [화면 이동과 공통 제공자 구성 필요]로 앱 라우팅 · 제공자 묶음 추가
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { FinalReviewPage, TargetDesignPage } from './pages/aiLocal/AiLocalScreens';
@@ -24,6 +25,7 @@ import { GoldPage } from './pages/gold/GoldPage';
 import { FinishedPage } from './pages/finished/FinishedPage';
 import { MappingResultsPage } from './pages/mapping/MappingErd';
 import { OperationalMappingPage } from './pages/mapping/OperationalMappingPage';
+import { SilverLoadPage } from './pages/silver/SilverLoadPage';
 import { DqReviewPage } from './pages/dqreview/DqReviewPage';
 import { DqCheckPage } from './pages/dq/DqCheckPage';
 import { MaskingProvider } from './masking/MaskingContext';
@@ -75,6 +77,7 @@ export function App() {
               <Route path={ROUTES.profiling} element={<ProfilingPage />} />
               <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
               <Route path={ROUTES.dqReview} element={<DqReviewPage />} />
+              <Route path={ROUTES.silverLoad} element={<SilverLoadPage />} />
               <Route path={ROUTES.aiTargetPreview} element={<TargetDesignPage />} />
               <Route path={ROUTES.aiTargetFinal} element={<FinalReviewPage />} />
               <Route path={ROUTES.aiMapping} element={<OperationalMappingPage />} />
