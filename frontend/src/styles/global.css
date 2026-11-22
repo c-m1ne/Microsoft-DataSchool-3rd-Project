@@ -142,3 +142,11 @@ a{color:var(--f1D1D1F)}a:hover{color:var(--f6E6E73)}
 .e-indet::after{content:'';position:absolute;top:0;bottom:0;left:0;width:35%;border-radius:5px;background:var(--b1D1D1F);animation:eindet 1.5s ease-in-out infinite}
 @keyframes eindet{from{transform:translateX(-100%)}to{transform:translateX(290%)}}
 @media (prefers-reduced-motion: reduce){.e-indet::after{animation:none;width:100%;opacity:.25}}
+
+/* 2026-11-22(일) [진행 현황을 A안 두 갈래 레이아웃으로 바꿔서] 좁은 화면에서 세로로 쌓는 규칙 추가 (공용 파일에 있어야 모든 화면에서 적용) */
+@media (max-width: 1000px) {
+  .maps-progress-flow { display: flex !important; flex-direction: column; gap: 12px; }
+  .maps-progress-flow > * { grid-area: auto !important; }
+  .maps-progress-flow .maps-progress-conn { display: none !important; }
+  .maps-progress-lane-row { flex-direction: column; gap: 12px; }
+}

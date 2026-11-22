@@ -19,5 +19,4 @@ export const STAGE_ICON = ICON;
 export const I_CHECK = 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M9 12l2 2 4-4';
 export const I_ARROW = 'M5 12h14 M12 5l7 7-7 7';
 export const I_CLOCK = 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 6v6l4 2';
-export const I_SPIN = 'M21 12a9 9 0 1 1-6.219-8.56';
 export const I_ALERT = 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 8v4 M12 16h.01';

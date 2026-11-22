@@ -60,6 +60,8 @@ let submittedAt: string | undefined;
 let cancelNow = false;
 const provider: DataProvider = {
   kind: 'empty',
+  // 2026-11-22(일) [진행 현황 두 갈래 레이아웃 비교]로 ?branch=1이면 타겟 설계 갈래가 보이도록 directSourceCsv 흉내 추가
+  ...(q.get('branch') ? { directSourceCsv: {} as never } : {}),
   // 2026-11-20(금) [프로파일링 중 단계 표시줄 · DQ 리뷰 대기 화면 비교]로 ?data=run(프로파일링 실행 중), ?dqr=wait(모든 파일 검사 중) 추가
   getProgress: async () =>
     q.get('data') === 'dq'

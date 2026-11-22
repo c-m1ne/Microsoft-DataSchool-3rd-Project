@@ -1,17 +1,18 @@
+// 2026-11-22(일) [단계 상태가 아래 끝에 떨어져 있어 카드가 비어 보여서] 상태 줄을 카드 중간 아래로 올리고 진행 중 아이콘을 원 모양으로 수정
+// 2026-11-22(일) [데이터 준비와 타겟 설계가 두 갈래로 합쳐지는 흐름이 한눈에 보이게] 7단계 타일 배치를 두 갈래 합류형(A안)으로 수정
+// 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 // 2026-11-04(수) [화면설계서 SCR-003 구현]로 7단계 타일 · 요약 · 최근 활동 · 지금 할 일 화면 추가
 import type { CSSProperties } from 'react';
 import type { ProgressSnapshot, StageInfo, StageState } from '../../data/types';
 // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 제목 옆 회원사 선택 · 변경 버튼 아이콘 추가
 // 2026-11-19(목) [관리자는 회원사가 하는 데이터 등록 단계로 갈 수 없어야 해서] 누를 수 없는 단계(lockedStages) 추가
 import { UsersIcon } from '../../layout/icons';
-import { I_ALERT, I_ARROW, I_CHECK, I_CLOCK, I_SPIN, STAGE_DEFS, STAGE_ICON, STAGE_IDLE_CAPTION } from './stages';
+import { I_ALERT, I_ARROW, I_CHECK, I_CLOCK, STAGE_DEFS, STAGE_ICON, STAGE_IDLE_CAPTION } from './stages';
 
 export interface TargetBranchInfo {
   columns: number;
   confirmed: boolean;
   completedCount?: number;
-  bronzeNext?: 'profiling' | 'target';
-  onSetBronzeNext?: (next: 'profiling' | 'target') => void;
   onOpen: () => void;
 }
 
@@ -49,9 +50,18 @@ function Icon({ d, size, sw = 1.75, className }: { d: string; size: number; sw?:
   );
 }
 
+// 2026-11-22(일) [완료 · 대기처럼 진행 중도 원 모양으로 맞추려고] 원 테두리 위를 호가 도는 진행 중 아이콘 추가
+function RunIcon({ size }: { size: number }) {
+  return (
+    <svg className="e-spin" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" opacity=".25" />
+      <path d="M12 2a10 10 0 0 1 10 10" />
+    </svg>
+  );
+}
+
 function footIcon(state: StageState) {
   if (state === 'now') return I_ARROW;
-  if (state === 'run') return I_SPIN;
   if (state === 'err') return I_ALERT;
   return state === 'done' ? I_CHECK : I_CLOCK;
 }
@@ -69,6 +79,10 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
       : picking && selectedCompany
         ? { title: `${selectedCompany} 건을 처리하고 있어요`, description: '단계 카드를 눌러 이어서 진행해요' }
         : { title: '제출을 기다리고 있어요', description: '회원사가 파일을 업로드하고 제출하면 여기서 이어서 진행해요' });
+
+  const tile = (i: number, style: CSSProperties, idleCaption?: string) => (
+    <StageTile i={i} s={stages[i]} allDone={allDone} locked={!!lockedStages?.includes(i)} caption={stages[i].caption || idleCaption || STAGE_IDLE_CAPTION[i]} onOpen={() => onOpenStage(i)} style={style} />
+  );
 
   return (
     <div className="e-in" style={{ maxWidth: 1360, margin: '0 auto', padding: '40px 40px 48px' }}>
@@ -137,103 +151,53 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
         </section>
       )}
 
-      <nav aria-label="파이프라인" style={{ display: 'flex', alignItems: 'stretch' }}>
-        {STAGE_DEFS.map((def, i) => {
-          const s = stages[i];
-          const now = s.state === 'now';
-          const run = s.state === 'run';
-          const er = s.state === 'err';
-          const done = s.state === 'done';
-          const next = s.state === 'next';
-          const locked = !!lockedStages?.includes(i);
-          const delay = allDone ? `${(i * 0.12).toFixed(2)}s` : `${(i * 0.08).toFixed(2)}s`;
-          const black = now || allDone;
-          const nextState = stages[i + 1]?.state;
-          const flowing = done && nextState !== 'next' && nextState !== 'err' && i < 6;
-          const mute = black ? 'var(--fA1A1A6)' : 'var(--f6E6E73)';
-          const foot = now
-            ? s.nowCta ?? ''
-            : run
-              ? '실행 중'
-              : er
-                ? '오류 · 다시 실행 필요'
-                : done
-                  ? `완료${s.completedAt ? ` · ${s.completedAt}` : ''}`
-                  : '대기 중';
-          return (
+      {branch && (
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 999, background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', fontSize: 13.5, color: 'var(--f3A3A3C)', margin: '0 0 20px' }}>
+          <Icon d={LOCK_ICON} size={15} sw={2} />
+          AI 매핑은 데이터 준비(DQ 리뷰와 Silver 반영)와 타겟 테이블 설계가 모두 끝나야 열려요
+        </div>
+      )}
+      {branch ? (
+        <nav aria-label="파이프라인" className="maps-progress-flow" style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 24px minmax(0,1fr) 28px minmax(0,3.45fr) 28px minmax(0,1fr) 24px minmax(0,1fr)', rowGap: 14, alignItems: 'stretch' }}>
+          {tile(0, { gridColumn: 1, gridRow: '1 / span 2' })}
+          <Conn i={0} stages={stages} allDone={allDone} style={{ gridColumn: 2, gridRow: '1 / span 2', width: '100%' }} />
+          {tile(1, { gridColumn: 3, gridRow: '1 / span 2' })}
+          <span className="maps-progress-conn" aria-hidden="true" style={{ gridColumn: 4, gridRow: '1 / span 2', alignSelf: 'center', width: 14, height: 2, background: lineColor(stages[1].state === 'done' || allDone) }} />
+          <span className="maps-progress-conn" style={{ gridColumn: 4, gridRow: 1, display: 'block', position: 'relative' }}><Bracket side="fork" row={1} on={stages[1].state === 'done' || allDone} /></span>
+          <span className="maps-progress-conn" style={{ gridColumn: 4, gridRow: 2, display: 'block', position: 'relative' }}><Bracket side="fork" row={2} on={stages[1].state === 'done' || allDone} /></span>
+
+          <section aria-label="데이터 준비" style={{ ...lane, gridColumn: 5, gridRow: 1 }}>
+            <LaneTitle title="데이터 준비" note="자동 검사 후 수동 승인, 승인한 파일은 Silver에 반영" />
+            <div className="maps-progress-lane-row" style={{ display: 'flex', alignItems: 'stretch', flex: 1 }}>
+              {tile(2, { flex: '1 1 0' })}
+              <Conn i={2} stages={stages} allDone={allDone} />
+              {tile(3, { flex: '1 1 0' })}
+              <Conn i={3} stages={stages} allDone={allDone} />
+              {tile(4, { flex: '1 1 0' })}
+            </div>
+          </section>
+          <section aria-label="타겟 설계" style={{ ...lane, gridColumn: 5, gridRow: 2 }}>
+            <LaneTitle title="타겟 설계" note="데이터 준비와 별개로 진행해요" />
+            <TargetCard branch={branch} />
+          </section>
+
+          <span className="maps-progress-conn" style={{ gridColumn: 6, gridRow: 1, display: 'block', position: 'relative' }}><Bracket side="join" row={1} on={stages[4].state === 'done' || allDone} /></span>
+          <span className="maps-progress-conn" style={{ gridColumn: 6, gridRow: 2, display: 'block', position: 'relative' }}><Bracket side="join" row={2} on={branch.confirmed} /></span>
+          <span className="maps-progress-conn" aria-hidden="true" style={{ gridColumn: 6, gridRow: '1 / span 2', alignSelf: 'center', justifySelf: 'end', width: 14, height: 2, background: lineColor((stages[4].state === 'done' && branch.confirmed) || allDone) }} />
+          {tile(5, { gridColumn: 7, gridRow: '1 / span 2' }, '데이터 준비와 타겟 테이블 설계가 모두 끝나야 열려요')}
+          <Conn i={5} stages={stages} allDone={allDone} style={{ gridColumn: 8, gridRow: '1 / span 2', width: '100%' }} />
+          {tile(6, { gridColumn: 9, gridRow: '1 / span 2' })}
+        </nav>
+      ) : (
+        <nav aria-label="파이프라인" style={{ display: 'flex', alignItems: 'stretch' }}>
+          {STAGE_DEFS.map((def, i) => (
             <span key={def.title} style={{ display: 'contents' }}>
-              <button
-                type="button"
-                onClick={() => !locked && onOpenStage(i)}
-                disabled={locked}
-                title={locked ? '데이터 등록은 회원사가 하는 단계예요' : undefined}
-                className={allDone ? 'e-tile e-fin' : now ? 'e-tile e-now' : 'e-tile'}
-                style={{
-                  opacity: locked ? 0.5 : 1,
-                  animationDelay: delay,
-                  font: 'inherit',
-                  flex: '1 1 0',
-                  minWidth: 0,
-                  border: allDone ? '0' : next ? '1.5px dashed var(--fC7C7CC)' : now ? '0' : run || er ? '1.5px solid var(--f1D1D1F)' : '1px solid var(--fE5E5EA)',
-                  borderRadius: 20,
-                  background: black ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)',
-                  color: black ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)',
-                  cursor: locked ? 'not-allowed' : 'pointer',
-                  textAlign: 'left',
-                  padding: '24px 20px 20px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 4,
-                  minHeight: 330,
-                }}
-              >
-                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ width: 52, height: 52, borderRadius: 14, background: black ? 'rgba(255,255,255,.12)' : er ? 'var(--f1D1D1F)' : 'var(--fF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <svg style={{ stroke: black || er ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }} width="26" height="26" viewBox="0 0 24 24" fill="none" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d={STAGE_ICON[def.key]} />
-                    </svg>
-                  </span>
-                  <span style={{ fontSize: 13, color: mute }}>{def.who}</span>
-                </span>
-                <span style={{ fontSize: 17, fontWeight: 600, marginTop: 20 }}>{def.title}</span>
-                <span style={{ display: 'flex', alignItems: 'baseline', gap: 5, marginTop: 4, whiteSpace: 'nowrap' }}>
-                  <span style={{ fontSize: 40, fontWeight: 500, letterSpacing: -0.5, lineHeight: 1.1 }}>{s.big}</span>
-                  <span style={{ fontSize: 17, color: mute }}>{s.unit}</span>
-                </span>
-                <span style={{ fontSize: 14, color: mute, marginTop: 2 }}>{s.caption || STAGE_IDLE_CAPTION[i]}</span>
-                {s.agentLabel && (now || run) && (
-                  <span style={{ marginTop: 10, alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500, padding: '3px 9px', borderRadius: 999, background: now ? 'rgba(255,255,255,.14)' : 'var(--fF2F2F4)', color: now ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }}>
-                    <span className="e-agdot" aria-hidden="true" />
-                    {s.agentLabel} 에이전트
-                  </span>
-                )}
-                <span
-                  style={{
-                    marginTop: 'auto',
-                    paddingTop: 14,
-                    borderTop: `1px solid ${black ? 'rgba(255,255,255,.16)' : 'var(--fF0F0F2)'}`,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    fontSize: 14,
-                    fontWeight: now || er ? 600 : 500,
-                    color: black ? 'var(--fFFFFFF)' : next ? 'var(--f6E6E73)' : 'var(--f1D1D1F)',
-                  }}
-                >
-                  <Icon d={footIcon(s.state)} size={16} sw={2} className={run ? 'e-spin' : undefined} />
-                  {foot}
-                </span>
-              </button>
-              {i < 6 && (
-                <span className="e-ln" aria-hidden="true" style={{ animationDelay: `${(0.3 + i * 0.08).toFixed(2)}s`, flex: 'none', width: 24, alignSelf: 'center', position: 'relative', height: 2, background: done || allDone ? 'var(--f1D1D1F)' : 'var(--fC7C7CC)' }}>
-                  {(flowing || allDone) && <span className="e-dot" />}
-                </span>
-              )}
+              {tile(i, { flex: '1 1 0' })}
+              {i < 6 && <Conn i={i} stages={stages} allDone={allDone} />}
             </span>
-          );
-        })}
-      </nav>
-      {branch && <TargetBranch branch={branch} />}
+          ))}
+        </nav>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr', gap: 20, marginTop: 32 }}>
         <section style={card}>
@@ -291,50 +255,169 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
 
 
 const TABLE_ICON = 'M3 5h18v14H3z M3 10h18 M9 10v9';
+const LOCK_ICON = 'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4';
 
-/**
- * Bronze 적재 다음에서 갈라지는 분기. 7단계 타일과 같은 폭 체계(타일 7개 + 연결선 24px)를 써서
- * Bronze와 프로파일링 사이 연결선 아래로 선을 내리고, 프로파일링 칸 아래에 카드를 둔다.
- */
-function TargetBranch({ branch }: { branch: TargetBranchInfo }) {
-  const status = branch.confirmed ? '설계 완료' : branch.completedCount ? `완료된 Target ${branch.completedCount}개` : branch.columns ? `설계 중 · 컬럼 ${branch.columns}개` : '대기 중';
-  const chosen = branch.bronzeNext === 'target';
+const lineColor = (on: boolean) => (on ? 'var(--f1D1D1F)' : 'var(--fC7C7CC)');
+
+const lane: CSSProperties = {
+  background: 'rgba(var(--paper-rgb),.55)',
+  border: '1px solid var(--fE5E5EA)',
+  borderRadius: 24,
+  padding: 12,
+  display: 'flex',
+  flexDirection: 'column',
+  minWidth: 0,
+};
+
+function LaneTitle({ title, note }: { title: string; note: string }) {
   return (
-    <div aria-label="Bronze 적재 다음 분기" className="maps-progress-target-branch" style={{ display: 'flex', alignItems: 'stretch', marginTop: 0 }}>
-      {[0, 1].map(i => <span key={i} style={{ display: 'contents' }}><span style={{ flex: '1 1 0', minWidth: 0 }} />{i < 1 && <span style={{ width: 24, flex: 'none' }} />}</span>)}
-      <span style={{ width: 24, flex: 'none', position: 'relative' }} aria-hidden="true">
-        <span style={{ position: 'absolute', left: 11, top: -165, height: 165 + 112, width: 2, background: chosen ? 'var(--f1D1D1F)' : 'var(--fC7C7CC)' }} />
-        <span style={{ position: 'absolute', left: 11, top: 110, width: 14, height: 2, background: chosen ? 'var(--f1D1D1F)' : 'var(--fC7C7CC)' }} />
-      </span>
-      <div style={{ flex: '5 1 96px', minWidth: 0, marginTop: 24, display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', columnGap: 20, alignItems: 'stretch' }}>
-        <button type="button" onClick={branch.onOpen} className="e-tile" style={{ font: 'inherit', gridColumn: 'span 1', minWidth: 0, minHeight: 330, textAlign: 'left', cursor: 'pointer', borderRadius: 20, padding: '24px 20px 20px', background: branch.confirmed ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)', color: branch.confirmed ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', border: branch.confirmed ? '0' : branch.columns ? '1.5px solid var(--f1D1D1F)' : '1.5px dashed var(--fC7C7CC)', display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ width: 52, height: 52, borderRadius: 14, background: branch.confirmed ? 'rgba(255,255,255,.12)' : 'var(--fF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <svg style={{ stroke: branch.confirmed ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }} width="22" height="22" viewBox="0 0 24 24" fill="none" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={TABLE_ICON} /></svg>
-            </span>
-            <span style={{ fontSize: 13, color: branch.confirmed ? 'var(--fA1A1A6)' : 'var(--f6E6E73)' }}>분기 · 수동</span>
-          </span>
-          <span style={{ fontSize: 13, color: branch.confirmed ? 'var(--fA1A1A6)' : 'var(--f6E6E73)', marginTop: 20 }}>표준화</span>
-          <span style={{ fontSize: 17, fontWeight: 600 }}>Target 테이블 설계</span>
-          <span style={{ marginTop: 'auto', paddingTop: 12, borderTop: `1px solid ${branch.confirmed ? 'rgba(255,255,255,.16)' : 'var(--fF0F0F2)'}`, display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 500 }}>
-            <Icon d={branch.confirmed ? I_CHECK : branch.columns ? I_ARROW : I_CLOCK} size={16} sw={2} />{status}
-          </span>
-        </button>
-        <div style={{ gridColumn: 'span 2', minWidth: 0, ...card, padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 10, alignSelf: 'center' }}>
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 600 }}>Bronze 적재 다음 단계</div>
-            <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 2 }}>적재를 확인하면 어디로 갈지 정해요. 두 분기는 모두 끝나야 AI 매핑이 열려요.</div>
-          </div>
-          <div role="radiogroup" aria-label="Bronze 적재 다음 단계" style={{ display: 'flex', gap: 6, background: 'var(--bF2F2F4)', borderRadius: 12, padding: 4 }}>
-            {([['profiling', '프로파일링 → DQ'], ['target', 'Target 테이블 설계']] as const).map(([key, label]) => {
-              const on = branch.bronzeNext === key;
-              return <button key={key} type="button" role="radio" aria-checked={on} disabled={!branch.onSetBronzeNext} onClick={() => branch.onSetBronzeNext?.(key)}
-                style={{ font: 'inherit', flex: 1, minHeight: 40, borderRadius: 9, border: 0, fontSize: 13.5, fontWeight: on ? 600 : 500, background: on ? 'var(--b1D1D1F)' : 'transparent', color: on ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', cursor: branch.onSetBronzeNext ? 'pointer' : 'not-allowed' }}>{label}</button>;
-            })}
-          </div>
-          <div style={{ fontSize: 12.5, color: 'var(--f6E6E73)' }}>DQ가 끝나면 Source–Target 매핑 검토로 넘어가요.</div>
-        </div>
-      </div>
+    <div style={{ height: 28, display: 'flex', alignItems: 'center', gap: 8, padding: '0 4px', fontSize: 13 }}>
+      <span style={{ fontWeight: 600 }}>{title}</span>
+      <span style={{ color: 'var(--f6E6E73)' }}>{note}</span>
     </div>
+  );
+}
+
+function Conn({ i, stages, allDone, style }: { i: number; stages: StageInfo[]; allDone: boolean; style?: CSSProperties }) {
+  const done = stages[i].state === 'done';
+  const nextState = stages[i + 1]?.state;
+  const flowing = done && nextState !== 'next' && nextState !== 'err' && i < 6;
+  return (
+    <span className="e-ln maps-progress-conn" aria-hidden="true" style={{ animationDelay: `${(0.3 + i * 0.08).toFixed(2)}s`, flex: 'none', width: 24, alignSelf: 'center', position: 'relative', height: 2, background: lineColor(done || allDone), ...style }}>
+      {(flowing || allDone) && <span className="e-dot" />}
+    </span>
+  );
+}
+
+/** 갈라지는(fork) · 합쳐지는(join) 줄기. 줄 높이는 칸 제목 28px의 절반(14px)만큼 아래, 곧 카드 중앙에 맞춘다 */
+function Bracket({ side, row, on }: { side: 'fork' | 'join'; row: 1 | 2; on: boolean }) {
+  const c = lineColor(on);
+  const y = 'calc(50% + 13px)';
+  const x: CSSProperties = side === 'fork' ? { left: 13 } : { right: 13 };
+  const trunk: CSSProperties = row === 1 ? { top: y, bottom: -7 } : { top: -7, height: 'calc(50% + 22px)' };
+  const stub: CSSProperties = side === 'fork' ? { left: 13, right: 0 } : { left: 0, right: 13 };
+  return (
+    <span aria-hidden="true" style={{ position: 'absolute', inset: 0 }}>
+      <span style={{ position: 'absolute', width: 2, background: c, ...x, ...trunk }} />
+      <span style={{ position: 'absolute', height: 2, top: y, background: c, ...stub }} />
+    </span>
+  );
+}
+
+interface TileProps {
+  i: number;
+  s: StageInfo;
+  allDone: boolean;
+  locked: boolean;
+  caption: string;
+  onOpen: () => void;
+  style?: CSSProperties;
+}
+
+function StageTile({ i, s, allDone, locked, caption, onOpen, style }: TileProps) {
+  const def = STAGE_DEFS[i];
+  const now = s.state === 'now';
+  const run = s.state === 'run';
+  const er = s.state === 'err';
+  const done = s.state === 'done';
+  const next = s.state === 'next';
+  const delay = allDone ? `${(i * 0.12).toFixed(2)}s` : `${(i * 0.08).toFixed(2)}s`;
+  // 2026-11-22(일) [가운데 묶음 카드는 상태 줄이 같은 높이에 맞춰져야 해서] 위아래로 늘어나는 양옆 카드만 상태 줄을 올린다
+  const lift = style?.gridRow !== undefined;
+  const black = now || allDone;
+  const mute = black ? 'var(--fA1A1A6)' : 'var(--f6E6E73)';
+  const foot = now ? s.nowCta ?? '' : run ? '실행 중' : er ? '오류 · 다시 실행 필요' : done ? `완료${s.completedAt ? ` · ${s.completedAt}` : ''}` : '대기 중';
+  return (
+    <button
+      type="button"
+      onClick={() => !locked && onOpen()}
+      disabled={locked}
+      title={locked ? '데이터 등록은 회원사가 하는 단계예요' : undefined}
+      className={allDone ? 'e-tile e-fin' : now ? 'e-tile e-now' : 'e-tile'}
+      style={{
+        opacity: locked ? 0.5 : 1,
+        animationDelay: delay,
+        font: 'inherit',
+        minWidth: 0,
+        border: allDone ? '0' : next ? '1.5px dashed var(--fC7C7CC)' : now ? '0' : run || er ? '1.5px solid var(--f1D1D1F)' : '1px solid var(--fE5E5EA)',
+        borderRadius: 20,
+        background: black ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)',
+        color: black ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)',
+        cursor: locked ? 'not-allowed' : 'pointer',
+        textAlign: 'left',
+        padding: '24px 20px 20px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 4,
+        minHeight: 300,
+        ...style,
+      }}
+    >
+      <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span style={{ width: 52, height: 52, borderRadius: 14, background: black ? 'rgba(255,255,255,.12)' : er ? 'var(--f1D1D1F)' : 'var(--fF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <svg style={{ stroke: black || er ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }} width="26" height="26" viewBox="0 0 24 24" fill="none" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d={STAGE_ICON[def.key]} />
+          </svg>
+        </span>
+        <span style={{ fontSize: 13, color: mute }}>{def.who}</span>
+      </span>
+      <span style={{ fontSize: 17, fontWeight: 600, marginTop: 20 }}>{def.title}</span>
+      <span style={{ display: 'flex', alignItems: 'baseline', gap: 5, marginTop: 4, whiteSpace: 'nowrap' }}>
+        <span style={{ fontSize: 40, fontWeight: 500, letterSpacing: -0.5, lineHeight: 1.1 }}>{s.big}</span>
+        <span style={{ fontSize: 17, color: mute }}>{s.unit}</span>
+      </span>
+      <span style={{ fontSize: 14, color: mute, marginTop: 2 }}>{caption}</span>
+      {s.agentLabel && (now || run) && (
+        <span style={{ marginTop: 10, alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500, padding: '3px 9px', borderRadius: 999, background: now ? 'rgba(255,255,255,.14)' : 'var(--fF2F2F4)', color: now ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }}>
+          <span className="e-agdot" aria-hidden="true" />
+          {s.agentLabel} 에이전트
+        </span>
+      )}
+      {/* 2026-11-22(일) [카드가 위아래로 늘어나도 상태가 맨 아래로 떨어지지 않게] 상태 줄 위아래에 여백을 나눠 중간 아래에 둔다 */}
+      <span aria-hidden="true" style={{ flexGrow: 1 }} />
+      <span
+        style={{
+          marginTop: lift ? 14 : 0,
+          paddingTop: 14,
+          borderTop: `1px solid ${black ? 'rgba(255,255,255,.16)' : 'var(--fF0F0F2)'}`,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          fontSize: 14,
+          fontWeight: now || er ? 600 : 500,
+          color: black ? 'var(--fFFFFFF)' : next ? 'var(--f6E6E73)' : 'var(--f1D1D1F)',
+        }}
+      >
+        {run ? <RunIcon size={16} /> : <Icon d={footIcon(s.state)} size={16} sw={2} />}
+        {foot}
+      </span>
+      <span aria-hidden="true" style={{ flexGrow: lift ? 0.8 : 0 }} />
+    </button>
+  );
+}
+
+function TargetCard({ branch }: { branch: TargetBranchInfo }) {
+  const status = branch.confirmed ? '설계 완료' : branch.completedCount ? `완료된 타겟 ${branch.completedCount}개` : branch.columns ? `설계 중 · 컬럼 ${branch.columns}개` : '대기 중';
+  const action = branch.confirmed ? '설계 보기' : branch.columns ? '이어서 설계하기' : '설계 시작하기';
+  const dark = branch.confirmed;
+  return (
+    <button
+      type="button"
+      onClick={branch.onOpen}
+      className="e-tile"
+      style={{ font: 'inherit', flex: 1, minHeight: 88, textAlign: 'left', cursor: 'pointer', borderRadius: 20, padding: '0 22px', display: 'flex', alignItems: 'center', gap: 16, background: dark ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)', color: dark ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', border: dark ? '0' : branch.columns ? '1.5px solid var(--f1D1D1F)' : '1.5px dashed var(--fC7C7CC)' }}
+    >
+      <span style={{ width: 44, height: 44, borderRadius: 12, background: dark ? 'rgba(255,255,255,.12)' : 'var(--fF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+        <svg style={{ stroke: dark ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }} width="22" height="22" viewBox="0 0 24 24" fill="none" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={TABLE_ICON} /></svg>
+      </span>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: 'block', fontSize: 17, fontWeight: 600 }}>타겟 테이블 설계</span>
+        <span style={{ display: 'block', fontSize: 14, color: dark ? 'var(--fA1A1A6)' : 'var(--f6E6E73)', marginTop: 2 }}>{status}</span>
+      </span>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 500, whiteSpace: 'nowrap' }}>
+        {action}
+        <Icon d={I_ARROW} size={16} sw={2} />
+      </span>
+    </button>
   );
 }
