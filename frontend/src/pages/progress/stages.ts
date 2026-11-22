@@ -7,9 +7,10 @@ export const STAGE_DEFS = [
   { key: 'bronze', title: '브론즈 테이블 적재', who: '자동' },
   { key: 'prof', title: '프로파일링', who: '자동' },
   { key: 'dqr', title: '프로파일링 리뷰', who: '수동' },
-  { key: 'silver', title: '실버 적재', who: '자동' },
+  // 2026-11-23(월) [화면 단계 이름을 맞추려고] 실버 적재를 실버 테이블 적재로, Gold를 골드 테이블 적재로 수정
+  { key: 'silver', title: '실버 테이블 적재', who: '자동' },
   { key: 'ai', title: 'AI 매핑', who: '수동' },
-  { key: 'gold', title: 'Gold', who: '수동' },
+  { key: 'gold', title: '골드 테이블 적재', who: '수동' },
 ] as const;
 
 /** 데이터가 없을 때 보여 주는 단계 설명 (고정 문구만, 수치 없음) */

@@ -155,7 +155,7 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
       {branch && (
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 999, background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', fontSize: 13.5, color: 'var(--f3A3A3C)', margin: '0 0 20px' }}>
           <Icon d={LOCK_ICON} size={15} sw={2} />
-          AI 매핑은 데이터 준비(프로파일링 리뷰와 실버 적재)와 타겟 테이블 설계가 모두 끝나야 열려요
+          AI 매핑은 데이터 준비(프로파일링 리뷰와 실버 테이블 적재)와 타겟 테이블 설계가 모두 끝나야 열려요
         </div>
       )}
       {branch ? (

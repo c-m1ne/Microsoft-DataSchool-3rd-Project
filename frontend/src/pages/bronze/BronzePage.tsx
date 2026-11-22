@@ -18,7 +18,8 @@ import { useSelectedBatch } from '../../session/selectedBatch';
 import { ICON } from '../landing/landingContent';
 
 const MAX_COLS = 8;
-const STAGE_TITLES = ['데이터 등록', '브론즈 테이블 적재', '프로파일링', '프로파일링 리뷰', '실버 적재', 'AI 매핑', 'Gold'];
+// 2026-11-23(월) [화면 단계 이름을 맞추려고] 실버 적재를 실버 테이블 적재로, Gold를 골드 테이블 적재로 수정
+const STAGE_TITLES = ['데이터 등록', '브론즈 테이블 적재', '프로파일링', '프로파일링 리뷰', '실버 테이블 적재', 'AI 매핑', '골드 테이블 적재'];
 
 const FILE_ICON: Record<string, string> = { JSON: ICON.json };
 

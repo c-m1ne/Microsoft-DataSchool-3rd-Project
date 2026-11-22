@@ -54,13 +54,13 @@ export function buildProgress(summary: BatchSummary, profiling: ProfilingResult 
       const loaded = review.files.filter((f) => f.status === 'Silver 반영 완료').length;
       const decided = review.files.every((f) => f.status === '승인됨' || f.status === 'Silver 반영 중' || f.status === 'Silver 반영 실패' || f.status === 'Silver 반영 완료' || f.status === '반려');
       if (toLoad > 0) {
-        stages[3] = { state: 'now', big: String(toLoad), unit: '개 파일', caption: '실버 적재를 기다려요', nowCta: '리뷰 이어서' };
-        todo = { title: '실버 적재를 시작해 주세요', description: `승인한 파일 ${toLoad}개가 아직 실버에 적재되지 않았어요`, ctaLabel: '프로파일링 리뷰 열기', targetStage: 3 };
+        stages[3] = { state: 'now', big: String(toLoad), unit: '개 파일', caption: '실버 테이블 적재를 기다려요', nowCta: '리뷰 이어서' };
+        todo = { title: '실버 테이블 적재를 시작해 주세요', description: `승인한 파일 ${toLoad}개가 아직 실버에 적재되지 않았어요`, ctaLabel: '프로파일링 리뷰 열기', targetStage: 3 };
       } else if (decided) {
         stages[3] = { state: 'done', big: String(review.files.length), unit: '개 파일', caption: '모든 파일을 결정했어요' };
         if (failed > 0) {
-          stages[4] = { state: 'err', big: String(failed), unit: '개 파일', caption: '실버 적재에 실패했어요' };
-          todo = { title: '실버 적재에 실패한 파일이 있어요', description: `파일 ${failed}개를 다시 시도해 주세요`, ctaLabel: '실버 적재 열기', targetStage: 4 };
+          stages[4] = { state: 'err', big: String(failed), unit: '개 파일', caption: '실버 테이블 적재에 실패했어요' };
+          todo = { title: '실버 테이블 적재에 실패한 파일이 있어요', description: `파일 ${failed}개를 다시 시도해 주세요`, ctaLabel: '실버 테이블 적재 열기', targetStage: 4 };
         } else if (loading > 0) {
           stages[4] = { state: 'run', big: String(loading), unit: '개 파일', caption: '실버에 적재 중이에요' };
         } else if (loaded > 0) {

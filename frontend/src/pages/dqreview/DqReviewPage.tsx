@@ -21,7 +21,7 @@ const n = (v: number) => v.toLocaleString('ko-KR');
 const num = (v: number | null) => (v === null ? <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--f6E6E73)' }}>데이터 없음</span> : n(v));
 
 // 2026-11-22(일) [실버 적재를 단계로 나눠서] 칩에 보이는 상태 이름을 실버 적재로 바꾸는 표시 이름 추가
-const statusLabel = (s: DqReviewStatus) => (s === 'Silver 반영 중' ? '실버 적재 중' : s === 'Silver 반영 실패' ? '실버 적재 실패' : s === 'Silver 반영 완료' ? '실버 적재 완료' : s);
+const statusLabel = (s: DqReviewStatus) => (s === 'Silver 반영 중' ? '실버 테이블 적재 중' : s === 'Silver 반영 실패' ? '실버 테이블 적재 실패' : s === 'Silver 반영 완료' ? '실버 테이블 적재 완료' : s);
 
 // 2026-11-20(금) [승인과 Silver 반영을 나눠서] 승인됨은 옅은 테두리 칩, 반영 완료만 진한 칩으로 구분하도록 수정
 function chip(status: DqReviewStatus) {
@@ -32,9 +32,9 @@ function chip(status: DqReviewStatus) {
 
 // 2026-11-20(금) [승인한 파일만 Silver에 반영하려고] 파일 상태별 안내 문구 추가
 const statusNote: Partial<Record<DqReviewStatus, string>> = {
-  '승인됨': '승인했어요. 실버 적재 시작 버튼을 누를 때까지는 되돌릴 수 있어요.',
-  'Silver 반영 중': '실버에 적재하고 있어요. 진행 상황은 실버 적재 단계에서 볼 수 있어요.',
-  'Silver 반영 실패': '실버 적재에 실패했어요. 실버 적재 단계에서 다시 시도할 수 있어요.',
+  '승인됨': '승인했어요. 실버 테이블 적재 시작 버튼을 누를 때까지는 되돌릴 수 있어요.',
+  'Silver 반영 중': '실버에 적재하고 있어요. 진행 상황은 실버 테이블 적재 단계에서 볼 수 있어요.',
+  'Silver 반영 실패': '실버 테이블 적재에 실패했어요. 실버 테이블 적재 단계에서 다시 시도할 수 있어요.',
   'Silver 반영 완료': '실버에 적재했어요.',
 };
 
@@ -123,7 +123,7 @@ export function DqReviewPage() {
       setConfirming(false);
       await load();
       setTick((x) => x + 1);
-      toast.show(`${ids.length}개 파일의 실버 적재를 시작했어요`);
+      toast.show(`${ids.length}개 파일의 실버 테이블 적재를 시작했어요`);
       navigate(ROUTES.silverLoad);
     });
     setStarting(false);
@@ -148,8 +148,8 @@ export function DqReviewPage() {
         : btn('반려', false, canDecide && file.status === '승인 대기', () => void decide([file.id], 'reject', `${file.label} 리뷰를 반려했어요`))}
       {btn('승인', false, canDecide && file.status === '승인 대기', () => void decide([file.id], 'silver', `${file.label} 리뷰를 승인했어요`))}
       {inSilver && loadable.length === 0
-        ? btn('실버 적재 보기', true, true, () => navigate(ROUTES.silverLoad))
-        : btn(loadable.length > 0 ? `실버 적재 시작 · ${loadable.length}` : '실버 적재 시작', true, canStart, () => setConfirming(true))}
+        ? btn('실버 테이블 적재 보기', true, true, () => navigate(ROUTES.silverLoad))
+        : btn(loadable.length > 0 ? `실버 테이블 적재 시작 · ${loadable.length}` : '실버 테이블 적재 시작', true, canStart, () => setConfirming(true))}
     </>
   ) : null;
 
@@ -175,8 +175,8 @@ export function DqReviewPage() {
         <>
           {viewer && <ViewerBanner />}
           {confirming && (
-            <Modal label="실버 적재 확인" width={420} onClose={() => !starting && setConfirming(false)}>
-              <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>실버 적재를 시작할까요?</h2>
+            <Modal label="실버 테이블 적재 확인" width={420} onClose={() => !starting && setConfirming(false)}>
+              <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>실버 테이블 적재를 시작할까요?</h2>
               <p style={{ margin: '10px 0 0', fontSize: 15, lineHeight: 1.5, color: 'var(--f3A3A3C)' }}>
                 승인한 파일 {loadable.length}개를 실버 테이블에 적재해요. 시작하면 되돌릴 수 없어요.
               </p>
