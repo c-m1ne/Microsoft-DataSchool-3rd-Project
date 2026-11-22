@@ -10,6 +10,9 @@ const CARDS = [
   { route: ROUTES.silverLoad, title: '실버 테이블 적재', who: '자동', index: 4, icon: 'M12 3 3 8l9 5 9-5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5' },
 ] as const;
 
+// 화면 제목줄의 상태 문구로 지금 보고 있는 단계의 상태를 안다 (진행 현황을 읽지 못해도 맞게 보이도록)
+const CHIP_STATE: Record<string, StageState> = { '실행 중': 'run', 완료: 'done', '지금 할 일': 'now', '대기 중': 'next', 오류: 'err' };
+
 const STATE_TEXT: Record<StageState, string> = { done: '완료', run: '실행 중', err: '오류', now: '지금 할 일', next: '대기 중' };
 
 function StateIcon({ state }: { state: StageState }) {
@@ -39,7 +42,7 @@ function StateIcon({ state }: { state: StageState }) {
 }
 
 /** 데이터 준비 단계(프로파일링 → 프로파일링 리뷰 → 실버 테이블 적재) 카드 줄. 카드를 누르면 같은 화면 틀 안에서 그 단계 내용으로 바뀐다 */
-export function DataPrepStrip() {
+export function DataPrepStrip({ activeChip }: { activeChip?: string }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const live = useLiveStages(true);
@@ -49,8 +52,8 @@ export function DataPrepStrip() {
     <section aria-label="데이터 준비 단계" style={{ display: 'flex', alignItems: 'center', padding: '40px 44px', marginBottom: 32, border: '1px solid var(--fE5E5EA)', borderRadius: 8, background: 'var(--bF2F2F4)' }}>
       {CARDS.map((c, i) => {
         const info = live?.stages[c.index];
-        const state: StageState = info?.state ?? 'next';
         const on = c.route === active;
+        const state: StageState = (on && activeChip ? CHIP_STATE[activeChip] : undefined) ?? info?.state ?? 'next';
         const next = CARDS[i + 1];
         const lineState = state === 'done' ? 'done' : state === 'run' ? 'run' : 'idle';
         return (

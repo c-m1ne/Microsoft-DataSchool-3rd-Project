@@ -138,7 +138,7 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>{actions}</div>
         </div>
-        {inPrep && <DataPrepStrip />}
+        {inPrep && <DataPrepStrip activeChip={chip} />}
         {children}
       </main>
     </>
