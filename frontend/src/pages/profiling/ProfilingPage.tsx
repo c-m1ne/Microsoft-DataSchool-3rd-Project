@@ -1,3 +1,4 @@
+// 2026-11-22(일) [프로파일링과 DQ 검사를 한 단계로 합쳐서] 끝나면 DQ 검사 요약을 보이고 다음 버튼을 프로파일링 리뷰로 수정
 // 2026-11-04(수) [화면설계서 SCR-006 구현]로 프로파일링 화면(분야 판별 · 컬럼 표) 추가
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -6,7 +7,7 @@ import { LoadErrorNote } from '../../components/LoadErrorNote';
 import { ProcessingView } from '../../components/ProcessingView';
 import { useToast } from '../../components/Toast';
 import { useDataProvider } from '../../data/DataProviderContext';
-import type { ProfilingColumn, ProfilingFile, ProfilingResult } from '../../data/types';
+import type { DqCheckResult, ProfilingColumn, ProfilingFile, ProfilingResult } from '../../data/types';
 // 2026-11-04(수) [POP-004 구현]으로 분야별 에이전트 고르기 팝업 연결 추가
 import { AgentPickerModal } from './AgentPickerModal';
 import { StageFrame } from '../../layout/StageFrame';
@@ -34,6 +35,8 @@ export function ProfilingPage() {
   const [tick, setTick] = useState(0);
   const toast = useToast();
   const { session } = useSession();
+  // 2026-11-22(일) [프로파일링과 DQ 검사를 한 단계로 합쳐서] 끝난 뒤 DQ 검사 요약을 같은 화면에 보이려고 DQ 검사 결과 읽기 추가
+  const [dq, setDq] = useState<DqCheckResult | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -49,6 +52,16 @@ export function ProfilingPage() {
       alive = false;
     };
   }, [provider, tick]);
+
+  const finished = !!result && !result.processing;
+  useEffect(() => {
+    if (!finished) return;
+    let alive = true;
+    provider.getDqCheck().then((r) => alive && setDq(r), () => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [provider, finished, tick]);
 
   const polling = !!result?.processing && !result.processing.failedText;
   useEffect(() => {
@@ -92,8 +105,8 @@ export function ProfilingPage() {
       title="프로파일링"
       actions={
         result && !running ? (
-          <button type="button" onClick={() => navigate(ROUTES.dqCheck)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
-            DQ 검사로 이동
+          <button type="button" onClick={() => navigate(ROUTES.dqReview)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
+            프로파일링 리뷰로 이동
           </button>
         ) : null
       }
@@ -115,6 +128,32 @@ export function ProfilingPage() {
                 <button type="button" onClick={() => void onRetry()} style={{ font: 'inherit', fontSize: 13, fontWeight: 500, minHeight: 34, padding: '0 14px', borderRadius: 9, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer', whiteSpace: 'nowrap' }}>다시 시작</button>
               )}
             </div>
+          )}
+
+          {/* 2026-11-22(일) [DQ 검사를 프로파일링 단계에 합쳐서] 검사를 마치면 정상 · 격리 요약과 자세히 보기 링크를 보이도록 추가 */}
+          {finished && dq && (
+            <section aria-label="DQ 검사 요약" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '16px 24px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 36, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 260px' }}>
+                <span style={{ width: 36, height: 36, borderRadius: 18, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+                </span>
+                <span>
+                  <span style={{ display: 'block', fontSize: 15, fontWeight: 600 }}>프로파일링과 DQ 검사를 마쳤어요</span>
+                  <span style={{ display: 'block', fontSize: 13, color: 'var(--f6E6E73)' }}>다음 단계에서 결과를 확인하고 승인해요</span>
+                </span>
+              </div>
+              {[['정상', dq.ok], ['격리 대상', dq.quarantined]].map(([label, v]) => (
+                <div key={label as string}>
+                  <div style={{ fontSize: 12.5, color: 'var(--f6E6E73)' }}>{label}</div>
+                  <div style={{ fontSize: 20, fontWeight: 600, letterSpacing: -0.3 }}>
+                    {v === null ? <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--f6E6E73)' }}>데이터 없음</span> : `${(v as number).toLocaleString('ko-KR')}건`}
+                  </div>
+                </div>
+              ))}
+              <button type="button" onClick={() => navigate(ROUTES.dqCheck)} style={{ font: 'inherit', fontSize: 14, fontWeight: 500, minHeight: 40, padding: '0 16px', borderRadius: 10, border: 0, background: 'var(--bE8E8ED)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
+                DQ 검사 결과 보기
+              </button>
+            </section>
           )}
 
           {result.domain && !result.agent && (

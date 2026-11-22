@@ -1,3 +1,4 @@
+// 2026-11-22(일) [프로파일링과 DQ 검사를 한 단계로 합치고 실버 적재 단계를 나눠서] 단계 이름 수정
 // 2026-11-04(수) [화면설계서 SCR-005 구현]로 Bronze 적재 화면(요청사 확인 · 관리자 확인) 추가
 // 2026-11-16(월) [결과를 기다리는 동안 지루하지 않도록] 대기 중 고양이 게임을 붙이고 결과가 준비돼도 게임이 끝날 때까지 알림과 버튼만 보여주도록 수정
 import { useEffect, useState } from 'react';
@@ -17,7 +18,7 @@ import { useSelectedBatch } from '../../session/selectedBatch';
 import { ICON } from '../landing/landingContent';
 
 const MAX_COLS = 8;
-const STAGE_TITLES = ['데이터 등록', 'Bronze 적재', '프로파일링', 'DQ 검사', 'DQ 리뷰', 'AI 매핑', 'Gold'];
+const STAGE_TITLES = ['데이터 등록', '브론즈 테이블 적재', '프로파일링', '프로파일링 리뷰', '실버 적재', 'AI 매핑', 'Gold'];
 
 const FILE_ICON: Record<string, string> = { JSON: ICON.json };
 

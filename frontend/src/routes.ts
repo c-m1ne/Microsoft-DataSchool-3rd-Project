@@ -1,3 +1,4 @@
+// 2026-11-22(일) [프로파일링과 DQ 검사를 한 단계로 합치고 실버 적재 단계를 나눠서] 실버 적재 경로 추가, 단계 경로와 메뉴 이름 수정
 // 2026-11-04(수) [화면 경로와 역할별 주 메뉴를 한 곳에서 관리할 필요]로 경로 정의 추가
 import type { Role } from './session/types';
 
@@ -15,6 +16,7 @@ export const ROUTES = {
   profiling: '/profiling',
   dqCheck: '/dq-check',
   dqReview: '/dq-review',
+  silverLoad: '/silver-load',
   aiMapping: '/ai-mapping',
   aiTargetPreview: '/ai-target-design',
   aiMappingErd: '/ai-mapping/erd',
@@ -35,7 +37,7 @@ export function navFor(role: Role): NavItem[] {
   if (role === 'requester') return [];
   const items: NavItem[] = [
     { label: '진행 현황', path: ROUTES.progress },
-    { label: 'DQ 리뷰', path: ROUTES.dqReview },
+    { label: '프로파일링 리뷰', path: ROUTES.dqReview },
     { label: 'AI 매핑', path: ROUTES.aiMapping },
     { label: 'Gold', path: ROUTES.gold },
     { label: '표준사전', path: ROUTES.publicTermSnapshot },
@@ -53,8 +55,8 @@ export const STAGE_ROUTES = [
   ROUTES.dataRegistration,
   ROUTES.bronze,
   ROUTES.profiling,
-  ROUTES.dqCheck,
   ROUTES.dqReview,
+  ROUTES.silverLoad,
   ROUTES.aiMapping,
   ROUTES.gold,
 ] as const;

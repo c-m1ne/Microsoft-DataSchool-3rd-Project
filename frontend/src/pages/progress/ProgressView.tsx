@@ -1,3 +1,4 @@
+// 2026-11-22(일) [양옆 카드가 위아래로 너무 길어 보여서] 단계 카드 · 타겟 설계 카드 최소 높이를 줄이고, 단계 이름 변경에 맞춰 안내 문구 수정
 // 2026-11-22(일) [단계 상태가 아래 끝에 떨어져 있어 카드가 비어 보여서] 상태 줄을 카드 중간 아래로 올리고 진행 중 아이콘을 원 모양으로 수정
 // 2026-11-22(일) [데이터 준비와 타겟 설계가 두 갈래로 합쳐지는 흐름이 한눈에 보이게] 7단계 타일 배치를 두 갈래 합류형(A안)으로 수정
 // 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
@@ -154,7 +155,7 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
       {branch && (
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 999, background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', fontSize: 13.5, color: 'var(--f3A3A3C)', margin: '0 0 20px' }}>
           <Icon d={LOCK_ICON} size={15} sw={2} />
-          AI 매핑은 데이터 준비(DQ 리뷰와 Silver 반영)와 타겟 테이블 설계가 모두 끝나야 열려요
+          AI 매핑은 데이터 준비(프로파일링 리뷰와 실버 적재)와 타겟 테이블 설계가 모두 끝나야 열려요
         </div>
       )}
       {branch ? (
@@ -167,7 +168,7 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
           <span className="maps-progress-conn" style={{ gridColumn: 4, gridRow: 2, display: 'block', position: 'relative' }}><Bracket side="fork" row={2} on={stages[1].state === 'done' || allDone} /></span>
 
           <section aria-label="데이터 준비" style={{ ...lane, gridColumn: 5, gridRow: 1 }}>
-            <LaneTitle title="데이터 준비" note="자동 검사 후 수동 승인, 승인한 파일은 Silver에 반영" />
+            <LaneTitle title="데이터 준비" note="자동 분석과 검사 후 수동 승인, 승인한 파일은 실버에 적재" />
             <div className="maps-progress-lane-row" style={{ display: 'flex', alignItems: 'stretch', flex: 1 }}>
               {tile(2, { flex: '1 1 0' })}
               <Conn i={2} stages={stages} allDone={allDone} />
@@ -345,28 +346,28 @@ function StageTile({ i, s, allDone, locked, caption, onOpen, style }: TileProps)
         color: black ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)',
         cursor: locked ? 'not-allowed' : 'pointer',
         textAlign: 'left',
-        padding: '24px 20px 20px',
+        padding: '18px 18px 16px',
         display: 'flex',
         flexDirection: 'column',
         gap: 4,
-        minHeight: 300,
+        minHeight: 220,
         ...style,
       }}
     >
       <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span style={{ width: 52, height: 52, borderRadius: 14, background: black ? 'rgba(255,255,255,.12)' : er ? 'var(--f1D1D1F)' : 'var(--fF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <svg style={{ stroke: black || er ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }} width="26" height="26" viewBox="0 0 24 24" fill="none" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <span style={{ width: 46, height: 46, borderRadius: 13, background: black ? 'rgba(255,255,255,.12)' : er ? 'var(--f1D1D1F)' : 'var(--fF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <svg style={{ stroke: black || er ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }} width="24" height="24" viewBox="0 0 24 24" fill="none" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d={STAGE_ICON[def.key]} />
           </svg>
         </span>
         <span style={{ fontSize: 13, color: mute }}>{def.who}</span>
       </span>
-      <span style={{ fontSize: 17, fontWeight: 600, marginTop: 20 }}>{def.title}</span>
+      <span style={{ fontSize: 17, fontWeight: 600, marginTop: 12, wordBreak: 'keep-all' }}>{def.title}</span>
       <span style={{ display: 'flex', alignItems: 'baseline', gap: 5, marginTop: 4, whiteSpace: 'nowrap' }}>
-        <span style={{ fontSize: 40, fontWeight: 500, letterSpacing: -0.5, lineHeight: 1.1 }}>{s.big}</span>
+        <span style={{ fontSize: 36, fontWeight: 500, letterSpacing: -0.5, lineHeight: 1.1 }}>{s.big}</span>
         <span style={{ fontSize: 17, color: mute }}>{s.unit}</span>
       </span>
-      <span style={{ fontSize: 14, color: mute, marginTop: 2 }}>{caption}</span>
+      <span style={{ fontSize: 14, color: mute, marginTop: 2, wordBreak: 'keep-all' }}>{caption}</span>
       {s.agentLabel && (now || run) && (
         <span style={{ marginTop: 10, alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500, padding: '3px 9px', borderRadius: 999, background: now ? 'rgba(255,255,255,.14)' : 'var(--fF2F2F4)', color: now ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }}>
           <span className="e-agdot" aria-hidden="true" />
@@ -377,8 +378,8 @@ function StageTile({ i, s, allDone, locked, caption, onOpen, style }: TileProps)
       <span aria-hidden="true" style={{ flexGrow: 1 }} />
       <span
         style={{
-          marginTop: lift ? 14 : 0,
-          paddingTop: 14,
+          marginTop: lift ? 12 : 0,
+          paddingTop: 12,
           borderTop: `1px solid ${black ? 'rgba(255,255,255,.16)' : 'var(--fF0F0F2)'}`,
           display: 'flex',
           alignItems: 'center',
@@ -405,7 +406,7 @@ function TargetCard({ branch }: { branch: TargetBranchInfo }) {
       type="button"
       onClick={branch.onOpen}
       className="e-tile"
-      style={{ font: 'inherit', flex: 1, minHeight: 88, textAlign: 'left', cursor: 'pointer', borderRadius: 20, padding: '0 22px', display: 'flex', alignItems: 'center', gap: 16, background: dark ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)', color: dark ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', border: dark ? '0' : branch.columns ? '1.5px solid var(--f1D1D1F)' : '1.5px dashed var(--fC7C7CC)' }}
+      style={{ font: 'inherit', flex: 1, minHeight: 64, textAlign: 'left', cursor: 'pointer', borderRadius: 20, padding: '0 22px', display: 'flex', alignItems: 'center', gap: 16, background: dark ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)', color: dark ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', border: dark ? '0' : branch.columns ? '1.5px solid var(--f1D1D1F)' : '1.5px dashed var(--fC7C7CC)' }}
     >
       <span style={{ width: 44, height: 44, borderRadius: 12, background: dark ? 'rgba(255,255,255,.12)' : 'var(--fF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
         <svg style={{ stroke: dark ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }} width="22" height="22" viewBox="0 0 24 24" fill="none" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={TABLE_ICON} /></svg>

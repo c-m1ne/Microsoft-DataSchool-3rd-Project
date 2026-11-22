@@ -1,3 +1,4 @@
+// 2026-11-22(일) [프로파일링과 DQ 검사를 한 단계로 합치고 실버 적재 단계를 나눠서] 소개 화면의 단계 이름과 아이콘 수정
 // 2026-11-04(수) [랜딩 · 로그인 소개용 예시 내용을 한 곳에 모을 필요]로 소개 내용 추가
 /**
  * 랜딩 · 로그인 소개용 예시 내용 (화면설계서 SCR-001 · SCR-002).
@@ -7,6 +8,7 @@ export const ICON = {
   reg: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12',
   bronze: 'M3 5a9 3 0 1 0 18 0a9 3 0 1 0 -18 0 M3 5V19A9 3 0 0 0 21 19V5 M3 12A9 3 0 0 0 21 12',
   prof: 'M3 3v18h18 M18 17V9 M13 17V5 M8 17v-3',
+  silver: 'M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z M22 17.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65 M22 12.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65',
   dq: 'M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z M9 12l2 2 4-4',
   dqr: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M16 11l2 2 4-4',
   ai: 'M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z M20 3v4 M22 5h-4 M4 17v2 M5 18H3',
@@ -19,10 +21,10 @@ type IconKey = keyof typeof ICON;
 
 export const STEPS: ReadonlyArray<{ key: IconKey; title: string; kind: '수동' | '자동' }> = [
   { key: 'reg', title: '데이터 등록', kind: '수동' },
-  { key: 'bronze', title: 'Bronze 적재', kind: '자동' },
+  { key: 'bronze', title: '브론즈 테이블 적재', kind: '자동' },
   { key: 'prof', title: '프로파일링', kind: '자동' },
-  { key: 'dq', title: 'DQ 검사', kind: '자동' },
-  { key: 'dqr', title: 'DQ 리뷰', kind: '수동' },
+  { key: 'dqr', title: '프로파일링 리뷰', kind: '수동' },
+  { key: 'silver', title: '실버 적재', kind: '자동' },
   { key: 'ai', title: 'AI 매핑', kind: '수동' },
   { key: 'gold', title: 'Gold', kind: '수동' },
 ];
@@ -34,13 +36,13 @@ export const TILES: ReadonlyArray<{ step: number; n: string; unit: string }> = [
   { step: 0, n: '7,667', unit: '건' },
   { step: 1, n: '7,667', unit: '건' },
   { step: 2, n: '142', unit: '컬럼' },
-  { step: 3, n: '6,956', unit: '건' },
-  { step: 4, n: '5', unit: '파일' },
+  { step: 3, n: '5', unit: '파일' },
+  { step: 4, n: '6,956', unit: '건' },
   { step: 5, n: '37', unit: '컬럼' },
   { step: 6, n: '18', unit: '규칙' },
 ];
 
-export const SHOT_NAV = ['진행 현황', '데이터 등록', 'DQ 리뷰', 'AI 매핑', 'Gold', '결정 이력'] as const;
+export const SHOT_NAV = ['진행 현황', '데이터 등록', '프로파일링 리뷰', 'AI 매핑', 'Gold', '결정 이력'] as const;
 
 export interface FeatureFile { name: string; kind: string; icon: IconKey }
 export interface FeatureRow {
@@ -69,9 +71,9 @@ export const FEATURE_ROWS: FeatureRow[] = [
     ],
   },
   {
-    kind: 'DQ 리뷰',
+    kind: '프로파일링 리뷰',
     title: '버리지 않고,\n가려냅니다',
-    desc: '품질 규칙에 맞지 않는 데이터는 지우지 않고 격리하고\nSilver 반영 여부는 담당자가 결정합니다',
+    desc: '품질 규칙에 맞지 않는 데이터는 지우지 않고 격리하고\n실버 적재 여부는 담당자가 결정합니다',
     caption: '파일별 정상 비율',
     bars: [
       { key: 'salesforce', value: '98.4%', strong: true },
@@ -102,10 +104,10 @@ export const FEATURE_ROWS: FeatureRow[] = [
 /** 로그인 왼쪽 "오늘의 흐름" 예시 */
 export const FLOW: ReadonlyArray<{ title: string; value: string; state: TileState }> = [
   { title: '데이터 등록', value: '7,667건', state: 'done' },
-  { title: 'Bronze 적재', value: '완료', state: 'done' },
-  { title: '프로파일링', value: '142컬럼', state: 'done' },
-  { title: 'DQ 검사', value: '격리 711건', state: 'done' },
-  { title: 'DQ 리뷰', value: '파일 5개 대기', state: 'now' },
+  { title: '브론즈 테이블 적재', value: '완료', state: 'done' },
+  { title: '프로파일링', value: '격리 711건', state: 'done' },
+  { title: '프로파일링 리뷰', value: '파일 5개 대기', state: 'now' },
+  { title: '실버 적재', value: '대기', state: 'next' },
   { title: 'AI 매핑', value: '대기', state: 'next' },
   { title: 'Gold', value: '대기', state: 'next' },
 ];

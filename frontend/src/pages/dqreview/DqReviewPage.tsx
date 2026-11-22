@@ -1,3 +1,4 @@
+// 2026-11-22(일) [프로파일링과 DQ 검사를 한 단계로 합치고 실버 적재를 나눠서] 화면 이름을 프로파일링 리뷰로 바꾸고 실버 적재 시작 후 실버 적재 단계로 이동하도록 수정
 // 2026-11-04(수) [화면설계서 SCR-008 구현]으로 DQ 리뷰 화면(파일 카드 · 탭 · 결정 버튼) 추가
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -19,6 +20,9 @@ const n = (v: number) => v.toLocaleString('ko-KR');
 // 2026-11-19(목) [격리 방식을 2026-11-20 회의에서 정해서 정상 · 격리 건수가 아직 없어] 값이 null이면 "데이터 없음"으로 보여주도록 수정
 const num = (v: number | null) => (v === null ? <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--f6E6E73)' }}>데이터 없음</span> : n(v));
 
+// 2026-11-22(일) [실버 적재를 단계로 나눠서] 칩에 보이는 상태 이름을 실버 적재로 바꾸는 표시 이름 추가
+const statusLabel = (s: DqReviewStatus) => (s === 'Silver 반영 중' ? '실버 적재 중' : s === 'Silver 반영 실패' ? '실버 적재 실패' : s === 'Silver 반영 완료' ? '실버 적재 완료' : s);
+
 // 2026-11-20(금) [승인과 Silver 반영을 나눠서] 승인됨은 옅은 테두리 칩, 반영 완료만 진한 칩으로 구분하도록 수정
 function chip(status: DqReviewStatus) {
   if (status === 'Silver 반영 완료' || status === '반려') return { bg: 'var(--b1D1D1F)', fg: 'var(--fFFFFFF)' };
@@ -28,10 +32,10 @@ function chip(status: DqReviewStatus) {
 
 // 2026-11-20(금) [승인한 파일만 Silver에 반영하려고] 파일 상태별 안내 문구 추가
 const statusNote: Partial<Record<DqReviewStatus, string>> = {
-  '승인됨': '승인했어요. 아래 Silver에 반영 버튼을 누를 때까지는 되돌릴 수 있어요.',
-  'Silver 반영 중': 'Silver에 반영하고 있어요. 끝나면 이 화면에 저절로 나타나요.',
-  'Silver 반영 실패': 'Silver 반영에 실패했어요. 다시 반영해 볼 수 있어요.',
-  'Silver 반영 완료': 'Silver에 반영했어요.',
+  '승인됨': '승인했어요. 실버 적재 시작 버튼을 누를 때까지는 되돌릴 수 있어요.',
+  'Silver 반영 중': '실버에 적재하고 있어요. 진행 상황은 실버 적재 단계에서 볼 수 있어요.',
+  'Silver 반영 실패': '실버 적재에 실패했어요. 실버 적재 단계에서 다시 시도할 수 있어요.',
+  'Silver 반영 완료': '실버에 적재했어요.',
 };
 
 /** SCR-008 DQ 리뷰 (관리자 결정 · 조회자 보기) */
@@ -119,7 +123,8 @@ export function DqReviewPage() {
       setConfirming(false);
       await load();
       setTick((x) => x + 1);
-      toast.show(`${ids.length}개 파일을 Silver에 반영하기 시작했어요`);
+      toast.show(`${ids.length}개 파일의 실버 적재를 시작했어요`);
+      navigate(ROUTES.silverLoad);
     });
     setStarting(false);
   };
@@ -131,6 +136,8 @@ export function DqReviewPage() {
     </button>
   );
 
+  // 2026-11-22(일) [실버 적재를 단계로 나눠서] 적재를 시작했거나 끝난 파일이 있으면 실버 적재 단계로 이동하는 버튼을 보이도록 추가
+  const inSilver = files.some((f) => f.status === 'Silver 반영 중' || f.status === 'Silver 반영 실패' || f.status === 'Silver 반영 완료');
   const canStart = canDecide && !!provider.startSilverLoad && loadable.length > 0;
   const undoable = file && (file.status === '승인됨' || file.status === '반려');
   const actions = file && !notReady ? (
@@ -140,12 +147,14 @@ export function DqReviewPage() {
         ? btn('되돌리기', false, canDecide && !!provider.undoDqReview, () => void undo([file.id]))
         : btn('반려', false, canDecide && file.status === '승인 대기', () => void decide([file.id], 'reject', `${file.label} 리뷰를 반려했어요`))}
       {btn('승인', false, canDecide && file.status === '승인 대기', () => void decide([file.id], 'silver', `${file.label} 리뷰를 승인했어요`))}
-      {btn(loadable.length > 0 ? `Silver에 반영 · ${loadable.length}` : 'Silver에 반영', true, canStart, () => setConfirming(true))}
+      {inSilver && loadable.length === 0
+        ? btn('실버 적재 보기', true, true, () => navigate(ROUTES.silverLoad))
+        : btn(loadable.length > 0 ? `실버 적재 시작 · ${loadable.length}` : '실버 적재 시작', true, canStart, () => setConfirming(true))}
     </>
   ) : null;
 
   return (
-    <StageFrame steps={stageSteps(4)} current={4} kicker="5단계 · 수동" chip={notReady ? '대기 중' : pending.length || loadable.length || !result ? '지금 할 일' : loading ? '진행 중' : '완료'} title="DQ 리뷰" actions={actions}>
+    <StageFrame steps={stageSteps(3)} current={3} kicker="4단계 · 수동" chip={notReady ? '대기 중' : pending.length || loadable.length || !result ? '지금 할 일' : '완료'} title="프로파일링 리뷰" actions={actions}>
       {result === undefined ? (
         loadError ? <LoadErrorNote onRetry={() => setTick((x) => x + 1)} /> : null
       ) : result === null ? (
@@ -166,17 +175,17 @@ export function DqReviewPage() {
         <>
           {viewer && <ViewerBanner />}
           {confirming && (
-            <Modal label="Silver 반영 확인" width={420} onClose={() => !starting && setConfirming(false)}>
-              <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>Silver에 반영할까요?</h2>
+            <Modal label="실버 적재 확인" width={420} onClose={() => !starting && setConfirming(false)}>
+              <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>실버 적재를 시작할까요?</h2>
               <p style={{ margin: '10px 0 0', fontSize: 15, lineHeight: 1.5, color: 'var(--f3A3A3C)' }}>
-                승인한 파일 {loadable.length}개를 Silver에 반영해요. 시작하면 되돌릴 수 없어요.
+                승인한 파일 {loadable.length}개를 실버 테이블에 적재해요. 시작하면 되돌릴 수 없어요.
               </p>
               <ul style={{ margin: '12px 0 0', padding: '0 0 0 18px', fontSize: 14, color: 'var(--f3A3A3C)' }}>
                 {loadable.map((f) => <li key={f.id}>{f.label}</li>)}
               </ul>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 22 }}>
                 <button type="button" disabled={starting} onClick={() => setConfirming(false)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--bE8E8ED)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>취소</button>
-                <button type="button" disabled={starting} onClick={() => void startLoad()} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: starting ? 'wait' : 'pointer', opacity: starting ? 0.6 : 1 }}>{starting ? '시작하는 중이에요' : '반영 시작'}</button>
+                <button type="button" disabled={starting} onClick={() => void startLoad()} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: starting ? 'wait' : 'pointer', opacity: starting ? 0.6 : 1 }}>{starting ? '시작하는 중이에요' : '적재 시작'}</button>
               </div>
             </Modal>
           )}
@@ -193,7 +202,7 @@ export function DqReviewPage() {
                 <button key={b.id} type="button" className="e-it" onClick={() => setFileId(b.id)} aria-pressed={on} style={{ font: 'inherit', textAlign: 'left', border: on ? '1.5px solid var(--f1D1D1F)' : '1px solid var(--fE5E5EA)', borderRadius: 16, background: 'var(--bFFFFFF)', padding: '18px 20px', cursor: 'pointer', color: 'var(--f1D1D1F)' }}>
                   <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{b.label}</span>
-                    <span style={{ fontSize: 12, fontWeight: 500, padding: '3px 8px', borderRadius: 6, background: c.bg, color: c.fg }}>{b.status}</span>
+                    <span style={{ fontSize: 12, fontWeight: 500, padding: '3px 8px', borderRadius: 6, background: c.bg, color: c.fg }}>{statusLabel(b.status)}</span>
                   </span>
                   <span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)', marginTop: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{b.fileName}</span>
                   <span style={{ display: 'flex', gap: 20, marginTop: 14 }}>

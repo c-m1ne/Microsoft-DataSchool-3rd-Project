@@ -1,3 +1,4 @@
+// 2026-11-22(일) [단계 이름을 프로파일링 리뷰로 바꿔서] 이동 버튼 문구 수정
 // 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -75,7 +76,7 @@ export function MappingReadinessPanel({ targetLabel, onEnter, onPreviewEnter }: 
   const fallback = unknown(!batchId ? 'no_batch' : busy ? 'loading' : 'unavailable');
   const items = [
     { key: 'standardization', title: '표준화 완료', check: result?.standardization ?? fallback, path: ROUTES.aiTargetPreview, button: 'Target 설계로' },
-    { key: 'dq', title: 'DQ 완료', check: result?.dq ?? fallback, path: ROUTES.dqReview, button: 'DQ 리뷰로' },
+    { key: 'dq', title: 'DQ 완료', check: result?.dq ?? fallback, path: ROUTES.dqReview, button: '프로파일링 리뷰로' },
   ] as const;
   return <>
     <section className="maps-local-card" aria-label="매핑할 타겟 테이블">

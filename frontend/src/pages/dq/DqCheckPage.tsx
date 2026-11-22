@@ -1,3 +1,4 @@
+// 2026-11-22(일) [DQ 검사를 프로파일링 단계에 합쳐서] 프로파일링 단계의 자세히 보기 화면으로 단계 표시 · 제목 · 다음 버튼 수정
 // 2026-11-04(수) [화면설계서 SCR-007 구현]으로 DQ 검사 화면(정상 비율 · 파일별 결과 · 격리 사유 · 분포) 추가
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -61,12 +62,12 @@ export function DqCheckPage() {
 
   const actions = result ? (
     <button type="button" onClick={() => navigate(ROUTES.dqReview)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
-      DQ 리뷰로 이동
+      프로파일링 리뷰로 이동
     </button>
   ) : null;
 
   return (
-    <StageFrame steps={stageSteps(result ? 4 : 3)} current={3} kicker="4단계 · 자동" chip={result ? '완료' : '다음 단계'} title="DQ 검사" actions={actions}>
+    <StageFrame steps={stageSteps(result ? 3 : 2)} current={2} kicker="3단계 · 자동" chip={result ? '완료' : '실행 중'} title="DQ 검사 결과" actions={actions}>
       {result === undefined ? (
         loadError ? <LoadErrorNote onRetry={() => setTick((x) => x + 1)} /> : null
       ) : result === null ? (

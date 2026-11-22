@@ -1,3 +1,4 @@
+// 2026-11-22(일) [실버 적재 화면 비교]로 ?page=silver, ?dqr=loaded(모두 적재 완료) 추가
 // 2026-11-04(수) [역할 · 모드 · 데이터 유무별 화면 비교]로 테스트 하네스 추가
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -13,6 +14,7 @@ import { SubmittedPage } from '../../src/pages/submitted/SubmittedPage';
 // 2026-11-04(수) [SCR-008 비교]로 DQ 리뷰 화면 연결 추가
 // 2026-11-04(수) [SCR-009 비교]로 AI 매핑 화면 연결 추가
 import { OperationalMappingPage } from '../../src/pages/mapping/OperationalMappingPage';
+import { SilverLoadPage } from '../../src/pages/silver/SilverLoadPage';
 import { DqReviewPage } from '../../src/pages/dqreview/DqReviewPage';
 import { DqCheckPage } from '../../src/pages/dq/DqCheckPage';
 import { MaskingProvider } from '../../src/masking/MaskingContext';
@@ -79,7 +81,7 @@ const provider: DataProvider = {
   getDqCheck: async () => (q.get('dq') ? dqFixture.result : null),
   getQuarantineDetail: async () => (q.get('dq') ? dqFixture.detail(q.get('dq') === 'deleted') : null),
   getQuarantineRows: async () => dqFixture.rows,
-  getDqReview: async () => (q.get('dqr') === 'wait' ? { ...dqReviewFixture, files: dqReviewFixture.files.map((f) => ({ ...f, status: '검사 중' as const })), waitingText: '검사가 끝난 파일부터 리뷰할 수 있어요 · 남은 파일 5개' } : q.get('dqr') === 'load' ? { ...dqReviewFixture, files: dqReviewFixture.files.map((f, i) => ({ ...f, status: (['승인됨', '승인됨', 'Silver 반영 중', 'Silver 반영 실패', 'Silver 반영 완료'] as const)[i] ?? f.status })) } : q.get('dqr') ? dqReviewFixture : null),
+  getDqReview: async () => (q.get('dqr') === 'wait' ? { ...dqReviewFixture, files: dqReviewFixture.files.map((f) => ({ ...f, status: '검사 중' as const })), waitingText: '검사가 끝난 파일부터 리뷰할 수 있어요 · 남은 파일 5개' } : q.get('dqr') === 'loaded' ? { ...dqReviewFixture, files: dqReviewFixture.files.map((f) => ({ ...f, status: 'Silver 반영 완료' as const })) } : q.get('dqr') === 'load' ? { ...dqReviewFixture, files: dqReviewFixture.files.map((f, i) => ({ ...f, status: (['승인됨', '승인됨', 'Silver 반영 중', 'Silver 반영 실패', 'Silver 반영 완료'] as const)[i] ?? f.status })) } : q.get('dqr') ? dqReviewFixture : null),
   // 2026-11-20(금) [승인과 Silver 반영 화면 비교]로 ?dqr=load(승인됨 · 반영 중 · 실패 · 완료 섞인 상태) 가짜 응답 추가
   startSilverLoad: async () => undefined,
   decideDqReview: async () => undefined,
@@ -197,7 +199,7 @@ createRoot(document.getElementById('root')!).render(
         <SessionProvider initial={{ role, displayName: '개발용 계정' }}>
           <ToastProvider>
           <MaskingProvider>
-          <MemoryRouter initialEntries={[{ reg: ROUTES.dataRegistration, bronze: ROUTES.bronze, submitted: ROUTES.submitted, prof: ROUTES.profiling, dq: ROUTES.dqCheck, dqr: ROUTES.dqReview, ai: ROUTES.aiMapping, gold: ROUTES.gold, fin: ROUTES.finished, hist: ROUTES.history, co: ROUTES.members }[q.get('page') ?? ''] ?? ROUTES.progress]}>
+          <MemoryRouter initialEntries={[{ reg: ROUTES.dataRegistration, bronze: ROUTES.bronze, submitted: ROUTES.submitted, prof: ROUTES.profiling, dq: ROUTES.dqCheck, dqr: ROUTES.dqReview, silver: ROUTES.silverLoad, ai: ROUTES.aiMapping, gold: ROUTES.gold, fin: ROUTES.finished, hist: ROUTES.history, co: ROUTES.members }[q.get('page') ?? ''] ?? ROUTES.progress]}>
             <Routes>
               <Route element={<AppShell />}>
                 <Route path={ROUTES.progress} element={<ProgressPage />} />
@@ -206,6 +208,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path={ROUTES.profiling} element={<ProfilingPage />} />
                 <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
                 <Route path={ROUTES.dqReview} element={<DqReviewPage />} />
+                <Route path={ROUTES.silverLoad} element={<SilverLoadPage />} />
                 <Route path={ROUTES.aiMapping} element={<OperationalMappingPage />} />
                 <Route path={ROUTES.gold} element={<GoldPage />} />
                 <Route path={ROUTES.history} element={<HistoryPage />} />
