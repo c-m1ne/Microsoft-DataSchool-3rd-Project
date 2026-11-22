@@ -63,7 +63,8 @@ export function GoldPage() {
   ) : null;
 
   return (
-    <StageFrame steps={stageSteps(gold?.reflected ? 7 : 6)} current={6} kicker="7단계 · 수동" chip={gold?.reflected ? '완료' : '지금 할 일'} title="골드 테이블 적재" actions={actions}>
+    // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
+    <StageFrame steps={stageSteps(gold?.reflected ? 7 : 6)} current={6} kicker="5단계 · 수동" chip={gold?.reflected ? '완료' : '지금 할 일'} title="골드 테이블 적재" actions={actions}>
       {!!previewNames.length && <aside style={{ ...card, marginBottom: 16 }} aria-label="예상 Gold 이름">
         <strong>예상 Gold 이름</strong>
         <p>CSV 검토 세션의 출력 예시입니다. Gold 반영 상태는 아래 서버 결과를 따릅니다.</p>

@@ -44,6 +44,10 @@ a{color:var(--f1D1D1F)}a:hover{color:var(--f6E6E73)}
 .e-pop{animation:epop .22s cubic-bezier(.2,.8,.2,1) both}
 .e-load{animation:eload 1.6s linear both}
 .e-spin{animation:espin .9s linear infinite;transform-origin:center}
+/* 2026-11-23(월) [데이터 준비 단계 카드 사이 선이 실행 중임을 보이려고] 움직이는 점선 추가 */
+.e-flow{height:2px;background-image:repeating-linear-gradient(90deg,var(--f1D1D1F) 0 6px,transparent 6px 11px);background-size:11px 2px;animation:eflow .6s linear infinite}
+@keyframes eflow{to{background-position:11px 0}}
+@media (prefers-reduced-motion: reduce){.e-flow{animation:none!important}}
 @keyframes agp{0%,100%{opacity:.25;transform:scale(.8)}50%{opacity:1;transform:scale(1)}}
 .e-agdot{display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;animation:agp 1.2s ease-in-out infinite}
 .e-netp{animation:agp 1s ease-in-out infinite}
