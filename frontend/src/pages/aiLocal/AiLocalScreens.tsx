@@ -1,3 +1,4 @@
+// 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 import { createPortal } from 'react-dom';
 import { validTargetType } from './designBatchModel';
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
@@ -183,7 +184,7 @@ function CustomerTargetSummary() {
   const linked = flow.columns.filter(row => row.sources?.length).length;
   return <div className="maps-local-card maps-local-table-summary">
     <div className="maps-local-field"><label>회원사</label><div className="maps-local-customer">{flow.customerName}</div></div>
-    <div className="maps-local-field"><label htmlFor="maps-table-logical">Target 테이블 · 현재 작업 1개</label><input id="maps-table-logical" value={flow.tableName} readOnly={viewOnly} onChange={event => flow.setTableName(event.target.value)} /></div>
+    <div className="maps-local-field"><label htmlFor="maps-table-logical">타겟 테이블 · 현재 작업 1개</label><input id="maps-table-logical" value={flow.tableName} readOnly={viewOnly} onChange={event => flow.setTableName(event.target.value)} /></div>
     <div className="maps-local-field"><label htmlFor="maps-table-physical">테이블 물리명 · 관리자 입력</label>
       <input id="maps-table-physical" value={flow.physicalName} readOnly={viewOnly} aria-invalid={!outputNames} maxLength={60} placeholder="예: TB_C" autoCapitalize="characters"
         onChange={event => flow.setPhysicalName(event.target.value)} />
@@ -280,7 +281,7 @@ export function TargetDesignPage() {
   const confirmedCount = flow.columns.filter(row => row.decision === 'approved-preview').length;
 
   return <PageGuard><TargetBranchNav /><main className="maps-local-page maps-dev-target">
-    <PageHeading number="SCR-017 · 타겟 설계 분기" title="Target 테이블 설계"
+    <PageHeading number="SCR-017 · 타겟 설계 분기" title="타겟 테이블 설계"
       subtitle="오른쪽 AI Agent에게 필요한 업무 용어를 말하면 원본 스키마에서 찾아 컬럼으로 추가합니다. DEV 서버가 CSV를 분석합니다."
       right={<>
         <input ref={targetPicker} type="file" accept=".csv,.json" aria-label="선택 Target 메타데이터" hidden onChange={event => {
@@ -433,13 +434,13 @@ export function FinalReviewPage() {
   const sql = syntheticFullTargetDdl(flow.physicalName, flow.columns);
   const code = reportTab === 'json' ? json : sql;
   return <PageGuard><TargetBranchNav /><main className="maps-local-page maps-local-final-review">
-    <PageHeading number="12 · 최종 검토 · 타겟 설계 분기" title="최종 Target 테이블 확인 · 검토"
+    <PageHeading number="12 · 최종 검토 · 타겟 설계 분기" title="최종 타겟 테이블 확인 · 검토"
       subtitle="DEV 서버에서 생성한 Target 미리보기 전체를 확인합니다."
       right={<Link to={paths.target} className="maps-local-button link">← Target 설계로</Link>} />
     {!!!flow.result && <p role="alert">Source CSV 분석 결과가 필요합니다.</p>}
     <section className="maps-local-card maps-local-finish" aria-label="Target 설계 검토 상태">
       <div>
-        <strong>{(flow.activeDesignId !== '') ? 'Target 테이블 검토 초안' : 'Target 테이블을 확정하세요'}</strong>
+        <strong>{(flow.activeDesignId !== '') ? '타겟 테이블 검토 초안' : '타겟 테이블을 확정하세요'}</strong>
         <span>{flow.customerName} · {flow.tableName} <code>{flow.physicalName}</code> · 컬럼 {flow.columns.length}개 · 확정 {confirmed}개{invalid ? ` · 물리명 확인 ${invalid}개` : ''}</span>
       </div>
       <StatusChip tone={canFinish ? 'blue' : 'orange'}>{(flow.activeDesignId !== '') ? '세션 초안' : canFinish ? '초안 검토 가능' : '컬럼 확인 필요'}</StatusChip>

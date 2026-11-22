@@ -1,3 +1,4 @@
+// 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
@@ -47,11 +48,11 @@ export function TargetFinalReviewPage() {
   }
   return <main className="maps-local-page maps-dev-target">
     <TargetBranchNav />
-    <PageHeading number="최종 검토 · 타겟 설계 분기" title="최종 Target 테이블 검토"
+    <PageHeading number="최종 검토 · 타겟 설계 분기" title="최종 타겟 테이블 검토"
       subtitle="서버가 생성한 초안의 컬럼·원본·판본을 확인합니다."
       right={<Link to={ROUTES.aiTargetPreview} className="maps-local-button link">← Target 설계로</Link>} />
     {draft && <section className="maps-local-card maps-local-finish" aria-label="Target 설계 상태">
-      <div><strong>Target 테이블을 검토하세요</strong><span>{title} · 컬럼 {columns.length}개</span></div>
+      <div><strong>타겟 테이블을 검토하세요</strong><span>{title} · 컬럼 {columns.length}개</span></div>
       <StatusChip tone="orange">미확정 · 미저장</StatusChip>
     </section>}
     <section className="maps-local-card maps-local-design-completion" aria-label="누적 Target 목록">

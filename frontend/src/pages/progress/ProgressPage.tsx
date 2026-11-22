@@ -1,3 +1,4 @@
+// 2026-11-22(일) [진행 현황을 A안 레이아웃으로 바꾸면서] 타겟 설계 카드의 다음 단계 선택(onSetBronzeNext) 연결 제거
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { Link } from 'react-router-dom';
 // 2026-11-04(수) [화면설계서 SCR-003 구현]로 진행 현황 화면의 데이터 연결부 추가
@@ -92,7 +93,6 @@ export function ProgressPage() {
           columns: preview?.targetDraft?.columns.length ?? 0,
           confirmed: false,
           onOpen: () => navigate(ROUTES.aiTargetPreview),
-          onSetBronzeNext: next => navigate(next === 'target' ? ROUTES.aiTargetPreview : ROUTES.profiling),
         } : undefined}
         onOpenStage={(i) => navigate(STAGE_ROUTES[i])}
         onOpenHistory={() => navigate(ROUTES.history)}
@@ -101,9 +101,9 @@ export function ProgressPage() {
         onFinish={canFinish ? () => setConfirmFinish(true) : undefined}
         lockedStages={picking ? [0] : undefined}
       />
-      {isAdmin && provider.directSourceCsv && <nav className="maps-target-progress-link maps-target-operation" aria-label="AI Target 설계 이동">
-        <Link to={ROUTES.aiTargetPreview} className="maps-local-button">AI Target 설계</Link>
-        {preview?.targetDraft && <Link to={ROUTES.aiTargetFinal} className="maps-local-button">최종 Target 검토</Link>}
+      {/* 2026-11-22(일) [진행 현황의 타겟 설계 카드와 위쪽 메뉴로 갈 수 있어서] 왼쪽 아래 "AI Target 설계" 버튼 삭제 */}
+      {isAdmin && provider.directSourceCsv && preview?.targetDraft && <nav className="maps-target-progress-link maps-target-operation" aria-label="최종 Target 검토 이동">
+        <Link to={ROUTES.aiTargetFinal} className="maps-local-button">최종 Target 검토</Link>
       </nav>}
       {confirmFinish && selected && (
         <Modal label="제출 종료 확인" width={440} onClose={() => !finishing && setConfirmFinish(false)}>

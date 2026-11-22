@@ -1,3 +1,4 @@
+// 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useDevAiFlow, type ChatTurn } from './DevAiFlow';
 import { syntheticFullTargetDdl } from './flowModel';
@@ -168,7 +169,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
     </div>}
     <div className="maps-agent-body" ref={scrollRef}>
       {turns.length === 0 ? <>
-        <div className="maps-agent-greeting"><h2>어떤 Target 테이블을 만들까요?</h2>
+        <div className="maps-agent-greeting"><h2>어떤 타겟 테이블을 만들까요?</h2>
           <p>필요한 업무 용어를 입력하면 <strong>원본 스키마 {(flow.result ? 1 : 0)}종</strong>에서 대응 컬럼을 찾아 왼쪽 표에 추가해 드려요. </p></div>
         <div className="maps-agent-tasks">
           <button type="button" onClick={() => runCommand('recommend')}><span className="maps-agent-task-icon"><AgentIcon name="sparkle" /></span><span><strong>공통 컬럼 추천받기</strong><small>원본 여러 곳에 함께 있는 컬럼부터 골라 드려요</small></span></button>

@@ -1,3 +1,4 @@
+// 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 import { visibleMappingSources } from './sourceVisibility';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -51,7 +52,7 @@ function toMappingTable(table: SourceTable, columns: TargetColumn[], links: Mapp
   };
 }
 
-/** SCR-009 AI 매핑 · Source–Target 매핑 검토 (MVP: 고객 원본 N개 → Target 테이블 1개) */
+/** SCR-009 AI 매핑 · Source–Target 매핑 검토 (MVP: 고객 원본 N개 → 타겟 테이블 1개) */
 export function MappingPage({ onExit }: { onExit: () => void }) {
   const flow = useDevAiFlow();
   const navigate = useNavigate();
@@ -120,9 +121,9 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
         <button type="button" className="maps-local-button dark" disabled={session?.role !== 'admin'} onClick={() => navigate(ROUTES.aiTargetPreview)}>Target 설계 목록으로</button>
       </div>}
       <section className="maps-local-card">
-        <div className="am-target-picker-label">매핑할 Target 테이블</div>
+        <div className="am-target-picker-label">매핑할 타겟 테이블</div>
         <details className="am-target-picker" id="mapping-target" key={flow.activeDesignId}>
-          <summary aria-label={`매핑할 Target 테이블 변경: ${flow.tableName || '선택 전'}`}
+          <summary aria-label={`매핑할 타겟 테이블 변경: ${flow.tableName || '선택 전'}`}
             aria-disabled={!(flow.designedTargets.length > 0)} onClick={event => { if (!(flow.designedTargets.length > 0)) event.preventDefault(); }}>
             <span className="am-target-picker-current">
               <span className="am-target-picker-caption">현재 선택한 Target</span>
@@ -283,7 +284,7 @@ function GateCards({ ready, columns }: { ready: boolean; columns: number }) {
   const items = [
     { key: 'dq', title: 'DQ 검사 · 리뷰', tone: 'assumed', icon: 'search' as const, state: '시연 가정',
       detail: '운영 DQ 상태는 완료 조건 화면에서 확인할 수 있어요', link: ROUTES.dqReview, linkLabel: 'DQ 리뷰로' },
-    { key: 'target', title: 'Target 테이블 설계', tone: ready ? 'draft' : '', icon: 'table' as const, state: ready ? '서버 초안' : '진행 전',
+    { key: 'target', title: '타겟 테이블 설계', tone: ready ? 'draft' : '', icon: 'table' as const, state: ready ? '서버 초안' : '진행 전',
       detail: ready ? `검토용 컬럼 ${columns}개 · 미저장` : '아직 Target 컬럼이 없어요',
       link: ready ? ROUTES.aiTargetFinal : ROUTES.aiTargetPreview, linkLabel: ready ? 'Target 보기' : '타겟 설계로' },
   ];
@@ -312,7 +313,7 @@ function GateCards({ ready, columns }: { ready: boolean; columns: number }) {
 
 function TargetHero({ customer, logical, physical, columns, sources }: { customer: string; logical: string; physical: string; columns: number; sources: number }) {
   return (
-    <section className="am-hero" aria-label="Target 테이블">
+    <section className="am-hero" aria-label="타겟 테이블">
       <div className="am-hero-main">
         <span className="am-hero-kicker">DEV 검토 · 작업당 원본 N개 → Target 1개 · 누적 Target 여러 개</span>
         <h2>{customer}</h2>

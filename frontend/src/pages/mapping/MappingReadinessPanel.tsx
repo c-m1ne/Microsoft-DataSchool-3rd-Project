@@ -1,3 +1,4 @@
+// 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useDataProvider } from '../../data/DataProviderContext';
@@ -77,8 +78,8 @@ export function MappingReadinessPanel({ targetLabel, onEnter, onPreviewEnter }: 
     { key: 'dq', title: 'DQ 완료', check: result?.dq ?? fallback, path: ROUTES.dqReview, button: 'DQ 리뷰로' },
   ] as const;
   return <>
-    <section className="maps-local-card" aria-label="매핑할 Target 테이블">
-      <div className="am-target-picker-label">매핑할 Target 테이블</div>
+    <section className="maps-local-card" aria-label="매핑할 타겟 테이블">
+      <div className="am-target-picker-label">매핑할 타겟 테이블</div>
       <div className="am-target-picker"><div className="am-target-picker-current">
         <span className="am-target-picker-caption">현재 검토 대상</span>
         <strong>{targetLabel ?? '서버 Target 확인 전'}</strong>

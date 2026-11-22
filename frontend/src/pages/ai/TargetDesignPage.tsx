@@ -1,3 +1,4 @@
+// 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 import { useEffect, useId, useRef, useState } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
 import { measuredScore, type AiPreviewColumn } from '../../data/aiPreviewColumns';
@@ -96,7 +97,7 @@ export function TargetDesignPage() {
   return <main className="maps-local-page maps-dev-target">
     <TargetBranchNav />
     {session?.role === 'admin' && run ? <DirectSourceCsvPanel key={selectedBatch ?? 'no-batch'} run={run} /> :
-      <><h1>Target 테이블 설계</h1><p role="status">관리자만 CSV를 직접 분석할 수 있어요.</p></>}
+      <><h1>타겟 테이블 설계</h1><p role="status">관리자만 CSV를 직접 분석할 수 있어요.</p></>}
     <nav className="maps-target-operation" aria-label="기존 배치 운영">
       <Link to={ROUTES.bronze}>Bronze 적재 확인</Link>
       <Link to={ROUTES.dqReview}>기존 DQ 검토</Link>
@@ -347,7 +348,7 @@ function DirectSourceCsvPanel({ run }: {
     if (targetInput) targetInput.value = '';
   }
   return <>
-    <PageHeading number="타겟 설계 분기" title="Target 테이블 설계"
+    <PageHeading number="타겟 설계 분기" title="타겟 테이블 설계"
       subtitle="Source CSV를 분석해 표준 후보를 검토하고 미확정 Target을 설계합니다."
       right={<>
         {input}
@@ -357,9 +358,9 @@ function DirectSourceCsvPanel({ run }: {
       </>} />
       <div className="maps-local-card maps-local-table-summary" aria-label="Target 설계 요약">
         <div className="maps-local-field"><label>고객사</label><div className="maps-local-customer">{batch?.company ?? '선택한 회원사 없음'}</div></div>
-        <div className="maps-local-field"><label htmlFor="maps-table-logical">Target 테이블 논리명</label>
+        <div className="maps-local-field"><label htmlFor="maps-table-logical">타겟 테이블 논리명</label>
           <input id="maps-table-logical" value={logicalName} maxLength={120} onChange={event => setLogicalName(event.target.value)} /></div>
-        <div className="maps-local-field"><label htmlFor="maps-table-physical">Target 테이블 물리명</label>
+        <div className="maps-local-field"><label htmlFor="maps-table-physical">타겟 테이블 물리명</label>
           <input id="maps-table-physical" value={physicalName} maxLength={60} onChange={event => setPhysicalName(event.target.value)} placeholder="예: TARGET_CONTACTS" />
           <span className="maps-local-secondary">{outputNames ? `JSON: ${outputNames.jsonFileName} · 예상 Gold 이름: ${outputNames.goldBaseName} (미연동)` : '영문 대문자, 숫자, 밑줄로 물리명을 입력하세요.'}</span></div>
         <div className="maps-local-summary-right">컬럼 {result?.targetDraft?.columns.length ?? 0}개 · 원본 연결 {result?.mapping?.targets.filter(row => row.status === 'candidate').length ?? 0}
@@ -377,7 +378,7 @@ function DirectSourceCsvPanel({ run }: {
             <div className="maps-agent-header-title"><strong>AI Agent</strong><span>Target 설계 · 서버 근거 도우미</span></div>
           </div>
           <div className="maps-agent-body"><div className="maps-agent-greeting">
-            <h2>어떤 Target 테이블을 만들까요?</h2><p>CSV를 분석한 뒤 Source 컬럼의 추천 근거를 질문할 수 있어요.</p>
+            <h2>어떤 타겟 테이블을 만들까요?</h2><p>CSV를 분석한 뒤 Source 컬럼의 추천 근거를 질문할 수 있어요.</p>
           </div></div>
         </aside>
     }>

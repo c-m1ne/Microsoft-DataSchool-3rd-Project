@@ -27,8 +27,3 @@
   gap: 16px;
   flex-wrap: wrap;
 }
-@media (max-width: 720px) {
-  .maps-progress-target-branch > span { display: none !important; }
-  .maps-progress-target-branch > div { grid-template-columns: 1fr !important; }
-  .maps-progress-target-branch > div > div { grid-column: 1 !important; }
-}

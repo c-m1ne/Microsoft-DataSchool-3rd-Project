@@ -1,3 +1,4 @@
+// 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 import { AgentIcon } from '../aiLocal/AgentIcons';
 import '../aiLocal/aiAgent.css';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -83,7 +84,7 @@ export function DirectCsvAssistantPanel({ result, focus, onChoose }: { result: D
         {column?.candidates.map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.logicalName}</option>)}
       </select>
     </p>
-    {!turns.length && <div className="maps-agent-greeting"><h2>어떤 Target 테이블을 만들까요?</h2>
+    {!turns.length && <div className="maps-agent-greeting"><h2>어떤 타겟 테이블을 만들까요?</h2>
       <p>현재 CSV의 서버 표준화 후보를 선택해 근거를 물어보세요.</p></div>}
     {column?.candidates.length ? <div className="maps-agent-term-chips"><strong>추천 용어</strong><div>
       {column.candidates.slice(0, 6).map(candidate => <button key={candidate.id} type="button" disabled={pending}
