@@ -39,7 +39,8 @@ export function navFor(role: Role): NavItem[] {
     { label: '진행 현황', path: ROUTES.progress },
     { label: '프로파일링 리뷰', path: ROUTES.dqReview },
     { label: 'AI 매핑', path: ROUTES.aiMapping },
-    { label: 'Gold', path: ROUTES.gold },
+    // 2026-11-23(월) [화면 단계 이름을 맞추려고] Gold를 골드 테이블 적재로 수정
+    { label: '골드 테이블 적재', path: ROUTES.gold },
     { label: '표준사전', path: ROUTES.publicTermSnapshot },
     { label: '결정 이력', path: ROUTES.history },
   ];

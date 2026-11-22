@@ -24,9 +24,10 @@ export const STEPS: ReadonlyArray<{ key: IconKey; title: string; kind: '수동' 
   { key: 'bronze', title: '브론즈 테이블 적재', kind: '자동' },
   { key: 'prof', title: '프로파일링', kind: '자동' },
   { key: 'dqr', title: '프로파일링 리뷰', kind: '수동' },
-  { key: 'silver', title: '실버 적재', kind: '자동' },
+  // 2026-11-23(월) [화면 단계 이름을 맞추려고] 실버 적재를 실버 테이블 적재로, Gold를 골드 테이블 적재로 수정
+  { key: 'silver', title: '실버 테이블 적재', kind: '자동' },
   { key: 'ai', title: 'AI 매핑', kind: '수동' },
-  { key: 'gold', title: 'Gold', kind: '수동' },
+  { key: 'gold', title: '골드 테이블 적재', kind: '수동' },
 ];
 
 export type TileState = 'done' | 'now' | 'next';
@@ -42,7 +43,8 @@ export const TILES: ReadonlyArray<{ step: number; n: string; unit: string }> = [
   { step: 6, n: '18', unit: '규칙' },
 ];
 
-export const SHOT_NAV = ['진행 현황', '데이터 등록', '프로파일링 리뷰', 'AI 매핑', 'Gold', '결정 이력'] as const;
+// 2026-11-23(월) [화면 단계 이름을 맞추려고] Gold를 골드 테이블 적재로 수정
+export const SHOT_NAV = ['진행 현황', '데이터 등록', '프로파일링 리뷰', 'AI 매핑', '골드 테이블 적재', '결정 이력'] as const;
 
 export interface FeatureFile { name: string; kind: string; icon: IconKey }
 export interface FeatureRow {
@@ -73,7 +75,7 @@ export const FEATURE_ROWS: FeatureRow[] = [
   {
     kind: '프로파일링 리뷰',
     title: '버리지 않고,\n가려냅니다',
-    desc: '품질 규칙에 맞지 않는 데이터는 지우지 않고 격리하고\n실버 적재 여부는 담당자가 결정합니다',
+    desc: '품질 규칙에 맞지 않는 데이터는 지우지 않고 격리하고\n실버 테이블 적재 여부는 담당자가 결정합니다',
     caption: '파일별 정상 비율',
     bars: [
       { key: 'salesforce', value: '98.4%', strong: true },
@@ -93,7 +95,8 @@ export const FEATURE_ROWS: FeatureRow[] = [
     ],
   },
   {
-    kind: 'Gold',
+    // 2026-11-23(월) [화면 단계 이름을 맞추려고] Gold를 골드 테이블 적재로 수정
+    kind: '골드 테이블 적재',
     title: '승인된 것만\n남깁니다',
     desc: '승인된 규칙으로 변환한 뒤 한 번 더 검증하고\n실패한 레코드는 위반 규칙과 함께 보관합니다',
     caption: '검증 결과',
@@ -107,7 +110,7 @@ export const FLOW: ReadonlyArray<{ title: string; value: string; state: TileStat
   { title: '브론즈 테이블 적재', value: '완료', state: 'done' },
   { title: '프로파일링', value: '격리 711건', state: 'done' },
   { title: '프로파일링 리뷰', value: '파일 5개 대기', state: 'now' },
-  { title: '실버 적재', value: '대기', state: 'next' },
+  { title: '실버 테이블 적재', value: '대기', state: 'next' },
   { title: 'AI 매핑', value: '대기', state: 'next' },
-  { title: 'Gold', value: '대기', state: 'next' },
+  { title: '골드 테이블 적재', value: '대기', state: 'next' },
 ];
