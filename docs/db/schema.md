@@ -3,6 +3,7 @@
 > 기준일: 2026-11-04 · 기준 자료: 화면설계서 v0.9, 프론트 `frontend/src/data/types.ts`, 데이터 팀 Fabric 연계 명세서(SILVER까지) 2026-11-04, ADLS `_landing` 실제 폴더 구조
 > 2026-11-04(수) [데이터 팀 명세서 · ADLS 폴더 구조 확인]으로 배치 · 파일 · 보관 위치 · 미정 사항 수정 (v0.2)
 > 2026-11-05(목) [결정 저장 구현]으로 DQ 리뷰 · 매핑 결정은 별도 표 없이 `Decision` 한 표에 저장 (되돌림은 `RevertedByDecisionId`로 연결, v0.3). `DqReviewDecision` · `MappingDecision` 표는 만들지 않았다.
+> 2026-11-23(월) [매핑 승인의 원본-타겟 관계 · 판본을 구조화해 남겨야 하고 유리님이 허용해서] `Decision` 옆에 `MappingApproval` 표 추가 (3.3). `Decision`은 이력, `MappingApproval`은 승인 내용. `MappingDecision` 표는 계속 만들지 않는다.
 
 ## 목차
 1. 개요
@@ -116,6 +117,17 @@ erDiagram
 | | `Decision` | NVARCHAR(10) | approve · reject |
 | | `Confidence` | DECIMAL(3,2) | 추천 신뢰도 (기준 · 가중치는 설정값) |
 | | `DecisionId` | GUID FK | 일괄 승인도 되돌릴 수 있게 연결 |
+| `MappingApproval` | `Id` PK · `BatchId` | | **승인 내용** (2026-11-23 추가). 승인 · 반려 한 건마다 `Decision` 한 줄과 1:1 |
+| | `DecisionId` | GUID FK, 고유 | `Decision.Id`와 1:1 |
+| | `SourceSystemId` · `SourceTableId` · `SourceColumnId` | NVARCHAR(128) | 원본 컬럼 |
+| | `TargetTableId` · `TargetColumnId` | NVARCHAR(128) NULL | 타겟. 제외나 반려는 NULL |
+| | `SelectionKind` · `OverrideReason` | VARCHAR(20) · NVARCHAR(500) NULL | recommended · reviewer_override, 수정 사유 |
+| | `MappingType` · `ProcessType` | VARCHAR(20) NULL | 엑셀 값 그대로 |
+| | `TransformationRule` · `CodeMappingRule` | NVARCHAR(256) NULL | |
+| | `ResultVersion` · `TargetVersion` | VARCHAR(64) | 승인이 묶인 판본 |
+| | `ResultFingerprint` · `TargetFingerprint` | VARCHAR(128) | 판본 지문 |
+| | `RequestedBy` · `RequestId` | NVARCHAR(256) · VARCHAR(64) | 같은 요청 재전송 방지 (일괄 승인은 서버가 만든 값) |
+| | `BulkDecisionId` | GUID NULL | 일괄 승인이면 일괄 `Decision` ID |
 
 ### 3.4. 작업과 알림 (CMN-007 · SCR-012 · 013)
 | 테이블 | 컬럼 | 형식 | 설명 |

@@ -1,0 +1,184 @@
+// 2026-11-22(일) [매핑 승인 · 반려 · 되돌림을 Decision 이력과 승인 내용 표에 함께 남기려고] 매핑 승인 장부 서비스 추가
+using Maps.Api.Data;
+using Maps.Api.Domain;
+using Maps.Api.Integrations;
+using Microsoft.EntityFrameworkCore;
+
+namespace Maps.Api.Endpoints;
+
+public record MappingSourceRef(string? SystemId, string? TableId, string? ColumnId);
+public record MappingDecisionBody(string Decision, string? RequestId = null, MappingSourceRef? Source = null,
+    string? TargetTableId = null, string? MappingType = null, string? ProcessType = null,
+    string? TransformationRule = null, string? CodeMappingRule = null, string? SelectionKind = null,
+    string? OverrideReason = null, string? ResultVersion = null, string? TargetVersion = null);
+
+public enum LedgerOutcome { Saved, Replayed, Invalid, Stale, AlreadyDecided, RequestConflict, NotFound, AlreadyUndone }
+public record LedgerResult(LedgerOutcome Outcome, Guid? DecisionId = null, string? Message = null, IReadOnlyList<string>? TargetIds = null);
+
+public class MappingLedger(MapsDbContext db)
+{
+    public const string BulkApprove = "일괄 승인";
+    public const string Approve = "승인";
+    public const string Reject = "반려";
+    static readonly HashSet<string> MappingTypes = ["DIRECT", "RENAME", "TRANSFORM", "CODE", "DERIVED", "EXCLUDE"];
+    static readonly HashSet<string> ProcessTypes = ["COPY", "FORMAT", "LOOKUP", "CONSTANT", "GENERATE_ID", "EXPLODE", "CUSTOMER_MATCH", "NONE"];
+    static readonly HashSet<string> Selections = ["recommended", "reviewer_override"];
+
+    static bool Bad(string? v) => string.IsNullOrWhiteSpace(v) || v.Trim().Length > 128;
+    static LedgerResult Invalid(string message) => new(LedgerOutcome.Invalid, null, message);
+
+    record Norm(string? Error, bool Approve, string Action, string RequestId, string System, string Table, string Column,
+        string? TargetTable, string? TargetColumn, string Selection, string? Reason, MappingDecisionBody Body, bool Exclude);
+
+    static Norm Fail(string error) => new(error, false, "", "", "", "", "", null, null, "", null, null!, false);
+
+    static Norm Normalize(MappingDecisionBody b, string targetColumnId)
+    {
+        var approve = b.Decision == "approve";
+        var requestId = b.RequestId?.Trim();
+        if (string.IsNullOrEmpty(requestId) || requestId.Length > 64) return Fail("requestId를 확인해 주세요.");
+        if (Bad(b.Source?.SystemId) || Bad(b.Source?.TableId) || Bad(b.Source?.ColumnId)) return Fail("원본 컬럼 식별자를 확인해 주세요.");
+        if (b.MappingType is not null && !MappingTypes.Contains(b.MappingType)) return Fail("매핑 방식을 확인해 주세요.");
+        if (b.ProcessType is not null && !ProcessTypes.Contains(b.ProcessType)) return Fail("처리 방식을 확인해 주세요.");
+        var exclude = b.MappingType == "EXCLUDE";
+        if (approve && (b.MappingType is null || b.ProcessType is null)) return Fail("승인에는 매핑 방식과 처리 방식이 필요해요.");
+        var targetTable = exclude ? null : b.TargetTableId?.Trim();
+        var targetColumn = exclude ? null : targetColumnId.Trim();
+        if (approve && !exclude && (Bad(targetTable) || Bad(targetColumn))) return Fail("타겟 테이블과 컬럼을 확인해 주세요.");
+        var selection = b.SelectionKind ?? "recommended";
+        if (!Selections.Contains(selection)) return Fail("선택 기준을 확인해 주세요.");
+        var reason = b.OverrideReason?.Trim();
+        if (selection == "reviewer_override" && (string.IsNullOrEmpty(reason) || reason.Length > 500)) return Fail("수정 사유를 입력해 주세요.");
+        if (selection == "recommended") reason = null;
+        if (b.TransformationRule?.Length > 256 || b.CodeMappingRule?.Length > 256) return Fail("규칙 길이를 확인해 주세요.");
+        return new(null, approve, approve ? Approve : Reject, requestId, b.Source!.SystemId!.Trim(), b.Source.TableId!.Trim(), b.Source.ColumnId!.Trim(),
+            targetTable, targetColumn, selection, reason, b, exclude);
+    }
+
+    static string? NoteFor(Norm n) => n.Exclude ? "이행 제외" : n.TargetTable is null ? null : $"→ {n.TargetTable}.{n.TargetColumn}";
+
+    static MappingApproval ToApproval(Guid decisionId, Guid batchId, Norm n, MappingBinding binding, string actor, string requestId) => new()
+    {
+        DecisionId = decisionId, BatchId = batchId,
+        SourceSystemId = n.System, SourceTableId = n.Table, SourceColumnId = n.Column,
+        TargetTableId = n.TargetTable, TargetColumnId = n.TargetColumn,
+        SelectionKind = n.Selection, OverrideReason = n.Reason,
+        MappingType = n.Body.MappingType, ProcessType = n.Body.ProcessType,
+        TransformationRule = n.Body.TransformationRule, CodeMappingRule = n.Body.CodeMappingRule,
+        ResultVersion = binding.ResultVersion, ResultFingerprint = binding.ResultFingerprint,
+        TargetVersion = binding.TargetVersion, TargetFingerprint = binding.TargetFingerprint,
+        RequestedBy = actor, RequestId = requestId,
+    };
+
+    public async Task<LedgerResult> DecideAsync(Guid batchId, string targetColumnId, MappingDecisionBody b,
+        MappingBinding binding, string actor, CancellationToken ct)
+    {
+        var n = Normalize(b, targetColumnId);
+        if (n.Error is not null) return Invalid(n.Error);
+
+        var prior = await db.MappingApprovals.AsNoTracking().FirstOrDefaultAsync(x => x.BatchId == batchId && x.RequestedBy == actor && x.RequestId == n.RequestId, ct);
+        if (prior is not null)
+        {
+            var priorAction = await db.Decisions.AsNoTracking().Where(d => d.Id == prior.DecisionId).Select(d => d.Action).FirstAsync(ct);
+            var same = priorAction == n.Action && prior.SourceSystemId == n.System && prior.SourceTableId == n.Table && prior.SourceColumnId == n.Column &&
+                prior.TargetTableId == n.TargetTable && prior.TargetColumnId == n.TargetColumn && prior.SelectionKind == n.Selection &&
+                prior.OverrideReason == n.Reason && prior.MappingType == b.MappingType && prior.ProcessType == b.ProcessType &&
+                prior.TransformationRule == b.TransformationRule && prior.CodeMappingRule == b.CodeMappingRule &&
+                prior.ResultVersion == b.ResultVersion && prior.TargetVersion == b.TargetVersion;
+            return same ? new(LedgerOutcome.Replayed, prior.DecisionId)
+                : new(LedgerOutcome.RequestConflict, null, "같은 requestId로 다른 내용을 보냈어요.");
+        }
+
+        if (b.ResultVersion != binding.ResultVersion || b.TargetVersion != binding.TargetVersion)
+            return new(LedgerOutcome.Stale, null, "추천 결과나 타겟 판본이 바뀌었어요. 새로 고친 뒤 다시 결정해 주세요.");
+
+        var decided = await ActiveApprovals(batchId)
+            .AnyAsync(a => a.SourceSystemId == n.System && a.SourceTableId == n.Table && a.SourceColumnId == n.Column, ct);
+        if (decided) return new(LedgerOutcome.AlreadyDecided, null, "이미 결정한 항목이에요. 되돌린 뒤 다시 결정해 주세요.");
+
+        var decision = new Decision
+        {
+            BatchId = batchId, Stage = DecisionEndpoints.StageMapping, Action = n.Action,
+            Target = $"{n.System}/{n.Table}/{n.Column}", Actor = actor, Note = NoteFor(n),
+        };
+        db.Decisions.Add(decision);
+        db.MappingApprovals.Add(ToApproval(decision.Id, batchId, n, binding, actor, n.RequestId));
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            if (await db.MappingApprovals.AsNoTracking().AnyAsync(x => x.BatchId == batchId && x.RequestedBy == actor && x.RequestId == n.RequestId, ct))
+                return new(LedgerOutcome.RequestConflict, null, "같은 요청이 동시에 처리됐어요.");
+            throw;
+        }
+        return new(LedgerOutcome.Saved, decision.Id);
+    }
+
+    // 2026-11-22(일) [확실한 n개 승인을 한 번에 저장하고 한 번에 되돌리려고] 일괄 승인 추가 (전체 성공 또는 전체 실패)
+    public async Task<LedgerResult> BulkApproveAsync(Guid batchId, string scope, IReadOnlyList<SureCandidate> candidates,
+        MappingBinding binding, string actor, CancellationToken ct)
+    {
+        var decided = (await ActiveApprovals(batchId).Select(a => new { a.SourceSystemId, a.SourceTableId, a.SourceColumnId }).ToListAsync(ct))
+            .Select(a => (a.SourceSystemId, a.SourceTableId, a.SourceColumnId)).ToHashSet();
+        var bulk = new Decision { BatchId = batchId, Stage = DecisionEndpoints.StageMapping, Action = BulkApprove, Target = scope, Actor = actor };
+        var decisions = new List<Decision>();
+        var approvals = new List<MappingApproval>();
+        var targetIds = new List<string>();
+        foreach (var c in candidates)
+        {
+            var n = Normalize(new("approve", "bulk", new(c.SystemId, c.TableId, c.ColumnId), c.TargetTableId, c.MappingType, c.ProcessType,
+                c.TransformationRule, c.CodeMappingRule, "recommended"), c.TargetId);
+            if (n.Error is not null) return Invalid(n.Error);
+            if (!decided.Add((n.System, n.Table, n.Column))) continue;
+            var d = new Decision
+            {
+                BatchId = batchId, Stage = DecisionEndpoints.StageMapping, Action = Approve,
+                Target = $"{n.System}/{n.Table}/{n.Column}", Actor = actor, Note = (NoteFor(n) is { } note ? note + " " : "") + "(일괄)",
+            };
+            decisions.Add(d);
+            var a = ToApproval(d.Id, batchId, n, binding, actor, $"bulk-{bulk.Id:N}-{approvals.Count}");
+            a.BulkDecisionId = bulk.Id;
+            approvals.Add(a);
+            targetIds.Add(c.TargetId);
+        }
+        if (decisions.Count == 0) return new(LedgerOutcome.Saved, null, null, []);
+        bulk.Note = $"{decisions.Count}건";
+        db.Decisions.Add(bulk);
+        db.Decisions.AddRange(decisions);
+        db.MappingApprovals.AddRange(approvals);
+        await db.SaveChangesAsync(ct);
+        return new(LedgerOutcome.Saved, bulk.Id, null, targetIds);
+    }
+
+    public async Task<LedgerResult> UndoAsync(Guid batchId, Guid decisionId, string actor, CancellationToken ct)
+    {
+        var original = await db.Decisions.FirstOrDefaultAsync(d => d.Id == decisionId && d.BatchId == batchId && d.Stage == DecisionEndpoints.StageMapping, ct);
+        if (original is null) return new(LedgerOutcome.NotFound);
+        if (original.Action == DecisionEndpoints.Undo || original.RevertedByDecisionId != null)
+            return new(LedgerOutcome.AlreadyUndone, null, "이미 되돌렸거나 되돌릴 수 없는 결정이에요.");
+        var undo = new Decision
+        {
+            BatchId = batchId, Stage = DecisionEndpoints.StageMapping, Action = DecisionEndpoints.Undo,
+            Target = original.Target, Actor = actor, Note = $"{original.Action} 되돌림",
+        };
+        db.Decisions.Add(undo);
+        original.RevertedByDecisionId = undo.Id;
+        if (original.Action == BulkApprove)
+        {
+            var childIds = await db.MappingApprovals.Where(a => a.BulkDecisionId == original.Id).Select(a => a.DecisionId).ToListAsync(ct);
+            foreach (var child in await db.Decisions.Where(d => childIds.Contains(d.Id) && d.RevertedByDecisionId == null).ToListAsync(ct))
+                child.RevertedByDecisionId = undo.Id;
+        }
+        await db.SaveChangesAsync(ct);
+        return new(LedgerOutcome.Saved, undo.Id);
+    }
+
+    IQueryable<MappingApproval> ActiveApprovals(Guid batchId) =>
+        from a in db.MappingApprovals
+        join d in db.Decisions on a.DecisionId equals d.Id
+        where a.BatchId == batchId && d.RevertedByDecisionId == null
+        select a;
+}
