@@ -1,4 +1,5 @@
 // 2026-11-04(수) [백엔드 골격이 생겨 회원사 · 회원사 선택을 실제 API로 받을 필요]로 API 데이터 제공자 추가
+import { targetConfirmMessage } from './targetConfirm';
 import { createPublicTermSnapshotApi } from './publicTermSnapshot';
 import { emptyProvider, type DataProvider } from './DataProvider';
 import { createAiMappingSuggestionsApi, createDirectCsvAssistantApi, createDirectSourceCsvApi } from './directSourceCsv';
@@ -136,6 +137,18 @@ export function createApiProvider(
         `/api/batches/${encodeURIComponent(batchId)}/ai-mapping-readiness`, { signal, cache: 'no-store' });
       if (result.batchId !== batchId) throw new Error('다른 배치의 상태가 반환됐어요.');
       return result;
+    },
+    // 2026-11-23(월) [전체 Target 설계 완료 버튼을 서버 확정에 연결하려고] 타겟 확정 상태 조회와 확정 추가 (확정은 관리자만)
+    getTargetState: role === 'requester' ? undefined : (batchId, signal) =>
+      call<import('./targetConfirm').TargetState>(`/api/batches/${encodeURIComponent(batchId)}/target`, { signal, cache: 'no-store' }),
+    confirmTarget: role !== 'admin' ? undefined : async (batchId, body) => {
+      try {
+        return await call<{ revision: string; structureFingerprint: string; decisionId: string }>(
+          `/api/batches/${encodeURIComponent(batchId)}/target/confirm`, { method: 'POST', body: JSON.stringify(body), cache: 'no-store' });
+      } catch (err) {
+        const parsed = parseBody(err);
+        throw new Error(targetConfirmMessage(parsed.code, (err as { status?: number }).status, parsed.message));
+      }
     },
     directCsvAssistant: allowDirectCsv ? createDirectCsvAssistantApi(baseUrl, authHeaders) : undefined,
     directSourceCsv: allowDirectCsv ? createDirectSourceCsvApi(baseUrl, authHeaders) : undefined,

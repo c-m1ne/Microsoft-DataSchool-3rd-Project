@@ -12,6 +12,9 @@ export interface DataProvider {
   publicTermSnapshot?: ReturnType<typeof import('./publicTermSnapshot').createPublicTermSnapshotApi>;
   getMappingWebPreview?: ReturnType<typeof import('./mappingWebPreview').createMappingWebPreviewApi>;
   getRagWebReview?: ReturnType<typeof import('./ragWebReview').createRagWebReviewApi>;
+  // 2026-11-23(월) [전체 Target 설계 완료 버튼을 서버 확정에 연결하려고] 확정 상태 조회와 확정 함수 추가. 관리자만 확정, 연동 전에는 없다
+  getTargetState?: (batchId: string, signal: AbortSignal) => Promise<import('./targetConfirm').TargetState>;
+  confirmTarget?: (batchId: string, body: import('./targetConfirm').TargetConfirmBody) => Promise<{ revision: string; structureFingerprint: string; decisionId: string }>;
   getMappingReadiness?: (batchId: string, signal: AbortSignal) => Promise<import('../pages/mapping/MappingReadinessPanel').MappingReadiness>;
   directCsvAssistant?: ReturnType<typeof import('./directSourceCsv').createDirectCsvAssistantApi>;
   directSourceCsv?: ReturnType<typeof import('./directSourceCsv').createDirectSourceCsvApi>;
