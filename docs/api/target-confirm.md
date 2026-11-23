@@ -114,4 +114,4 @@ SQL이 기준이다. ADLS 파일만 있고 `Decision`이 없으면 확정이 아
 | 4 | 프론트 "전체 Target 설계 완료" 버튼 연결과 미검토 확인 창 정리 | 2단계 |
 | 5 | ADLS 실제 저장 구현(`AdlsTargetStore`, 코드와 단위 테스트까지. 클라우드 실행은 안 함)과 클라우드 합성 테스트 | 6장 3 · 4번, 쓰기 승인 |
 
-설정값: `Storage:AccountName`(업로드와 같은 계정), `TargetStore:Container`, `TargetStore:Prefix`, `TargetStore:AllowWrites`(기본 false). 컨테이너와 접두사는 정해지지 않아 기본값이 없고, 셋 중 하나라도 없으면 미연결(503)이다. `AllowWrites`를 켜야 실제로 쓴다.
+설정값: `Storage:AccountName`(업로드와 같은 계정), `TargetStore:Container`, `TargetStore:Prefix`, `TargetStore:AllowWrites`(기본 false). 컨테이너와 접두사는 기본값이 없고(코드에 박지 않는다), 셋 중 하나라도 없으면 미연결(503)이다. `AllowWrites`를 켜야 실제로 쓴다. 2026-11-23 결정: 컨테이너는 기존 `data`, 접두사는 업로드 원본 영역 `_landing`과 겹치지 않는 별도 이름 `_targets`로 한다(이름은 임의로 정한 값이며 바꿀 수 있다). 이 값은 App Service 설정이라 사람이 넣는다.
