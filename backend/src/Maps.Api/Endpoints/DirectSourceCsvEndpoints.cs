@@ -17,8 +17,9 @@ public static class DirectSourceCsvEndpoints
         var routes = app.MapGroup("/api/ai-validation/source-csv").RequireAuthorization(Policies.AdminOnly);
         Func<HttpContext, Task<IResult>> analyze = DirectCsvNative.RunAsync;
         Func<HttpContext, Task<IResult>> assistant = DirectCsvAssistant.AskAsync;
+        Func<HttpContext, Task<IResult>> mappingSuggestions = DirectCsvAssistant.SuggestMappingsAsync;
         routes.MapPost("", analyze);
         routes.MapPost("/assistant", assistant);
-        routes.MapPost("/mapping-suggestions", DirectCsvAssistant.SuggestMappingsAsync);
+        routes.MapPost("/mapping-suggestions", mappingSuggestions);
     }
 }
