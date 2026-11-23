@@ -7,7 +7,7 @@ import { useDirectCsvSession, type ReviewDraft } from '../ai/DirectCsvSession';
 import { physicalSqlIdentifier, removePreviewColumn, restorePreviewColumn, type RemovedTargetColumn, type TargetColumn } from './flowModel';
 import type { CompletedTarget } from './completedTargetModel';
 import type { SourceTable } from './schemaMetadata';
-import { proposeTargetPhysicalName, selectApplicableTargetProposals, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
+import { proposeTargetPhysicalName, selectApplicableTargetProposals, sourceIdForTargetQuestion, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
 import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind, type CustomerContextUpload } from './customerContext';
 import { validateTargetDraft } from './targetDraftValidation';
 
@@ -217,9 +217,13 @@ function useFlowState() {
     const named = recommended.find(item => item.term.length > 1 && normalized.includes(item.term.toLocaleLowerCase()));
     const col = result.standardization.find(item => item.sourceName === columnName) ??
       result.standardization.find(item => normalized.includes(item.sourceName.toLocaleLowerCase()));
+    const scoped = scopedAiProposals.current?.previewId === result.previewId
+      ? scopedAiProposals.current.proposals : [];
+    const boundSourceId = scope === 'target'
+      ? sourceIdForTargetQuestion(text, [...columns, ...scoped]) : null;
     const last = lastQuestion.current[scope];
     const genericRecommendation = /추천|생성|suggest|recommend/i.test(text);
-    if (scope === 'target' && !col && !named && genericRecommendation) {
+    if (scope === 'target' && !col && !boundSourceId && !named && genericRecommendation) {
       const columnContexts = result.standardization.flatMap(item => {
         const key = normalizeContextColumn(item.sourceName);
         const customerMetadata = contextUploads.customer_metadata?.notes[key];
@@ -254,7 +258,10 @@ function useFlowState() {
           'MAPS 표준사전 후보 확인', 'Azure OpenAI 독립 추천', '검토 전 후보 확인'],
         proposals };
     }
-    const sourceId = col?.id ?? named?.sourceId ?? (last?.preview === result.previewId ? last.sourceId : result.standardization[0]?.id);
+    if (scope === 'target' && text.includes('@') && !col && !boundSourceId && !named)
+      throw new Error('요청한 Target 용어의 Source 연결을 찾지 못했습니다. 현재 추천 또는 표에서 컬럼을 선택해 주세요.');
+    const sourceId = col?.id ?? boundSourceId ?? named?.sourceId ??
+      (last?.preview === result.previewId ? last.sourceId : result.standardization[0]?.id);
     if (!sourceId) throw new Error('이 질문에 연결할 Source 컬럼이 없습니다.');
     const candidateId = named?.sourceId === sourceId ? named.candidateId : workspace?.fields[sourceId]?.candidateId ??
       (last?.preview === result.previewId && last.sourceId === sourceId ? last.candidateId : null) ?? null;
