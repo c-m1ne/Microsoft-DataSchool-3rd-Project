@@ -64,7 +64,8 @@ export function TargetFinalReviewPage() {
         <button type="button" className="maps-local-button" disabled={!draft || !workspace || drafts.some(row => row.preview.previewId === preview?.previewId)}
           onClick={() => rememberDraft()}>현재 초안을 검토 목록에 추가</button>
         <Link to={ROUTES.aiTargetPreview} className="maps-local-button">타겟테이블 추가하기</Link>
-        <button type="button" className="maps-local-button dark" disabled>전체 Target 설계 완료 · 미연동</button>
+        {/* 2026-11-23(월) [버튼 이름을 짧게 하려고] '전체 Target 설계 완료'를 '타겟설계 완료'로 수정 */}
+        <button type="button" className="maps-local-button dark" disabled>타겟설계 완료 · 미연동</button>
         <Link to={ROUTES.aiMappingErd} className="maps-local-button">누적 ERD 보기</Link>
       </div>
     </section>

@@ -543,10 +543,11 @@ export function FinalReviewPage() {
       <div className="maps-local-saved-designs">{flow.designedTargets.map(item => <button type="button" key={item.id} className="maps-local-button" disabled={!currentSaved && flow.columns.length > 0} onClick={() => { flow.selectTargetDesign(item.id); setSaveNotice('세션 Target 초안을 열었습니다.'); }}>{item.targetLogical} · {item.targetPhysical}</button>)}</div>
       <div className="maps-local-actions wrap">
         <button type="button" className="maps-local-button" disabled={!!viewOnly || (!currentSaved && flow.columns.length > 0)} onClick={() => { flow.startNewTarget(); navigate(paths.target); }}>타겟테이블 추가하기</button>
+        {/* 2026-11-23(월) [버튼 이름을 짧게 하려고] '전체 Target 설계 완료'를 '타겟설계 완료'로 수정 */}
         <button type="button" className="maps-local-button dark"
           disabled={viewOnly || !targetApi || !allReviewed || serverBusy || serverTarget?.state !== 'none'}
           aria-describedby="maps-target-completion-unavailable" onClick={() => void confirmAll()}>
-          {serverBusy ? '처리 중…' : '전체 Target 설계 완료'}</button>
+          {serverBusy ? '처리 중…' : '타겟설계 완료'}</button>
         {serverTarget?.state === 'confirmed' && (askRevoke
           ? <>
             <button type="button" className="maps-local-button" disabled={viewOnly || serverBusy} onClick={() => void revokeAll()}>정말 취소할게요</button>

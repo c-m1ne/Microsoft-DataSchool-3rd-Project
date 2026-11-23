@@ -25,7 +25,7 @@
 | 불변성 | 구조를 바꾸면 새 draft가 필요하다. 판본 ID는 `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` |
 | 저장 경로 | `customers/{customer_id}/projects/{project_id}/target_{status}/{version}.json` |
 | 지문 | 구조를 키 정렬, 공백 없는 JSON(UTF-8, 비ASCII 그대로)으로 만든 SHA-256 |
-| 우리 쪽 | `ai-mapping-readiness`의 표준화 상태는 항상 `unknown`이다. 프론트의 "전체 Target 설계 완료" 버튼은 비활성(미연동)이고, 타겟 초안은 서버가 아니라 브라우저 세션에 있다 |
+| 우리 쪽 | `ai-mapping-readiness`의 표준화 상태는 항상 `unknown`이다. 프론트의 "타겟설계 완료" 버튼은 비활성(미연동)이고, 타겟 초안은 서버가 아니라 브라우저 세션에 있다 |
 
 ## 3. 제안
 1. **확정 상태는 `Decision` 한 줄로 둔다.** Stage `타겟 설계`, Action `확정`, Target = 판본 ID, Note = 구조 지문. 되돌리지 않은 확정 한 줄이 "확정됨"이다. 별도 필드는 없다(유리님 Q3).
@@ -109,5 +109,5 @@ SQL이 기준이다. ADLS 파일만 있고 `Decision`이 없으면 확정이 아
 | 1 | 이 계약 검토(6장 1 · 2 · 3 · 4번은 답변 반영됨, 5번과 ADLS 계정 · 컨테이너가 남음) | 없음 |
 | 2 | `ITargetStore`(미연결 기본값), `GET /target`, `POST /target/confirm`, `POST /target/revoke`, 형식 검증, 구조 지문, `Decision` 저장, 테스트(가짜 저장소, 유리님 샘플 지문 3개). **`dotnet test backend --configuration Release`: 187개 중 187개 성공, 실패 0(2026-11-23, 사용자 로컬 실행)** | 1단계 |
 | 3 | `ai-mapping-readiness` 표준화 상태와 `IMappingAuthority`를 확정 상태에 연결 | 2단계, 6장 7번 |
-| 4 | 프론트 "전체 Target 설계 완료" 버튼 연결과 미검토 확인 창 정리 | 2단계 |
+| 4 | 프론트 "타겟설계 완료" 버튼 연결과 미검토 확인 창 정리 | 2단계 |
 | 5 | ADLS 실제 저장 구현과 클라우드 합성 테스트 | 6장 3 · 4번, 쓰기 승인 |
