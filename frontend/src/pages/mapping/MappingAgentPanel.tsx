@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import type { MappingTable, MappingTarget } from '../../data/types';
 import { useDevAiFlow } from '../aiLocal/DevAiFlow';
 import { useDataProvider } from '../../data/DataProviderContext';
-import type { MappingAiSuggestions } from '../../data/directSourceCsv';
+import type { MappingAiSuggestion, MappingAiSuggestions } from '../../data/directSourceCsv';
 import { AgentIcon } from '../aiLocal/AgentIcons';
 import '../aiLocal/aiAgent.css';
 
@@ -20,9 +20,11 @@ const COMMANDS: Array<{ token: string; title: string; detail: string; value: Com
   { token: '/검토목록', title: '보류 컬럼 목록', detail: '담당자 확인이 필요한 후보', value: 'review' },
 ];
 /** Claude-style conversational mapping preview, without approval or persistence API calls. */
-export function MappingAgentPanel({ table, focusId, onClose }: {
+export function MappingAgentPanel({ table, focusId, canReview, onApplySuggestion, onClose }: {
   table: MappingTable;
   focusId: string | null;
+  canReview: boolean;
+  onApplySuggestion: (suggestion: MappingAiSuggestion) => void;
   onClose: () => void;
 }) {
   const [selectedId, setSelectedId] = useState(table.targets[0]?.id ?? '');
@@ -193,6 +195,9 @@ export function MappingAgentPanel({ table, focusId, onClose }: {
             <span>→</span><code>{item.targetColumn}</code>
             <small>{item.reason}{item.typeReviewRequired ? ' · 자료형 변환 검토 필요' : ''}
               {item.status === 'suggested' ? ' · AI 후보 · 미승인' : ' · 매핑 미확정'}</small>
+            {item.status === 'suggested' && item.sourceId &&
+              <button type="button" className="maps-local-button" disabled={!canReview}
+                onClick={() => onApplySuggestion(item)}>이 후보로 원본 연결 · 검토 전</button>}
           </div>)}
         </div>}
       </section>
