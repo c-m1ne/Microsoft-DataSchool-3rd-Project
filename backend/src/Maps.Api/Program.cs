@@ -77,6 +77,11 @@ if (string.IsNullOrWhiteSpace(fabricMetaEndpoint) || string.IsNullOrWhiteSpace(f
     builder.Services.AddSingleton<IMetaReader, NotConfiguredMetaReader>();
 else
     builder.Services.AddSingleton<IMetaReader>(_ => new FabricMetaReader(FabricMetaReader.BuildConnectionString(fabricMetaEndpoint, fabricMetaDb)));
+// 2026-11-23(월) [Silver 반영 근거를 읽으려고] META 설정이 있으면 silver_load_history 읽기를 쓰도록 등록 추가
+if (string.IsNullOrWhiteSpace(fabricMetaEndpoint) || string.IsNullOrWhiteSpace(fabricMetaDb))
+    builder.Services.AddSingleton<ISilverLoadReader, NotConfiguredSilverLoadReader>();
+else
+    builder.Services.AddSingleton<ISilverLoadReader>(_ => new FabricSilverLoadReader(FabricMetaReader.BuildConnectionString(fabricMetaEndpoint, fabricMetaDb)));
 var fabricMetaEndpointId = builder.Configuration["Fabric:MetaSqlEndpointId"];
 if (string.IsNullOrWhiteSpace(fabricWorkspace) || string.IsNullOrWhiteSpace(fabricPipeline) || string.IsNullOrWhiteSpace(fabricMetaEndpointId))
     builder.Services.AddSingleton<IMetaSqlEndpointRefresher, NotConfiguredMetaSqlEndpointRefresher>();
