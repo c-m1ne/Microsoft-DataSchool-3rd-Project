@@ -19,7 +19,7 @@ internal static partial class DirectCsvNative
     static readonly Lazy<ILookup<string, Term>> Terms = new(LoadTerms);
     internal sealed record Request(string Csv, string? BusinessContext, string? ReferenceProvider, string? Target, string? TargetFormat, Draft? Draft);
     internal sealed record Draft(string SourceRevision, Selection[] Selections);
-    internal sealed record Selection(string SourceId, string? CandidateId, string Name, string Type,
+    internal sealed record Selection(string? SourceId, string? CandidateId, string Name, string Type,
         string? Version, string? AiTerm = null, bool ReviewAcknowledged = false);
     sealed record Term(string Id, string Label, string[] Aliases);
     static readonly Lazy<Term[]> CatalogTerms = new(() => Terms.Value.SelectMany(group => group)
@@ -50,7 +50,7 @@ internal static partial class DirectCsvNative
         string[] MatchEvidence, string[] Evidence, object Confidence);
     sealed record Review(string Id, string TableId, string SourceName, string State,
         string? SelectedCandidateId, Candidate[] Candidates);
-    sealed record Target(string Id, string Name, string Type, string? SourceId, string? CandidateId, string? Term);
+    sealed record Target(string Id, string Name, string Type, string? SourceId, string? CandidateId, string? Term, bool ExplicitlyUnbound = false);
     sealed record Link(string SourceId, string Evidence, string? TermVersion, string? Transform);
     sealed record Mapped(string Id, string Name, string Type, string Status, Link[] Candidates);
     sealed record NativeError(string Code, int Status = 400);
@@ -135,7 +135,7 @@ internal static partial class DirectCsvNative
                 standardVerified = row.CandidateId is not null }),
             confirmed = false
         };
-        var linked = mapped?.Where(row => row.Status == "candidate").Select(row => row.Candidates[0].SourceId).ToHashSet();
+        var linked = mapped?.SelectMany(row => row.Candidates).Select(row => row.SourceId).ToHashSet();
         return JsonSerializer.SerializeToElement(new
         {
             mode = "direct_csv", revision, rowCount = rows.Length, azureSearchUsed = false, modelUsed = false,
@@ -149,27 +149,36 @@ internal static partial class DirectCsvNative
 
     static Target[] DraftTargets(Draft draft, string revision, Inferred[] columns, Review[] review)
     {
-        if (draft.SourceRevision != revision || draft.Selections is null || draft.Selections.Length == 0 ||
-            draft.Selections.Length > columns.Length) throw new InvalidPreview("INVALID_DRAFT");
+        if (draft.SourceRevision != revision || draft.Selections is null || draft.Selections.Length is < 1 or > 64)
+            throw new InvalidPreview("INVALID_DRAFT");
         var sourceIds = new HashSet<string>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         return draft.Selections.Select((item, index) =>
         {
             if (item is null || item.Name is null || !Identifier().IsMatch(item.Name) ||
-                !Types.Contains(item.Type) || !sourceIds.Add(item.SourceId) || !names.Add(item.Name))
+                !Types.Contains(item.Type) || !names.Add(item.Name) ||
+                (item.SourceId is not null && !sourceIds.Add(item.SourceId)))
                 throw new InvalidPreview("INVALID_DRAFT");
-            var pos = Array.FindIndex(columns, row => row.Id == item.SourceId);
-            if (pos < 0 || columns[pos].Status != "inferred") throw new InvalidPreview("INVALID_DRAFT");
+
+            // An explicitly unbound Target is a reviewed schema proposal, not a Source mapping.
+            if (item.SourceId is null && item.AiTerm is null)
+                throw new InvalidPreview("INVALID_DRAFT");
+
             if (item.AiTerm is not null)
             {
-                // This is a reviewed, unregistered human-selected draft, not a public standard.
                 var term = item.AiTerm.Trim();
                 if (!item.ReviewAcknowledged || item.CandidateId is not null || item.Version is not null ||
                     term.Length is < 2 or > 40 || !term.Any(char.IsLetter) ||
                     term.Any(ch => !(char.IsLetterOrDigit(ch) || ch is ' ' or '-' or '_' or '(' or ')' or '·')))
                     throw new InvalidPreview("INVALID_DRAFT");
-                return new Target($"target-{index + 1}", item.Name, item.Type, item.SourceId, null, term);
+                if (item.SourceId is null)
+                    return new Target($"target-{index + 1}", item.Name, item.Type, null, null, term, true);
             }
+
+            var pos = Array.FindIndex(columns, row => row.Id == item.SourceId);
+            if (pos < 0 || columns[pos].Status != "inferred") throw new InvalidPreview("INVALID_DRAFT");
+            if (item.AiTerm is not null)
+                return new Target($"target-{index + 1}", item.Name, item.Type, item.SourceId, null, item.AiTerm.Trim());
             if (item.CandidateId is null || item.Version is null || item.ReviewAcknowledged)
                 throw new InvalidPreview("INVALID_DRAFT");
             var candidate = review[pos].Candidates.SingleOrDefault(hit => hit.Id == item.CandidateId && hit.Version == item.Version);
@@ -223,9 +232,20 @@ internal static partial class DirectCsvNative
     {
         var results = targets.Select(target =>
         {
-            // Unregistered AI terms remain unmapped until the separate mapping review.
-            if (target.SourceId is not null && target.CandidateId is null)
+            if (target.ExplicitlyUnbound)
                 return new Mapped(target.Id, target.Name, target.Type, "unmapped", []);
+            // A reviewed Target draft keeps its selected Source identity as a pending mapping.
+            // This is a candidate, not evidence of dictionary registration or approval.
+            if (target.SourceId is not null)
+            {
+                var source = columns.Single(row => row.Id == target.SourceId);
+                var transform = source.Status != "inferred" ? null : source.Type == target.Type ? "identity"
+                    : source.Type == "integer" && target.Type == "decimal" ? "integer_to_decimal" : null;
+                var evidence = target.CandidateId is null ? "reviewed_source_binding" : "dictionary_term";
+                return new Mapped(target.Id, target.Name, target.Type,
+                    transform is null ? "type_review" : "candidate",
+                    [new Link(source.Id, evidence, target.CandidateId is null ? null : Edition, transform)]);
+            }
             var links = new List<Link>();
             var ambiguous = false;
             for (var pos = 0; pos < columns.Length; pos++)

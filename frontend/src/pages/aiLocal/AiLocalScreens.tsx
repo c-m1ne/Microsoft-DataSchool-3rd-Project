@@ -6,11 +6,13 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../../session/SessionContext';
 import { useSelectedBatch } from '../../session/selectedBatch';
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
+import { canMarkDevE2eTarget, canMarkAllDevE2eTargets } from '../ai/devE2eTargetGate';
 // 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 타겟 확정 호출과 변환 가져오기 추가
 import { useDataProvider } from '../../data/DataProviderContext';
 import { buildTargetConfirmBody, canConfirmAllDrafts, TargetConfirmError, type TargetConfirmState } from '../../data/targetConfirm';
 import { useDevAiFlow } from './DevAiFlow';
 import { validateTargetDraft } from './targetDraftValidation';
+import { targetPriorityPrompt } from './targetAgentModel';
 import { physicalSqlIdentifier, syntheticFullTargetDdl, type TargetColumn } from './flowModel';
 import { downloadPreviewText, targetOutputNames } from './targetOutputNames';
 import { sourceRefLabel } from './schemaMetadata';
@@ -137,14 +139,16 @@ function TargetRow({ row, index, viewOnly, selected, onConfirm, onDelete, onAsk,
         {standardOpen && createPortal(<div className="maps-local-modal-overlay" onMouseDown={() => setStandardOpen(false)}><section className="maps-local-modal" role="dialog" aria-modal="true" aria-label="MAPS 표준사전 추가" data-no-row-select onMouseDown={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape') setStandardOpen(false); }}>
           <strong>{row.logicalName} · {row.physicalName} · {row.type}</strong>
           <label>정의<input aria-label="표준용어 정의" value={definition} onChange={event => setDefinition(event.target.value)} /></label>
-          <p>데모: 브라우저 내 표준사전에 추가됩니다. 서버에는 저장되지 않습니다.</p>
+          <p>표준사전 서버 등록은 아직 연결되지 않았습니다. 정의는 이 화면의 세션 초안에만 반영됩니다.</p>
           <button type="button" disabled={viewOnly || !validName || !validTargetType(row.type) || !definition.trim()} onClick={() => {
-            setStandardNotice('서버 사전 등록은 연결되지 않았습니다.');
-          }}>추가</button><button type="button" onClick={() => setStandardOpen(false)}>취소</button>
+            updateColumn(row.id, { definition: definition.trim(), decision: 'pending' });
+            setStandardNotice('정의를 Target 세션 초안에 반영했습니다. MAPS 표준사전에 적재하지 않았습니다.');
+            setStandardOpen(false);
+          }}>세션 초안에 반영</button><button type="button" onClick={() => setStandardOpen(false)}>취소</button>
         </section></div>, document.body)}
         {standardNotice && <span role="status">{standardNotice}</span>}
         {!validName && <span className="maps-local-hold-reason">물리명은 A-Z, 숫자, _ 만</span>}
-        {row.needsPhysicalNameReview && <span className="maps-local-hold-reason">임시 물리명입니다. 수정 후 검토하세요.</span>}
+        {row.needsPhysicalNameReview && <span className="maps-local-hold-reason">임시 물리명입니다. 수정 후 확정하세요.</span>}
       </div>
       <div className="maps-local-cell">
         <label className="maps-local-cell-label">원본 근거 · 스키마 메타데이터</label>
@@ -156,7 +160,7 @@ function TargetRow({ row, index, viewOnly, selected, onConfirm, onDelete, onAsk,
         {confirmed ? <>
           <StatusChip tone="green">확정</StatusChip>
           <button data-no-row-select className="maps-local-link-button" type="button" disabled={viewOnly} onClick={() => onConfirm(row.id, false)}>되돌리기</button>
-        </> : <button data-no-row-select type="button" className="maps-local-button small dark" disabled={viewOnly || !canReview || !validTargetType(row.type)} onClick={() => onConfirm(row.id, true)}>검토</button>}
+        </> : <button data-no-row-select type="button" className="maps-local-button small dark" disabled={viewOnly || !canReview || !validTargetType(row.type)} onClick={() => onConfirm(row.id, true)}>확정하기</button>}
       </div>
     </div>
   </div>;
@@ -227,7 +231,6 @@ export function TargetDesignPage() {
   }) : null;
   const starters = flow.recommended.slice(0, 8);
   const sourcePicker = useRef<HTMLInputElement>(null);
-  const targetPicker = useRef<HTMLInputElement>(null);
   const metadataPicker = useRef<HTMLInputElement>(null);
   const businessPicker = useRef<HTMLInputElement>(null);
   const [contextError, setContextError] = useState('');
@@ -295,20 +298,14 @@ export function TargetDesignPage() {
 
   return <PageGuard><TargetBranchNav /><main className="maps-local-page maps-dev-target">
     <PageHeading number="SCR-017 · 타겟 설계 분기" title="타겟 테이블 설계"
-      subtitle="오른쪽 AI Agent에게 필요한 업무 용어를 말하면 원본 스키마에서 찾아 컬럼으로 추가합니다. DEV 서버가 CSV를 분석합니다."
-      right={<>
-        <input ref={targetPicker} type="file" accept=".csv,.json" aria-label="선택 Target 메타데이터" hidden onChange={event => {
-          const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) { setPrompt(null); flow.setTargetFile(file); }
-        }} />
-        <button type="button" className="maps-local-button" disabled={viewOnly || flow.busy} title="CSV 헤더: column_name, data_type, standard_term" onClick={() => targetPicker.current?.click()}>Target 메타데이터</button>
-        <button type="button" className="maps-local-button" disabled={viewOnly} onClick={() => { flow.reset(); setPrompt(null); setPendingDelete(null); setNotification(''); setDdlOpen(false); setSelectedIds([]); }}>현재 설계 초기화</button>
-      </>} />
+      subtitle="오른쪽 MAPSgent에게 필요한 업무 용어를 말하면 원본 스키마에서 찾아 컬럼으로 추가합니다. DEV 서버가 CSV를 분석합니다."
+      />
     <section className="maps-local-card maps-local-upload" aria-label="원본 데이터 업로드">
       <div className="maps-local-upload-text">
         <strong>{flow.result && flow.file ? `원본 1개 업로드됨 · 최근 ${flow.file.name.replace(/\.csv$/i, '')} · 컬럼 ${flow.availableColumns}개` : '원본 데이터를 올려 표준화를 시작하세요'}</strong>
         <span role="status">{flow.busy ? 'DEV 서버에서 원본을 분석하고 있어요.' : flow.result
           ? `서버 분석 · 표준 후보가 있는 컬럼 ${flow.result.standardization.filter(column => column.candidates.length).length}개 · 공공표준 판본 ${flow.result.references.public}`
-          : 'CSV(UTF-8, 1 MiB 이하)를 분석하면 AI Agent에서 서버가 제안한 Target 컬럼 후보를 확인할 수 있어요.'}</span>
+          : 'CSV(UTF-8, 1 MiB 이하)를 분석하면 MAPSgent에서 서버가 제안한 Target 컬럼 후보를 확인할 수 있어요.'}</span>
       </div>
       <input ref={sourcePicker} type="file" accept=".csv,text/csv" aria-label="Source CSV" hidden onChange={event => {
           const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) { setPrompt(null); void flow.analyze(file); }
@@ -358,14 +355,18 @@ export function TargetDesignPage() {
         {flow.columns.length === 0 && <div className="maps-local-target-empty">
           <span className="maps-local-target-empty-icon"><AgentIcon name="table" size={26} /></span>
           <strong>아직 컬럼이 없어요</strong>
-          <p>오른쪽 AI Agent에 필요한 업무 용어를 입력하면, CSV 원본 스키마에서 찾아 여기에 컬럼으로 추가돼요.</p>
+          <p>오른쪽 MAPSgent에 필요한 업무 용어를 입력하면, CSV 원본 스키마에서 찾아 여기에 컬럼으로 추가돼요.</p>
           <div className="maps-local-target-empty-chips">{starters.map(entry =>
             <button type="button" key={entry.key} disabled={viewOnly} onClick={() => ask(`${entry.term} 추가해줘`)}>{entry.term}</button>)}</div>
-          <button type="button" className="maps-local-button dark" disabled={viewOnly} onClick={() => ask('추천해줘')}>AI에게 공통 컬럼 추천받기</button>
+          <button type="button" className="maps-local-button dark" disabled={viewOnly} onClick={() => ask(targetPriorityPrompt)}>Target 컬럼 1개 추천</button>
         </div>}
-        <div className="maps-local-actions wrap"><button type="button" className="maps-local-button" disabled title="직접 추가에는 서버 표준 후보 연결이 필요합니다.">+ 직접 추가</button>
+        <div className="maps-local-actions wrap"><button type="button" className="maps-local-button"
+          disabled={viewOnly || !flow.result || flow.busy || flow.columns.length >= 64}
+          onClick={() => setNotification(flow.addManualColumn()
+            ? 'Source 미연결 Target 컬럼을 추가했습니다. 이름·물리명·자료형을 입력하고 확정하세요.'
+            : '직접 추가할 수 없습니다. CSV 분석과 컬럼 수를 확인하세요.')}>+ 직접 추가</button>
           <button type="button" className="maps-local-button dark" disabled={viewOnly || !canConfirmAll || pending.length === 0} onClick={() => confirmAll(false)}>
-            {selectedRows.length ? `선택 ${selectedRows.length}개 검토 표시` : `전체 컬럼 검토 표시 · ${pending.length}개`}</button>
+            {selectedRows.length ? `선택 ${selectedRows.length}개 확정하기` : `전체 컬럼 확정하기 · ${pending.length}개`}</button>
           <button type="button" className="maps-local-button" disabled={!flow.columns.length} onClick={() => navigator.clipboard?.writeText((selectedRows.length ? selectedRows : flow.columns).map(row => `${row.logicalName}\t${row.physicalName}\t${row.type}`).join('\n')).then(() => setNotification(selectedRows.length ? '선택한 행을 복사했습니다.' : '표를 복사했습니다.')).catch(() => setNotification('복사를 허용해 주세요.'))}>{selectedRows.length ? `선택 행 복사 · ${selectedRows.length}개` : '표 복사'}</button>
         </div>
         <section className="maps-local-ddl"><button type="button" className="maps-local-link-button" onClick={() => setDdlOpen(v => !v)}>SQL 미리보기 {ddlOpen ? '접기' : '열기'}</button>
@@ -374,7 +375,7 @@ export function TargetDesignPage() {
     </AgentSplitLayout>
     <NextBar title="Target 초안 검토"
       summary={`Target 컬럼 ${flow.columns.length}개 · 확정 ${confirmedCount}개 · 서버 검증 후 세션 초안으로 표시합니다`}
-      action="Target 초안 검토" disabled={flow.columns.length === 0 || viewOnly || flow.busy}
+      action={`${flow.tableName.trim() || 'Target'} 확정하기`} disabled={flow.columns.length === 0 || viewOnly || flow.busy}
       onAction={async () => {
         if (draftValidation?.issues.length) {
           setReviewBeforeNext(true);
@@ -434,6 +435,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 
 export function FinalReviewPage() {
   const navigate = useNavigate();
+  const provider = useDataProvider();
   const flow = useDevAiFlow();
   const e2eSession = useDirectCsvSession();
   const batchId = useSelectedBatch()?.id;
@@ -461,9 +463,12 @@ export function FinalReviewPage() {
   }, [targetApi, batchId]);
   const currentSaved = (flow.activeDesignId !== '') && flow.designedTargets.some(item => item.id === flow.activeDesignId);
   const canFinish = flow.tableName.trim().length > 0 && flow.columns.length > 0 && confirmed === flow.columns.length && invalid === 0 && new Set(flow.columns.map(row => row.physicalName)).size === flow.columns.length && flow.columns.every(row => validTargetType(row.type)) && !!outputNames;
-  const savedE2eDraft = e2eSession.drafts.find(draft => draft.preview.previewId === flow.activeDesignId);
-  const canMarkForE2e = !!batchId && currentSaved && canFinish && savedE2eDraft?.reviewedAll === true &&
-    savedE2eDraft.preview.previewId === flow.result?.previewId;
+  const reviewedTargetCount = e2eSession.drafts.filter(draft => canMarkDevE2eTarget(draft, batchId)).length;
+  const allTargetsReviewed = e2eSession.drafts.length > 0 &&
+    reviewedTargetCount === e2eSession.drafts.length;
+  const canCompleteAllDevTargets = !viewOnly && currentSaved && allTargetsReviewed &&
+    import.meta.env.MODE === 'development' && !!provider.directCsvAssistant &&
+    canMarkAllDevE2eTargets(e2eSession.drafts, flow.result, batchId);
   const allReviewed = canConfirmAllDrafts(e2eSession.drafts);
   async function confirmAll() {
     if (!targetApi || !batchId || serverBusy) return;
@@ -532,7 +537,7 @@ export function FinalReviewPage() {
           <span>{row.sources?.length ?? 0}</span>
           <span>{row.decision === 'approved-preview' ? '세션 검토' : '확인 전'}</span>
         </div>)}
-        {flow.columns.length === 0 && <p className="maps-local-alert">아직 Target 컬럼이 없습니다. Target 설계에서 AI Agent와 대화해 컬럼을 추가하세요.</p>}
+        {flow.columns.length === 0 && <p className="maps-local-alert">아직 Target 컬럼이 없습니다. Target 설계에서 MAPSgent와 대화해 컬럼을 추가하세요.</p>}
       </div> : <pre className="maps-local-code" aria-label={reportTab === 'sql' ? '전체 Target SQL DDL' : '전체 Target JSON'}>{code}</pre>}
       <p className="maps-local-secondary">전체 컬럼으로 만든 결과입니다. 잘못된 물리명이나 지원하지 않는 자료형은 SQL에서 임시 이름·자료형으로 바뀝니다. 데이터베이스 실행, 저장, 발행은 하지 않습니다.</p>
     </section>
@@ -554,22 +559,27 @@ export function FinalReviewPage() {
             <button type="button" className="maps-local-button" onClick={() => setAskRevoke(false)}>돌아가기</button>
           </>
           : <button type="button" className="maps-local-button" disabled={viewOnly || serverBusy} onClick={() => setAskRevoke(true)}>확정 취소</button>)}
-        <button type="button" className="maps-local-button dark"
-          disabled={viewOnly || !canMarkForE2e || e2eSession.e2eTargetReady}
-          onClick={() => setSaveNotice(e2eSession.markE2eTarget(flow.activeDesignId)
-            ? "DEV E2E용 Target 검토 완료. 운영 승인·저장·Gold 적재는 수행하지 않았습니다."
-            : "현재 Source 또는 Target 판본이 변경되어 E2E 검토 상태를 표시할 수 없습니다.")}>
-          DEV E2E용 Target 검토 확정
-        </button>
+        {import.meta.env.MODE === 'development' ? (
+          <button type="button" className="maps-local-button dark"
+            disabled={!canCompleteAllDevTargets || e2eSession.e2eAllTargetsReady}
+            onClick={() => setSaveNotice(e2eSession.markAllDevE2eTargets()
+              ? "전체 Target의 DEV 세션 검토를 표시했습니다. 운영 Target/표준화 승인, 저장 및 Gold 적재는 수행하지 않았습니다."
+              : "저장된 Target을 모두 검토하고 현재 배치의 최신 초안을 다시 선택해 주세요.")}>
+            전체 Target 설계 완료 (DEV 세션)
+          </button>
+        ) : (
+          <button type="button" className="maps-local-button dark" disabled aria-describedby="maps-target-completion-unavailable">전체 Target 설계 완료</button>
+        )}
       </div>
       <p id="maps-target-completion-unavailable" role="status">{serverTarget?.state === 'confirmed'
         ? `서버에 확정했어요 · ${serverTarget.confirmedBy} · ${new Date(serverTarget.confirmedAt).toLocaleString('ko-KR')}`
         : !allReviewed ? '모든 타겟 초안의 컬럼을 검토하고 세션에 저장하면 확정할 수 있어요.'
           : '확정하면 타겟 설계가 서버에 기록돼요. E2E 확정은 현재 로그인·배치의 브라우저 세션에서만 유효해요.'}</p>
       {serverError && <p className="maps-local-alert" role="alert">{serverError}</p>}
-      {e2eSession.e2eTargetReady
-        ? <Link className="maps-local-button dark" to={paths.mapping}>DQ 완료 가정 · AI 매핑 테스트</Link>
-        : <p role="status">모든 컬럼을 검토해 세션 Target을 저장한 뒤 E2E용 확정 버튼을 눌러야 합니다. 선택한 배치가 필요합니다.</p>}
+      <p id="maps-target-completion-unavailable">전체 {e2eSession.drafts.length}개 Target 중 검토 완료 {reviewedTargetCount}개입니다. DEV 완료 표시는 현재 배치의 브라우저 세션에만 적용되며, 서버 승인·표준화 확정·저장·Gold 적재는 수행하지 않습니다.</p>
+      {e2eSession.e2eAllTargetsReady && canCompleteAllDevTargets
+        ? <Link className="maps-local-button dark" to={paths.mapping}>DEV 세션 AI 매핑 미리보기로</Link>
+        : <p role="status">각 Target의 모든 컬럼을 검토해 초안을 저장하세요. 2개 이상인 경우에도 전체 검토 후 한 번만 DEV 세션 완료를 표시하면 됩니다.</p>}
     </section>}
   </main></PageGuard>;
 }

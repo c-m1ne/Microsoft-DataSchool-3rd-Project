@@ -4,7 +4,7 @@ export const DIRECT_CSV_MAX_BYTES = 1024 * 1024;
 
 export interface DirectMapping {
   targets: Array<{ id: string; name: string; type: string; status: 'unmapped' | 'ambiguous' | 'candidate' | 'type_review';
-    candidates: Array<{ sourceId: string; evidence: 'dictionary_term' | 'exact_column_name';
+    candidates: Array<{ sourceId: string; evidence: 'dictionary_term' | 'exact_column_name' | 'reviewed_source_binding';
       termVersion: string | null; transform: 'identity' | 'integer_to_decimal' | null }> }>;
   unmappedSourceIds: string[];
 }
@@ -14,6 +14,8 @@ export type CsvReferenceProvider = 'local' | 'azure_search';
 export type DirectTargetSelection =
   | { sourceId: string; candidateId: string; name: string; type: string; version: string }
   | { sourceId: string; candidateId: null; name: string; type: string; version: null;
+      aiTerm: string; reviewAcknowledged: true }
+  | { sourceId: null; candidateId: null; name: string; type: string; version: null;
       aiTerm: string; reviewAcknowledged: true };
 export type DirectTargetDraftRequest = { sourceRevision: string; selections: DirectTargetSelection[] };
 
@@ -27,7 +29,7 @@ export interface DirectSourceCsvResult {
   references: { public: string; project: string | null };
   newStandardColumnIds: string[];
   mapping: DirectMapping | null;
-  targetDraft: { columns: Array<{ id: string; sourceId: string; name: string; type: string;
+  targetDraft: { columns: Array<{ id: string; sourceId: string | null; name: string; type: string;
     logicalName?: string | null; standardVerified?: boolean }>; confirmed: false } | null;
   standardization: AiPreviewColumn[];
   inferredColumns: Array<{ id: string; type: string; status: string; nullable: boolean }>;
@@ -111,7 +113,7 @@ export function createDirectSourceCsvApi(base: string, auth: () => Promise<Recor
     if ((draft && (!targetDraft || targetDraft.confirmed !== false || !Array.isArray(targetDraft.columns) ||
         targetDraft.columns.length !== draft.selections.length ||
         new Set(targetDraft.columns.map((column: { id: string }) => column?.id)).size !== targetDraft.columns.length ||
-        !draft.selections.every(selection => targetDraft.columns.some((column: { sourceId: string; id: string; name: string; type: string }) =>
+        !draft.selections.every(selection => targetDraft.columns.some((column: { sourceId: string | null; id: string; name: string; type: string }) =>
           column && typeof column.id === 'string' && column.sourceId === selection.sourceId &&
           column.name === selection.name && column.type === selection.type)))) || (!draft && targetDraft !== null))
       throw new Error('Target 초안이 일치하지 않아요.');
@@ -129,7 +131,7 @@ function validMapping(mapping: DirectMapping, ids: Set<string>): boolean {
     typeof row.type === 'string' && ['unmapped', 'ambiguous', 'candidate', 'type_review'].includes(row.status) &&
     Array.isArray(row.candidates) && (row.status !== 'candidate' || row.candidates.length === 1) &&
     row.candidates.every(hit => ids.has(hit?.sourceId) &&
-      ['dictionary_term', 'exact_column_name'].includes(hit.evidence) &&
+      ['dictionary_term', 'exact_column_name', 'reviewed_source_binding'].includes(hit.evidence) &&
       (hit.termVersion === null || typeof hit.termVersion === 'string') &&
       (hit.transform === null || ['identity', 'integer_to_decimal'].includes(hit.transform))));
 }

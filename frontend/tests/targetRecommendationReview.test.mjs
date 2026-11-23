@@ -94,13 +94,73 @@ test('GPT Target labels resolve to their corresponding Source without positional
 test('only explicit all-column requests enter the bulk recommendation path', () => {
   const mode = model.exports.targetQuestionScope;
   assert.equal(mode('전체 컬럼 추천해줘', false), 'all');
-  assert.equal(mode('공통 컬럼 추천받기', false), 'all');
+  assert.equal(mode('공통 컬럼 추천받기', false), 'single');
+  assert.equal(mode('공통 컬럼 추천해줘', false), 'single');
+  assert.equal(mode('다른 공통 컬럼 추천해줘', false), 'single');
+  assert.equal(mode('남은 Target 설계 후보 확인해줘', false), 'single');
+  assert.equal(mode('전체 공통 컬럼 추천해줘', false), 'all');
   assert.equal(mode('모든 Source 컬럼 추천', false), 'all');
   assert.equal(mode('인바운드 추천해줘', false), 'single');
   assert.equal(mode('추천해줘', false), 'single');
   assert.equal(mode('상담 유형 컬럼 추가', true), 'single');
   assert.equal(mode('인바운드', false), 'single');
   assert.equal(mode('상담원 식별자 원본 다시 찾아줘', true), 'single');
+});
+
+test('sequential Target questions exclude previously proposed or already selected Source IDs', () => {
+  const isNext = model.exports.isNextTargetSuggestionQuestion;
+  const remaining = model.exports.availableTargetSourceIds;
+  assert.equal(isNext('다른 공통 컬럼 추천해줘'), true);
+  assert.equal(isNext('남은 Target 설계 후보 확인해줘'), true);
+  assert.equal(isNext('다음 컬럼 알려줘'), true);
+  assert.equal(isNext('공통 컬럼 추천해줘'), false);
+  assert.equal(remaining(['source-a', 'source-b', 'source-c', 'source-c'],
+    new Set(['source-a', 'source-b'])).join(','), 'source-c');
+  assert.deepEqual(remaining(['source-a', 'source-b'], ['source-a', 'source-b']), []);
+  assert.deepEqual(remaining([], []), []);
+});
+
+test('a held suggestion advances to the next Source without fabricating IDs', () => {
+  const nextContext = model.exports.orderedNextTargetContext;
+  const record = model.exports.recordTargetSuggestionAttempt;
+  const sources = ['column-1', 'column-2', 'column-3'];
+  const first = nextContext(sources, ['column-1']);
+  assert.deepEqual(first, {
+    preferredSourceId: 'column-2',
+    excludedSourceIds: ['column-1', 'column-3'],
+  });
+  const held = record(['column-1'], first.preferredSourceId, sources);
+  assert.deepEqual(held, ['column-1', 'column-2']);
+  assert.deepEqual(nextContext(sources, held), {
+    preferredSourceId: 'column-3',
+    excludedSourceIds: ['column-1', 'column-2'],
+  });
+  assert.equal(nextContext(sources, record(held, 'column-3', sources)), null);
+  assert.deepEqual(record(held, 'invented', sources), held);
+  assert.deepEqual(nextContext(['column-1', 'column-1', 'column-2'], []), {
+    preferredSourceId: 'column-1', excludedSourceIds: ['column-2'],
+  });
+});
+
+test('the next-column flow uses conversational Azure OpenAI rather than legacy per-column dictionary lookup', () => {
+  const implementation = readFileSync(new URL('../src/pages/aiLocal/DevAiFlow.tsx', import.meta.url), 'utf8');
+  assert.match(implementation, /const answer = await provider\.directCsvAssistant\(result, '__single__'/);
+  assert.doesNotMatch(implementation, /directCsvAssistant\(result, remaining\[0\]/);
+  assert.match(implementation, /orderedNextTargetContext\(/);
+  assert.match(implementation, /recordTargetSuggestionAttempt\(/);
+});
+
+test('both Target-one recommendation actions use one sequential, non-bulk request', () => {
+  const prompt = model.exports.targetPriorityPrompt;
+  const classify = model.exports.targetQuestionScope;
+  const sequential = model.exports.isSequentialTargetSuggestionQuestion;
+  assert.equal(prompt, 'Target 컬럼 1개 추천해줘');
+  assert.equal(classify(prompt, true), 'single');
+  assert.equal(sequential(prompt), true);
+  assert.equal(sequential('다른 공통 컬럼 추천해줘'), true);
+  assert.equal(sequential('남은 Target 설계 후보 확인해줘'), true);
+  assert.equal(sequential('전체 컬럼 추천해줘'), false);
+  assert.equal(classify('전체 컬럼 추천해줘', true), 'all');
 });
 
 test('single-column requests do not display multiple dictionary candidates', () => {
@@ -135,4 +195,15 @@ test('first chat example uses available schema names across domains, without a f
   assert.equal(prompt(['', 'sensor_reading']), 'sensor_reading 컬럼 추천해줘');
   assert.equal(prompt(['  ', 'document_id']), 'document_id 컬럼 추천해줘');
   assert.equal(prompt([]), '추천해줘');
+});
+
+test('a named Target-only request is parsed without fabricating a Source identity', () => {
+  const requested = model.exports.requestedUnboundTargetConcept;
+  assert.equal(requested('고객등급 추천해줘'), '고객등급');
+  assert.equal(requested('고객등급 컬럼 추천해줘'), '고객등급');
+  assert.equal(requested('전체 컬럼 추천해줘'), '전체');
+  assert.equal(requested('왜 그랬어?'), null);
+  const provisional = model.exports.provisionalUnboundPhysicalName;
+  assert.equal(provisional([{ physicalName: 'PENDING_COLUMN_1' }]), 'PENDING_COLUMN_2');
+  assert.equal(provisional([]), 'PENDING_COLUMN_1');
 });

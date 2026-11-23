@@ -39,7 +39,8 @@ export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string)
       tableId: workspace.physicalName.trim(),
       name: workspace.logicalName.trim() || workspace.physicalName.trim(),
       columns: (preview.targetDraft?.columns ?? []).map(column => {
-        const candidateId = workspace.fields[column.sourceId]?.candidateId ?? null;
+        // 2026-11-23(월) [Source 없는 컬럼은 sourceId가 null이라 타입 검사가 실패해서] null이거나 빈 후보는 후보 없음으로 보내도록 수정
+        const candidateId = (column.sourceId ? workspace.fields[column.sourceId]?.candidateId : undefined) || null;
         const version = candidateId === null ? null : preview.standardization.find(item => item.id === column.sourceId)
           ?.candidates.find(item => item.id === candidateId)?.version ?? null;
         return { columnId: column.id, name: column.name, dataType: column.type,

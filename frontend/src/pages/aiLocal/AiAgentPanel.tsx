@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useDevAiFlow, type ChatTurn } from './DevAiFlow';
 import { syntheticFullTargetDdl } from './flowModel';
-import { targetExampleQuestion, type ColumnProposal } from './targetAgentModel';
+import { targetExampleQuestion, targetPriorityPrompt, type ColumnProposal } from './targetAgentModel';
 import { sourceRefLabel } from './schemaMetadata';
 import { AgentIcon } from './AgentIcons';
 import { useSession } from '../../session/SessionContext';
@@ -130,8 +130,10 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
     const keys = picked[turn.id] ?? [];
     const usedSources = new Set<string>();
     const chosen = turn.proposals.filter(p => {
-      if (!keys.includes(p.key) || !p.sourceId || usedSources.has(p.sourceId)) return false;
-      usedSources.add(p.sourceId);
+      if (!keys.includes(p.key)) return false;
+      const identity = p.sourceId ?? (p.sourceUnbound ? p.key : null);
+      if (!identity || usedSources.has(identity)) return false;
+      usedSources.add(identity);
       return true;
     });
     const appliedKeys = flow.addProposals(chosen);
@@ -139,7 +141,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
       appliedKeys: [...(turn.appliedKeys ?? []), ...appliedKeys],
     });
     onNotice(appliedKeys.length
-      ? `AI Agent 제안 ${appliedKeys.length}개를 Target 표에 추가했어요. 표에서 이름·자료형을 검토하세요.`
+      ? `MAPSgent 제안 ${appliedKeys.length}개를 Target 표에 추가했어요. 표에서 이름·자료형을 검토하세요.`
       : '선택한 후보를 추가하지 못했습니다. 이미 추가됐거나 최신 추천 결과와 다를 수 있습니다.');
   };
   const togglePick = (turnIdValue: string, key: string) =>
@@ -154,10 +156,10 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
   const sourcePrompt = targetExampleQuestion(
     flow.result?.standardization.map(item => item.sourceName) ?? []);
 
-  const panel = <aside className="maps-agent-panel" aria-label="AI Agent 대화 패널">
+  const panel = <aside className="maps-agent-panel" aria-label="MAPSgent 대화 패널">
     <header className="maps-agent-header">
       <span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
-      <div className="maps-agent-header-title"><strong>AI Agent</strong><span>Target 설계 · 서버 근거</span></div>
+      <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>Target 설계 · 서버 근거</span></div>
       {running ? <button type="button" className="maps-agent-tool" onClick={stop}><AgentIcon name="stop" size={16} />중지</button> : <>
         <button type="button" className="maps-agent-tool" aria-expanded={historyOpen} aria-label={`대화 기록 ${history.length}개`} title="대화 기록" onClick={() => setHistoryOpen(open => !open)}>
           <AgentIcon name="history" />{history.length > 0 && <span className="maps-agent-tool-count">{history.length}</span>}<span className="maps-agent-tool-label">기록</span>
@@ -189,12 +191,14 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
           <p>원본 스키마를 참고해 AI가 질문에 답합니다. 일반 추천은 한 번에 1개, 전체 추천은 Source 컬럼별로 보여드려요. 모든 추천은 검토 전 후보입니다.</p></div>
         <div className="maps-agent-tasks">
           <button type="button" onClick={() => send('전체 컬럼 추천해줘')}><span className="maps-agent-task-icon"><AgentIcon name="sparkle" /></span><span><strong>전체 컬럼 추천받기</strong><small>예: 전체 컬럼 추천해줘 · 원본 전체의 Target 후보</small></span></button>
-          <button type="button" onClick={() => send(sourcePrompt)}><span className="maps-agent-task-icon"><AgentIcon name="plus" /></span><span><strong>특정 컬럼 하나 추천받기</strong><small>예: {sourcePrompt} · 후보 최대 1개</small></span></button>
+          <button type="button" onClick={() => send(targetPriorityPrompt)}><span className="maps-agent-task-icon"><AgentIcon name="plus" /></span><span><strong>Target 컬럼 1개 추천</strong><small>예: {targetPriorityPrompt} · Source 기반 후보 최대 1개</small></span></button>
           <button type="button" onClick={() => runCommand('schema')}><span className="maps-agent-task-icon"><AgentIcon name="database" /></span><span><strong>원본 스키마 살펴보기</strong><small>업로드한 CSV의 컬럼명과 추론 자료형 확인</small></span></button>
         </div>
         <div className="maps-agent-term-chips"><strong>이렇게 질문해 보세요</strong>
           <div>
             <button type="button" onClick={() => send('공통 컬럼 추천해줘')}>공통 컬럼 추천해줘</button>
+            <button type="button" onClick={() => send('다른 공통 컬럼 추천해줘')}>다른 공통 컬럼 추천해줘</button>
+            <button type="button" onClick={() => send('남은 Target 설계 후보 확인해줘')}>남은 Target 설계 후보 확인</button>
             <button type="button" onClick={() => send(sourcePrompt)}>{sourcePrompt}</button>
             <button type="button" onClick={() => send('추천해줘')}>추천해줘</button>
           </div>
@@ -231,6 +235,13 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
           </div>
         </div>)}
     </div>
+    {turns.length > 0 && <div className="maps-agent-term-chips" aria-label="다음 Target 추천">
+      <div>
+        <button type="button" disabled={isViewer || !!running} onClick={() => send('공통 컬럼 추천해줘')}>공통 컬럼 1개 추천</button>
+        <button type="button" disabled={isViewer || !!running} onClick={() => send('다른 공통 컬럼 추천해줘')}>다른 후보 1개</button>
+        <button type="button" disabled={isViewer || !!running} onClick={() => send('남은 Target 설계 후보 확인해줘')}>남은 후보 확인</button>
+      </div>
+    </div>}
     <div className="maps-agent-composer">
       {commandOpen && <div className="maps-agent-palette" role="listbox" aria-label="명령 선택">
         {filteredCommands.length ? filteredCommands.map((item, index) => <button key={item.token} type="button" role="option" aria-selected={index === paletteIndex} className={index === paletteIndex ? 'active' : ''} onClick={() => runCommand(item.command)}><strong>{item.token} · {item.title}</strong><small>{item.description}</small></button>) : <small>일치하는 명령이 없어요.</small>}
@@ -243,7 +254,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
         </span>)}
         {mentionItems.length === 0 && <small>일치하는 용어가 없어요. 그대로 입력하면 초안을 만들어 드려요.</small>}
         <small>↑↓ 이동 · Enter 선택 · Esc 닫기</small></div>}
-      <label htmlFor="maps-agent-message" className="maps-agent-screenreader">AI Agent에게 보낼 메시지</label>
+      <label htmlFor="maps-agent-message" className="maps-agent-screenreader">MAPSgent에게 보낼 메시지</label>
       <textarea ref={textareaRef} id="maps-agent-message" rows={2} value={input} onChange={event => { setInput(event.target.value); setPaletteIndex(0); }} onKeyDown={onKeyDown}
         placeholder={flow.columns.length ? '예: 추천해줘 · 왜 추천했어? · @ 컬럼 선택' : '예: 추천해줘 · 특정 컬럼 추천 · 전체 컬럼 추천'} />
       <div className="maps-agent-composer-footer"><div>
@@ -254,7 +265,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
     </div>
   </aside>;
 
-  return expanded ? <div className="maps-agent-overlay" role="dialog" aria-modal="true" aria-label="AI Agent 확대 모드">
+  return expanded ? <div className="maps-agent-overlay" role="dialog" aria-modal="true" aria-label="MAPSgent 확대 모드">
     <div className="maps-agent-expanded">
       <div className="maps-agent-expanded-table"><div className="maps-agent-expanded-heading"><strong>{flow.tableName}</strong><code>{flow.physicalName}</code><span>서버 근거 · 저장되지 않음</span></div>
         <div className="maps-agent-expanded-grid head"><span>요청 용어</span><span>물리명 · 자료형</span><span>원본 근거</span><span>상태</span></div>
@@ -298,6 +309,6 @@ function ProposalCard({ turn, picked, viewOnly, existing, onToggle, onEdit, onAp
       <button type="button" disabled={viewOnly || count === 0} onClick={onApply}>{selectable.length === 0 ? '모두 표에 추가됨' : `선택한 ${count}개 표에 추가`}</button>
       <button type="button" onClick={onRetry}>다시 찾기</button>
     </div>
-    <p>표에 추가해도 확정은 아닙니다. GPT 후보는 검토 버튼으로 명시적으로 확인해야 세션 초안을 만들 수 있습니다. 표준사전 등록이나 DB 저장은 하지 않습니다.</p>
+    <p>표에 추가해도 확정은 아닙니다. GPT 후보는 확정하기 버튼으로 명시적으로 확인해야 세션 초안을 만들 수 있습니다. 표준사전 등록이나 DB 저장은 하지 않습니다.</p>
   </div>;
 }

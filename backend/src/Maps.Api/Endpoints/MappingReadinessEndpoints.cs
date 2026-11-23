@@ -24,7 +24,7 @@ public static class MappingReadinessEndpoints
     }
 
     static async Task<IResult> ReadAsync(Guid batchId, MapsDbContext db, IFabricGateway fabric,
-        IBronzeReader bronze, IMetaReader meta, HttpResponse response, CancellationToken ct)
+        IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, HttpResponse response, CancellationToken ct)
     {
         response.Headers.CacheControl = "no-store";
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(x => x.Id == batchId, ct);
@@ -47,6 +47,7 @@ public static class MappingReadinessEndpoints
             // Read the sources directly. The Results view can refresh SQL metadata and caches by batch.
             var sources = await bronze.GetTablesAsync(batchId, ct);
             var results = await meta.GetAsync(batchId, ct);
+            var silverRows = await silver.GetAsync(batchId, ct);
             var decisions = await db.Decisions.AsNoTracking()
                 .Where(row => row.BatchId == batchId && row.Stage == "DQ 리뷰" &&
                     row.Action != "되돌림" && row.RevertedByDecisionId == null).ToListAsync(ct);
@@ -54,7 +55,7 @@ public static class MappingReadinessEndpoints
                 row.ProfilingRunId == batch.ProfilingRunId && row.FabricRunId == batch.FabricRunId &&
                 row.FinishedAt == null && row.RejectedAt == null, ct);
             return Results.Ok(new Readiness(batchId, standardization, sameRun
-                ? EvaluateDq(run, sources, results, decisions) : new(Unknown, "batch_revision_changed")));
+                ? EvaluateDq(run, sources, results, decisions, silverRows, batchId) : new(Unknown, "batch_revision_changed")));
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -63,7 +64,9 @@ public static class MappingReadinessEndpoints
     }
 
     internal static Check EvaluateDq(FabricRunInfo run, IReadOnlyList<BronzeTableInfo>? sources,
-        MetaResults? results, IReadOnlyList<Decision> decisions)
+        MetaResults? results, IReadOnlyList<Decision> decisions,
+        // 2026-11-23(월) [Silver 반영 근거를 데이터 팀 이력으로 확인하려고] Silver 적재 이력과 배치 ID 인자 추가 (없으면 이전처럼 판본 미확인)
+        IReadOnlyList<SilverLoadRow>? silverRows = null, Guid? batchId = null)
     {
         if (sources is not { Count: > 0 } || results is null || run.StartedAt is null || run.EndedAt is null)
             return new(Unknown, "dq_evidence_unavailable");
@@ -71,6 +74,7 @@ public static class MappingReadinessEndpoints
         if (ids.Any(string.IsNullOrWhiteSpace) || ids.Distinct().Count() != ids.Length)
             return new(Unknown, "dq_evidence_unavailable");
 
+        var latestDqRunIds = new Dictionary<string, string>();
         foreach (var id in ids)
         {
             var latest = results.Runs.Where(row => row.FileId == id)
@@ -82,12 +86,16 @@ public static class MappingReadinessEndpoints
                 return new(Incomplete, "dq_not_completed");
             if (latest.RunStatus != "succeeded" || latest.CompletedAt < latest.StartedAt || latest.CompletedAt > run.EndedAt)
                 return new(Unknown, "dq_run_revision_unverified");
-            var decision = decisions.Where(row => row.Target == id && row.At >= latest.CompletedAt)
+            // 2026-11-23(월) [승인과 반영을 나눈 뒤에는 "Silver 반영" 결정이 새로 생기지 않아서] 승인(이전 방식 포함) 또는 반려 중 가장 최근 결정으로 판단하도록 수정
+            var decision = decisions.Where(row => row.Target == id && row.At >= latest.CompletedAt &&
+                    (SilverLoad.IsApprove(row.Action) || row.Action == "반려"))
                 .OrderByDescending(row => row.At).FirstOrDefault();
-            if (decision?.Action != "Silver 반영")
+            if (decision is null || !SilverLoad.IsApprove(decision.Action))
                 return new(Incomplete, "dq_review_not_completed");
+            latestDqRunIds[id!] = latest.DqRunId;
         }
         // Timestamps and file IDs alone do not attest a schema or content fingerprint.
-        return new(Unknown, "dq_source_revision_unverified");
+        if (silverRows is null || batchId is null) return new(Unknown, "dq_source_revision_unverified");
+        return SilverEvidence.Evaluate(batchId.Value, ids.Select(x => x!).ToArray(), silverRows, latestDqRunIds);
     }
 }

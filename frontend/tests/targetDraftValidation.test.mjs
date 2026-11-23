@@ -92,3 +92,27 @@ test('server dictionary selections require a pinned current dictionary candidate
   ]), standardization });
   assert(stale.issues.some(item => item.reason.includes('서버 사전')));
 });
+
+test('explicit Target-only column produces an unbound server draft selection', () => {
+  const column = row('target-only-1', 'GRADE', 'approved-preview', {
+    id: 'target-only-1', sourceId: undefined, sourceUnbound: true,
+    logicalName: 'Customer Grade', physicalName: 'CUSTOMER_GRADE',
+  });
+  const checked = validateTargetDraft(draft([column]));
+  assert.deepEqual(checked.issues, []);
+  assert.deepEqual(checked.selections, [{
+    sourceId: null, candidateId: null, name: 'CUSTOMER_GRADE', type: 'string',
+    version: null, aiTerm: 'Customer Grade', reviewAcknowledged: true,
+  }]);
+});
+
+test('no Source is not silently treated as a Target-only column', () => {
+  const invalid = validateTargetDraft(draft([row('stale', 'FIELD_A', 'approved-preview', {
+    sourceId: undefined, sourceUnbound: false,
+  })]));
+  assert(invalid.issues.some(item => item.reason.includes('Source 스키마')));
+  const forged = validateTargetDraft(draft([row('stale', 'FIELD_A', 'approved-preview', {
+    sourceId: 'column-1', sourceUnbound: true, candidateId: 'public-1',
+  })]));
+  assert(forged.issues.length > 0);
+});

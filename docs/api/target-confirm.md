@@ -4,6 +4,7 @@
 > 2026-11-23(월) [유리님이 term_id, customer_id, project_id 규칙을 답해서] 6장과 필드 대응, 저장 경로를 수정
 > 기준 자료: AI 저장소 `maps-ai-pipeline`(`main` `9bb9375`)의 `target.py` · `storage.py`, 유리님 답변(2026-11-23) Q3 · Q6, `docs/db/mapping-approval-ledger.md`, 백엔드 `MappingReadinessEndpoints.cs`, 프론트 `TargetFinalReviewPage.tsx` · `TargetDesignPage.tsx`
 > 2026-11-23(월) [3번 작업의 두 번째 단계로 타겟 확정 저장을 만들기 전에 계약이 필요해서] 초안 작성
+> 2026-11-23(월) [AI 저장소 `target.py` · `storage.py`를 다시 읽고 판본 규칙이 달라서] 5장 저장 순서와 6장 4번을 수정 (draft · review · confirmed는 판본 ID가 서로 달라야 하고 `parent`는 고정 참조)
 
 ## 목차
 1. 개요
@@ -65,7 +66,7 @@
 - `reviewed`가 `true`가 아닌 컬럼이 있으면 409 `TARGET_UNREVIEWED_COLUMNS`.
 - `tableId`, `columnId`는 `[A-Za-z0-9][A-Za-z0-9_-]{0,63}`(AI 식별자 규칙, `CON` 같은 예약어 제외). 이름은 1~256자, 공백만은 안 되고 제어문자 불가, 한 테이블 안에서 대소문자 무시하고 중복 불가. `dataType`은 string, integer, decimal, date, datetime, boolean.
 - 저장 범위(`scope`)는 서버가 정한다: `customer_id` = 배치의 회원사 ID(`Batch.CompanyId`), `project_id` = `Batch.Id`(PoC는 배치 1개를 프로젝트 1개로 봄, 유리님). 요청 본문으로 받지 않는다.
-- 판본 ID는 `requestId`와 배치 ID에서 만든 `t-`로 시작하는 26자이고, `structure.version`도 같은 값이다.
+- 판본 ID는 `requestId`와 배치 ID에서 만든 `t-`로 시작하는 26자다. 이 값이 확정본(confirmed)의 판본이고 `structure.version`도 같다. 검토 전 단계의 판본은 여기에 `-d`(draft), `-r`(review)를 붙인다.
 응답 200: `{ "revision": "…", "structureFingerprint": "…", "decisionId": "…" }`. 같은 `requestId`로 같은 내용을 다시 보내면 같은 응답을 돌려준다.
 
 | 코드 | 의미 |
@@ -76,7 +77,8 @@
 | 409 `TARGET_ALREADY_CONFIRMED` | 이미 확정됨(취소 후 다시) |
 | 409 `TARGET_UNREVIEWED_COLUMNS` | 미검토 컬럼 포함 |
 | 409 `TARGET_REQUEST_CONFLICT` | 같은 `requestId`에 다른 내용 |
-| 503 `TARGET_STORE_NOT_CONFIGURED` | 저장소 설정 없음. 기본 상태이며 아무것도 저장하지 않는다 |
+| 503 `TARGET_STORE_NOT_CONFIGURED` | 저장소 설정이 없거나 `TargetStore:AllowWrites`가 꺼져 있음. 기본 상태이며 아무것도 저장하지 않는다 |
+| 503 `TARGET_STORE_FAILED` | ADLS 저장 실패(권한, 연결, 같은 위치에 다른 내용). `Decision`을 만들지 않으며 같은 요청을 다시 보내면 이어서 저장한다 |
 
 ### POST /target/revoke
 응답 204. 확정이 없으면 404, 되돌리지 않은 매핑 승인이나 반려가 있으면 409 `TARGET_HAS_APPROVALS`. `Decision`에 `되돌림` 한 줄을 추가하고 원래 확정 줄에 연결한다.
@@ -86,9 +88,9 @@ SQL이 기준이다. ADLS 파일만 있고 `Decision`이 없으면 확정이 아
 
 1. 서버가 결정 ID(`decisionId`)와 판본 ID를 정한다. 판본 ID는 `requestId`에서 결정적으로 만들어 재시도해도 같은 키에 저장되게 한다.
 2. 구조를 검증하고 지문을 만든다.
-3. ADLS에 `draft`, `review`, `confirmed` 판본을 차례로 저장한다. `confirmed`에는 1번의 `decisionId`와 `parent`를 넣는다.
+3. ADLS에 `draft`(`{판본}-d`), `review`(`{판본}-r`), `confirmed`(`{판본}`)를 차례로 저장한다. AI 규칙상 판본 ID가 단계마다 달라야 하고(`revision must advance`), `parent`는 앞 문서의 고정 참조 `{key, version, fingerprint}`다(fingerprint는 앞 문서 전체의 SHA-256). `confirmed`에는 1번의 `decisionId`를 넣는다. 각 문서는 이미 있으면 같은 내용일 때만 건너뛰고 다르면 실패한다(조건부 생성, 덮어쓰기 없음).
 4. `Decision` 한 줄을 저장한다(1번의 ID 사용).
-5. 3번이 실패하면 `Decision`을 만들지 않는다. 4번이 실패하면 ADLS에 확정본만 남고 확정이 아니므로, 같은 요청을 다시 보내 이어서 끝낸다.
+5. 3번이 실패하면 `Decision`을 만들지 않고 503 `TARGET_STORE_FAILED`를 돌려준다. 4번이 실패하면 ADLS에 확정본만 남고 확정이 아니므로, 같은 요청을 다시 보내 이어서 끝낸다.
 
 저장소는 인터페이스(`ITargetStore`) 뒤에 두고 기본 구현은 미연결(503)이다. 클라우드 쓰기는 별도 승인 후에만 한다.
 
@@ -109,5 +111,7 @@ SQL이 기준이다. ADLS 파일만 있고 `Decision`이 없으면 확정이 아
 | 1 | 이 계약 검토(6장 1 · 2 · 3 · 4번은 답변 반영됨, 5번과 ADLS 계정 · 컨테이너가 남음) | 없음 |
 | 2 | `ITargetStore`(미연결 기본값), `GET /target`, `POST /target/confirm`, `POST /target/revoke`, 형식 검증, 구조 지문, `Decision` 저장, 테스트(가짜 저장소, 유리님 샘플 지문 3개). **`dotnet test backend --configuration Release`: 187개 중 187개 성공, 실패 0(2026-11-23, 사용자 로컬 실행)** | 1단계 |
 | 3 | `ai-mapping-readiness` 표준화 상태와 `IMappingAuthority`를 확정 상태에 연결 | 2단계, 6장 7번 |
-| 4 | 프론트 "타겟설계 완료" 버튼 연결과 미검토 확인 창 정리 | 2단계 |
-| 5 | ADLS 실제 저장 구현과 클라우드 합성 테스트 | 6장 3 · 4번, 쓰기 승인 |
+| 4 | 프론트 "타겟설계 완료" 버튼 연결(`AiLocalScreens`의 `FinalReviewPage`, #95)과 미검토 확인 창 정리 | 2단계 |
+| 5 | ADLS 실제 저장 구현(`AdlsTargetStore`, 코드와 단위 테스트까지. 클라우드 실행은 안 함)과 클라우드 합성 테스트 | 6장 3 · 4번, 쓰기 승인 |
+
+설정값: `Storage:AccountName`(업로드와 같은 계정), `TargetStore:Container`, `TargetStore:Prefix`, `TargetStore:AllowWrites`(기본 false). 컨테이너와 접두사는 기본값이 없고(코드에 박지 않는다), 셋 중 하나라도 없으면 미연결(503)이다. `AllowWrites`를 켜야 실제로 쓴다. 2026-11-23 결정: 컨테이너는 기존 `data`, 접두사는 업로드 원본 영역 `_landing`과 겹치지 않는 별도 이름 `_targets`로 한다(이름은 임의로 정한 값이며 바꿀 수 있다). 이 값은 App Service 설정이라 사람이 넣는다.

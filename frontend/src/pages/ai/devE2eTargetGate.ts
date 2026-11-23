@@ -26,14 +26,18 @@ export function canMarkDevE2eTarget(draft: DevE2eReviewedTarget | undefined, bat
   const sourceUsed = new Set<string>();
   const physicalNames = new Set<string>();
   for (const col of targetDraft.columns) {
-    if (!col || !col.id || !col.sourceId || !sourceIds.has(col.sourceId) ||
-        !col.name || !col.type || targetIds.has(col.id) || sourceUsed.has(col.sourceId) ||
+    const unbound = col?.sourceId === null;
+    if (!col || !col.id || (!unbound && (!col.sourceId || !sourceIds.has(col.sourceId))) ||
+        !col.name || !col.type || targetIds.has(col.id) ||
+        (!unbound && sourceUsed.has(col.sourceId!)) ||
         physicalNames.has(col.name.toUpperCase())) return false;
     const mapped = mapping.targets.find(target => target.id === col.id);
     if (!mapped || mapped.name !== col.name || mapped.type !== col.type ||
         !['unmapped', 'candidate', 'ambiguous', 'type_review'].includes(mapped.status)) return false;
+    if (unbound && (mapped.status !== 'unmapped' || mapped.candidates.length !== 0)) return false;
+    if (!unbound && !mapped.candidates.some(link => link.sourceId === col.sourceId)) return false;
     targetIds.add(col.id);
-    sourceUsed.add(col.sourceId);
+    if (!unbound) sourceUsed.add(col.sourceId!);
     physicalNames.add(col.name.toUpperCase());
   }
   return true;
@@ -48,4 +52,27 @@ export function canEnterDevE2eMapping(
   return draft?.e2eConfirmed === true && canMarkDevE2eTarget(draft, batchId) &&
     !!active && active.previewId === draft.preview.previewId &&
     active.revision === draft.preview.revision && active.mapping === draft.preview.mapping;
+}
+/** DEV-only aggregate review gate, never an operational Target or standardization approval. */
+export function canMarkAllDevE2eTargets(
+  drafts: ReadonlyArray<DevE2eReviewedTarget>,
+  active: DirectSourceCsvResult | undefined,
+  batchId: string | undefined,
+): boolean {
+  if (!batchId || !active || drafts.length === 0 || drafts.length > 8 ||
+      !drafts.every(draft => canMarkDevE2eTarget(draft, batchId))) return false;
+  const previewIds = new Set(drafts.map(draft => draft.preview.previewId));
+  if (previewIds.size !== drafts.length) return false;
+  return drafts.some(draft => draft.preview.previewId === active.previewId &&
+    draft.preview.revision === active.revision && draft.preview.mapping === active.mapping);
+}
+
+/** Requires all saved Targets to be marked and the selected snapshot still in scope. */
+export function canEnterAllDevE2eMapping(
+  drafts: ReadonlyArray<DevE2eReviewedTarget>,
+  active: DirectSourceCsvResult | undefined,
+  batchId: string | undefined,
+): boolean {
+  if (!canMarkAllDevE2eTargets(drafts, active, batchId)) return false;
+  return drafts.every(draft => draft.e2eConfirmed === true);
 }

@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { useSession } from '../../session/SessionContext';
 import { useSelectedBatch } from '../../session/selectedBatch';
 import type { DirectSourceCsvResult } from '../../data/directSourceCsv';
-import { canMarkDevE2eTarget, canEnterDevE2eMapping } from './devE2eTargetGate';
+import { canMarkDevE2eTarget, canEnterDevE2eMapping, canMarkAllDevE2eTargets, canEnterAllDevE2eMapping } from './devE2eTargetGate';
 
 type Preview = DirectSourceCsvResult | undefined;
 export type TargetDraftFields = Record<string, { candidateId: string; name: string; type: string }>;
@@ -15,8 +15,8 @@ export type DirectCsvWorkspace = {
   fields: TargetDraftFields;
 };
 export type ReviewDraft = { preview: DirectSourceCsvResult; workspace: DirectCsvWorkspace; reviewedAll?: boolean; e2eConfirmed?: boolean };
-const Context = createContext<{ drafts: ReviewDraft[]; rememberDraft: (next?: ReviewDraft) => void; openDraft: (draft: ReviewDraft) => void; markE2eTarget: (previewId: string) => boolean; invalidateE2eTargets: () => void; e2eTargetReady: boolean; preview: Preview; workspace?: DirectCsvWorkspace; setPreview: (result: Preview, workspace?: DirectCsvWorkspace) => void }>({
-  preview: undefined, setPreview: () => {}, drafts: [], rememberDraft: () => {}, openDraft: () => {}, markE2eTarget: () => false, invalidateE2eTargets: () => {}, e2eTargetReady: false,
+const Context = createContext<{ drafts: ReviewDraft[]; rememberDraft: (next?: ReviewDraft) => void; openDraft: (draft: ReviewDraft) => void; markE2eTarget: (previewId: string) => boolean; markAllDevE2eTargets: () => boolean; invalidateE2eTargets: () => void; e2eTargetReady: boolean; e2eAllTargetsReady: boolean; preview: Preview; workspace?: DirectCsvWorkspace; setPreview: (result: Preview, workspace?: DirectCsvWorkspace) => void }>({
+  preview: undefined, setPreview: () => {}, drafts: [], rememberDraft: () => {}, openDraft: () => {}, markE2eTarget: () => false, markAllDevE2eTargets: () => false, invalidateE2eTargets: () => {}, e2eTargetReady: false, e2eAllTargetsReady: false,
 });
 
 export function DirectCsvSessionProvider({ children }: { children: ReactNode }) {
@@ -31,9 +31,17 @@ export function DirectCsvSessionProvider({ children }: { children: ReactNode }) 
     ? entry : undefined;
   const selectedDraft = drafts.find(draft => draft.preview.previewId === scoped?.preview?.previewId);
   const e2eTargetReady = canEnterDevE2eMapping(selectedDraft, scoped?.preview, batchId);
+  const e2eAllTargetsReady = canEnterAllDevE2eMapping(drafts, scoped?.preview, batchId);
   return <Context.Provider value={{
     preview: scoped?.preview,
     e2eTargetReady,
+    e2eAllTargetsReady,
+    markAllDevE2eTargets: () => {
+      if (session?.role !== 'admin' || !canMarkAllDevE2eTargets(drafts, scoped?.preview, batchId)) return false;
+      setArchive(previous => previous && previous.session === session && previous.batchId === batchId
+        ? { ...previous, drafts: previous.drafts.map(draft => ({ ...draft, e2eConfirmed: true })) } : previous);
+      return true;
+    },
     markE2eTarget: previewId => {
       if (session?.role !== 'admin' || !batchId || !scoped?.preview) return false;
       const selected = drafts.find(draft => draft.preview.previewId === previewId);

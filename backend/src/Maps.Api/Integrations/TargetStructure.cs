@@ -58,7 +58,8 @@ public static class TargetFingerprint
         Convert.ToHexStringLower(SHA256.HashData(Utf8.GetBytes(Canonical(structure))));
 
     // Python json.dumps(ensure_ascii=False)와 같은 이스케이프: 따옴표, 역슬래시, 제어문자만 바꾼다.
-    static void Str(StringBuilder sb, string value)
+    // 2026-11-23(월) [ADLS에 저장하는 문서(CanonicalJson)도 같은 이스케이프를 써야 해서] Str을 internal로 수정
+    internal static void Str(StringBuilder sb, string value)
     {
         sb.Append('"');
         foreach (var ch in value)

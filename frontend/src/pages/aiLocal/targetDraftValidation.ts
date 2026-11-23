@@ -52,7 +52,10 @@ export function validateTargetDraft(input: {
     if (row.decision !== 'approved-preview') fail('이 컬럼의 검토 버튼을 눌러 확인하세요.');
 
     const source = row.sourceId ? sources.get(row.sourceId) : undefined;
-    if (!source) fail('현재 Source 스키마에 연결된 검증용 컬럼이 없습니다.');
+    const unbound = row.sourceUnbound === true && !row.sourceId;
+    if (!source && !unbound) fail('현재 Source 스키마에 연결된 검증용 컬럼이 없습니다.');
+    if (unbound && (row.dictionary !== 'unregistered' || row.candidateId))
+      fail('원본 미연결 Target은 기존 사전 후보 승인으로 표시할 수 없습니다.');
     if (row.sourceId && seenSources.has(row.sourceId)) fail('같은 Source 컬럼을 두 번 선택했습니다.');
     if (row.sourceId) seenSources.add(row.sourceId);
 
@@ -64,7 +67,13 @@ export function validateTargetDraft(input: {
     } else if (row.logicalName.trim().length < 2 || row.logicalName.trim().length > 40) {
       fail('GPT 신규 후보의 논리명은 2~40자로 확인하세요.');
     }
-    if (!allowed || !name || !type || !source) continue;
+    if (!allowed || !name || !type) continue;
+    if (unbound) {
+      selections.push({ sourceId: null, candidateId: null, name, type, version: null,
+        aiTerm: row.logicalName.trim(), reviewAcknowledged: true });
+      continue;
+    }
+    if (!source) continue;
     if (candidate) {
       selections.push({ sourceId: source.id, candidateId: candidate.id, name, type, version: candidate.version });
     } else {

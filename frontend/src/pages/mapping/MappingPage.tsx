@@ -13,6 +13,8 @@ import { ROUTES } from '../../routes';
 import { useSession } from '../../session/SessionContext';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { MappingAgentPanel } from './MappingAgentPanel';
+import type { MappingAiSuggestion } from '../../data/directSourceCsv';
+import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { useDevAiFlow } from '../aiLocal/DevAiFlow';
 import { summarizeTargetPreview } from './targetPreviewSummary';
 import { type SourceTable } from '../aiLocal/schemaMetadata';
@@ -28,6 +30,7 @@ const LINE_W = 112;
 const BASIS_TEXT: Record<MappingLink['basis'], string> = {
   'schema-term': '스키마 메타데이터 용어 일치',
   'same-name': '컬럼 이름 같음',
+  'reviewed-source': 'Target 설계에서 선택한 원본 · 검토 필요',
   manual: '사람이 직접 지정',
   none: '대응 원본 없음',
 };
@@ -37,10 +40,7 @@ function toMappingTable(table: SourceTable, columns: TargetColumn[], links: Mapp
   return {
     id: table.id, name: table.label, bronzeName: table.table, standardName: targetPhysical,
     // 연결된 원본 컬럼을 Target 순서대로 위에 두어 선이 짧고 읽기 쉽게 한다. 나머지는 원래 순서로 아래에.
-    sourceColumns: [...table.columns].sort((a, b) => {
-      const ia = links.findIndex(link => link.source === a.name), ib = links.findIndex(link => link.source === b.name);
-      return (ia < 0 ? 1e4 + a.position : ia) - (ib < 0 ? 1e4 + b.position : ib);
-    }).map(column => ({ name: column.name, sampleValue: column.sourceType })),
+    sourceColumns: [...table.columns].sort((a, b) => a.position - b.position).map(column => ({ name: column.name, sampleValue: column.sourceType })),
     targets: links.map(link => {
       const column = columns.find(item => item.id === link.targetId) as TargetColumn;
       const needsReview = link.source !== null || column.mappingStatus === 'ambiguous' || column.mappingStatus === 'type_review';
@@ -48,7 +48,9 @@ function toMappingTable(table: SourceTable, columns: TargetColumn[], links: Mapp
         id: linkKey(table.id, link.targetId), koName: column.logicalName, code: column.physicalName,
         subtitle: link.source ? `${link.source} → ${column.physicalName} · ${BASIS_TEXT[link.basis]}` : column.mappingStatus === 'ambiguous' ? '복수 후보 · 판단 보류' : column.mappingStatus === 'type_review' ? '자료형 검토 · 판단 보류' : '대응 컬럼 없음',
         confidence: link.confidence, sourceColumn: link.source, decision: link.decision, needsReview,
-        reviewReason: column.definition,
+        reviewReason: link.basis === 'manual'
+          ? '검토자가 원본 연결을 변경했습니다. 업무 의미와 자료형을 확인해 주세요.'
+          : column.definition,
       };
     }),
   };
@@ -57,6 +59,7 @@ function toMappingTable(table: SourceTable, columns: TargetColumn[], links: Mapp
 /** SCR-009 AI 매핑 · Source–Target 매핑 검토 (MVP: 고객 원본 N개 → 타겟 테이블 1개) */
 export function MappingPage({ onExit }: { onExit: () => void }) {
   const flow = useDevAiFlow();
+  const { e2eAllTargetsReady } = useDirectCsvSession();
   const navigate = useNavigate();
   const toast = useToast();
   const { session } = useSession();
@@ -76,8 +79,8 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
   const isAlreadyMapped = false;
 
   const viewer = session?.role === 'viewer';
-  // Preview-only decisions are kept in browser memory; never call the mapping approval API.
-  const canDecide = false;
+  // Browser-session review only; operational mapping approvals are never invoked.
+  const canDecide = flow.admin && !viewer;
   const activeTask = flow.mappingTasks.find(task => task.id === flow.result?.previewId);
   const columns = activeTask?.columns ?? [];
   const ready = !!activeTask && columns.length > 0;
@@ -90,31 +93,58 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
   const all = tables.flatMap(t => t.targets.filter(g => g.sourceColumn).map(g => ({ t, g })));
   const need = all.filter(({ g }) => g.needsReview && g.decision === 'pending');
   const done = all.filter(({ g }) => g.decision !== 'pending').length;
-  const sureLeft = all.filter(({ g }) => !g.needsReview && g.decision === 'pending');
+  const pendingCount = all.filter(({ g }) => g.decision === 'pending').length;
 
   const decide = (g: MappingTarget, d: 'approve' | 'reject') => {
-    if (!canDecide) return toast.show('조회 권한으로는 결정할 수 없어요');
+    if (!canDecide) return toast.show('세션 검토 권한이 없습니다.');
+    if (!g.sourceColumn) return toast.show('먼저 유효한 원본 컬럼을 선택해 주세요.');
     flow.setLinkOverride(g.id, { decision: d === 'approve' ? 'approved' : 'rejected' });
-    setLocalNotice(`${g.koName} · ${d === 'approve' ? '검토 완료' : '반려'} (화면에만 반영, 저장 안 됨)`);
+    setLocalNotice(`${g.koName} · ${d === 'approve' ? '세션 검토 완료' : '세션 반려'} (운영 승인·저장 아님)`);
   };
   const setSource = (g: MappingTarget, source: string | null) => {
-    if (!canDecide) return;
+    if (!canDecide || !table) return;
+    if (source !== null && !table.sourceColumns.some(item => item.name === source)) return;
+    if (source !== null && table.targets.some(item => item.id !== g.id &&
+      item.sourceColumn === source && item.decision !== 'rejected')) {
+      toast.show('이 원본은 다른 Target에 연결돼 있습니다. 기존 연결부터 검토해 주세요.');
+      return;
+    }
     flow.setLinkOverride(g.id, { source, decision: 'pending' });
-    setLocalNotice(source ? `${g.koName} 원본을 ${source}(으)로 바꿨어요. 다시 검토해 주세요.` : `${g.koName}은(는) 이 원본에서 비워 두기로 했어요.`);
+    setLocalNotice(source ? `${g.koName} 원본을 ${source}(으)로 변경했습니다. 다시 검토해 주세요.` :
+      `${g.koName}의 원본 연결을 보류했습니다. 운영 데이터는 변경되지 않았습니다.`);
     setEvidence(null);
+  };
+  const applyAiSuggestion = (suggestion: MappingAiSuggestion) => {
+    if (!canDecide || !table || !flow.result?.mapping ||
+        suggestion.status !== 'suggested' || !suggestion.sourceId || !suggestion.sourceColumn) return;
+    const source = flow.result.standardization.find(item => item.id === suggestion.sourceId &&
+      item.sourceName === suggestion.sourceColumn);
+    const target = flow.result.mapping.targets.find(item => item.id === suggestion.targetId &&
+      item.status === 'unmapped');
+    const key = linkKey(table.id, suggestion.targetId);
+    const current = table.targets.find(item => item.id === key);
+    if (!source || !target || !current || current.sourceColumn ||
+        !table.sourceColumns.some(item => item.name === source.sourceName)) return;
+    if (table.targets.some(item => item.id !== key &&
+      item.sourceColumn === source.sourceName && item.decision !== 'rejected')) {
+      toast.show('추천 Source가 다른 Target에 연결되어 적용하지 않았습니다.');
+      return;
+    }
+    flow.setLinkOverride(key, { source: source.sourceName, decision: 'pending' });
+    setLocalNotice(`${source.sourceName} → ${current.code}: AI 후보를 세션 검토 대상으로 선택했습니다. 업무 의미와 자료형을 확인해 주세요.`);
   };
   return (
     <div className="maps-mapping-gate maps-demo-mapping">
     <AiWorkflowProgress />
     <div className="maps-local-page" style={{ paddingBottom: 0 }}>
       <section className="maps-local-card" role="status" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <span style={{ flex: 1, minWidth: 240 }}><strong>DEV 시연 · DQ 완료 가정</strong> · 읽기 전용 매핑 검토</span>
+        <span style={{ flex: 1, minWidth: 240 }}><strong>DEV 시연 · DQ 완료 가정</strong> · 세션 원본 연결 수정·검토 가능 (운영 저장 없음)</span>
         <button type="button" className="maps-local-button" onClick={onExit}>완료 조건으로 돌아가기</button>
       </section>
     </div>
     <StageFrame steps={[]} current={5} kicker="AI 매핑 · Source–Target 매핑 검토" chip="DEV 시연 · DQ 완료 가정" title="Source–Target 매핑 검토">
       <p style={{ color: 'var(--f6E6E73)', fontSize: 13, marginTop: 0 }}>
-        DEV 서버의 매핑 후보를 읽기 전용으로 확인합니다. 이 화면의 DQ 가정은 운영 완료·승인·Gold 반영에 적용되지 않습니다.
+        DEV 서버의 매핑 후보를 세션에서 수정·검토합니다. 자동 연결은 운영 승인·저장·DQ 완료·Gold 반영을 의미하지 않습니다.
       </p>
 
       {flow.mappingTasks.length > 1 && <div className="am-completed-tasks" role="status">
@@ -206,7 +236,8 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
           {!table ? (
             <section className="am-locked"><strong>매핑할 원본을 하나 이상 골라 주세요</strong><p>원본을 고르면 Target 컬럼과의 연결 후보가 자동으로 만들어져요.</p></section>
           ) : (
-            <AgentSplitLayout storageKey="mapping" defaultAgentWidth={340} agentOpen={helperOpen} agent={helperOpen && <MappingAgentPanel key={flow.result?.previewId} table={table} focusId={helperFocus} onClose={() => { setHelperOpen(false); setHelperFocus(null); }} />}>
+            <AgentSplitLayout storageKey="mapping" defaultAgentWidth={340} agentOpen={helperOpen} agent={helperOpen && <MappingAgentPanel key={flow.result?.previewId} table={table} focusId={helperFocus} canReview={canDecide}
+              onApplySuggestion={applyAiSuggestion} onClose={() => { setHelperOpen(false); setHelperFocus(null); }} />}>
               <div style={{ minWidth: 0 }}>
                 <section className="am-brief" aria-label="AI 브리핑" style={{ background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', borderRadius: 20, padding: '24px 26px', marginBottom: 16 }}>
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
@@ -216,19 +247,23 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontSize: 12.5, color: 'var(--fA1A1A6)' }}>② 연결 검토 · 원본 {tables.length}개 → {flow.physicalName} · 연결 후보 {all.length}개</div>
                       <h2 style={{ margin: '2px 0 0', fontSize: 22, fontWeight: 600, letterSpacing: -0.3 }}>{need.length > 0 ? `근거 확인이 필요한 연결 ${need.length}개` : progress.complete ? '모든 연결을 결정했어요' : '연결 후보를 검토하세요'}</h2>
-                      <div style={{ fontSize: 14, color: 'var(--fA1A1A6)', marginTop: 4 }}>확실한 연결 {sureLeft.length}개 남음 · 검증 전 예시라 자동 승인하지 않습니다.</div>
+                      <div style={{ fontSize: 14, color: 'var(--fA1A1A6)', marginTop: 4 }}>세션 검토 전 연결 {pendingCount}개 · 후보는 자동 승인되지 않습니다.</div>
                     </div>
                     <div style={{ display: 'flex', gap: 8, flex: 'none' }}>
-                      <button type="button" aria-pressed={helperOpen} onClick={() => { setHelperFocus(null); setHelperOpen((v) => !v); }} style={{ font: 'inherit', border: 0, minHeight: 40, padding: '0 14px', borderRadius: 11, background: 'rgba(var(--paper-rgb),.14)', color: 'var(--fFFFFFF)', fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>{helperOpen ? 'AI Agent 닫기' : 'AI Agent'}</button>
-                      <button type="button" className="am-bbtn" disabled={!canDecide || sureLeft.length === 0} style={{ font: 'inherit', border: 0, minHeight: 40, padding: '0 16px', borderRadius: 11, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', fontSize: 14, fontWeight: 500, cursor: canDecide ? 'pointer' : 'not-allowed', opacity: canDecide && sureLeft.length ? 1 : 0.5 }}>
-                        확실한 연결 검토 완료 · {sureLeft.length}개
+                      <button type="button" aria-pressed={helperOpen} onClick={() => { setHelperFocus(null); setHelperOpen((v) => !v); }} style={{ font: 'inherit', border: 0, minHeight: 40, padding: '0 14px', borderRadius: 11, background: 'rgba(var(--paper-rgb),.14)', color: 'var(--fFFFFFF)', fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>{helperOpen ? 'MAPSgent 닫기' : 'MAPSgent'}</button>
+                      <button type="button" className="am-bbtn" disabled={!table || pendingCount === 0}
+                        onClick={() => document.getElementById('mapping-columns')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                        style={{ font: 'inherit', border: 0, minHeight: 40, padding: '0 16px', borderRadius: 11,
+                          background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', fontSize: 14, fontWeight: 500,
+                          cursor: pendingCount ? 'pointer' : 'not-allowed', opacity: pendingCount ? 1 : 0.5 }}>
+                        검토할 연결 보기 · {pendingCount}개
                       </button>
                     </div>
                   </div>
                   {need.length > 0 && (
                     <div style={{ marginTop: 18, borderTop: '1px solid rgba(255,255,255,.14)' }}>
                       {need.slice(0, showAllNeed ? need.length : 5).map(({ t, g }, i) => (
-                        <button key={g.id} type="button" aria-label={`${g.koName} AI Agent로 확인`} onClick={() => { setTableId(t.id); setHover(g.id); openAgentFor(g.id); }} style={{ font: 'inherit', width: '100%', display: 'grid', gridTemplateColumns: '26px minmax(0, 230px) minmax(0, 1fr) 16px', gap: 12, alignItems: 'center', border: 0, borderBottom: '1px solid rgba(255,255,255,.14)', background: 'none', color: 'var(--fFFFFFF)', textAlign: 'left', padding: '11px 4px', cursor: 'pointer', fontSize: 14 }}>
+                        <button key={g.id} type="button" aria-label={`${g.koName} MAPSgent로 확인`} onClick={() => { setTableId(t.id); setHover(g.id); openAgentFor(g.id); }} style={{ font: 'inherit', width: '100%', display: 'grid', gridTemplateColumns: '26px minmax(0, 230px) minmax(0, 1fr) 16px', gap: 12, alignItems: 'center', border: 0, borderBottom: '1px solid rgba(255,255,255,.14)', background: 'none', color: 'var(--fFFFFFF)', textAlign: 'left', padding: '11px 4px', cursor: 'pointer', fontSize: 14 }}>
                           <span style={{ width: 22, height: 22, borderRadius: 11, border: '1px solid var(--fA1A1A6)', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{i + 1}</span>
                           <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>
                             {g.koName}
@@ -281,6 +316,9 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
             <strong>③ 매핑 후보 검토</strong>
             <span>서버 제안 {progress.total}개 · 운영 확정 없음</span>
             <Link className="maps-local-button dark" to={ROUTES.aiMappingErd}>ERD 보기</Link>
+            {flow.admin && e2eAllTargetsReady && flow.allMappingReviewsComplete &&
+              <Link className="maps-local-button dark" to={ROUTES.gold}>골드 테이블 적재 화면 보기</Link>}
+            <span>DEV 화면 이동만 지원합니다. Gold 적재·Fabric Pipeline 실행·운영 매핑 승인은 수행하지 않습니다.</span>
           </section>
 
           {evidence && (
@@ -348,6 +386,7 @@ function Stage({ showUnused, onToggleUnused, table, hover, setHover, canDecide, 
   const visibleSources = visibleMappingSources(table.sourceColumns, table.targets.map(target => target.sourceColumn), showUnused);
   const srcIndex = (name: string | null) => visibleSources.findIndex((c) => c.name === name);
   const h = Math.max(visibleSources.length, table.targets.length) * ROW;
+  const [hoverSource, setHoverSource] = useState<string | null>(null);
   const hoverTarget = table.targets.find((g) => g.id === hover);
   const used = new Set(table.targets.map(g => g.sourceColumn).filter(Boolean));
   return (
@@ -355,10 +394,10 @@ function Stage({ showUnused, onToggleUnused, table, hover, setHover, canDecide, 
       <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: 12, color: 'var(--f6E6E73)', height: 18, marginBottom: 8 }}>원본 · {table.bronzeName}</div>
         {visibleSources.map((s, i) => {
-          const on = hoverTarget?.sourceColumn === s.name;
+          const on = hoverTarget?.sourceColumn === s.name || hoverSource === s.name;
           const isUsed = used.has(s.name);
           return (
-            <div key={s.name} style={{ height: 50, marginBottom: 10, boxSizing: 'border-box', borderRadius: 12, border: `1px solid ${on ? 'var(--f1D1D1F)' : 'var(--fE5E5EA)'}`, background: isUsed ? 'var(--bFFFFFF)' : 'var(--bF5F5F7)', display: 'flex', alignItems: 'center', gap: 10, padding: '0 14px', opacity: hoverTarget && !on ? 0.45 : isUsed ? 1 : 0.7 }} data-i={i}>
+            <div key={s.name} onMouseEnter={() => setHoverSource(s.name)} onMouseLeave={() => setHoverSource(null)} style={{ height: 50, marginBottom: 10, boxSizing: 'border-box', borderRadius: 12, border: `1px solid ${on ? 'var(--f1D1D1F)' : 'var(--fE5E5EA)'}`, background: isUsed ? 'var(--bFFFFFF)' : 'var(--bF5F5F7)', display: 'flex', alignItems: 'center', gap: 10, padding: '0 14px', opacity: (hoverTarget || hoverSource) && !on ? 0.45 : isUsed ? 1 : 0.7 }} data-i={i}>
               <b style={{ fontFamily: mono, fontSize: 13, fontWeight: isUsed ? 600 : 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.name}</b>
               <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--f6E6E73)', whiteSpace: 'nowrap' }}>{isUsed ? s.sampleValue : '미사용'}</span>
             </div>
@@ -376,9 +415,9 @@ function Stage({ showUnused, onToggleUnused, table, hover, setHover, canDecide, 
             if (si < 0) return null;
             const y1 = si * ROW + 25;
             const y2 = ti * ROW + 25;
-            const active = hover === g.id;
+            const active = hover === g.id || (hoverSource !== null && g.sourceColumn === hoverSource);
             return (
-              <path key={g.id} d={`M0 ${y1} C${LINE_W / 2} ${y1} ${LINE_W / 2} ${y2} ${LINE_W} ${y2}`} fill="none" strokeWidth={g.decision === 'approved' ? 2.5 : active ? 2 : 1.5} strokeDasharray={g.needsReview && g.decision === 'pending' ? '4 4' : undefined} style={{ stroke: g.decision === 'approved' ? 'var(--f1D1D1F)' : g.decision === 'rejected' ? 'transparent' : active ? 'var(--f1D1D1F)' : 'var(--fAEAEB2)' }} />
+              <path key={g.id} d={`M0 ${y1} C${LINE_W / 2} ${y1} ${LINE_W / 2} ${y2} ${LINE_W} ${y2}`} fill="none" strokeWidth={active ? 3 : g.decision === 'approved' ? 2.5 : 1.5} strokeDasharray={g.needsReview && g.decision === 'pending' ? '4 4' : undefined} style={{ stroke: g.decision === 'rejected' ? 'transparent' : active ? '#E3B341' : g.decision === 'approved' ? 'var(--f1D1D1F)' : 'var(--fAEAEB2)', transition: 'stroke 120ms ease' }} />
             );
           })}
         </svg>
@@ -433,7 +472,7 @@ function EvidenceBody({ target, columns, sources, onClose, onAsk, canDecide, onD
   const [tableId, columnId] = target.id.split('::');
   const source = sources.find(item => item.id === tableId);
   const column = columns.find(item => item.id === columnId);
-  const candidates = source && column ? rankSourceCandidates(source, column).slice(0, 8) : [];
+  const candidates = source && column ? rankSourceCandidates(source, column) : [];
   return (
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
@@ -462,7 +501,7 @@ function EvidenceBody({ target, columns, sources, onClose, onAsk, canDecide, onD
           <button type="button" disabled={!canDecide} onClick={() => onDecide('approve')} style={{ font: 'inherit', flex: 2, minHeight: 44, borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', fontSize: 15, cursor: canDecide ? 'pointer' : 'not-allowed', opacity: canDecide ? 1 : 0.5 }}>검토 완료</button>
         </div>
       )}
-      <button type="button" onClick={onAsk} style={{ font: 'inherit', width: '100%', marginTop: 10, minHeight: 40, borderRadius: 12, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', fontSize: 14, cursor: 'pointer' }}>잘 모르겠으면 AI Agent에게 묻기</button>
+      <button type="button" onClick={onAsk} style={{ font: 'inherit', width: '100%', marginTop: 10, minHeight: 40, borderRadius: 12, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', fontSize: 14, cursor: 'pointer' }}>잘 모르겠으면 MAPSgent에게 묻기</button>
     </>
   );
 }
