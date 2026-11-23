@@ -59,6 +59,13 @@ internal static class DirectCsvAssistant
                 return Error(400, "INVALID_QUESTION");
             return await RecommendAllAsync(context, id, result, request.ColumnContexts);
         }
+        if (request.SourceId == "__single__")
+        {
+            if (request.CandidateId is not null || request.ColumnContexts is { Length: > 0 } ||
+                request.CustomerMetadata is not null || request.BusinessDefinition is not null)
+                return Error(400, "INVALID_QUESTION");
+            return await RecommendSingleAsync(context, id, result, question);
+        }
         if (request.ColumnContexts is { Length: > 0 }) return Error(400, "INVALID_QUESTION");
         var column = Find(result.GetProperty("standardization"), request.SourceId);
         if (column.ValueKind == JsonValueKind.Undefined) return Error(404, "EVIDENCE_UNAVAILABLE");
@@ -187,6 +194,46 @@ internal static class DirectCsvAssistant
             previewId = id, revision = Read(result, "revision"), kind, answer, evidence,
             recommendationSource, suggestedTerm,
             referenceVersion = version, referenceProvider = Read(result, "referenceProvider") });
+    }
+
+    private static async Task<IResult> RecommendSingleAsync(
+        HttpContext context, string previewId, JsonElement result, string question)
+    {
+        if (!AzureOpenAiEvidenceAssistant.IsEnabled(
+            context.RequestServices.GetRequiredService<IConfiguration>()))
+            return Error(503, "AZURE_OPENAI_UNAVAILABLE");
+        var inferred = result.GetProperty("inferredColumns");
+        var sourceColumns = result.GetProperty("standardization").EnumerateArray()
+            .Select(row => new SingleQuerySource(Read(row, "id")!, Read(row, "sourceName")!,
+                Read(Find(inferred, Read(row, "id")!), "type") ?? "unknown")).ToArray();
+        if (sourceColumns.Length is < 1 or > 64) return Error(400, "INVALID_QUESTION");
+        SingleQueryResult suggestion;
+        try { suggestion = await AzureOpenAiSingleQueryAssistant.GenerateAsync(context, question, sourceColumns); }
+        catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
+        var source = suggestion.SourceId is null ? null :
+            sourceColumns.FirstOrDefault(row => row.Id == suggestion.SourceId);
+        var found = source is not null && suggestion.Term is not null;
+        var answer = found
+            ? $"[Azure OpenAI 단일 컬럼 독립 추천]\n요청: {question}\n" +
+              $"Source: {source!.Name} ({source.Type})\n추천 Target 명칭: {suggestion.Term}\n" +
+              $"생성 이유(미검증): {suggestion.Reason}\n" +
+              "표준사전 등록, 업무 의미 적합성 및 매핑 승인은 확인되지 않았습니다. " +
+              "자동 등록·저장·승인하지 않습니다."
+            : $"[Azure OpenAI 단일 컬럼 추천 보류]\n{suggestion.Reason}\n" +
+              "원본 컬럼명을 명시하거나 업무 정의를 보완해 주세요. " +
+              "다른 컬럼을 임의로 선택하지 않았습니다.";
+        return Results.Ok(new
+        {
+            mode = "evidence_assistant", modelUsed = true, azureSearchUsed = false,
+            previewId, revision = Read(result, "revision"), kind = "candidate",
+            answer, evidence = Array.Empty<Evidence>(),
+            recommendationSource = found ? "ai_new" : "held",
+            suggestedTerm = found ? suggestion.Term : null,
+            singleSourceId = found ? source!.Id : null,
+            singleSourceName = found ? source!.Name : null,
+            referenceVersion = Read(result.GetProperty("references"), "public"),
+            referenceProvider = Read(result, "referenceProvider")
+        });
     }
 
     internal static async Task<IResult> SuggestMappingsAsync(HttpContext context)
