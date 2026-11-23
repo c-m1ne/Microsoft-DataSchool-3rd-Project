@@ -9,6 +9,7 @@ import type { BatchSummary, ProgressSnapshot } from '../../data/types';
 import { ROUTES, STAGE_ROUTES } from '../../routes';
 // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 회원사 선택 버튼 · 선택한 제출 종료 연결 추가
 import { useBatchPicker } from '../../components/BatchPicker';
+import { useBronzeStart } from '../../components/BronzeStart';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { setSelectedBatch, useSelectedBatch } from '../../session/selectedBatch';
@@ -29,7 +30,6 @@ export function ProgressPage() {
   const [confirmFinish, setConfirmFinish] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState('');
-
   const picking = !!session && session.role !== 'requester';
   const isAdmin = session?.role === 'admin';
   const selectedId = selected?.id;
@@ -46,6 +46,9 @@ export function ProgressPage() {
       alive = false;
     };
   }, [provider, tick]);
+
+  // 2026-11-23(월) [브론즈 적재를 관리자가 시작하게 바뀌어서] 회원사를 고른 것만으로는 시작하지 않고 버튼 · 확인 창을 거쳐 시작하도록 추가
+  const bronze = useBronzeStart({ onStarted: () => setTick((x) => x + 1) });
 
   const live = !!snapshot?.stages.some((st) => st.state === 'run');
   useEffect(() => {
@@ -99,12 +102,14 @@ export function ProgressPage() {
         onPickMember={picking ? picker.open : undefined}
         selectedCompany={selected?.company ?? null}
         onFinish={canFinish ? () => setConfirmFinish(true) : undefined}
+        onStartBronze={bronze.canStart ? bronze.open : undefined}
         lockedStages={picking ? [0] : undefined}
       />
       {/* 2026-11-22(일) [진행 현황의 타겟 설계 카드와 위쪽 메뉴로 갈 수 있어서] 왼쪽 아래 "AI Target 설계" 버튼 삭제 */}
       {isAdmin && provider.directSourceCsv && preview?.targetDraft && <nav className="maps-target-progress-link maps-target-operation" aria-label="최종 Target 검토 이동">
         <Link to={ROUTES.aiTargetFinal} className="maps-local-button">최종 Target 검토</Link>
       </nav>}
+      {bronze.modal}
       {confirmFinish && selected && (
         <Modal label="제출 종료 확인" width={440} onClose={() => !finishing && setConfirmFinish(false)}>
           <div style={{ fontSize: 17, fontWeight: 600 }}>{selected.company} 건을 종료할까요?</div>

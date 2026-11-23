@@ -3,6 +3,7 @@
 // 2026-11-16(월) [결과를 기다리는 동안 지루하지 않도록] 대기 중 고양이 게임을 붙이고 결과가 준비돼도 게임이 끝날 때까지 알림과 버튼만 보여주도록 수정
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useBronzeStart } from '../../components/BronzeStart';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
 import { useToast } from '../../components/Toast';
 import { WaitCompanion } from '../../components/WaitCompanion';
@@ -46,6 +47,8 @@ export function BronzePage() {
   // 2026-11-17(화) [결과를 끝내 못 읽었을 때 "등록된 데이터 없음"과 구분하려고] 조회 실패 상태와 다시 불러오기 횟수 추가
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // 2026-11-23(월) [브론즈 적재를 관리자가 시작하게 바뀌어서] 적재 전에는 이 화면에서도 시작 버튼을 보여주도록 추가
+  const bronze = useBronzeStart({ onStarted: () => setAttempt((n) => n + 1) });
   const holding = result !== undefined && gameActive && !released;
 
   useEffect(() => {
@@ -62,33 +65,20 @@ export function BronzePage() {
     };
   }, [provider, attempt]);
 
-  const requester = session?.role === 'requester';
   const viewer = session?.role === 'viewer';
-  const steps: StageStep[] = (requester ? STAGE_TITLES.slice(0, 2) : STAGE_TITLES).map((title, i) => ({
+  const steps: StageStep[] = STAGE_TITLES.map((title, i) => ({
     title,
     state: i === 0 ? 'done' : i === 1 ? (result?.reviewedAt ? 'done' : 'now') : 'next',
   }));
-  // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 회원사 2단계 이름을 업로드 / 제출로 수정 (화면설계서 SCR-004와 다름)
-  const requesterLabels = ['업로드', '제출'];
-  if (requester) {
-    steps[0].title = requesterLabels[0];
-    steps[1].title = requesterLabels[1];
-  }
-
-  const hold = !!result && (requester ? !result.submittedAt : !result.reviewedAt);
-  const canAct = requester ? !!provider.submitBronzeReview : !!provider.confirmBronze && !viewer;
+  const hold = !!result && !result.reviewedAt;
+  const canAct = !!provider.confirmBronze && !viewer;
 
   const act = async () => {
     if (busy || !result) return;
     setBusy(true);
     try {
-      if (requester) {
-        await provider.submitBronzeReview?.();
-        navigate(ROUTES.submitted);
-      } else {
-        await provider.confirmBronze?.();
-        navigate(ROUTES.profiling);
-      }
+      await provider.confirmBronze?.();
+      navigate(ROUTES.profiling);
     } catch (err) {
       // 2026-11-18(수) [서버가 제출 · 확인을 거절한 이유를 알려주려고] 실패하면 서버 안내 문구를 토스트로 보여주도록 수정
       toast.show((err as Error).message);
@@ -97,7 +87,7 @@ export function BronzePage() {
     }
   };
 
-  const actLabel = requester ? '확인 · 제출 마치기' : '적재 확인 · 다음 단계로';
+  const actLabel = '적재 확인 · 다음 단계로';
   const actions = result && !holding ? (
     <button
       type="button"
@@ -117,18 +107,19 @@ export function BronzePage() {
     <StageFrame
       steps={steps}
       current={1}
-      narrow={requester}
-      kicker={requester ? '2단계 · 제출' : '2단계 · 자동 · 확인'}
-      chip={hold ? '지금 할 일' : '완료'}
-      title={requester ? '제출 내용 확인' : 'Bronze 적재'}
+      kicker="2단계 · 자동 · 확인"
+      // 2026-11-23(월) [적재 전에 "완료"로 보이던 것을] 막으려고 결과가 없으면 시작 가능 여부에 따라 지금 할 일 · 대기 중으로 표시
+      chip={result === null ? (bronze.canStart ? '지금 할 일' : '대기 중') : hold ? '지금 할 일' : '완료'}
+      title="Bronze 적재"
       actions={actions}
     >
+      {bronze.modal}
       {/* 2026-11-16(월) [적재 직후 결과가 늦게 보여도 빈 화면으로 보이지 않도록] 불러오는 동안 대기 카드 표시 */}
       {failed ? (
         <EmptyStage
           icon={INBOX_ICON}
-          title={requester ? '제출 내용을 아직 불러오지 못했어요' : '적재 결과를 아직 불러오지 못했어요'}
-          description={requester ? '제출은 계속 진행 중일 수 있어요. 잠시 뒤 다시 불러와 주세요.' : '적재는 계속 진행 중일 수 있어요. 잠시 뒤 다시 불러와 주세요.'}
+          title="적재 결과를 아직 불러오지 못했어요"
+          description="적재는 계속 진행 중일 수 있어요. 잠시 뒤 다시 불러와 주세요."
           actions={
             <button type="button" onClick={() => setAttempt((n) => n + 1)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 22px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
               다시 불러오기
@@ -137,7 +128,7 @@ export function BronzePage() {
         />
       ) : result === undefined || holding ? (
         <WaitingCard
-          title={result === undefined ? (requester ? '제출 내용을 불러오는 중이에요' : '적재 결과를 불러오는 중이에요') : requester ? '제출 내용이 준비됐어요' : '적재 결과가 준비됐어요'}
+          title={result === undefined ? '적재 결과를 불러오는 중이에요' : '적재 결과가 준비됐어요'}
           description={result === undefined ? '잠시만 기다려 주세요. 보통 1분 안에 끝나요, 길어지면 최대 5분까지 기다려요' : '게임을 마친 뒤 결과를 확인해 주세요'}
           minHeight={0}
           done={result !== undefined}
@@ -149,24 +140,24 @@ export function BronzePage() {
             ) : undefined
           }
         >
-          <WaitCompanion done={result !== undefined} nextLabel="결과 보기" hint={requester ? '제출 내용이 준비되면 알려드릴게요.' : undefined} onNext={() => setReleased(true)} onActiveChange={setGameActive} />
+          <WaitCompanion done={result !== undefined} nextLabel="결과 보기" onNext={() => setReleased(true)} onActiveChange={setGameActive} />
         </WaitingCard>
       ) : result === null ? (
         // 2026-11-18(수) [용어를 회원사 · 업로드 · 제출로 통일하고 관리자는 회원사를 먼저 고르게] 빈 화면 안내와 버튼 수정
         <EmptyStage
           icon={INBOX_ICON}
-          title={requester ? '아직 업로드한 데이터가 없어요' : selected ? '아직 적재 결과가 없어요' : '처리할 회원사를 선택해 주세요'}
+          title={bronze.canStart ? '아직 적재를 시작하지 않았어요' : selected ? '아직 적재 결과가 없어요' : '처리할 회원사를 선택해 주세요'}
           description={
-            requester
-              ? '데이터 업로드에서 파일을 업로드하고 제출을 시작하면, 이 화면에 결과가 표시돼요.'
+            bronze.canStart
+              ? '업로드된 파일을 브론즈 테이블에 적재해요. 시작하면 이 화면에 결과가 표시돼요.'
               : selected
                 ? `${selected.company}의 적재가 끝나면, 이 화면에 결과가 표시돼요.`
-                : '적재를 마치고 제출한 회원사를 고르면, 이 화면에 결과가 표시돼요.'
+                : '파일을 업로드한 회원사를 고르면, 이 화면에서 적재를 시작할 수 있어요.'
           }
           actions={
-            requester ? (
-              <button type="button" onClick={() => navigate(ROUTES.dataRegistration)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 22px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
-                데이터 업로드로 가기
+            bronze.canStart ? (
+              <button type="button" onClick={bronze.open} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 22px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
+                브론즈 적재 시작
               </button>
             ) : !selected ? (
               <button type="button" onClick={picker.open} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 22px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
@@ -176,18 +167,17 @@ export function BronzePage() {
           }
         />
       ) : (
-        <BronzeBody result={result} requester={requester} hold={hold} />
+        <BronzeBody result={result} hold={hold} />
       )}
     </StageFrame>
   );
 }
 
-// 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 회원사에게는 적재 · Bronze 테이블 표현과 테이블 열을 숨기도록 수정 (화면설계서 SCR-005와 다름)
-function BronzeBody({ result, requester, hold }: { result: BronzeResult; requester: boolean; hold: boolean }) {
+function BronzeBody({ result, hold }: { result: BronzeResult; hold: boolean }) {
   const kicker = hold ? '확인이 필요해요' : `확인 완료 · ${result.reviewedAt ?? result.submittedAt ?? ''}`;
   return (
     <>
-      <section aria-label={requester ? '제출 결과' : '적재 결과'} style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '24px 28px', marginBottom: 16 }}>
+      <section aria-label="적재 결과" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '24px 28px', marginBottom: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
           <span style={{ width: 56, height: 56, borderRadius: 28, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
             <svg className="e-draw" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -197,17 +187,17 @@ function BronzeBody({ result, requester, hold }: { result: BronzeResult; request
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>{kicker}</div>
             <div style={{ fontSize: 26, fontWeight: 700, letterSpacing: -0.4, marginTop: 2 }}>
-              {requester ? `원본 ${result.originalRows.toLocaleString('ko-KR')}건이 준비됐어요` : `원본 ${result.originalRows.toLocaleString('ko-KR')}건이 모두 적재됐어요`}
+              {`원본 ${result.originalRows.toLocaleString('ko-KR')}건이 모두 적재됐어요`}
             </div>
             <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 2 }}>
-              {requester ? `파일 ${result.fileCount}개 · 오류 ${result.errorCount}건 · ${result.elapsed}` : `파일 ${result.fileCount}개 → Bronze 테이블 ${result.tableCount}개 · 오류 ${result.errorCount}건 · ${result.elapsed}`}
+              {`파일 ${result.fileCount}개 → Bronze 테이블 ${result.tableCount}개 · 오류 ${result.errorCount}건 · ${result.elapsed}`}
             </div>
           </div>
           <div style={{ display: 'flex', gap: 28, flex: 'none' }}>
             {[
               { l: '원본', v: `${result.originalRows.toLocaleString('ko-KR')}건` },
-              requester ? { l: '파일', v: `${result.fileCount}개` } : { l: 'Bronze 테이블', v: `${result.tableCount}개` },
-              { l: requester ? '오류' : '적재 오류', v: `${result.errorCount}건` },
+              { l: 'Bronze 테이블', v: `${result.tableCount}개` },
+              { l: '적재 오류', v: `${result.errorCount}건` },
             ].map((s) => (
               <div key={s.l}>
                 <div style={{ fontSize: 12.5, color: 'var(--f6E6E73)' }}>{s.l}</div>
@@ -220,19 +210,17 @@ function BronzeBody({ result, requester, hold }: { result: BronzeResult; request
           <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 18, padding: '12px 16px', borderRadius: 12, background: 'var(--bF5F5F7)', fontSize: 14 }}>
             <Check />
             <span>
-              {requester ? '아래에서 업로드한 데이터가 맞는지 확인한 뒤 오른쪽 위 ' : '아래 테이블을 확인한 뒤 오른쪽 위 '}
-              <b>{requester ? '[확인 · 제출 마치기]' : '[적재 확인 · 다음 단계로]'}</b>
-              {requester ? '를 누르면 관리자에게 전달돼요.' : '를 누르면 프로파일링부터 진행돼요.'}
+              아래 테이블을 확인한 뒤 오른쪽 위 <b>[적재 확인 · 다음 단계로]</b>를 누르면 프로파일링부터 진행돼요.
             </span>
           </div>
         )}
       </section>
 
       <section aria-label="데이터 구조" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '18px 24px 22px', marginBottom: 14 }}>
-        <h2 style={{ margin: '0 0 14px', fontSize: 16, fontWeight: 600 }}>{requester ? '업로드한 파일' : '받은 파일 → Bronze 테이블'}</h2>
+        <h2 style={{ margin: '0 0 14px', fontSize: 16, fontWeight: 600 }}>받은 파일 → Bronze 테이블</h2>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {result.files.map((f) => (
-            <FileRow key={f.fileName} file={f} requester={requester} />
+            <FileRow key={f.fileName} file={f} />
           ))}
         </div>
       </section>
@@ -240,10 +228,10 @@ function BronzeBody({ result, requester, hold }: { result: BronzeResult; request
   );
 }
 
-function FileRow({ file, requester }: { file: BronzeFile; requester: boolean }) {
+function FileRow({ file }: { file: BronzeFile }) {
   const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: requester ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) 170px minmax(0, 1.35fr)', alignItems: 'center' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 170px minmax(0, 1.35fr)', alignItems: 'center' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 14px', borderRadius: 14, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', minWidth: 0 }}>
         <span style={{ width: 32, height: 32, borderRadius: 9, background: 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -256,7 +244,7 @@ function FileRow({ file, requester }: { file: BronzeFile; requester: boolean }) 
         </span>
         <span style={{ fontSize: 12.5, color: 'var(--f6E6E73)', whiteSpace: 'nowrap' }}>{file.format} · {file.rowCountText}</span>
       </div>
-      {!requester && (
+      {(
       <div aria-hidden="true" style={{ display: 'flex', alignItems: 'center', padding: '0 8px' }}>
         <span style={{ flex: 1, height: 1.5, background: 'var(--bC7C7CC)' }} />
         <span style={{ fontSize: 11.5, color: 'var(--f6E6E73)', padding: '2px 8px', border: '1px solid var(--fC7C7CC)', borderRadius: 7, background: 'var(--bFFFFFF)', whiteSpace: 'nowrap' }}>{file.how}</span>
@@ -266,7 +254,7 @@ function FileRow({ file, requester }: { file: BronzeFile; requester: boolean }) 
         </svg>
       </div>
       )}
-      {!requester && (
+      {(
       <div style={{ display: 'flex', gap: 8, minWidth: 0 }}>
         {file.tables.map((t) => (
           <div key={t.name} style={{ flex: 1, minWidth: 0, padding: '10px 14px', borderRadius: 14, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)' }}>

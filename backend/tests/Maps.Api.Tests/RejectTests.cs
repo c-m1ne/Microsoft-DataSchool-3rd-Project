@@ -34,6 +34,13 @@ public class RejectTests : IClassFixture<RejectTests.Factory>
     readonly Factory f;
     public RejectTests(Factory f) => this.f = f;
 
+    // 2026-11-23(월) [적재를 관리자가 시작하게 바뀌어서] 회원사가 업로드를 마친 뒤 관리자가 시작하는 순서를 한 번에 하는 시험용 함수 추가
+    async Task<HttpResponseMessage> Start(string batch)
+    {
+        await As("requester").PostAsync($"/api/batches/{batch}/upload/complete", null);
+        return await As("admin").PostAsync($"/api/batches/{batch}/start", null);
+    }
+
     HttpClient As(string role)
     {
         var c = f.CreateClient();
@@ -56,7 +63,7 @@ public class RejectTests : IClassFixture<RejectTests.Factory>
     async Task<string> Started(string companyId)
     {
         var id = await NewBatch(companyId);
-        Assert.Equal(HttpStatusCode.Accepted, (await As("requester").PostAsync($"/api/batches/{id}/start", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await Start(id)).StatusCode);
         return id;
     }
 
@@ -80,8 +87,8 @@ public class RejectTests : IClassFixture<RejectTests.Factory>
         var co = await MakeCompany("제한사B");
         var a = await NewBatch(co);
         var b = await NewBatch(co);
-        Assert.Equal(HttpStatusCode.Accepted, (await As("requester").PostAsync($"/api/batches/{a}/start", null)).StatusCode);
-        var second = await As("requester").PostAsync($"/api/batches/{b}/start", null);
+        Assert.Equal(HttpStatusCode.Accepted, (await Start(a)).StatusCode);
+        var second = await Start(b);
         Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
         Assert.Equal("BATCH_IN_PROGRESS", Str(JsonDocument.Parse(await second.Content.ReadAsStringAsync()).RootElement, "code"));
     }
@@ -92,16 +99,22 @@ public class RejectTests : IClassFixture<RejectTests.Factory>
         Assert.Equal(HttpStatusCode.Created, (await As("requester").PostAsJsonAsync("/api/batches", new { companyId = await MakeCompany("제한사D") })).StatusCode);
     }
 
-    [Fact] public async Task Fabric_적재가_끝나기_전에는_제출을_받지_않는다()
+    [Fact] public async Task Fabric_적재가_끝나기_전에는_적재_확인을_받지_않는다()
     {
-        var id = await Started(await MakeCompany("제출검사A"));
+        var id = await Started(await MakeCompany("확인검사A"));
+        async Task<(HttpStatusCode, string)> Confirm()
+        {
+            var res = await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null);
+            return (res.StatusCode, await res.Content.ReadAsStringAsync());
+        }
         Run("running");
-        var early = await As("requester").PostAsync($"/api/batches/{id}/bronze/submit", null);
-        Assert.Equal(HttpStatusCode.Conflict, early.StatusCode);
+        var early = await Confirm();
+        Assert.Equal(HttpStatusCode.Conflict, early.Item1);
+        Assert.Contains("끝나지 않았어요", early.Item2);
         Run("failed");
-        Assert.Equal(HttpStatusCode.Conflict, (await As("requester").PostAsync($"/api/batches/{id}/bronze/submit", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Confirm()).Item1);
         Run("succeeded");
-        Assert.Equal(HttpStatusCode.OK, (await As("requester").PostAsync($"/api/batches/{id}/bronze/submit", null)).StatusCode);
+        Assert.DoesNotContain("끝나지 않았어요", (await Confirm()).Item2);
     }
 
     [Fact] public async Task 반려는_사유가_필수이고_관리자만_할_수_있다()
@@ -119,7 +132,6 @@ public class RejectTests : IClassFixture<RejectTests.Factory>
         var co = await MakeCompany("반려사B");
         var id = await Started(co);
         Run("succeeded");
-        Assert.Equal(HttpStatusCode.OK, (await As("requester").PostAsync($"/api/batches/{id}/bronze/submit", null)).StatusCode);
 
         var res = await As("admin").PostAsJsonAsync($"/api/batches/{id}/reject", new { reason = "파일이 잘못 올라왔어요" });
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
@@ -186,7 +198,6 @@ public class RejectTests : IClassFixture<RejectTests.Factory>
         var id = await Started(co);
         Run("succeeded");
         Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{id}/finish", null)).StatusCode);
-        await As("requester").PostAsync($"/api/batches/{id}/bronze/submit", null);
         Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{id}/finish", null)).StatusCode);
         await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null);
         Assert.Equal(HttpStatusCode.Forbidden, (await As("requester").PostAsync($"/api/batches/{id}/finish", null)).StatusCode);
@@ -195,28 +206,31 @@ public class RejectTests : IClassFixture<RejectTests.Factory>
         Assert.Equal(HttpStatusCode.Created, (await As("requester").PostAsJsonAsync("/api/batches", new { companyId = co })).StatusCode);
     }
 
-    [Fact] public async Task 선택_목록은_제출_완료와_제출_전을_나누고_진행_단계를_보여준다()
+    [Fact] public async Task 선택_목록은_업로드_완료와_업로드_중을_나누고_진행_단계를_보여준다()
     {
         var waiting = await Started(await MakeCompany("목록사A"));
         var working = await Started(await MakeCompany("목록사B"));
-        var loading = await Started(await MakeCompany("목록사C"));
-        var uploaded = await NewBatch(await MakeCompany("목록사D"));
+        var ready = await NewBatch(await MakeCompany("목록사C"));
+        await As("requester").PostAsync($"/api/batches/{ready}/upload/complete", null);
+        var uploading = await NewBatch(await MakeCompany("목록사D"));
 
         Run("succeeded");
-        await As("requester").PostAsync($"/api/batches/{waiting}/bronze/submit", null);
-        await As("requester").PostAsync($"/api/batches/{working}/bronze/submit", null);
         await As("admin").PostAsync($"/api/batches/{working}/bronze/confirm", null);
-        Run("running");
 
         var q = JsonDocument.Parse(await As("admin").GetStringAsync("/api/batches/queue")).RootElement;
         JsonElement Find(string list, string id) => q.GetProperty(list).EnumerateArray().First(x => Str(x, "id") == id);
         Assert.Equal("review", Str(Find("submitted", waiting), "stage"));
         Assert.Equal("working", Str(Find("submitted", working), "stage"));
         Assert.Equal("목록사A", Str(Find("submitted", waiting), "company"));
-        Assert.Equal("loading", Str(Find("notSubmitted", loading), "stage"));
-        Assert.False(Find("notSubmitted", loading).GetProperty("canReject").GetBoolean());
-        Assert.Equal("uploaded", Str(Find("notSubmitted", uploaded), "stage"));
-        Assert.True(Find("notSubmitted", uploaded).GetProperty("canReject").GetBoolean());
+        Assert.Equal("uploaded", Str(Find("submitted", ready), "stage"));
+        Assert.True(Find("submitted", ready).GetProperty("canReject").GetBoolean());
+        Assert.Equal("uploading", Str(Find("notSubmitted", uploading), "stage"));
+        Assert.True(Find("notSubmitted", uploading).GetProperty("canReject").GetBoolean());
+
+        Run("running");
+        var running = JsonDocument.Parse(await As("admin").GetStringAsync("/api/batches/queue")).RootElement.GetProperty("submitted").EnumerateArray().First(x => Str(x, "id") == waiting);
+        Assert.Equal("loading", Str(running, "stage"));
+        Assert.False(running.GetProperty("canReject").GetBoolean());
 
         Assert.Equal(HttpStatusCode.OK, (await As("viewer").GetAsync("/api/batches/queue")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await As("requester").GetAsync("/api/batches/queue")).StatusCode);
@@ -258,7 +272,7 @@ public class RejectTests : IClassFixture<RejectTests.Factory>
         Assert.Equal("BATCH_FINISHED", Str(body, "code"));
         Assert.Equal("취소된 제출이에요.", Str(body, "message"));
 
-        var start = await r.PostAsync($"/api/batches/{id}/start", null);
+        var start = await Start(id);
         Assert.Equal(HttpStatusCode.Conflict, start.StatusCode);
         Assert.Equal("BATCH_FINISHED", Str(JsonDocument.Parse(await start.Content.ReadAsStringAsync()).RootElement, "code"));
     }

@@ -42,7 +42,7 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
   const view = seven ? collapseDataPrep(sevenSteps, current) : { steps: sevenSteps, current };
   const steps = view.steps;
   const doing = live ? live.stages.find((st) => st.state === 'run' || st.state === 'err') : undefined;
-  // 회원사는 2단계만 보여 주는 한 줄 흐름이라 단계 이름으로 옮겨 다니지 않는다
+  // 회원사는 업로드 하나만 보여 주는 한 줄 흐름이라 단계 이름으로 옮겨 다니지 않는다
   const moves = !narrow && seven;
   const openStep = (i: number) => {
     if (onStep) onStep(i);
@@ -52,7 +52,8 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
     <>
       <div style={{ background: 'var(--bFFFFFF)', borderBottom: '1px solid var(--fE5E5EA)' }}>
         <div style={{ maxWidth: 1360, margin: '0 auto', padding: '8px 40px', display: 'flex', alignItems: 'center', gap: 16 }}>
-          <nav aria-label="단계" style={{ flex: 1, maxWidth: narrow ? 520 : 'none', margin: narrow ? '0 auto' : 0, display: 'flex', alignItems: 'center' }}>
+          {/* 2026-11-23(월) [회원사 단계가 업로드 하나로 줄어서] 단계가 하나뿐이면 가운데에 놓도록 수정 */}
+          <nav aria-label="단계" style={{ flex: 1, maxWidth: narrow ? 520 : 'none', margin: narrow ? '0 auto' : 0, display: 'flex', alignItems: 'center', justifyContent: steps.length === 1 ? 'center' : 'flex-start' }}>
             {steps.map((s, i) => {
               const on = i === view.current;
               const filled = s.state === 'done' || s.state === 'err';

@@ -1,5 +1,5 @@
 // 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
-import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, IngestRun, RejectResult, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MyCompany, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
+import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, IngestRun, RejectResult, UploadSummary, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MyCompany, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
 import type { UploadFilesFn } from './upload';
 
 /**
@@ -100,14 +100,17 @@ export interface DataProvider {
   // 2026-11-04(수) [CMN-007 구현]으로 처리 중 작업 진행률 조회 함수 자리 추가 (진행률은 SignalR로 받을 예정)
   /** 진행 중인 긴 작업. 없으면 null (연동 전에는 없다) */
   getTaskProgress?(): Promise<TaskProgress | null>;
-  /** 회원사 확인 · 제출 마치기. 연동 전에는 없다 */
-  submitBronzeReview?(): Promise<{ submittedAt: string }>;
+  // 2026-11-23(월) [회원사는 업로드까지만 하고 적재는 관리자가 시작하게 바뀌어서] 업로드 완료 알림과 업로드 요약 조회 추가
+  /** 회원사가 업로드를 마쳤다고 알린다. 연동 전에는 없다 */
+  completeUpload?(batchId: string): Promise<{ submittedAt: string }>;
+  /** 업로드 완료 화면에 보여줄 요약. 없으면 null */
+  getUploadSummary?(): Promise<UploadSummary | null>;
   /** 관리자 적재 확인 · 다음 단계로. 연동 전에는 없다 */
   confirmBronze?(): Promise<{ reviewedAt: string }>;
   /** Teams 알림 전송 (방식 미정). 연동 전에는 없다 */
   sendTeamsNotice?(target: 'admin' | 'requester'): Promise<{ sentAt: string }>;
   // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 제출 목록 · 선택한 제출 요약 · 반려 · 반려 알림 · 종료 · 회원사 취소 안내 함수 추가. 연동 전에는 없다
-  /** 아직 끝나지 않은 제출 목록 (제출 완료 · 제출 전) */
+  /** 아직 끝나지 않은 제출 목록 (업로드 완료 · 업로드 중) */
   getBatchQueue?(): Promise<BatchQueue>;
   /** 선택한 제출의 현재 상태. 없으면 null */
   getBatchSummary?(batchId: string): Promise<BatchSummary | null>;

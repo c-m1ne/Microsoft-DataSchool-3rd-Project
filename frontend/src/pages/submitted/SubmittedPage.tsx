@@ -1,41 +1,39 @@
 // 2026-11-04(수) [화면설계서 SCR-012 구현]로 제출 완료 화면 추가
+// 2026-11-23(월) [회원사는 업로드까지만 하고 끝나게 바뀌어서] 제출 완료를 업로드 완료로 바꾸고 적재 결과 대신 업로드 요약을 보여주도록 수정
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useToast } from '../../components/Toast';
 import { CenterLoading } from '../../components/WaitingCard';
 import { useDataProvider } from '../../data/DataProviderContext';
-import type { BronzeResult } from '../../data/types';
+import type { UploadSummary } from '../../data/types';
 import { ROUTES } from '../../routes';
 import { useSession } from '../../session/SessionContext';
 
 type Target = 'admin' | 'requester';
 
-/** SCR-012 제출 완료 (요청사) */
+/** SCR-012 업로드 완료 (요청사) */
 export function SubmittedPage() {
   const provider = useDataProvider();
   const { signOut } = useSession();
   const navigate = useNavigate();
   const toast = useToast();
-  const [result, setResult] = useState<BronzeResult | null | undefined>(undefined);
+  const [result, setResult] = useState<UploadSummary | null | undefined>(undefined);
   const [sent, setSent] = useState<Partial<Record<Target, string>>>({});
 
   useEffect(() => {
     let alive = true;
-    // 2026-11-16(월) [적재 결과 조회가 실패해도 화면이 계속 로딩 중으로 남지 않도록] 실패하면 빈 상태로 표시하도록 수정
-    // 2026-11-16(월) [적재 결과가 늦게 보일 때 계속 기다리다 화면을 떠나면 조회를 멈추도록] 중단 신호를 넘기도록 수정
-    const ctrl = new AbortController();
-    provider.getBronzeResult(ctrl.signal).then((r) => alive && setResult(r)).catch(() => alive && setResult(null));
+    provider.getUploadSummary?.().then((r) => alive && setResult(r)).catch(() => alive && setResult(null));
+    if (!provider.getUploadSummary) setResult(null);
     return () => {
       alive = false;
-      ctrl.abort();
     };
   }, [provider]);
 
-  // 2026-11-16(월) [제출 완료 화면 진입 시 결과를 읽는 동안 빈 화면으로 보이지 않도록] 대기 카드 표시
+  // 2026-11-16(월) [업로드 완료 화면 진입 시 결과를 읽는 동안 빈 화면으로 보이지 않도록] 대기 카드 표시
   if (result === undefined)
     return (
       <main className="e-in" style={{ maxWidth: 460, margin: '0 auto', padding: '0 24px' }}>
-        <CenterLoading fill title="제출 내용을 불러오는 중이에요" description="잠시만 기다려 주세요" />
+        <CenterLoading fill title="업로드 내용을 불러오는 중이에요" description="잠시만 기다려 주세요" />
       </main>
     );
   if (!result || !result.submittedAt) return <Navigate to={ROUTES.dataRegistration} replace />;
@@ -55,10 +53,8 @@ export function SubmittedPage() {
 
   const rows = [
     ['회원사', result.company],
-    // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 파일 · 적재 항목 이름을 제출 용어로 수정
-    ['제출한 파일', `${result.fileCount}개`],
-    ['제출한 데이터', `원본 ${result.originalRows.toLocaleString('ko-KR')}건 · 오류 ${result.errorCount}건`],
-    ['제출 시각', result.submittedAt],
+    ['업로드한 파일', `${result.fileCount}개`],
+    ['업로드 시각', result.submittedAt ?? ''],
   ];
 
   const notice = (target: Target, title: string, sub: string) => (
@@ -89,8 +85,7 @@ export function SubmittedPage() {
       </span>
       <h1 style={{ margin: '20px 0 6px', fontSize: 28, fontWeight: 700, letterSpacing: -0.4 }}>감사합니다</h1>
       <p style={{ margin: 0, fontSize: 15, color: 'var(--f6E6E73)', lineHeight: 1.6 }}>
-        {/* 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 완료 안내 문구 수정 */}
-        업로드해 주신 데이터를 제출했어요.<br />관리자가 검토한 뒤 마이그레이션을 진행할게요.
+        업로드해 주신 데이터를 잘 받았어요.<br />관리자가 확인한 뒤 마이그레이션을 진행할게요.
       </p>
       <div style={{ marginTop: 24, background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '4px 18px', textAlign: 'left' }}>
         {rows.map(([k, v], i) => (

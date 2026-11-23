@@ -94,7 +94,7 @@ export async function classifyFile(file: File, id: number): Promise<UploadFile> 
     }
   }
   // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 안내 문구의 올리기 · 적재 표현을 수정
-  if (TABLE.includes(ext)) return { ...base, kind: 'table', note: '행 수는 제출 후 확인' };
+  if (TABLE.includes(ext)) return { ...base, kind: 'table', note: '행 수는 업로드 후 확인' };
   if (AUDIO.includes(ext)) {
     // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 안내 문구의 올리기 · 적재 표현을 수정
     return { ...base, kind: 'error', note: '음성 파일은 받지 않아요 · 텍스트로 변환한 파일(CSV · JSON · TXT)을 업로드해 주세요' };
@@ -108,7 +108,7 @@ export async function classifyFile(file: File, id: number): Promise<UploadFile> 
       }
     }
     // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 안내 문구의 올리기 · 적재 표현을 수정
-    return { ...base, kind: 'json', note: '건수는 제출 후 확인' };
+    return { ...base, kind: 'json', note: '건수는 업로드 후 확인' };
   }
   if (ext === 'txt') return { ...base, kind: 'text', note: '' };
   if (ext === 'zip') return { ...base, kind: 'archive', note: '압축 안의 파일을 풀어서 확인' };

@@ -71,6 +71,13 @@ public class FabricStartTests : IClassFixture<FabricStartTests.Factory>
     readonly Factory f;
     public FabricStartTests(Factory f) => this.f = f;
 
+    // 2026-11-23(월) [적재를 관리자가 시작하게 바뀌어서] 회원사가 업로드를 마친 뒤 관리자가 시작하는 순서를 한 번에 하는 시험용 함수 추가
+    async Task<HttpResponseMessage> Start(string batch)
+    {
+        await As("requester").PostAsync($"/api/batches/{batch}/upload/complete", null);
+        return await As("admin").PostAsync($"/api/batches/{batch}/start", null);
+    }
+
     HttpClient As(string role)
     {
         var c = f.CreateClient();
@@ -90,7 +97,7 @@ public class FabricStartTests : IClassFixture<FabricStartTests.Factory>
     [Fact] public async Task 적재_시작은_경로와_같은_값을_넘기고_실행_ID를_저장한다()
     {
         var (batch, company) = await MakeBatch("패브릭사A");
-        var res = await As("requester").PostAsync($"/api/batches/{batch}/start", null);
+        var res = await Start(batch);
         Assert.Equal(HttpStatusCode.Accepted, res.StatusCode);
         Assert.Equal("11111111-2222-3333-4444-555555555555", JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("fabricRunId").GetString());
 
@@ -110,19 +117,19 @@ public class FabricStartTests : IClassFixture<FabricStartTests.Factory>
     {
         var (batch, _) = await MakeBatch("패브릭사B");
         f.Fabric.Fail = true;
-        Assert.Equal(HttpStatusCode.BadGateway, (await As("requester").PostAsync($"/api/batches/{batch}/start", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadGateway, (await Start(batch)).StatusCode);
         var run = JsonDocument.Parse(await As("requester").GetStringAsync($"/api/batches/{batch}/run")).RootElement;
         Assert.Equal("notStarted", run.GetProperty("status").GetString());
 
         f.Fabric.Fail = false;
-        Assert.Equal(HttpStatusCode.Accepted, (await As("requester").PostAsync($"/api/batches/{batch}/start", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await As("requester").PostAsync($"/api/batches/{batch}/start", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await Start(batch)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Start(batch)).StatusCode);
     }
 
     [Fact] public async Task 실패한_실행은_원문_없이_안내_문구만_준다()
     {
         var (batch, _) = await MakeBatch("패브릭사C");
-        await As("requester").PostAsync($"/api/batches/{batch}/start", null);
+        await Start(batch);
         f.Fabric.Run = new("failed", DateTime.UtcNow, DateTime.UtcNow, "{\"message\":\"홍길동 행에서 오류\"}", []);
         var text = await As("requester").GetStringAsync($"/api/batches/{batch}/run");
         Assert.DoesNotContain("홍길동", text);

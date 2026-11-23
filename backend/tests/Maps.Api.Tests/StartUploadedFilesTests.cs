@@ -30,6 +30,13 @@ public class StartUploadedFilesTests : IClassFixture<StartUploadedFilesTests.Fac
     readonly Factory f;
     public StartUploadedFilesTests(Factory f) => this.f = f;
 
+    // 2026-11-23(월) [적재를 관리자가 시작하게 바뀌어서] 회원사가 업로드를 마친 뒤 관리자가 시작하는 순서를 한 번에 하는 시험용 함수 추가
+    async Task<HttpResponseMessage> Start(string batch)
+    {
+        await As("requester").PostAsync($"/api/batches/{batch}/upload/complete", null);
+        return await As("admin").PostAsync($"/api/batches/{batch}/start", null);
+    }
+
     HttpClient As(string role)
     {
         var c = f.CreateClient();
@@ -52,24 +59,24 @@ public class StartUploadedFilesTests : IClassFixture<StartUploadedFilesTests.Fac
         return JsonDocument.Parse(await sas.Content.ReadAsStringAsync()).RootElement.EnumerateArray().Select(e => e.GetProperty("blobPath").GetString()!).ToList();
     }
 
-    [Fact] public async Task 파일이_하나도_올라가지_않았으면_제출을_시작하지_않는다()
+    [Fact] public async Task 파일이_하나도_올라가지_않았으면_업로드를_마칠_수_없다()
     {
         var batch = await NewBatch("파일확인A");
         await IssueSas(batch, "a.csv");
 
-        var res = await As("requester").PostAsync($"/api/batches/{batch}/start", null);
+        var res = await As("requester").PostAsync($"/api/batches/{batch}/upload/complete", null);
 
         Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
         var body = JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement;
         Assert.Equal("NO_UPLOADED_FILES", body.GetProperty("code").GetString());
-        Assert.Equal("업로드된 파일이 없어요. 관리자에게 문의해 주세요.", body.GetProperty("message").GetString());
+        Assert.Equal("업로드된 파일이 없어요. 파일을 업로드한 뒤 다시 눌러 주세요.", body.GetProperty("message").GetString());
         Assert.NotEqual(batch, f.Fabric.Last?.BatchId);
     }
 
     [Fact] public async Task 업로드_주소도_받지_않은_제출은_시작하지_않는다()
     {
         var batch = await NewBatch("파일확인B");
-        var res = await As("requester").PostAsync($"/api/batches/{batch}/start", null);
+        var res = await As("requester").PostAsync($"/api/batches/{batch}/upload/complete", null);
         Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
     }
 
@@ -79,7 +86,7 @@ public class StartUploadedFilesTests : IClassFixture<StartUploadedFilesTests.Fac
         var paths = await IssueSas(batch, "a.csv", "b.csv");
         f.Storage.Present.Add(paths[0]);
 
-        Assert.Equal(HttpStatusCode.Accepted, (await As("requester").PostAsync($"/api/batches/{batch}/start", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await Start(batch)).StatusCode);
     }
 
     // 2026-11-20(금) [Bronze가 웹이 발급한 file_id를 그대로 저장하게 되어] 적재 시작이 저장소에 올라온 파일만 file_id · file_name으로 넘기는지 시험 추가
@@ -89,7 +96,7 @@ public class StartUploadedFilesTests : IClassFixture<StartUploadedFilesTests.Fac
         var paths = await IssueSas(batch, "a.csv", "b.csv");
         f.Storage.Present.Add(paths[0]);
 
-        Assert.Equal(HttpStatusCode.Accepted, (await As("requester").PostAsync($"/api/batches/{batch}/start", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await Start(batch)).StatusCode);
 
         var sent = f.Fabric.Last!.Files!;
         var item = Assert.Single(sent);
@@ -106,7 +113,7 @@ public class StartUploadedFilesTests : IClassFixture<StartUploadedFilesTests.Fac
         var batch = await NewBatch("파일확인D");
         await IssueSas(batch, "a.csv");
         f.Storage.FailList = true;
-        try { Assert.Equal(HttpStatusCode.BadGateway, (await As("requester").PostAsync($"/api/batches/{batch}/start", null)).StatusCode); }
+        try { Assert.Equal(HttpStatusCode.BadGateway, (await As("requester").PostAsync($"/api/batches/{batch}/upload/complete", null)).StatusCode); }
         finally { f.Storage.FailList = false; }
     }
 }

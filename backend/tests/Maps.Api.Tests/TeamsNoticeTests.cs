@@ -46,6 +46,13 @@ public class TeamsNoticeTests : IClassFixture<TeamsNoticeTests.Factory>
     readonly Factory f;
     public TeamsNoticeTests(Factory f) => this.f = f;
 
+    // 2026-11-23(월) [적재를 관리자가 시작하게 바뀌어서] 회원사가 업로드를 마친 뒤 관리자가 시작하는 순서를 한 번에 하는 시험용 함수 추가
+    async Task<HttpResponseMessage> Start(string batch)
+    {
+        await As("requester").PostAsync($"/api/batches/{batch}/upload/complete", null);
+        return await As("admin").PostAsync($"/api/batches/{batch}/start", null);
+    }
+
     HttpClient As(string role)
     {
         var c = f.CreateClient();
@@ -60,17 +67,18 @@ public class TeamsNoticeTests : IClassFixture<TeamsNoticeTests.Factory>
         var companyId = members.EnumerateArray().First(t => t.GetProperty("company").GetString() == name).GetProperty("id").GetString()!;
         var created = await As("requester").PostAsJsonAsync("/api/batches", new { companyId });
         var batch = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
-        await As("requester").PostAsync($"/api/batches/{batch}/start", null);
+        await As("requester").PostAsJsonAsync($"/api/batches/{batch}/files/sas", new[] { new { name = "a.csv", size = 1 } });
+        // 2026-11-23(월) [회원사가 업로드를 마치면 알림을 보내게 바뀌어서] submit이 참이면 업로드를 마친 상태로 만들도록 수정
+        if (submit) await Start(batch);
         f.Fabric.Run = new("succeeded", DateTime.UtcNow.AddSeconds(-30), DateTime.UtcNow, null, []);
         f.Bronze.Tables = [new("bronze_file_" + new string('c', 32), "a.csv", 1234, ["x"])];
-        if (submit) await As("requester").PostAsync($"/api/batches/{batch}/bronze/submit", null);
         return batch;
     }
 
     Task<HttpResponseMessage> Send(string role, string target, string batch) =>
         As(role).PostAsJsonAsync("/api/notifications/teams", new { target, batchId = batch });
 
-    [Fact] public async Task 제출한_뒤_관리자에게_보내면_회원사_이름과_건수가_담긴다()
+    [Fact] public async Task 업로드를_마친_뒤_관리자에게_보내면_회원사_이름과_건수가_담긴다()
     {
         var batch = await Batch("알림사A", true);
         var res = await Send("requester", "admin", batch);
@@ -79,7 +87,7 @@ public class TeamsNoticeTests : IClassFixture<TeamsNoticeTests.Factory>
         var sent = f.Teams.Sent.Last();
         Assert.Equal("admin", sent.Target);
         Assert.Contains("알림사A 회원사가", sent.Text);
-        Assert.Contains("1,234건", sent.Text);
+        Assert.Contains("파일 1개", sent.Text);
     }
 
     [Fact] public async Task 같은_대상에는_한_번만_보낸다()
@@ -90,7 +98,7 @@ public class TeamsNoticeTests : IClassFixture<TeamsNoticeTests.Factory>
         Assert.Equal(HttpStatusCode.OK, (await Send("requester", "admin", batch)).StatusCode);
     }
 
-    [Fact] public async Task 제출하기_전에는_409()
+    [Fact] public async Task 업로드를_마치기_전에는_409()
     {
         var batch = await Batch("알림사C", false);
         Assert.Equal(HttpStatusCode.Conflict, (await Send("requester", "admin", batch)).StatusCode);

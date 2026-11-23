@@ -57,6 +57,13 @@ public class BronzeRetryTests : IClassFixture<BronzeRetryTests.Factory>
     readonly Factory f;
     public BronzeRetryTests(Factory f) => this.f = f;
 
+    // 2026-11-23(월) [적재를 관리자가 시작하게 바뀌어서] 회원사가 업로드를 마친 뒤 관리자가 시작하는 순서를 한 번에 하는 시험용 함수 추가
+    async Task<HttpResponseMessage> Start(string batch)
+    {
+        await As("requester").PostAsync($"/api/batches/{batch}/upload/complete", null);
+        return await As("admin").PostAsync($"/api/batches/{batch}/start", null);
+    }
+
     HttpClient As(string role)
     {
         var c = f.CreateClient();
@@ -71,7 +78,7 @@ public class BronzeRetryTests : IClassFixture<BronzeRetryTests.Factory>
         var companyId = members.EnumerateArray().First(t => t.GetProperty("company").GetString() == name).GetProperty("id").GetString()!;
         var created = await As("requester").PostAsJsonAsync("/api/batches", new { companyId });
         var batch = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
-        await As("requester").PostAsync($"/api/batches/{batch}/start", null);
+        await Start(batch);
         f.Fabric.Run = new("succeeded", DateTime.UtcNow.AddSeconds(-30), DateTime.UtcNow, null, []);
         return batch;
     }
