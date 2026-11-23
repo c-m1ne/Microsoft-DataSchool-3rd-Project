@@ -195,6 +195,8 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
         <div className="maps-agent-term-chips"><strong>이렇게 질문해 보세요</strong>
           <div>
             <button type="button" onClick={() => send('공통 컬럼 추천해줘')}>공통 컬럼 추천해줘</button>
+            <button type="button" onClick={() => send('다른 공통 컬럼 추천해줘')}>다른 공통 컬럼 추천해줘</button>
+            <button type="button" onClick={() => send('남은 Target 설계 후보 확인해줘')}>남은 Target 설계 후보 확인</button>
             <button type="button" onClick={() => send(sourcePrompt)}>{sourcePrompt}</button>
             <button type="button" onClick={() => send('추천해줘')}>추천해줘</button>
           </div>
@@ -231,6 +233,13 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
           </div>
         </div>)}
     </div>
+    {turns.length > 0 && <div className="maps-agent-term-chips" aria-label="다음 Target 추천">
+      <div>
+        <button type="button" disabled={isViewer || !!running} onClick={() => send('공통 컬럼 추천해줘')}>공통 컬럼 1개 추천</button>
+        <button type="button" disabled={isViewer || !!running} onClick={() => send('다른 공통 컬럼 추천해줘')}>다른 후보 1개</button>
+        <button type="button" disabled={isViewer || !!running} onClick={() => send('남은 Target 설계 후보 확인해줘')}>남은 후보 확인</button>
+      </div>
+    </div>}
     <div className="maps-agent-composer">
       {commandOpen && <div className="maps-agent-palette" role="listbox" aria-label="명령 선택">
         {filteredCommands.length ? filteredCommands.map((item, index) => <button key={item.token} type="button" role="option" aria-selected={index === paletteIndex} className={index === paletteIndex ? 'active' : ''} onClick={() => runCommand(item.command)}><strong>{item.token} · {item.title}</strong><small>{item.description}</small></button>) : <small>일치하는 명령이 없어요.</small>}
