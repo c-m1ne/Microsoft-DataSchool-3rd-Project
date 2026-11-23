@@ -113,7 +113,8 @@ function useFlowState() {
 
   async function analyze(input: File, suppliedTarget: File | null | undefined = targetFile) {
     if (!admin || !provider.directSourceCsv) return;
-    if (input !== file) { contextEpoch.current++; setContextUploads({}); setContextBusy(false); }
+    if (input !== file) { contextEpoch.current++; setContextUploads({}); setContextBusy(false);
+      state.invalidateE2eTargets(); }
     controller.current?.abort();
     scopedAiProposals.current = undefined;
     const request = new AbortController();
@@ -199,7 +200,8 @@ function useFlowState() {
       const savedDraft = { preview, workspace: { source: file, suppliedTarget: targetFile, context: '', logicalName: tableName,
         physicalName, fields } };
       state.setPreview(preview, savedDraft.workspace);
-      state.rememberDraft(savedDraft);
+      state.rememberDraft({ ...savedDraft, reviewedAll: columns.length > 0 &&
+        columns.every(row => row.decision === 'approved-preview') });
       setActiveDesign(preview.previewId);
       return true;
     } catch (e) {
