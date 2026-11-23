@@ -13,6 +13,7 @@ import { MappingPage } from './MappingPage';
 import { useSelectedBatch } from '../../session/selectedBatch';
 import { MappingReadinessPanel } from './MappingReadinessPanel';
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
+import { useDevAiFlow } from '../aiLocal/DevAiFlow';
 
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 const ROW = 60; // 카드 높이 50 + 간격 10 (연결선 좌표 계산에 쓴다)
@@ -29,27 +30,68 @@ export function OperationalMappingPage() {
   const provider = useDataProvider();
   const { session } = useSession();
   const batchId = useSelectedBatch()?.id;
-  const { preview, workspace } = useDirectCsvSession();
+  const { preview, workspace, e2eTargetReady } = useDirectCsvSession();
+  const flow = useDevAiFlow();
   const [enteredBatch, setEnteredBatch] = useState<string>();
   const [previewEntered, setPreviewEntered] = useState(false);
   useEffect(() => {
     setEnteredBatch(undefined);
     setPreviewEntered(false);
   }, [batchId, provider]);
-  const direct = session?.role === 'admin' && provider.directCsvAssistant && preview?.mapping ? preview : undefined;
+  const direct = import.meta.env.MODE === 'development' && session?.role === 'admin' &&
+    !!batchId && e2eTargetReady && provider.directCsvAssistant && preview?.mapping ? preview : undefined;
+
+  const devDemoEnabled =
+    import.meta.env.MODE === 'development' &&
+    import.meta.env.VITE_ENABLE_DEMO === 'true' &&
+    session?.role === 'admin' &&
+    !!provider.directCsvAssistant;
+
+  const devDemoReady =
+    devDemoEnabled &&
+    !!preview?.mapping &&
+    flow.mappingTasks.some(task => task.columns.length > 0);
   if (batchId && enteredBatch === batchId) return <MappingReview key={batchId} />;
   const uncheckedSteps = stageSteps(0).map((step, index) => ({
     title: step.title, state: index === 5 ? 'now' as const : 'next' as const,
   }));
-  if (previewEntered && direct) return <MappingPage key={batchId} onExit={() => setPreviewEntered(false)} />;
+  if (previewEntered && (direct || devDemoEnabled))
+    return <MappingPage
+      key={preview?.previewId ?? batchId ?? 'local-preview'}
+      onExit={() => setPreviewEntered(false)}
+    />;
   // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
   return <div className="maps-mapping-gate">
     <StageFrame steps={uncheckedSteps} current={5} kicker="4단계 · 수동" chip="진입 전" title="AI 매핑">
       <MappingReadinessPanel key={direct?.previewId ?? 'no-preview'}
-        targetLabel={direct ? workspace?.logicalName || '직접 CSV 미저장 초안' : undefined}
+        targetLabel={direct ? workspace?.logicalName || 'DEV E2E Target 검토본' : undefined}
         onEnter={setEnteredBatch}
         onPreviewEnter={direct ? () => setPreviewEntered(true) : undefined} />
-      {direct && <p role="status">CSV 분석 결과가 준비됐습니다. DQ 완료 가정 시연을 선택하면 읽기 전용 매핑·Agent를 확인할 수 있습니다.</p>}
+      {direct ? <p role="status">선택한 배치에서 검토 확정한 세션 Target입니다. DQ 완료 가정으로만 읽기 전용 매핑을 시작합니다.</p>
+        : <p role="status">DEV E2E를 시작하려면 표준화 단계에서 CSV를 업로드하고 Target 전체 컬럼을 검토한 뒤 세션 저장 및 E2E 확정을 완료하세요.</p>}
+      {devDemoEnabled && (
+        <section className="maps-local-card" aria-label="DEV read-only mapping preview">
+          <h3>DEV 전용 AI 매핑 화면</h3>
+          <p>
+            현재 세션의 Source–Target 초안을 읽기 전용으로 표시합니다.
+            실제 DQ 완료, 운영 Target 확정, 승인, 저장 및 Gold 반영은 수행하지 않습니다.
+          </p>
+          <button
+            type="button"
+            className="maps-local-button dark"
+            disabled={!devDemoEnabled}
+            onClick={() => setPreviewEntered(true)}
+          >
+            DEV 매핑 화면 미리보기
+          </button>
+          {!devDemoReady && (
+            <p role="status">
+              AI Target 설계에서 Source CSV를 분석하고
+              Target 초안을 저장한 뒤 다시 확인하세요.
+            </p>
+          )}
+        </section>
+      )}
     </StageFrame>
   </div>;
 }
