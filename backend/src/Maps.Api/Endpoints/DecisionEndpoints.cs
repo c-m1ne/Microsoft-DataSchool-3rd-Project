@@ -28,13 +28,18 @@ public static class DecisionEndpoints
         g.AddEndpointFilter<RequesterBatchOwnerFilter>();
 
         // 화면이 "지금 진행 중인 배치"를 알 수 있게 가장 최근의 끝나지 않은 배치를 돌려준다 (회원사는 자기 배치만)
-        g.MapGet("active", async (MapsDbContext db, ClaimsPrincipal u) =>
+        // 2026-11-23(월) [여러 회원사에 속한 계정이 고른 회원사의 제출만 보려고] 선택 쿼리 companyId 추가 (보내지 않으면 소속 회원사 전체)
+        g.MapGet("active", async (Guid? companyId, MapsDbContext db, ClaimsPrincipal u) =>
         {
             var q = db.Batches.AsNoTracking().Where(b => b.FinishedAt == null);
             // 2026-11-18(수) [표시 이름은 겹치거나 바뀔 수 있어서] Entra 로그인이면 내 회원사의 제출만 찾도록 수정
             var (access, mine) = await CompanyAccess.ResolveAsync(u, db);
             if (access is CompanyLookup.NoCompany or CompanyLookup.Inactive) return CompanyAccess.Denied(access);
-            if (access == CompanyLookup.Found) q = q.Where(b => b.CompanyId == mine!.Id);
+            if (access == CompanyLookup.Found)
+            {
+                if (CompanyAccess.Scope(mine, companyId) is not { } ids) return Results.NotFound();
+                q = q.Where(b => ids.Contains(b.CompanyId));
+            }
             else if (u.IsInRole(Roles.Requester)) { var me = u.Identity?.Name ?? ""; q = q.Where(b => b.CreatedBy == me); }
             var b = await q.OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync();
             return b is null ? Results.NotFound() : Results.Ok(new { id = b.Id, runId = b.RunId, ingestDate = b.IngestDate, startedAt = b.StartedAt, submittedAt = b.SubmittedAt, reviewedAt = b.ReviewedAt });

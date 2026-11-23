@@ -10,7 +10,7 @@ export class MemberAccessError extends Error {
   }
 }
 
-/** fieldErrors: 서버가 항목별로 돌려준 입력 오류(예: entraUpn). message: 항목이 없는 서버 안내(예: Entra 권한 없음) */
+/** fieldErrors: 서버가 항목별로 돌려준 입력 오류(예: entraAccounts). message: 항목이 없는 서버 안내(예: Entra 권한 없음) */
 export class CompanySaveError extends Error {
   readonly fieldErrors: Record<string, string>;
   constructor(fieldErrors: Record<string, string>, message?: string) {

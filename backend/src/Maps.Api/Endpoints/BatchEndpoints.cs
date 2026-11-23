@@ -31,9 +31,10 @@ public static class BatchEndpoints
         g.MapPost("", async (CreateBatch body, MapsDbContext db, ClaimsPrincipal u) =>
         {
             // 2026-11-18(수) [회원사 계정은 연결된 회원사로만 업로드하도록] Entra 로그인이면 보낸 회원사가 내 회원사인지 먼저 확인하도록 추가
+            // 2026-11-23(월) [한 계정이 여러 회원사에 속할 수 있어서] 보낸 회원사가 내 소속 회원사 중 하나인지 확인하도록 수정
             var (access, mine) = await CompanyAccess.ResolveAsync(u, db);
             if (access is CompanyLookup.NoCompany or CompanyLookup.Inactive) return CompanyAccess.Denied(access);
-            if (access == CompanyLookup.Found && mine!.Id != body.CompanyId)
+            if (access == CompanyLookup.Found && !CompanyAccess.Owns(mine, body.CompanyId))
                 return Results.Json(new { code = "OTHER_COMPANY", message = "연결된 회원사가 아닌 회원사에는 업로드할 수 없어요." }, statusCode: StatusCodes.Status403Forbidden);
             var c = await db.Companies.FindAsync(body.CompanyId);
             if (c is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["companyId"] = ["회원사를 선택해 주세요."] });
@@ -437,14 +438,20 @@ public static class BatchEndpoints
         }).RequireAuthorization(Policies.AdminOrViewer);
 
         // 2026-11-18(수) [관리자가 취소한 제출을 회원사 화면에서 안내하려고] 내 가장 최근 제출이 반려된 건이면 알려 주는 조회 추가 (더 새로운 제출이 있으면 안내하지 않는다)
-        g.MapGet("mine/latest", async (MapsDbContext db, ClaimsPrincipal u, CancellationToken ct) =>
+        // 2026-11-23(월) [여러 회원사에 속한 계정이 고른 회원사의 제출만 보려고] 선택 쿼리 companyId 추가 (보내지 않으면 소속 회원사 전체)
+        g.MapGet("mine/latest", async (Guid? companyId, MapsDbContext db, ClaimsPrincipal u, CancellationToken ct) =>
         {
             var me = u.Identity?.Name ?? "";
             // 2026-11-18(수) [표시 이름은 겹치거나 바뀔 수 있어서] Entra 로그인이면 내 회원사의 제출로 찾도록 수정
             var (access, mine) = await CompanyAccess.ResolveAsync(u, db, ct);
             if (access is CompanyLookup.NoCompany or CompanyLookup.Inactive) return CompanyAccess.Denied(access);
             var mineQ = db.Batches.AsNoTracking();
-            mineQ = access == CompanyLookup.Found ? mineQ.Where(b => b.CompanyId == mine!.Id) : mineQ.Where(b => b.CreatedBy == me);
+            if (access == CompanyLookup.Found)
+            {
+                if (CompanyAccess.Scope(mine, companyId) is not { } ids) return Results.NotFound();
+                mineQ = mineQ.Where(b => ids.Contains(b.CompanyId));
+            }
+            else mineQ = mineQ.Where(b => b.CreatedBy == me);
             var last = await mineQ.OrderByDescending(b => b.CreatedAt).FirstOrDefaultAsync(ct);
             if (last?.RejectedAt is null) return Results.NotFound();
             // 사유 안내는 관리자가 Teams 알림을 눌렀을 때만 나간 것이라, 보냈는지를 함께 알려 화면이 사실대로 안내하게 한다

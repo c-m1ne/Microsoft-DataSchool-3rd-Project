@@ -13,6 +13,7 @@ import { buildProgress } from './progressFromBatch';
 // 2026-11-18(수) [회원사 계정 연결]로 회원사 접근 · 저장 오류 연결 추가
 import { CompanySaveError, MemberAccessError } from './memberErrors';
 import { getSelectedBatch } from '../session/selectedBatch';
+import { getSelectedCompanyId } from '../session/selectedCompany';
 import type { Role } from '../session/types';
 // 2026-11-09(월) [백엔드 응답 확인 팝업]을 위해 호출 기록 연결
 import { apiLog, redact } from './apiLog';
@@ -26,7 +27,8 @@ function toCompany(r: Record<string, unknown>): Company {
     contractEnd: (r.contractEnd as string | null) ?? '',
     passwordSetAt: (r.passwordSetAt as string | null) ?? undefined,
     lastUpload: (r.lastUpload as string | null) ?? undefined,
-    entraUpn: (r.entraUpn as string | null) ?? '',
+    // 2026-11-23(월) [한 회원사에 계정이 여러 개일 수 있어서] 계정 목록으로 수정
+    entraAccounts: Array.isArray(r.entraAccounts) ? (r.entraAccounts as string[]) : [],
     entraLinked: r.entraLinked === true,
   };
 }
@@ -90,7 +92,9 @@ export function createApiProvider(
   // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 관리자 · 조회자는 서버가 정해 주는 가장 최근 건이 아니라 직접 선택한 제출을 쓰도록 수정
   const activeBatchId = async (): Promise<string | null> => {
     if (role !== 'requester') return getSelectedBatch()?.id ?? null;
-    const res = await fetch(baseUrl + '/api/batches/active', { headers: await authHeaders() });
+    // 2026-11-23(월) [여러 회원사에 속한 계정이 고른 회원사의 제출만 보려고] 고른 회원사를 쿼리로 보내도록 수정
+    const picked = getSelectedCompanyId();
+    const res = await fetch(baseUrl + '/api/batches/active' + (picked ? `?companyId=${encodeURIComponent(picked)}` : ''), { headers: await authHeaders() });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(await res.text());
     return ((await res.json()) as { id: string }).id;
@@ -303,7 +307,9 @@ export function createApiProvider(
     },
     getCancelledBatch: async () => {
       try {
-        return await call<CancelledBatch>('/api/batches/mine/latest');
+        // 2026-11-23(월) [여러 회원사에 속한 계정이 고른 회원사의 제출만 보려고] 고른 회원사를 쿼리로 보내도록 수정
+        const picked = getSelectedCompanyId();
+        return await call<CancelledBatch>('/api/batches/mine/latest' + (picked ? `?companyId=${encodeURIComponent(picked)}` : ''));
       } catch (err) {
         if ((err as { status?: number }).status === 404) return null;
         throw err;

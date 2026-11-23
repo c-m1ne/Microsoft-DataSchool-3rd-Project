@@ -10,6 +10,8 @@ import { AppShell } from './layout/AppShell';
 import { DataProviderRoot } from './data/DataProviderContext';
 import { ToastProvider } from './components/Toast';
 import { RegistrationPage } from './pages/registration/RegistrationPage';
+// 2026-11-23(월) [한 계정이 여러 회원사에 속할 때 먼저 고르게] 회원사 선택 화면 추가
+import { SelectCompanyPage } from './pages/selectCompany/SelectCompanyPage';
 import { BronzePage } from './pages/bronze/BronzePage';
 import { SubmittedPage } from './pages/submitted/SubmittedPage';
 // 2026-11-04(수) [SCR-007 구현]으로 DQ 검사 화면 · 가림 설정 제공자 연결 추가
@@ -70,6 +72,7 @@ export function App() {
             <Route path={ROUTES.login} element={<LoginPage />} />
             <Route element={<AppShell />}>
               <Route path={ROUTES.dataRegistration} element={<RegistrationPage />} />
+              <Route path={ROUTES.selectCompany} element={<SelectCompanyPage />} />
               <Route path={ROUTES.progress} element={<ProgressPage />} />
               <Route path={ROUTES.bronze} element={<BronzePage />} />
               <Route path={ROUTES.submitted} element={<SubmittedPage />} />

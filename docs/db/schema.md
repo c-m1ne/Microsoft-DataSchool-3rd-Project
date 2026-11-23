@@ -58,6 +58,9 @@ erDiagram
 | | `UpdatedAt` | DATETIME2 | |
 | `CompanyContact` | `Id` · `CompanyId` FK | | 담당자 |
 | | `Name` · `Role` · `Email` · `Tel` | NVARCHAR | 이름 필수, 이메일 형식 검사 |
+| `CompanyMember` | `CompanyId` · `EntraObjectId` 복합 PK, `CompanyId` FK | | 회원사에 속한 Entra 로그인 계정. 2026-11-23(월) 추가 (이전의 `Company.EntraObjectId` · `EntraUpn`을 대체). 한 회원사에 계정이 여러 개, 한 계정이 여러 회원사에 속할 수 있다. `EntraObjectId`는 로그인 때 찾으려고 인덱스를 둔다 |
+| | `Upn` | NVARCHAR(256) | 로그인 계정(이메일 형식) |
+| | `AddedAt` | DATETIME2 | |
 | `CompanyTeam` | `Id` · `CompanyId` FK | | 팀 및 브랜드 (데이터 등록에서 고르는 단위) |
 | | `Name` · `Owner` · `Description` | NVARCHAR | |
 | `CompanyPassword` | `CompanyId` PK/FK | | 내려받기 비밀번호 |

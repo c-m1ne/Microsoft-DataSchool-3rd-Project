@@ -29,10 +29,12 @@ interface Props {
   locked?: boolean;
   // 2026-11-18(수) [회원사 계정은 연결된 회원사로만 업로드해서] 계정에 연결된 회원사로 고정된 경우 변경 버튼을 숨기도록 추가
   fixed?: boolean;
+  // 2026-11-23(월) [여러 회원사에 속한 계정이 회원사를 바꿀 수 있게] 고정된 회원사에서 선택 화면으로 돌아가는 동작 추가
+  onSwitch?: () => void;
   onSelect: (m: SelectableMember) => void;
 }
 
-export function MemberPicker({ members, selected, fileCount, locked, fixed, onSelect }: Props) {
+export function MemberPicker({ members, selected, fileCount, locked, fixed, onSwitch, onSelect }: Props) {
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState(false);
   const [hi, setHi] = useState(0);
@@ -90,6 +92,15 @@ export function MemberPicker({ members, selected, fileCount, locked, fixed, onSe
             <div style={{ fontSize: 12.5, color: 'var(--f6E6E73)' }}>{selected.industry}</div>
             <div style={{ fontSize: 17, fontWeight: 600 }}>{selected.company}</div>
           </div>
+          {!locked && fixed && onSwitch && (
+            <button
+              type="button"
+              onClick={onSwitch}
+              style={{ font: 'inherit', fontSize: 13, fontWeight: 500, minHeight: 34, padding: '0 14px', borderRadius: 9, border: 0, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}
+            >
+              회원사 바꾸기
+            </button>
+          )}
           {!locked && !fixed && (
             <button
               type="button"
