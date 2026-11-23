@@ -130,8 +130,10 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
     const keys = picked[turn.id] ?? [];
     const usedSources = new Set<string>();
     const chosen = turn.proposals.filter(p => {
-      if (!keys.includes(p.key) || !p.sourceId || usedSources.has(p.sourceId)) return false;
-      usedSources.add(p.sourceId);
+      if (!keys.includes(p.key)) return false;
+      const identity = p.sourceId ?? (p.sourceUnbound ? p.key : null);
+      if (!identity || usedSources.has(identity)) return false;
+      usedSources.add(identity);
       return true;
     });
     const appliedKeys = flow.addProposals(chosen);
@@ -307,6 +309,6 @@ function ProposalCard({ turn, picked, viewOnly, existing, onToggle, onEdit, onAp
       <button type="button" disabled={viewOnly || count === 0} onClick={onApply}>{selectable.length === 0 ? '모두 표에 추가됨' : `선택한 ${count}개 표에 추가`}</button>
       <button type="button" onClick={onRetry}>다시 찾기</button>
     </div>
-    <p>표에 추가해도 확정은 아닙니다. GPT 후보는 검토 버튼으로 명시적으로 확인해야 세션 초안을 만들 수 있습니다. 표준사전 등록이나 DB 저장은 하지 않습니다.</p>
+    <p>표에 추가해도 확정은 아닙니다. GPT 후보는 확정하기 버튼으로 명시적으로 확인해야 세션 초안을 만들 수 있습니다. 표준사전 등록이나 DB 저장은 하지 않습니다.</p>
   </div>;
 }

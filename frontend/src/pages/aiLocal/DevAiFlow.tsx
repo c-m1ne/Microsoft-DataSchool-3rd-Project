@@ -7,7 +7,7 @@ import { useDirectCsvSession, type ReviewDraft } from '../ai/DirectCsvSession';
 import { physicalSqlIdentifier, removePreviewColumn, restorePreviewColumn, type RemovedTargetColumn, type TargetColumn } from './flowModel';
 import type { CompletedTarget } from './completedTargetModel';
 import type { SourceTable } from './schemaMetadata';
-import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggestionQuestion, isSequentialTargetSuggestionQuestion, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
+import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggestionQuestion, isSequentialTargetSuggestionQuestion, provisionalUnboundPhysicalName, requestedUnboundTargetConcept, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
 import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind, type CustomerContextUpload } from './customerContext';
 import { validateTargetDraft } from './targetDraftValidation';
 
@@ -29,14 +29,21 @@ function targetFor(draft: ReviewDraft): CompletedTarget {
   const source = sourceFor(preview, workspace.source.name);
   const columns: TargetColumn[] = (preview.mapping?.targets ?? []).map(target => {
     const original = preview.targetDraft?.columns.find(col => col.id === target.id);
-    const chosen = original && preview.standardization.find(col => col.id === original.sourceId)?.candidates
-      .find(candidate => candidate.id === workspace.fields[original.sourceId]?.candidateId);
+    const currentSource = typeof original?.sourceId === 'string'
+      ? preview.standardization.find(col => col.id === original.sourceId) : undefined;
+    const verifiedSource = !!currentSource && target.candidates.some(hit => hit.sourceId === currentSource.id);
+    const sourceId = verifiedSource ? currentSource!.id : undefined;
+    const sourceUnbound = original?.sourceId === null &&
+      target.status === 'unmapped' && target.candidates.length === 0;
+    const chosen = sourceId
+      ? currentSource?.candidates.find(candidate => candidate.id === workspace.fields[sourceId]?.candidateId)
+      : undefined;
     const sources = (target.status === 'candidate' || target.status === 'type_review') &&
       target.candidates.length === 1 ? target.candidates.flatMap(hit => {
       const col = preview.standardization.find(item => item.id === hit.sourceId);
       return col ? [{ tableId: source.id, column: col.sourceName, mapping: hit.evidence }] : [];
     }) : [];
-    return { id: target.id, logicalName: chosen?.logicalName || original?.logicalName || target.name,
+    return { id: target.id, sourceId, sourceUnbound, candidateId: chosen?.id, logicalName: chosen?.logicalName || original?.logicalName || target.name,
       physicalName: target.name,
       type: types[target.type] ?? target.type, domain: '—', score: null, dictionary: chosen?.basis ?? 'unregistered', words: [],
       definition: target.candidates.map(hit => {
@@ -46,7 +53,8 @@ function targetFor(draft: ReviewDraft): CompletedTarget {
           hit.transform === 'integer_to_decimal' ? '정수 → 소수 변환 후보' : hit.transform === 'identity' ? '같은 자료형' : '자료형 검토',
           hit.termVersion].filter(Boolean).join(' · ');
       }).join('\n') || '연결 후보 없음',
-      decision: 'pending', excluded: false, requiresRevalidation: true, required: true, sources, mappingStatus: target.status };
+      decision: draft.reviewedAll && (verifiedSource || sourceUnbound) ? 'approved-preview' : 'pending',
+      excluded: false, requiresRevalidation: true, required: true, sources, mappingStatus: target.status };
   });
   return { id: preview.previewId, targetLogical: workspace.logicalName || 'Target 초안',
     targetPhysical: workspace.physicalName, columns, sourceIds: [source.id], sources: [source], overrides: {} };
@@ -153,19 +161,41 @@ function useFlowState() {
     } finally { if (contextEpoch.current === epoch) setContextBusy(false); }
   }
 
+  function addManualColumn(): boolean {
+    if (!admin || busy || !result || targetFile || columns.length >= 64) return false;
+    const next: TargetColumn = {
+      id: `target-only-${crypto.randomUUID()}`, sourceUnbound: true,
+      logicalName: '', physicalName: '', type: 'VARCHAR(100)', domain: '—',
+      score: null, dictionary: 'unregistered', words: [],
+      definition: '사용자 직접 추가 · Source 매핑 미지정',
+      decision: 'pending', excluded: false, requiresRevalidation: true,
+      required: true, sources: [], mappingStatus: 'unmapped',
+    };
+    setColumns(current => [...current, next]); setDesignError('');
+    return true;
+  }
+
   function addProposals(proposals: ColumnProposal[]): string[] {
-    if (!admin || busy || targetFile) return [];
+    if (!admin || busy || targetFile || columns.length >= 64) return [];
     const scoped = scopedAiProposals.current;
     const ai = scoped && result && scoped.previewId === result.previewId ? scoped.proposals : [];
-    const accepted = selectApplicableTargetProposals(
+    const bound = selectApplicableTargetProposals(
       proposals, columns.flatMap(row => row.sourceId ? [row.sourceId] : []), recommended, ai);
+    const unbound = proposals.filter(proposal => proposal.sourceUnbound && !proposal.sourceId &&
+      ai.some(current => current.sourceUnbound && current.key === proposal.key &&
+        current.logicalName === proposal.logicalName && current.basis === proposal.basis) &&
+      !columns.some(row => row.logicalName === proposal.logicalName && row.sourceUnbound));
+    const accepted = [...bound, ...unbound].slice(0, 64 - columns.length);
     if (accepted.length) setColumns(rows => [...rows, ...accepted.map((proposal): TargetColumn => ({
-      ...proposal, id: proposal.sourceId!, score: null, dictionary: proposal.basis ?? 'unregistered', words: [],
-      decision: 'pending' as const, excluded: false, requiresRevalidation: true, required: true,
+      ...proposal, id: proposal.sourceId ?? `target-only-${crypto.randomUUID()}`,
+      sourceUnbound: proposal.sourceUnbound === true,
+      score: null, dictionary: proposal.basis ?? 'unregistered', words: [],
+      decision: 'pending', excluded: false, requiresRevalidation: true, required: true,
       candidateId: proposal.candidateId, sourceId: proposal.sourceId,
     }))]);
     return accepted.map(proposal => proposal.key);
   }
+
   async function saveTargetDesign() {
     if (!admin || !result || !file || !provider.directSourceCsv || busy) return false;
     const checked = targetFile ? null : validateTargetDraft({
@@ -236,6 +266,33 @@ function useFlowState() {
     const last = lastQuestion.current[scope];
     const questionMode = scope === 'target'
       ? targetQuestionScope(text, !!(col || boundSourceId || named)) : 'context';
+    const unboundConcept = scope === 'target' ? requestedUnboundTargetConcept(text) : null;
+    if (scope === 'target' && questionMode === 'single' && unboundConcept &&
+        !isSequentialTargetSuggestionQuestion(text) && !col && !boundSourceId && !named) {
+      const answer = await provider.directCsvAssistant(result, '__target__', null, text.slice(0, 240), signal);
+      if (signal.aborted) return;
+      const proposedName = provisionalUnboundPhysicalName([
+        ...columns, ...(scopedAiProposals.current?.previewId === result.previewId
+          ? scopedAiProposals.current.proposals : []),
+      ]);
+      const proposal: ColumnProposal | null = answer.recommendationSource === 'ai_new' &&
+        answer.suggestedTerm && proposedName ? {
+          key: `target-only-${result.revision}-${crypto.randomUUID()}`,
+          sourceUnbound: true, basis: 'unregistered', logicalName: answer.suggestedTerm,
+          physicalName: proposedName, needsPhysicalNameReview: true, type: 'VARCHAR(100)',
+          domain: '—', definition: 'MAPSgent 제안 · Source 미연결 · 자료형·업무 의미 검토 필요',
+          sources: [], matched: false,
+        } : null;
+      if (proposal) {
+        const existing = scopedAiProposals.current?.previewId === result.previewId
+          ? scopedAiProposals.current.proposals : [];
+        scopedAiProposals.current = { previewId: result.previewId, proposals: [...existing, proposal] };
+      }
+      return { text: answer.answer, modelUsed: answer.modelUsed,
+        recommendationSource: answer.recommendationSource, recommendationMode: 'single' as const,
+        steps: ['요청 Target 의미 검토', 'MAPS 공공표준 후보 확인', '원본 매핑 없는 초안 제안'],
+        proposals: proposal ? [proposal] : [] };
+    }
     if (scope === 'target' && questionMode === 'all') {
       const columnContexts = result.standardization.flatMap(item => {
         const key = normalizeContextColumn(item.sourceName);
@@ -421,7 +478,7 @@ function useFlowState() {
     },
     analyze,
     setTargetFile: (input?: File) => { if (file) void analyze(file, input ?? null); else setTargetFile(input); },
-    reset, startNewTarget: () => reset(true), saveTargetDesign, selectTargetDesign, addProposals, ask,
+    reset, startNewTarget: () => reset(true), saveTargetDesign, selectTargetDesign, addManualColumn, addProposals, ask,
     updateColumn: (id: string, changes: Partial<TargetColumn>) => {
       if (admin) { setDesignError(''); setColumns(rows => rows.map(row => {
         if (row.id !== id) return row;
