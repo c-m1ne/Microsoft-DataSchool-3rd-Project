@@ -74,6 +74,43 @@ public sealed class AzureOpenAiEvidenceTests
     }
 
     [Fact]
+    public async Task Mapping_explanation_receives_target_column_separately_from_dictionary_term()
+    {
+        var handler = new StubModelHandler(HttpStatusCode.OK,
+            """{"choices":[{"message":{"content":"Synthetic mapping review; no approval."}}]}""");
+        await using var factory = new WebApplicationFactory<Program>();
+        using var app = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Development")
+            .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(Settings()))
+            .ConfigureTestServices(services =>
+            {
+                services.AddSingleton<TokenCredential>(new SyntheticCredential());
+                services.AddHttpClient("maps-openai").ConfigurePrimaryHttpMessageHandler(() => handler);
+            }));
+        using var client = Client(app);
+        var csv = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("고객번호\nA001\n"));
+        var target = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(
+            "column_name,data_type,standard_term\nCUST_ID,string,고객번호\n"));
+        using var created = await client.PostAsJsonAsync(Route, new { csv, target, targetFormat = "csv" });
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var preview = await created.Content.ReadFromJsonAsync<JsonElement>();
+        using var response = await client.PostAsJsonAsync(Route + "/assistant", new
+        {
+            previewId = preview.GetProperty("previewId").GetString(),
+            sourceId = "column-1", candidateId = (string?)null, text = "Explain mapping to CUST_ID."
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var payload = JsonDocument.Parse(handler.Body!);
+        using var nested = JsonDocument.Parse(payload.RootElement.GetProperty("messages")[1]
+            .GetProperty("content").GetString()!);
+        var candidates = nested.RootElement.GetProperty("mappingCandidates");
+        Assert.Equal(JsonValueKind.Array, candidates.ValueKind);
+        Assert.Contains(candidates.EnumerateArray(), item =>
+            item.GetProperty("targetColumn").GetString() == "CUST_ID" &&
+            item.GetProperty("targetType").GetString() == "string");
+        Assert.DoesNotContain("A001", handler.Body!);
+    }
+
+    [Fact]
     public async Task Customer_supplied_context_is_separated_from_verified_evidence()
     {
         var handler = new StubModelHandler(HttpStatusCode.OK,

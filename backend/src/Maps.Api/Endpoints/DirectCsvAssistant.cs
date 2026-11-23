@@ -175,7 +175,8 @@ internal static class DirectCsvAssistant
                 {
                     answer = await AzureOpenAiEvidenceAssistant.GenerateAsync(context, question, name, type,
                         Read(candidate, "logicalName"), version, evidence.Select(item => item.Detail).ToArray(),
-                        request.CustomerMetadata, request.BusinessDefinition);
+                        request.CustomerMetadata, request.BusinessDefinition,
+                        kind == "mapping" ? MappingCandidates(result.GetProperty("mapping"), request.SourceId) : null);
                     modelUsed = true;
                 }
                 catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
@@ -261,6 +262,22 @@ internal static class DirectCsvAssistant
                 };
             }).ToArray()
         });
+    }
+
+    static TargetMappingEvidence[] MappingCandidates(JsonElement mapping, string sourceId)
+    {
+        if (mapping.ValueKind != JsonValueKind.Object) return [];
+        var candidates = new List<TargetMappingEvidence>();
+        foreach (var target in mapping.GetProperty("targets").EnumerateArray())
+        foreach (var hit in target.GetProperty("candidates").EnumerateArray())
+        {
+            if (Read(hit, "sourceId") != sourceId) continue;
+            candidates.Add(new TargetMappingEvidence(
+                Read(target, "name") ?? "", Read(target, "type") ?? "",
+                Read(target, "status") ?? "", Read(hit, "evidence") ?? "",
+                Read(hit, "transform")));
+        }
+        return [.. candidates];
     }
 
     static string DescribeMapping(JsonElement mapping, string sourceId, string? name, string? type, List<Evidence> evidence)

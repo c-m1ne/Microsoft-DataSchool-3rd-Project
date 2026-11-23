@@ -46,6 +46,9 @@ export function MappingAgentPanel({ table, focusId, onClose }: {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const target = table.targets.find(item => item.id === selectedId) ?? table.targets[0] ?? null;
   const needsReview = table.targets.filter(item => item.needsReview && item.decision === 'pending');
+  const latestAnswer = [...messages].reverse().find(item => item.role === 'assistant');
+  const modelStatus = latestAnswer?.modelUsed === true ? 'Azure OpenAI 응답 · 승인 아님'
+    : latestAnswer?.modelUsed === false ? '서버 근거 · 모델 미사용' : '모델 사용 여부 · 응답 후 확인';
   const isRunning = phase === 'running';
   const filtered = COMMANDS.filter(item => item.token.includes(input.trimStart().slice(1)) || item.title.includes(input.trimStart().slice(1)));
 
@@ -70,7 +73,7 @@ export function MappingAgentPanel({ table, focusId, onClose }: {
       const reply = await flow.ask('mapping', text, controller.signal, chosen?.sourceColumn ?? undefined);
       if (!reply || controller.signal.aborted) return;
       setResponse(reply.text); setSteps(reply.steps);
-      flow.appendTurn('mapping', { id: mappingTurnId(), role: 'assistant', text: reply.text, steps: reply.steps }, chatId);
+      flow.appendTurn('mapping', { id: mappingTurnId(), role: 'assistant', text: reply.text, steps: reply.steps, modelUsed: reply.modelUsed }, chatId);
       setPhase('result'); setStepsOpen(false);
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -173,7 +176,7 @@ export function MappingAgentPanel({ table, focusId, onClose }: {
       {commandOpen && <div className="maps-agent-palette" role="listbox" aria-label="명령 선택">{filtered.map((item, index) => <button type="button" role="option" aria-selected={activeIndex === index} className={activeIndex === index ? 'active' : ''} key={item.token} onClick={() => chooseCommand(item.value)}><strong>{item.token} · {item.title}</strong><small>{item.detail}</small></button>)}{filtered.length === 0 && <small>일치하는 명령이 없습니다.</small>}<small>↑↓ 이동 · Enter 선택 · Esc 닫기</small></div>}
       <label className="maps-agent-screenreader" htmlFor="maps-mapping-agent-message">AI Agent에게 보낼 메시지</label>
       <textarea id="maps-mapping-agent-message" ref={composerRef} rows={2} value={input} onChange={event => changeInput(event.target.value)} onKeyDown={keyDown} placeholder="매핑에 관해 질문하거나 / 명령을 입력하세요" />
-      <div className="maps-agent-composer-footer"><div><button type="button" aria-label="명령 메뉴 열기" onClick={() => { changeInput('/'); composerRef.current?.focus(); }}>/</button><button type="button" aria-label="컬럼 선택" onClick={() => { changeInput('@'); composerRef.current?.focus(); }}>@</button><span>{'서버 근거 · LLM 미사용'}</span></div><button type="button" className="maps-agent-send" disabled={!input.trim() || isRunning || busyRemote} onClick={send} aria-label="메시지 보내기">↑</button></div>
+      <div className="maps-agent-composer-footer"><div><button type="button" aria-label="명령 메뉴 열기" onClick={() => { changeInput('/'); composerRef.current?.focus(); }}>/</button><button type="button" aria-label="컬럼 선택" onClick={() => { changeInput('@'); composerRef.current?.focus(); }}>@</button><span>{modelStatus}</span></div><button type="button" className="maps-agent-send" disabled={!input.trim() || isRunning || busyRemote} onClick={send} aria-label="메시지 보내기">↑</button></div>
       <Link className="maps-mapping-agent-target-link" to="/ai-target-design">표준화·미등록 단어는 Target 설계에서 확인</Link>
     </div>
   </aside>;
