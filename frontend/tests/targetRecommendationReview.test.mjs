@@ -120,6 +120,36 @@ test('sequential Target questions exclude previously proposed or already selecte
   assert.deepEqual(remaining([], []), []);
 });
 
+test('a held suggestion advances to the next Source without fabricating IDs', () => {
+  const nextContext = model.exports.orderedNextTargetContext;
+  const record = model.exports.recordTargetSuggestionAttempt;
+  const sources = ['column-1', 'column-2', 'column-3'];
+  const first = nextContext(sources, ['column-1']);
+  assert.deepEqual(first, {
+    preferredSourceId: 'column-2',
+    excludedSourceIds: ['column-1', 'column-3'],
+  });
+  const held = record(['column-1'], first.preferredSourceId, sources);
+  assert.deepEqual(held, ['column-1', 'column-2']);
+  assert.deepEqual(nextContext(sources, held), {
+    preferredSourceId: 'column-3',
+    excludedSourceIds: ['column-1', 'column-2'],
+  });
+  assert.equal(nextContext(sources, record(held, 'column-3', sources)), null);
+  assert.deepEqual(record(held, 'invented', sources), held);
+  assert.deepEqual(nextContext(['column-1', 'column-1', 'column-2'], []), {
+    preferredSourceId: 'column-1', excludedSourceIds: ['column-2'],
+  });
+});
+
+test('the next-column flow uses conversational Azure OpenAI rather than legacy per-column dictionary lookup', () => {
+  const implementation = readFileSync(new URL('../src/pages/aiLocal/DevAiFlow.tsx', import.meta.url), 'utf8');
+  assert.match(implementation, /const answer = await provider\.directCsvAssistant\(result, '__single__'/);
+  assert.doesNotMatch(implementation, /directCsvAssistant\(result, remaining\[0\]/);
+  assert.match(implementation, /orderedNextTargetContext\(/);
+  assert.match(implementation, /recordTargetSuggestionAttempt\(/);
+});
+
 test('both Target-one recommendation actions use one sequential, non-bulk request', () => {
   const prompt = model.exports.targetPriorityPrompt;
   const classify = model.exports.targetQuestionScope;
