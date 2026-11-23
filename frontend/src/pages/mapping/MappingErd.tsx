@@ -13,7 +13,7 @@ import { ROUTES } from '../../routes';
 import { AiWorkflowProgress } from '../../layout/AiWorkflowProgress';
 
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
-type Edge = { key: string; sourceId: string; targetId: string; d: string; x1: number; y1: number; x2: number; y2: number };
+type Edge = { key: string; sourceId: string; sourceColumn: string; targetId: string; targetColumnId: string; d: string; x1: number; y1: number; x2: number; y2: number };
 
 /** Consolidated, preview-only ERD: N Source tables to multiple candidate Targets. */
 export function MappingErd({ customerName, tasks }: { customerName: string; tasks: CompletedTarget[] }) {
@@ -22,6 +22,7 @@ export function MappingErd({ customerName, tasks }: { customerName: string; task
   const [edges, setEdges] = useState<Edge[]>([]);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [hoverSource, setHoverSource] = useState<string | null>(null);
+  const [hoverRow, setHoverRow] = useState<{ source?: string; target?: string } | null>(null);
   const [tab, setTab] = useState<'json' | 'ddl'>('json');
   const [outputTarget, setOutputTarget] = useState('all');
   const [copied, setCopied] = useState(false);
@@ -64,7 +65,7 @@ export function MappingErd({ customerName, tasks }: { customerName: string; task
       const x1 = a.right - box.left, y1 = a.top + a.height / 2 - box.top;
       const x2 = b.left - box.left, y2 = b.top + b.height / 2 - box.top;
       const mid = (x1 + x2) / 2;
-      next.push({ key: `${task.id}:${table.id}:${link.source}:${link.targetId}`, sourceId: table.id, targetId: task.id,
+      next.push({ key: `${task.id}:${table.id}:${link.source}:${link.targetId}`, sourceId: table.id, sourceColumn: link.source!, targetId: task.id, targetColumnId: link.targetId,
         d: `M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`, x1, y1, x2, y2 });
     }
     setSize({ w: box.width, h: box.height });
@@ -108,18 +109,18 @@ export function MappingErd({ customerName, tasks }: { customerName: string; task
       </div>
       <div className="am-erd-scroll"><div className="am-erd-canvas" ref={wrapRef}>
         <svg className="am-erd-lines" width={size.w} height={size.h} aria-hidden="true">
-          {edges.map(edge => <g key={edge.key} opacity={hoverSource && hoverSource !== edge.sourceId ? 0.12 : 1}>
-            <path d={edge.d} fill="none" strokeWidth={hoverSource === edge.sourceId ? 2.5 : 1.4} strokeDasharray="6 5"
-              style={{ stroke: hoverSource === edge.sourceId ? 'var(--f1D1D1F)' : 'var(--f8E8E93)' }} />
+          {edges.map(edge => { const active = hoverRow ? hoverRow.source === `${edge.sourceId}:${edge.sourceColumn}` || hoverRow.target === `${edge.targetId}:${edge.targetColumnId}` : hoverSource === edge.sourceId; return <g key={edge.key} opacity={(hoverSource || hoverRow) && !active ? 0.12 : 1}>
+            <path d={edge.d} fill="none" strokeWidth={active ? 3 : 1.4} strokeDasharray="6 5"
+              style={{ stroke: active ? '#E3B341' : 'var(--f8E8E93)', transition: 'stroke 120ms ease' }} />
             <circle cx={edge.x1} cy={edge.y1} r={3} style={{ fill: 'var(--bFFFFFF)', stroke: 'var(--f1D1D1F)' }} strokeWidth={1.4} />
             <circle cx={edge.x2} cy={edge.y2} r={3} style={{ fill: 'var(--b1D1D1F)' }} />
-          </g>)}
+          </g>; })}
         </svg>
         <div className="am-erd-sources">{sourceTables.map(table => {
           const used = table.columns.filter(column => candidateLinks.some(item => item.table.id === table.id && item.link.source === column.name));
           return <div key={table.id} className="am-erd-entity" onMouseEnter={() => setHoverSource(table.id)} onMouseLeave={() => setHoverSource(null)}>
             <div className="am-erd-entity-head"><strong>{table.table}</strong><span>{table.label} · 원본</span></div>
-            {used.map(column => <div key={column.name} ref={setRef(`src:${table.id}:${column.name}`)} className="am-erd-row">
+            {used.map(column => <div key={column.name} ref={setRef(`src:${table.id}:${column.name}`)} className="am-erd-row" onMouseEnter={() => setHoverRow({ source: `${table.id}:${column.name}` })} onMouseLeave={() => setHoverRow(null)}>
               <span style={{ fontFamily: mono }}>{column.name}</span><em>{column.sourceType}</em>
             </div>)}
             {used.length === 0 && <div className="am-erd-row muted">연결 후보 없음</div>}
@@ -129,7 +130,7 @@ export function MappingErd({ customerName, tasks }: { customerName: string; task
         <div className="am-erd-target">{tasks.map((task, index) => <div key={task.id} className={`am-erd-entity target am-erd-target-${index % 2 === 0 ? 'blue' : 'green'}`}>
           <div className="am-erd-entity-head"><strong>{task.targetPhysical}</strong><span>{task.targetLogical} · Target · 매핑 후보</span></div>
           {task.columns.map(column => <div key={column.id} ref={setRef(`tgt:${task.id}:${column.id}`)}
-            className={`am-erd-row${usedTargetColumns.has(`${task.id}:${column.id}`) ? '' : ' muted'}`}>
+            className={`am-erd-row${usedTargetColumns.has(`${task.id}:${column.id}`) ? '' : ' muted'}`} onMouseEnter={() => setHoverRow({ target: `${task.id}:${column.id}` })} onMouseLeave={() => setHoverRow(null)}>
             <span style={{ fontFamily: mono }}>{column.domain === 'ID' && <i className="am-erd-key" aria-label="식별자" />}{column.physicalName}</span>
             <em>{column.type.toLowerCase()}</em>
           </div>)}

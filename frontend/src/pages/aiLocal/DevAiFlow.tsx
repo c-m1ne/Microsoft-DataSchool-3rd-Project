@@ -7,7 +7,7 @@ import { useDirectCsvSession, type ReviewDraft } from '../ai/DirectCsvSession';
 import { physicalSqlIdentifier, removePreviewColumn, restorePreviewColumn, type RemovedTargetColumn, type TargetColumn } from './flowModel';
 import type { CompletedTarget } from './completedTargetModel';
 import type { SourceTable } from './schemaMetadata';
-import { allMappingDraftsReviewed, availableTargetSourceIds, isSequentialTargetSuggestionQuestion, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
+import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggestionQuestion, isSequentialTargetSuggestionQuestion, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
 import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind, type CustomerContextUpload } from './customerContext';
 import { validateTargetDraft } from './targetDraftValidation';
 
@@ -295,15 +295,18 @@ function useFlowState() {
         (sequentialRequest ? null : lastSource);
       const preferredSourceId = mentionedSource && !excluded.has(mentionedSource)
         ? mentionedSource : null;
-      const answer = await provider.directCsvAssistant(result, '__single__', null,
-        text.slice(0, 240), signal, {
-          ...(preferredSourceId ? { preferredSourceId } : {}),
-          excludedSourceIds: [...excluded],
-          recentTurns,
-        });
+      const orderedNext = isNextTargetSuggestionQuestion(text) && !preferredSourceId;
+      const answer = orderedNext
+        ? await provider.directCsvAssistant(result, remaining[0], null, '해당 Source 컬럼의 Target 명칭 후보를 추천해줘', signal)
+        : await provider.directCsvAssistant(result, '__single__', null,
+          text.slice(0, 240), signal, {
+            ...(preferredSourceId ? { preferredSourceId } : {}),
+            excludedSourceIds: [...excluded],
+            recentTurns,
+          });
       if (signal.aborted) return;
       const source = result.standardization.find(item =>
-        item.id === answer.singleSourceId && !excluded.has(item.id));
+        item.id === (orderedNext ? remaining[0] : answer.singleSourceId) && !excluded.has(item.id));
       if (answer.singleSourceId && !source) {
         return { text: '서버가 이미 선택했거나 이전에 제안한 Source 컬럼을 반환하여 이번 추천을 보류했습니다.',
           modelUsed: answer.modelUsed, recommendationSource: 'held' as const, recommendationMode: 'single' as const,

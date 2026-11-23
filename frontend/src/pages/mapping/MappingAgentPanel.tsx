@@ -151,15 +151,15 @@ export function MappingAgentPanel({ table, focusId, canReview, onApplySuggestion
     flow.newChat('mapping'); setInput('');  setPhase('idle'); setResponse(''); setSteps([]);
     setHistoryOpen(false); setCommandOpen(false); setColumnOpen(false);
   };
-  const panel = <aside className="maps-agent-panel maps-agent-mapping" aria-label="AI Agent 매핑 검토">
+  const panel = <aside className="maps-agent-panel maps-agent-mapping" aria-label="MAPSgent 매핑 검토">
     <header className="maps-agent-header">
       <span className="maps-agent-logo" aria-hidden="true"><AgentIcon name="sparkle" size={17} /></span>
-      <div className="maps-agent-header-title"><strong>AI Agent</strong><span>매핑 · 서버 근거 기반 응답</span></div>
+      <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>매핑 · 서버 근거 기반 응답</span></div>
       {isRunning ? <button type="button" className="maps-agent-tool" onClick={() => { request.current?.abort(); request.current = undefined; setBusyRemote(false); setPhase('stopped'); setStepsOpen(false); }}><AgentIcon name="stop" size={16} />중지</button> : <>
         <button type="button" className="maps-agent-tool" aria-expanded={historyOpen} aria-label={`대화 기록 ${history.length}개`} title="대화 기록" onClick={() => setHistoryOpen(value => !value)}><AgentIcon name="history" />{history.length > 0 && <span className="maps-agent-tool-count">{history.length}</span>}<span className="maps-agent-tool-label">기록</span></button>
         <button type="button" className="maps-agent-tool" aria-label="새 채팅" title="새 채팅" disabled={busyRemote} onClick={resetChat}><AgentIcon name="newChat" /><span className="maps-agent-tool-label">새 채팅</span></button>
         <button type="button" className="maps-agent-tool icon-only" aria-label={expanded ? '작게 보기' : '크게 보기'} title={expanded ? '작게 보기' : '크게 보기'} onClick={() => setExpanded(value => !value)}><AgentIcon name={expanded ? 'collapse' : 'expand'} /></button>
-        <button type="button" className="maps-agent-tool icon-only" aria-label="AI Agent 닫기" title="닫기" onClick={onClose}><AgentIcon name="close" /></button>
+        <button type="button" className="maps-agent-tool icon-only" aria-label="MAPSgent 닫기" title="닫기" onClick={onClose}><AgentIcon name="close" /></button>
       </>}
     </header>
     <div className="maps-agent-context"><span>보고 있는 대상</span><span className="maps-agent-badge">{table.name}</span>
@@ -229,14 +229,14 @@ export function MappingAgentPanel({ table, focusId, canReview, onApplySuggestion
     <div className="maps-agent-composer">
       {columnOpen && input.startsWith('@') && <div className="maps-agent-palette" role="listbox" aria-label="컬럼 선택">{table.targets.map((item, index) => <button type="button" role="option" aria-selected={activeIndex === index} className={activeIndex === index ? 'active' : ''} key={item.id} onClick={() => { selectColumn(item.id); setInput(`@${item.code} `); composerRef.current?.focus(); }}><strong>@{item.code}</strong><small>{item.koName} · 매핑 후보</small></button>)}<small>↑↓ 이동 · Enter 선택 · Esc 닫기</small></div>}
       {commandOpen && <div className="maps-agent-palette" role="listbox" aria-label="명령 선택">{filtered.map((item, index) => <button type="button" role="option" aria-selected={activeIndex === index} className={activeIndex === index ? 'active' : ''} key={item.token} onClick={() => chooseCommand(item.value)}><strong>{item.token} · {item.title}</strong><small>{item.detail}</small></button>)}{filtered.length === 0 && <small>일치하는 명령이 없습니다.</small>}<small>↑↓ 이동 · Enter 선택 · Esc 닫기</small></div>}
-      <label className="maps-agent-screenreader" htmlFor="maps-mapping-agent-message">AI Agent에게 보낼 메시지</label>
+      <label className="maps-agent-screenreader" htmlFor="maps-mapping-agent-message">MAPSgent에게 보낼 메시지</label>
       <textarea id="maps-mapping-agent-message" ref={composerRef} rows={2} value={input} onChange={event => changeInput(event.target.value)} onKeyDown={keyDown} placeholder="매핑에 관해 질문하거나 / 명령을 입력하세요" />
       <div className="maps-agent-composer-footer"><div><button type="button" aria-label="명령 메뉴 열기" onClick={() => { changeInput('/'); composerRef.current?.focus(); }}>/</button><button type="button" aria-label="컬럼 선택" onClick={() => { changeInput('@'); composerRef.current?.focus(); }}>@</button><span>{modelStatus}</span></div><button type="button" className="maps-agent-send" disabled={!input.trim() || isRunning || busyRemote} onClick={send} aria-label="메시지 보내기">↑</button></div>
       <Link className="maps-mapping-agent-target-link" to="/ai-target-design">표준화·미등록 단어는 Target 설계에서 확인</Link>
     </div>
   </aside>;
 
-  return expanded ? <div className="maps-agent-overlay" role="dialog" aria-modal="true" aria-label="AI Agent 확대 모드"><div className="maps-agent-expanded">
+  return expanded ? <div className="maps-agent-overlay" role="dialog" aria-modal="true" aria-label="MAPSgent 확대 모드"><div className="maps-agent-expanded">
     <div className="maps-agent-expanded-table"><div className="maps-agent-expanded-heading"><strong>Source–Target 연결 검토</strong><code>{table.standardName}</code><span>실제 승인 없음</span></div><div className="maps-agent-expanded-grid head"><span>원본 컬럼</span><span>Target 컬럼</span><span>신뢰도</span><span>상태</span></div>{table.targets.map(item => <button type="button" key={item.id} className={`maps-agent-expanded-grid${target?.id === item.id ? ' focused' : ''}`} onClick={() => selectColumn(item.id)}><code>{item.sourceColumn ?? '없음'}</code><span>{item.koName} · <code>{item.code}</code></span><span>미측정</span><span>{item.decision === 'pending' ? '검토 중' : item.decision === 'approved' ? '로컬 검토 완료' : '반려'}</span></button>)}</div>{panel}
   </div></div> : panel;
 }
