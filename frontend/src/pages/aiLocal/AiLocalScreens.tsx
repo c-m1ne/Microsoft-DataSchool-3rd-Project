@@ -10,6 +10,7 @@ import { canMarkDevE2eTarget, canMarkAllDevE2eTargets } from '../ai/devE2eTarget
 import { useDataProvider } from '../../data/DataProviderContext';
 import { useDevAiFlow } from './DevAiFlow';
 import { validateTargetDraft } from './targetDraftValidation';
+import { targetPriorityPrompt } from './targetAgentModel';
 import { physicalSqlIdentifier, syntheticFullTargetDdl, type TargetColumn } from './flowModel';
 import { downloadPreviewText, targetOutputNames } from './targetOutputNames';
 import { sourceRefLabel } from './schemaMetadata';
@@ -360,7 +361,7 @@ export function TargetDesignPage() {
           <p>오른쪽 AI Agent에 필요한 업무 용어를 입력하면, CSV 원본 스키마에서 찾아 여기에 컬럼으로 추가돼요.</p>
           <div className="maps-local-target-empty-chips">{starters.map(entry =>
             <button type="button" key={entry.key} disabled={viewOnly} onClick={() => ask(`${entry.term} 추가해줘`)}>{entry.term}</button>)}</div>
-          <button type="button" className="maps-local-button dark" disabled={viewOnly} onClick={() => ask('추천해줘')}>AI에게 공통 컬럼 추천받기</button>
+          <button type="button" className="maps-local-button dark" disabled={viewOnly} onClick={() => ask(targetPriorityPrompt)}>Target 컬럼 1개 추천</button>
         </div>}
         <div className="maps-local-actions wrap"><button type="button" className="maps-local-button" disabled title="직접 추가에는 서버 표준 후보 연결이 필요합니다.">+ 직접 추가</button>
           <button type="button" className="maps-local-button dark" disabled={viewOnly || !canConfirmAll || pending.length === 0} onClick={() => confirmAll(false)}>

@@ -89,6 +89,17 @@ export function availableTargetSourceIds(
   return remaining;
 }
 
+/** Shared user intent for an unbound, one-at-a-time Target candidate. */
+export const targetPriorityPrompt = 'Target 컬럼 1개 추천해줘';
+
+/** Keep Source suggestions sequential without treating an individual request as bulk. */
+export function isSequentialTargetSuggestionQuestion(question: string): boolean {
+  const text = question.normalize('NFKC').toLocaleLowerCase();
+  return isNextTargetSuggestionQuestion(text) ||
+    /공통\s*(?:컬럼|열|필드)/i.test(text) ||
+    /(?:target\s*)?(?:컬럼|열|필드)\s*(?:1개|한\s*개|하나)\s*추천/i.test(text);
+}
+
 /** A single request must never expand into a list of dictionary candidates. */
 export function selectSingleDictionaryProposal<T extends { sourceId?: string; candidateId?: string }>(
   proposals: readonly T[], sourceId: string, candidateId: string | null,
