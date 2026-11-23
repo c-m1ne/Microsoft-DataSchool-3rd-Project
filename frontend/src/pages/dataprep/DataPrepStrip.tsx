@@ -49,14 +49,24 @@ export function DataPrepStrip({ activeChip }: { activeChip?: string }) {
   const live = useLiveStages(true);
   const active = CARDS.find((c) => c.route === pathname)?.route ?? ROUTES.profiling;
 
+  // 2026-11-23(월) [리뷰를 마치고 실버 테이블 적재로 넘어왔는데 리뷰가 지금 할 일로 남아서] 지금 보는 단계보다 앞 단계는 완료로 보이게 하고, 앞 단계가 끝났고 다음 단계가 남았으면 연결선이 이어지는 효과를 보이도록 수정
+  const activeIdx = CARDS.findIndex((c) => c.route === active);
+  const hasData = !!activeChip && activeChip !== '대기 중';
+  const states: StageState[] = CARDS.map((c, i) => {
+    if (i === activeIdx && activeChip && CHIP_STATE[activeChip]) return CHIP_STATE[activeChip];
+    if (i < activeIdx && hasData) return 'done';
+    return live?.stages[c.index]?.state ?? 'next';
+  });
+
   return (
     <section aria-label="데이터 준비 단계" style={{ display: 'flex', alignItems: 'center', padding: '40px 44px', marginBottom: 32, border: '1px solid var(--fE5E5EA)', borderRadius: 8, background: 'var(--bF2F2F4)' }}>
       {CARDS.map((c, i) => {
         const info = live?.stages[c.index];
         const on = c.route === active;
-        const state: StageState = (on && activeChip ? CHIP_STATE[activeChip] : undefined) ?? info?.state ?? 'next';
+        const state = states[i];
         const next = CARDS[i + 1];
-        const lineState = state === 'done' ? 'done' : state === 'run' ? 'run' : 'idle';
+        const after = states[i + 1];
+        const lineState = state === 'run' || (state === 'done' && after !== 'done' && after !== 'err') ? 'run' : state === 'done' ? 'done' : 'idle';
         return (
           <span key={c.route} style={{ display: 'contents' }}>
             <button
