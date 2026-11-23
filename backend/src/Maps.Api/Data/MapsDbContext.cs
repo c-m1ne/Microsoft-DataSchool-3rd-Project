@@ -27,6 +27,8 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
             e.Property(x => x.Name).HasMaxLength(100);
             e.Property(x => x.BizNo).HasMaxLength(12).IsUnicode(false);
             e.Property(x => x.Memo).HasMaxLength(500);
+            // 2026-11-24(화) [시스템 연동 회원사가 실행할 파이프라인 이름을 저장하려고] PipelineName 열 길이 지정
+            e.Property(x => x.PipelineName).HasMaxLength(200);
             e.HasMany(x => x.Members).WithOne().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(x => x.Contacts).WithOne().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Password).WithOne().HasForeignKey<CompanyPassword>(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
@@ -46,6 +48,9 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
             e.Property(x => x.FabricRunId).HasMaxLength(64).IsUnicode(false);
             // 2026-11-19(목) [프로파일링 · DQ 파이프라인 실행 ID를 저장하려고] ProfilingRunId 열 길이 지정
             e.Property(x => x.ProfilingRunId).HasMaxLength(64).IsUnicode(false);
+            // 2026-11-24(화) [가져오기 실행 ID(GUID)를 저장하려고] ImportPipelineId · ImportRunId 열 길이 지정
+            e.Property(x => x.ImportPipelineId).HasMaxLength(64).IsUnicode(false);
+            e.Property(x => x.ImportRunId).HasMaxLength(64).IsUnicode(false);
             e.HasMany(x => x.Files).WithOne().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<Decision>().HasIndex(x => x.BatchId);

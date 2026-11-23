@@ -10,6 +10,15 @@ public record FabricStep(string Name, string Status);
 /// <summary>Status: running · succeeded · failed · unknown</summary>
 public record FabricRunInfo(string Status, DateTime? StartedAt, DateTime? EndedAt, string? FailureReason, IReadOnlyList<FabricStep> Steps);
 
+// 2026-11-24(화) [시스템 연동 회원사는 회원사에 적어 둔 파이프라인 이름으로 실행해서] 이름으로 찾은 파이프라인 ID와 실행 ID, 찾지 못했을 때의 오류 타입 추가
+public record LinkedRun(string PipelineId, string RunId);
+
+/// <summary>Code: NOT_FOUND(이름과 같은 파이프라인 없음) · AMBIGUOUS(같은 이름이 여러 개)</summary>
+public class LinkedPipelineException(string code, string message) : Exception(message)
+{
+    public string Code { get; } = code;
+}
+
 public interface IFabricGateway
 {
     /// <summary>Fabric 파이프라인 실행을 요청하고 실행 ID를 돌려준다. 설정이 없으면 null.</summary>
@@ -26,6 +35,11 @@ public interface IFabricGateway
     Task<string?> StartSilverLoadAsync(string batchId, IReadOnlyList<string> fileIds, CancellationToken ct);
     /// <summary>Silver 적재 파이프라인의 실행 상태를 읽는다. 설정이 없으면 null.</summary>
     Task<FabricRunInfo?> GetSilverRunAsync(string runId, CancellationToken ct);
+    // 2026-11-24(화) [시스템 연동 회원사의 데이터를 gen2로 가져오려고] 이름으로 파이프라인을 찾아 기본 매개 변수로 실행하고 상태를 읽는 함수 추가
+    /// <summary>작업 영역에서 이름이 같은 파이프라인을 찾아 실행을 요청한다. 설정이 없으면 null. 못 찾으면 LinkedPipelineException.</summary>
+    Task<LinkedRun?> StartLinkedAsync(string pipelineName, CancellationToken ct);
+    /// <summary>가져오기 파이프라인의 실행 상태를 읽는다. 설정이 없으면 null.</summary>
+    Task<FabricRunInfo?> GetLinkedRunAsync(string pipelineId, string runId, CancellationToken ct);
 }
 
 public interface IAiMappingService
@@ -41,6 +55,8 @@ public class NotConfiguredFabricGateway : IFabricGateway
     public Task<FabricRunInfo?> GetProfilingRunAsync(string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(null);
     public Task<string?> StartSilverLoadAsync(string batchId, IReadOnlyList<string> fileIds, CancellationToken ct) => Task.FromResult<string?>(null);
     public Task<FabricRunInfo?> GetSilverRunAsync(string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(null);
+    public Task<LinkedRun?> StartLinkedAsync(string pipelineName, CancellationToken ct) => Task.FromResult<LinkedRun?>(null);
+    public Task<FabricRunInfo?> GetLinkedRunAsync(string pipelineId, string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(null);
 }
 
 public class NotConfiguredAiMappingService : IAiMappingService

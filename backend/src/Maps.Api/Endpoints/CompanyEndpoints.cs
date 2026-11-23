@@ -16,11 +16,14 @@ public record CompanySave(
     List<ContactDto>? Contacts,
     DateOnly? ContractStart, DateOnly? ContractEnd, string Retention, bool Consent, string? NewPassword,
     // 2026-11-23(월) [한 회원사에 계정이 여러 개일 수 있어서] 연결할 Entra 로그인 계정(UPN) 목록으로 수정. 보내지 않으면 그대로 두고, 빈 목록이면 모두 해제한다 (보낸 목록이 전체 소속이 된다)
-    List<string>? EntraAccounts = null);
+    List<string>? EntraAccounts = null,
+    // 2026-11-24(화) [팀장님 지시: 시스템 연동 회원사는 파이프라인으로 데이터를 가져오게 해서] 회원사 유형(true=시스템 연동)과 실행할 파이프라인 이름 추가. SystemLinked를 보내지 않으면 그대로 둔다
+    bool? SystemLinked = null, string? PipelineName = null);
 
 public static partial class CompanyEndpoints
 {
     const int MaxAccounts = 20;
+    const int MaxPipelineName = 200;
 
     [GeneratedRegex(@"^\d{3}-\d{2}-\d{5}$")] private static partial Regex BizNoRx();
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")] private static partial Regex EmailRx();
@@ -184,6 +187,12 @@ public static partial class CompanyEndpoints
         c.Industry = b.Industry; c.Status = b.Status; c.Memo = b.Memo;
         c.ContractStart = b.ContractStart; c.ContractEnd = b.ContractEnd;
         c.Retention = b.Retention; c.Consent = b.Consent;
+        // 2026-11-24(화) [일반 회원사로 바꾸면 파이프라인 이름이 남지 않도록] 시스템 연동이 아니면 파이프라인 이름을 비우도록 추가
+        if (b.SystemLinked is { } linked)
+        {
+            c.SystemLinked = linked;
+            c.PipelineName = linked ? b.PipelineName?.Trim() : null;
+        }
         c.UpdatedAt = DateTime.UtcNow;
 
         // 2026-11-09(월) [수정 저장 시 500(자식 행을 '기존 행'으로 오인해 UPDATE 0건)] 해결을 위해 새 자식 행을 Added로 명시하도록 수정
@@ -219,6 +228,14 @@ public static partial class CompanyEndpoints
         if (b.ContractStart is { } s && b.ContractEnd is { } en && en < s) e["contractEnd"] = ["종료일은 시작일 이후여야 해요."];
         if (b.Contacts?.Any(x => string.IsNullOrWhiteSpace(x.Name)) == true) e["contacts"] = ["담당자 이름을 입력해 주세요."];
         else if (b.Contacts?.Any(x => x.Email != "" && !EmailRx().IsMatch(x.Email)) == true) e["contacts"] = ["이메일 형식을 확인해 주세요."];
+        // 2026-11-24(화) [시스템 연동 회원사는 실행할 파이프라인이 있어야 해서] 시스템 연동이면 파이프라인 이름을 필수로 확인하도록 추가
+        if (b.SystemLinked == true)
+        {
+            var pn = b.PipelineName?.Trim() ?? "";
+            if (pn.Length == 0) e["pipelineName"] = ["파이프라인 이름을 입력해 주세요."];
+            else if (pn.Length > MaxPipelineName) e["pipelineName"] = [$"파이프라인 이름은 {MaxPipelineName}자까지 쓸 수 있어요."];
+            else if (pn.Any(char.IsControl)) e["pipelineName"] = ["파이프라인 이름에 쓸 수 없는 문자가 있어요."];
+        }
         if (!string.IsNullOrEmpty(b.NewPassword) && !PasswordHasher.IsValid(b.NewPassword)) e["newPassword"] = ["8자 이상, 영문과 숫자를 포함해 주세요."];
         return e;
     }
@@ -229,6 +246,8 @@ public static partial class CompanyEndpoints
         id = c.Id, name = c.Name, bizNo = c.BizNo, industry = c.Industry, status = c.Status, memo = c.Memo, archived = c.Archived,
         contacts = c.Contacts.Select(x => new { x.Name, x.Role, x.Email, x.Tel }),
         contractStart = c.ContractStart, contractEnd = c.ContractEnd, retention = c.Retention, consent = c.Consent,
+        // 2026-11-24(화) [회원사 관리 화면과 진행 현황이 연동 회원사를 구분하려고] 시스템 연동 여부와 파이프라인 이름을 내려준다
+        systemLinked = c.SystemLinked, pipelineName = c.PipelineName,
         // 2026-11-18(수) [회원사 관리 화면에 Entra 연결 상태를 보여주려고] 연결한 계정(UPN)과 연결 여부를 내려준다 (object id는 내려주지 않는다)
         // 2026-11-23(월) [한 회원사에 계정이 여러 개일 수 있어서] 계정 목록(entraAccounts)으로 수정
         entraAccounts = c.Members.OrderBy(m => m.Upn).Select(m => m.Upn), entraLinked = c.Members.Count > 0,

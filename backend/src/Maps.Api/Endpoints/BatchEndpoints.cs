@@ -16,7 +16,7 @@ public record FileRequest(string Name, long Size);
 // 2026-11-18(수) [관리자가 반려 사유를 필수로 입력]하도록 반려 요청 추가
 public record RejectBody(string? Reason);
 
-public static class BatchEndpoints
+public static partial class BatchEndpoints
 {
     // 2026-11-16(월) [데이터 팀 노트북이 CSV만 읽고 다른 형식이 섞이면 배치 전체가 실패]해서 지금은 CSV만 받도록 허용 확장자 제한
     static readonly HashSet<string> Allowed = ["csv"];
@@ -27,6 +27,8 @@ public static class BatchEndpoints
         var g = app.MapGroup("/api/batches");
         // 2026-11-18(수) [회원사 계정이 다른 회원사의 제출을 열거나 바꾸지 못하게] 경로에 batchId가 있는 모든 요청에서 요청사의 회원사와 제출의 회원사가 같은지 확인하도록 추가
         g.AddEndpointFilter<RequesterBatchOwnerFilter>();
+        // 2026-11-24(화) [시스템 연동 회원사의 연동 데이터 가져오기]를 별도 파일에 두고 연결
+        MapImports(g);
 
         g.MapPost("", async (CreateBatch body, MapsDbContext db, ClaimsPrincipal u) =>
         {
@@ -395,6 +397,19 @@ public static class BatchEndpoints
                 if (run?.Status == "running") return Results.Conflict(new { code = "LOADING", message = "적재가 끝난 뒤에 반려할 수 있어요." });
             }
 
+            // 2026-11-24(화) [가져오는 중에 반려하면 파이프라인이 지운 폴더에 파일을 쓰게 되어서] 연동 가져오기가 실행 중이면 끝난 뒤에 반려하게 추가
+            if (b.StartedAt is null && b.SubmittedAt is null && b.ImportRunId is not null)
+            {
+                FabricRunInfo? importRun;
+                try { importRun = await fabric.GetLinkedRunAsync(b.ImportPipelineId ?? "", b.ImportRunId, ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    log.LogError(ex, "반려 전 가져오기 상태 확인에 실패했어요. batch={BatchId}", batchId);
+                    return Results.Json(new { message = "가져오기 상태를 확인하지 못해 반려할 수 없어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+                }
+                if (importRun?.Status == "running") return Results.Conflict(new { code = "LOADING", message = "가져오기가 끝난 뒤에 반려할 수 있어요." });
+            }
+
             var now = DateTime.UtcNow;
             b.RejectedAt = now;
             b.FinishedAt = now;
@@ -429,12 +444,15 @@ public static class BatchEndpoints
                 return new
                 {
                     id = b.Id, runId = b.RunId, companyId = b.CompanyId, company = Name(b.CompanyId), fileCount = b.Files.Count, files = FileNames(b), folder = BatchFolder(cfg, b),
-                    submittedAt = b.SubmittedAt is { } t ? Time(t) : null, uploadedAt = Time(b.CreatedAt), stage, canReject = stage != "loading",
+                    submittedAt = b.SubmittedAt is { } t ? Time(t) : null, uploadedAt = Time(b.CreatedAt), stage, canReject = stage is not ("loading" or "importing"),
                 };
             }
             var submitted = await Task.WhenAll(open.Where(b => b.SubmittedAt is not null).OrderByDescending(b => b.SubmittedAt).Select(Row));
             var before = await Task.WhenAll(open.Where(b => b.SubmittedAt is null).OrderByDescending(b => b.CreatedAt).Select(Row));
-            return Results.Ok(new { submitted, notSubmitted = before });
+            // 2026-11-24(화) [시스템 연동 회원사는 제출이 없어도 진행 현황에서 고를 수 있어야 해서] 연동 회원사 목록(linked)을 함께 준다
+            var linked = await db.Companies.AsNoTracking().Where(c => c.SystemLinked && c.PipelineName != null && c.Status == "활성" && !c.Archived)
+                .OrderBy(c => c.Name).Select(c => new { companyId = c.Id, company = c.Name, pipelineName = c.PipelineName }).ToListAsync(ct);
+            return Results.Ok(new { submitted, notSubmitted = before, linked });
         }).RequireAuthorization(Policies.AdminOrViewer);
 
         // 2026-11-18(수) [관리자가 취소한 제출을 회원사 화면에서 안내하려고] 내 가장 최근 제출이 반려된 건이면 알려 주는 조회 추가 (더 새로운 제출이 있으면 안내하지 않는다)
@@ -531,6 +549,16 @@ public static class BatchEndpoints
     // 2026-11-23(월) [업로드 · 적재 · 확인 단계를 한 목록에서 구분하려고] 건의 상태: uploading(업로드 중) · uploaded(적재 대기) · loading(적재 중) · failed(적재 실패) · review(적재 확인 대기) · working(확인 뒤 진행 중) · unknown(확인 필요)
     static async Task<string> StageOf(Batch b, IFabricGateway fabric, ILogger<Program> log, CancellationToken ct)
     {
+        // 2026-11-24(화) [시스템 연동 회원사는 업로드가 아니라 파이프라인이 가져오는 중이라서] 가져오기 실행이 있고 파일 등록 전이면 importing · importFailed로 구분하도록 추가
+        if (b.StartedAt is null && b.SubmittedAt is null && b.ImportRunId is not null)
+        {
+            try { return (await fabric.GetLinkedRunAsync(b.ImportPipelineId ?? "", b.ImportRunId, ct))?.Status == "failed" ? "importFailed" : "importing"; }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "가져오는 중인 건의 Fabric 상태를 읽지 못했어요. batch={BatchId}", b.Id);
+                return "importing";
+            }
+        }
         if (b.StartedAt is null) return b.SubmittedAt is null ? "uploading" : "uploaded";
         if (b.ReviewedAt is not null) return "working";
         if (b.FabricRunId is null) return "unknown";

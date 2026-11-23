@@ -45,9 +45,10 @@ public class FabricGateway(HttpClient http, TokenCredential credential, string w
         return RunAsync(targetPipelineId, parameters, ct);
     }
 
-    async Task<string?> RunAsync(string targetPipelineId, Dictionary<string, string> parameters, CancellationToken ct)
+    // 2026-11-24(화) [시스템 연동 파이프라인은 기본 매개 변수로 실행해서] parameters가 null이면 본문 없이 실행하도록 수정
+    async Task<string?> RunAsync(string targetPipelineId, Dictionary<string, string>? parameters, CancellationToken ct)
     {
-        var body = new { executionData = new { parameters } };
+        object? body = parameters is null ? null : new { executionData = new { parameters } };
         using var res = await SendAsync(HttpMethod.Post, $"v1/workspaces/{workspaceId}/items/{targetPipelineId}/jobs/instances?jobType=Pipeline", body, ct);
         if (res.StatusCode != HttpStatusCode.Accepted)
             throw new HttpRequestException($"Fabric 실행 요청이 거부됐어요. {(int)res.StatusCode} {Trim(await res.Content.ReadAsStringAsync(ct))}");
@@ -59,6 +60,39 @@ public class FabricGateway(HttpClient http, TokenCredential credential, string w
     }
 
     public Task<FabricRunInfo?> GetRunAsync(string fabricRunId, CancellationToken ct) => ReadRunAsync(pipelineId, fabricRunId, ct);
+
+    // 2026-11-24(화) [시스템 연동 회원사에 적어 둔 이름으로 파이프라인을 실행하려고] 작업 영역의 데이터 파이프라인 목록에서 이름으로 ID를 찾아 실행 · 상태 조회 추가
+    public async Task<LinkedRun?> StartLinkedAsync(string pipelineName, CancellationToken ct)
+    {
+        var id = await FindPipelineIdAsync(pipelineName, ct);
+        var runId = await RunAsync(id, null, ct);
+        return new LinkedRun(id, runId!);
+    }
+
+    public Task<FabricRunInfo?> GetLinkedRunAsync(string linkedPipelineId, string runId, CancellationToken ct) => ReadRunAsync(linkedPipelineId, runId, ct);
+
+    async Task<string> FindPipelineIdAsync(string name, CancellationToken ct)
+    {
+        var found = new List<string>();
+        string? token = null;
+        do
+        {
+            var path = $"v1/workspaces/{workspaceId}/items?type=DataPipeline" + (token is null ? "" : $"&continuationToken={Uri.EscapeDataString(token)}");
+            using var res = await SendAsync(HttpMethod.Get, path, null, ct);
+            if (!res.IsSuccessStatusCode)
+                throw new HttpRequestException($"Fabric 파이프라인 목록 조회가 실패했어요. {(int)res.StatusCode} {Trim(await res.Content.ReadAsStringAsync(ct))}");
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
+            var root = doc.RootElement;
+            if (root.TryGetProperty("value", out var items) && items.ValueKind == JsonValueKind.Array)
+                foreach (var it in items.EnumerateArray())
+                    if (string.Equals(Str(it, "displayName"), name, StringComparison.OrdinalIgnoreCase) && Str(it, "id") is { } id) found.Add(id);
+            token = Str(root, "continuationToken");
+        } while (!string.IsNullOrEmpty(token));
+
+        if (found.Count == 0) throw new LinkedPipelineException("NOT_FOUND", "이름이 같은 파이프라인을 찾지 못했어요.");
+        if (found.Count > 1) throw new LinkedPipelineException("AMBIGUOUS", "이름이 같은 파이프라인이 여러 개예요.");
+        return found[0];
+    }
 
     public Task<FabricRunInfo?> GetProfilingRunAsync(string runId, CancellationToken ct) =>
         string.IsNullOrWhiteSpace(profilingPipelineId) ? Task.FromResult<FabricRunInfo?>(null) : ReadRunAsync(profilingPipelineId, runId, ct);

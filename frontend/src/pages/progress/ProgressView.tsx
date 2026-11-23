@@ -1,3 +1,4 @@
+// 2026-11-24(화) [시스템 연동 회원사는 업로드 대신 파이프라인으로 데이터를 가져와서] 데이터 등록 카드를 "연동 데이터 가져오기" 버튼으로 바꾸는 importStage 추가
 // 2026-11-22(일) [양옆 카드가 위아래로 너무 길어 보여서] 단계 카드 · 타겟 설계 카드 최소 높이를 줄이고, 단계 이름 변경에 맞춰 안내 문구 수정
 // 2026-11-22(일) [단계 상태가 아래 끝에 떨어져 있어 카드가 비어 보여서] 상태 줄을 카드 중간 아래로 올리고 진행 중 아이콘을 원 모양으로 수정
 // 2026-11-22(일) [데이터 준비와 타겟 설계가 두 갈래로 합쳐지는 흐름이 한눈에 보이게] 7단계 타일 배치를 두 갈래 합류형(A안)으로 수정
@@ -9,6 +10,13 @@ import type { ProgressSnapshot, StageInfo, StageState } from '../../data/types';
 // 2026-11-19(목) [관리자는 회원사가 하는 데이터 등록 단계로 갈 수 없어야 해서] 누를 수 없는 단계(lockedStages) 추가
 import { UsersIcon } from '../../layout/icons';
 import { I_ALERT, I_ARROW, I_CHECK, I_CLOCK, STAGE_DEFS, STAGE_ICON, STAGE_IDLE_CAPTION } from './stages';
+
+export interface ImportStageInfo {
+  state: 'now' | 'run' | 'err';
+  caption: string;
+  todo?: { title: string; description: string };
+  onStart: () => void;
+}
 
 export interface TargetBranchInfo {
   columns: number;
@@ -34,6 +42,8 @@ interface Props {
   onStartBronze?: () => void;
   /** 누를 수 없는 단계 번호 (관리자 · 조회자는 0번 데이터 등록) */
   lockedStages?: number[];
+  /** 시스템 연동 회원사를 골랐을 때 데이터 등록 카드를 가져오기 버튼으로 바꾼다 */
+  importStage?: ImportStageInfo;
 }
 
 const IDLE_STAGE: StageInfo = { state: 'next', big: '—', unit: '', caption: '' };
@@ -69,14 +79,16 @@ function footIcon(state: StageState) {
   return state === 'done' ? I_CHECK : I_CLOCK;
 }
 
-export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotifyRequester, onOpenHistory, onPickMember, selectedCompany, onFinish, onStartBronze, lockedStages }: Props) {
+export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotifyRequester, onOpenHistory, onPickMember, selectedCompany, onFinish, onStartBronze, lockedStages, importStage }: Props) {
   const stages = STAGE_DEFS.map((_, i) => snapshot?.stages[i] ?? IDLE_STAGE);
+  if (importStage) stages[0] = { state: importStage.state, big: '—', unit: '', caption: importStage.caption, nowCta: '연동 데이터 가져오기' };
   const allDone = !!snapshot?.allDone;
   const halted = snapshot?.halted;
   // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사를 안내]하려고 기본 "지금 할 일" 문구를 선택 여부에 따라 나누도록 수정
   const picking = !!onPickMember;
-  const todo =
+  const todo: NonNullable<ProgressSnapshot['todo']> =
     snapshot?.todo ??
+    importStage?.todo ??
     (picking && !selectedCompany
       ? { title: '처리할 회원사를 선택해 주세요', description: '파일을 업로드한 회원사를 위 버튼으로 골라요.' }
       : picking && selectedCompany
@@ -84,7 +96,7 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
         : { title: '업로드를 기다리고 있어요', description: '회원사가 파일 업로드를 마치면 여기서 이어서 진행해요' });
 
   const tile = (i: number, style: CSSProperties, idleCaption?: string) => (
-    <StageTile i={i} s={stages[i]} allDone={allDone} locked={!!lockedStages?.includes(i)} caption={stages[i].caption || idleCaption || STAGE_IDLE_CAPTION[i]} onOpen={() => onOpenStage(i)} style={style} />
+    <StageTile i={i} s={stages[i]} allDone={allDone} locked={!!lockedStages?.includes(i) && !(i === 0 && importStage)} caption={stages[i].caption || idleCaption || STAGE_IDLE_CAPTION[i]} onOpen={() => (i === 0 && importStage ? (importStage.state === 'run' ? undefined : importStage.onStart()) : onOpenStage(i))} style={style} />
   );
 
   return (

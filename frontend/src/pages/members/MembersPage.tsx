@@ -15,7 +15,7 @@ const INDUSTRIES = ['금융', '보험', '의료', '교육', '유통', '화장품
 const STATUSES = ['활성', '계약 대기', '중지', '종료'] as const;
 const PAGE = 12;
 // 2026-11-18(수) [서버가 돌려주는 입력 오류 이름을 화면 칸에 맞추려고] 서버 항목 이름과 화면 오류 칸 연결 추가
-const SERVER_FIELD: Record<string, keyof CompanyErrors> = { name: 'name', bizNo: 'bizNo', contacts: 'contact', contractEnd: 'period', newPassword: 'password', entraAccounts: 'entraAccounts' };
+const SERVER_FIELD: Record<string, keyof CompanyErrors> = { name: 'name', bizNo: 'bizNo', contacts: 'contact', contractEnd: 'period', newPassword: 'password', entraAccounts: 'entraAccounts', pipelineName: 'pipelineName' };
 
 const field = { font: 'inherit', fontSize: 14, minHeight: 44, border: '1px solid var(--fE5E5EA)', borderRadius: 10, padding: '0 12px', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', width: '100%', boxSizing: 'border-box' } as const;
 const card = { background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '20px 24px', marginBottom: 14 } as const;
@@ -155,7 +155,7 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
 
   // 2026-11-18(수) [고치는 중에도 빨간 표시가 남아 있으면 헷갈려서] 입력을 고치기 시작하면 그 칸의 오류 표시를 지우도록 수정
   const clearErr = (...keys: (keyof CompanyErrors)[]) => setErrors((p) => (keys.some((k) => p[k]) ? Object.fromEntries(Object.entries(p).filter(([k]) => !(keys as string[]).includes(k))) : p));
-  const ERR_OF: Partial<Record<keyof Company, (keyof CompanyErrors)[]>> = { name: ['name'], bizNo: ['bizNo'], entraAccounts: ['entraAccounts'], contacts: ['contact', 'email'], contractStart: ['period'], contractEnd: ['period'] };
+  const ERR_OF: Partial<Record<keyof Company, (keyof CompanyErrors)[]>> = { name: ['name'], bizNo: ['bizNo'], entraAccounts: ['entraAccounts'], pipelineName: ['pipelineName'], contacts: ['contact', 'email'], contractStart: ['period'], contractEnd: ['period'] };
   const set = <K extends keyof Company>(k: K, v: Company[K]) => {
     setC((p) => ({ ...p, [k]: v }));
     const keys = ERR_OF[k];
@@ -176,7 +176,8 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
   const save = async () => {
     const withTyped = addUpn();
     if (!withTyped) { focusFirstInvalid(); return; }
-    const toSave = { ...c, entraAccounts: withTyped };
+    // 2026-11-24(화) [일반 회원사로 바꿀 때 파이프라인 이름이 남지 않도록] 회원사 유형을 항상 함께 보내고 일반이면 이름을 비우도록 수정
+    const toSave = { ...c, entraAccounts: withTyped, systemLinked: !!c.systemLinked, pipelineName: c.systemLinked ? (c.pipelineName ?? '').trim() : '' };
     const e = validateCompany(toSave, all, isNew, pw, again);
     setErrors(e);
     if (Object.keys(e).length) {
@@ -294,6 +295,29 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
                 <div><div style={label}>사업자번호</div><input aria-label="사업자번호" aria-invalid={errors.bizNo ? true : undefined} disabled={ro} placeholder="000-00-00000" value={c.bizNo} onChange={(e) => set('bizNo', e.target.value)} style={{ ...field, ...bad(!!errors.bizNo) }} />{errors.bizNo && <Err t={errors.bizNo} />}</div>
                 <div><div style={label}>업종</div><select aria-label="업종" disabled={ro} value={c.industry} onChange={(e) => set('industry', e.target.value)} style={field}>{INDUSTRIES.map((o) => <option key={o}>{o}</option>)}</select></div>
                 <div><div style={label}>상태</div><select aria-label="상태" disabled={ro} value={c.status} onChange={(e) => set('status', e.target.value as Company['status'])} style={field}>{STATUSES.map((o) => <option key={o}>{o}</option>)}</select></div>
+                {/* 2026-11-24(화) [팀장님 지시: 시스템 연동 회원사는 업로드 대신 파이프라인으로 가져오게 해서] 회원사 유형(일반 · 시스템 연동)과 파이프라인 이름 입력 추가 */}
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <div style={label}>회원사 유형</div>
+                  <div role="radiogroup" aria-label="회원사 유형" style={{ display: 'inline-flex', background: 'var(--bE8E8ED)', borderRadius: 10, padding: 3 }}>
+                    {([false, true] as const).map((v) => {
+                      const on = !!c.systemLinked === v;
+                      return (
+                        <button key={String(v)} type="button" role="radio" aria-checked={on} disabled={ro} onClick={() => { set('systemLinked', v); if (!v) clearErr('pipelineName'); }}
+                          style={{ font: 'inherit', fontSize: 14, fontWeight: 500, minHeight: 36, padding: '0 16px', border: 0, borderRadius: 8, cursor: ro ? 'default' : 'pointer', background: on ? 'var(--bFFFFFF)' : 'transparent', color: 'var(--f1D1D1F)' }}>
+                          {v ? '시스템 연동' : '일반'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {c.systemLinked && (
+                    <div style={{ marginTop: 12 }}>
+                      <div style={label}>파이프라인 이름<Req /></div>
+                      <input aria-label="파이프라인 이름" aria-required="true" aria-invalid={errors.pipelineName ? true : undefined} disabled={ro} autoComplete="off" placeholder="예: PL_SF_COMMON_INGEST" value={c.pipelineName ?? ''}
+                        onChange={(e) => { set('pipelineName', e.target.value); clearErr('pipelineName'); }} style={{ ...field, ...bad(!!errors.pipelineName) }} />
+                      {errors.pipelineName ? <Err t={errors.pipelineName} /> : !ro && <div style={{ fontSize: 12, marginTop: 4, color: 'var(--f6E6E73)' }}>진행 현황에서 연동 데이터 가져오기를 누르면 이 이름의 파이프라인을 실행해요</div>}
+                    </div>
+                  )}
+                </div>
               </div>
               <div style={{ ...label, marginTop: 14 }}>메모</div>
               <textarea aria-label="메모" disabled={ro} value={c.memo} onChange={(e) => set('memo', e.target.value)} style={{ ...field, minHeight: 80, padding: 12, resize: 'vertical' }} />

@@ -15,6 +15,9 @@ public class Company
     public DateOnly? ContractEnd { get; set; }
     public string Retention { get; set; } = "완료 후 30일";
     public bool Consent { get; set; }
+    // 2026-11-24(화) [팀장님 지시: Salesforce 같은 시스템 연동 회원사는 업로드 대신 파이프라인으로 가져오게 해서] 시스템 연동 여부와 실행할 Fabric 파이프라인 이름 추가
+    public bool SystemLinked { get; set; }
+    public string? PipelineName { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public List<CompanyContact> Contacts { get; set; } = new();
     public CompanyPassword? Password { get; set; }
