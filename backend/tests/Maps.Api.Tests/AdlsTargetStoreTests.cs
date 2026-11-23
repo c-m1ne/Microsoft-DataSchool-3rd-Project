@@ -108,6 +108,9 @@ public class AdlsTargetStoreTests
     {
         var container = new Azure.Storage.Blobs.BlobContainerClient(new Uri("https://example.blob.core.windows.net/data"));
         Assert.NotNull(new BlobJsonObjectStore(container, "/ai-references/"));
+        // 2026-11-23(월) [접두사 `_targets`가 거부돼 확정이 실패해서] 첫 글자 밑줄 허용 확인 추가
+        Assert.NotNull(new BlobJsonObjectStore(container, "_targets"));
+        Assert.Throws<ArgumentException>(() => new BlobJsonObjectStore(container, "-x"));
         Assert.Throws<ArgumentException>(() => new BlobJsonObjectStore(container, "../x"));
         Assert.Throws<ArgumentException>(() => new BlobJsonObjectStore(container, ""));
     }

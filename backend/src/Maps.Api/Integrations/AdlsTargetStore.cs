@@ -134,7 +134,8 @@ public partial class BlobJsonObjectStore : IJsonObjectStore
     readonly BlobContainerClient container;
     readonly string prefix;
 
-    [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,127}(/[A-Za-z0-9][A-Za-z0-9_.-]{0,127})*\z")] private static partial Regex PrefixRx();
+    // 2026-11-23(월) [접두사 `_targets`(업로드 폴더 `_landing`과 같은 방식)가 첫 글자 밑줄이라 거부돼 확정 요청이 500으로 실패해서] 접두사 첫 글자에 밑줄을 허용하도록 수정
+    [GeneratedRegex(@"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})*\z")] private static partial Regex PrefixRx();
 
     public BlobJsonObjectStore(BlobContainerClient container, string prefix)
     {
