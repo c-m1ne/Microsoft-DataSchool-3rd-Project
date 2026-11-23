@@ -123,6 +123,11 @@ public class LinkedImportTests : IClassFixture<LinkedImportTests.Factory>
         Assert.Equal(HttpStatusCode.Accepted, status);
         Assert.Equal("PL_SF_COMMON_INGEST", f.Fabric.LastLinkedName);
         var batchId = body.GetProperty("id").GetString()!;
+        var sent = f.Fabric.LastLinkedRequest!;
+        Assert.Equal(batchId, sent.BatchId);
+        Assert.Equal(id, sent.CustomerId);
+        Assert.Equal("가져오기시작", sent.CustomerName);
+        Assert.Matches(@"^\d{4}-\d{2}-\d{2}$", sent.IngestDate);
 
         var queue = JsonDocument.Parse(await As("admin").GetStringAsync("/api/batches/queue")).RootElement;
         var row = queue.GetProperty("notSubmitted").EnumerateArray().First(x => x.GetProperty("id").GetString() == batchId);

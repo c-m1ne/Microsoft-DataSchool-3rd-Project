@@ -153,7 +153,7 @@ paths:
       tags: [진행 현황 · 결정 이력 (SCR-003 · 011)]
       summary: 시스템 연동 회원사의 연동 데이터 가져오기 시작 (관리자). 2026-11-24(화) 추가
       description: |
-        회원사에 저장된 파이프라인 이름으로 Fabric 파이프라인을 찾아 기본 매개변수로 실행한다 (Salesforce는 Account · Contact · Case). 이름은 워크스페이스의 DataPipeline에서 대소문자 무시로 찾고, 없으면 422 PIPELINE_NOT_FOUND, 같은 이름이 여럿이면 422 PIPELINE_AMBIGUOUS.
+        회원사에 저장된 파이프라인 이름으로 Fabric 파이프라인을 찾아 실행한다. 폴더 경로 값 4개(`p_ingest_date` yyyy-MM-dd, `p_batch_id`, `p_customer_id`, `p_customer_name`)만 넘기고 나머지는 파이프라인 기본값을 쓴다 (Salesforce는 Account · Contact · Case). 파이프라인은 `_landing/ingest_date=…/batch_id=…/customer_id=…/customer_name=…/{객체}.csv`에 써야 한다. 새 제출은 실행 전에 만들고 실행을 시작하지 못하면 지운다. 이름은 워크스페이스의 DataPipeline에서 대소문자 무시로 찾고, 없으면 422 PIPELINE_NOT_FOUND, 같은 이름이 여럿이면 422 PIPELINE_AMBIGUOUS.
         제출(Batch)이 없으면 새로 만들고, 실패했거나 파일 등록 전인 건이 있으면 같은 제출로 다시 시작한다. 이미 실행 중이면 409 IMPORT_RUNNING (batch에 id · runId), 다른 처리 중 제출이 있으면 409 BATCH_IN_PROGRESS.
         시스템 연동 회원사가 아니면 409 NOT_SYSTEM_LINKED, Fabric 연결이 없으면 503 FABRIC_NOT_CONFIGURED.
       x-roles: [admin]
@@ -167,7 +167,7 @@ paths:
     get:
       tags: [진행 현황 · 결정 이력 (SCR-003 · 011)]
       summary: 연동 데이터 가져오기 진행 상태 (관리자). 2026-11-24(화) 추가
-      description: "status는 notStarted · running · succeeded · failed · unknown. succeeded가 되는 순간 배치 폴더 {BatchFolder}/customer_id={회원사 ID}/customer_name={회원사 이름}/ 의 CSV를 제출 파일로 등록하고 업로드 완료(SubmittedAt)로 표시한다. 저장소가 연결돼 있는데 CSV가 없으면 failed (code NO_LANDED_FILES). 이 폴더 규칙은 파이프라인이 새 매개변수(ingest_date · batch_id · customer_id · customer_name)를 받아 쓰도록 바뀐 뒤에만 맞는다 (미정, 인계 문서 참고)"
+      description: "status는 notStarted · running · succeeded · failed · unknown. succeeded가 되는 순간 배치 폴더 {BatchFolder}/customer_id={회원사 ID}/customer_name={회원사 이름}/ 의 CSV를 제출 파일로 등록하고 업로드 완료(SubmittedAt)로 표시한다. 저장소가 연결돼 있는데 CSV가 없으면 failed (code NO_LANDED_FILES). 폴더 규칙은 `Storage:PathPrefix`가 없을 때(개발계 현재 설정)만 파이프라인 경로와 같다"
       x-roles: [admin]
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
       responses:

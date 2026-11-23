@@ -56,17 +56,18 @@ public class FabricStartTests : IClassFixture<FabricStartTests.Factory>
             Task.FromResult<FabricRunInfo?>(new(SilverStatus.GetValueOrDefault(int.Parse(runId["silver-run-".Length..]), "running"), null, null, null, []));
         // 2026-11-24(화) [시스템 연동 회원사의 가져오기 실행을 확인하려고] 이름으로 실행하는 파이프라인 시작 · 상태 흉내 추가 (LinkedError는 NOT_FOUND · AMBIGUOUS로 정하면 해당 오류를 던진다)
         public string? LastLinkedName { get; private set; }
+        public PipelineStartRequest? LastLinkedRequest { get; private set; }
         public int LinkedStarts { get; private set; }
         public string? LinkedError { get; set; }
         public bool LinkedFail { get; set; }
         public bool LinkedNotConfigured { get; set; }
         public FabricRunInfo LinkedStatus { get; set; } = new("running", null, null, null, []);
-        public Task<LinkedRun?> StartLinkedAsync(string pipelineName, CancellationToken ct)
+        public Task<LinkedRun?> StartLinkedAsync(string pipelineName, PipelineStartRequest request, CancellationToken ct)
         {
             if (LinkedNotConfigured) return Task.FromResult<LinkedRun?>(null);
             if (LinkedError is { } code) throw new LinkedPipelineException(code, code);
             if (LinkedFail) throw new HttpRequestException("boom");
-            LastLinkedName = pipelineName; LinkedStarts++;
+            LastLinkedName = pipelineName; LastLinkedRequest = request; LinkedStarts++;
             return Task.FromResult<LinkedRun?>(new LinkedRun("99999999-0000-0000-0000-000000000001", $"aaaaaaaa-0000-0000-0000-{LinkedStarts:000000000000}"));
         }
         public Task<FabricRunInfo?> GetLinkedRunAsync(string pipelineId, string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(LinkedStatus);

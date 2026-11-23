@@ -62,10 +62,17 @@ public class FabricGateway(HttpClient http, TokenCredential credential, string w
     public Task<FabricRunInfo?> GetRunAsync(string fabricRunId, CancellationToken ct) => ReadRunAsync(pipelineId, fabricRunId, ct);
 
     // 2026-11-24(화) [시스템 연동 회원사에 적어 둔 이름으로 파이프라인을 실행하려고] 작업 영역의 데이터 파이프라인 목록에서 이름으로 ID를 찾아 실행 · 상태 조회 추가
-    public async Task<LinkedRun?> StartLinkedAsync(string pipelineName, CancellationToken ct)
+    public async Task<LinkedRun?> StartLinkedAsync(string pipelineName, PipelineStartRequest request, CancellationToken ct)
     {
         var id = await FindPipelineIdAsync(pipelineName, ct);
-        var runId = await RunAsync(id, null, ct);
+        // 2026-11-24(화) [연동 파이프라인이 웹의 배치 폴더에 쓰게 되어] 폴더 경로를 이루는 값 4개를 p_ 접두어 매개 변수로 넘기도록 수정 (그 외 매개 변수는 파이프라인 기본값)
+        var runId = await RunAsync(id, new Dictionary<string, string>
+        {
+            ["p_ingest_date"] = request.IngestDate,
+            ["p_batch_id"] = request.BatchId,
+            ["p_customer_id"] = request.CustomerId,
+            ["p_customer_name"] = request.CustomerName,
+        }, ct);
         return new LinkedRun(id, runId!);
     }
 

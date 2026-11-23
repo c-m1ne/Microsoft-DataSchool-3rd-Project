@@ -43,10 +43,28 @@ public static partial class BatchEndpoints
             }
             else if (await InProgress(db, company.Id, null) is { } busy) return BusyResult(busy);
 
+            // 파이프라인이 배치 폴더에 쓰려면 실행 전에 배치 ID가 있어야 해서 새 제출을 먼저 저장하고, 실행을 시작하지 못하면 지운다
+            var isNew = b is null;
+            if (b is null)
+            {
+                var today = DateTime.UtcNow.ToString("yyyyMMdd");
+                var seq = await db.Batches.CountAsync(x => x.RunId.StartsWith($"MIG-{today}-"), ct) + 1;
+                b = new Batch { RunId = $"MIG-{today}-{seq:000}", CompanyId = company.Id, CreatedBy = u.Identity?.Name ?? "", IngestDate = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(9)) };
+                db.Batches.Add(b);
+                await db.SaveChangesAsync(ct);
+            }
+            async Task DropNewAsync()
+            {
+                if (!isNew) return;
+                db.Batches.Remove(b);
+                await db.SaveChangesAsync(CancellationToken.None);
+            }
+
             LinkedRun? started;
-            try { started = await fabric.StartLinkedAsync(company.PipelineName.Trim(), ct); }
+            try { started = await fabric.StartLinkedAsync(company.PipelineName.Trim(), new PipelineStartRequest(b.IngestDate.ToString("yyyy-MM-dd"), b.Id.ToString(), company.Id.ToString(), company.Name), ct); }
             catch (LinkedPipelineException ex)
             {
+                await DropNewAsync();
                 log.LogWarning("연동 파이프라인을 실행하지 못했어요. company={CompanyId} code={Code}", company.Id, ex.Code);
                 return Results.UnprocessableEntity(new
                 {
@@ -56,20 +74,16 @@ public static partial class BatchEndpoints
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                await DropNewAsync();
                 log.LogError(ex, "연동 데이터 가져오기 시작에 실패했어요. company={CompanyId}", company.Id);
                 return Results.Json(new { message = "연동 데이터를 가져오지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
             }
             if (started is null)
-                return Results.Json(new { code = "FABRIC_NOT_CONFIGURED", message = "Fabric 연결이 설정되지 않아 가져올 수 없어요." }, statusCode: StatusCodes.Status503ServiceUnavailable);
-
-            var isNew = b is null;
-            if (b is null)
             {
-                var today = DateTime.UtcNow.ToString("yyyyMMdd");
-                var seq = await db.Batches.CountAsync(x => x.RunId.StartsWith($"MIG-{today}-"), ct) + 1;
-                b = new Batch { RunId = $"MIG-{today}-{seq:000}", CompanyId = company.Id, CreatedBy = u.Identity?.Name ?? "", IngestDate = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(9)) };
-                db.Batches.Add(b);
+                await DropNewAsync();
+                return Results.Json(new { code = "FABRIC_NOT_CONFIGURED", message = "Fabric 연결이 설정되지 않아 가져올 수 없어요." }, statusCode: StatusCodes.Status503ServiceUnavailable);
             }
+
             b.ImportPipelineId = started.PipelineId;
             b.ImportRunId = started.RunId;
             b.ImportStartedAt = DateTime.UtcNow;

@@ -37,7 +37,7 @@ public interface IFabricGateway
     Task<FabricRunInfo?> GetSilverRunAsync(string runId, CancellationToken ct);
     // 2026-11-24(화) [시스템 연동 회원사의 데이터를 gen2로 가져오려고] 이름으로 파이프라인을 찾아 기본 매개 변수로 실행하고 상태를 읽는 함수 추가
     /// <summary>작업 영역에서 이름이 같은 파이프라인을 찾아 실행을 요청한다. 설정이 없으면 null. 못 찾으면 LinkedPipelineException.</summary>
-    Task<LinkedRun?> StartLinkedAsync(string pipelineName, CancellationToken ct);
+    Task<LinkedRun?> StartLinkedAsync(string pipelineName, PipelineStartRequest request, CancellationToken ct);
     /// <summary>가져오기 파이프라인의 실행 상태를 읽는다. 설정이 없으면 null.</summary>
     Task<FabricRunInfo?> GetLinkedRunAsync(string pipelineId, string runId, CancellationToken ct);
 }
@@ -55,7 +55,7 @@ public class NotConfiguredFabricGateway : IFabricGateway
     public Task<FabricRunInfo?> GetProfilingRunAsync(string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(null);
     public Task<string?> StartSilverLoadAsync(string batchId, IReadOnlyList<string> fileIds, CancellationToken ct) => Task.FromResult<string?>(null);
     public Task<FabricRunInfo?> GetSilverRunAsync(string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(null);
-    public Task<LinkedRun?> StartLinkedAsync(string pipelineName, CancellationToken ct) => Task.FromResult<LinkedRun?>(null);
+    public Task<LinkedRun?> StartLinkedAsync(string pipelineName, PipelineStartRequest request, CancellationToken ct) => Task.FromResult<LinkedRun?>(null);
     public Task<FabricRunInfo?> GetLinkedRunAsync(string pipelineId, string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(null);
 }
 
