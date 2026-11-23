@@ -15,6 +15,7 @@ internal static class DirectCsvAssistant
         string? CustomerMetadata = null, string? BusinessDefinition = null,
         ColumnContext[]? ColumnContexts = null);
     sealed record ColumnContext(string? SourceId, string? CustomerMetadata, string? BusinessDefinition);
+    sealed record MappingSuggestionQuestion(string? PreviewId);
     sealed record Evidence(string Detail, string? Version = null);
 
     internal static IResult Publish(ClaimsPrincipal user, JsonElement result)
@@ -186,6 +187,83 @@ internal static class DirectCsvAssistant
             previewId = id, revision = Read(result, "revision"), kind, answer, evidence,
             recommendationSource, suggestedTerm,
             referenceVersion = version, referenceProvider = Read(result, "referenceProvider") });
+    }
+
+    internal static async Task<IResult> SuggestMappingsAsync(HttpContext context)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!context.Request.HasJsonContentType()) return Error(415, "INVALID_MAPPING_REQUEST");
+        if (context.Request.ContentLength > 1024) return Error(413, "INVALID_MAPPING_REQUEST");
+        MappingSuggestionQuestion? request;
+        try { request = await context.Request.ReadFromJsonAsync<MappingSuggestionQuestion>(context.RequestAborted); }
+        catch (JsonException) { return Error(400, "INVALID_MAPPING_REQUEST"); }
+        if (request?.PreviewId is not { Length: 64 } id || !id.All(Uri.IsHexDigit))
+            return Error(400, "INVALID_MAPPING_REQUEST");
+        if (!Previews.TryGetValue<Preview>(id, out var preview) || preview is null ||
+            preview.Owner != Owner(context.User))
+            return Error(404, "PREVIEW_UNAVAILABLE");
+        var result = preview.Result;
+        if (!result.TryGetProperty("mapping", out var mapping) || mapping.ValueKind != JsonValueKind.Object)
+            return Error(409, "MAPPING_PREVIEW_REQUIRED");
+
+        var targets = mapping.GetProperty("targets").EnumerateArray().ToArray();
+        var linkedSourceIds = targets.SelectMany(target => target.GetProperty("candidates").EnumerateArray())
+            .Select(candidate => Read(candidate, "sourceId"))
+            .Where(id => id is not null)
+            .ToHashSet(StringComparer.Ordinal);
+        var inferred = result.GetProperty("inferredColumns");
+        var unusedSources = result.GetProperty("standardization").EnumerateArray()
+            .Select(row => new MappingAiSource(Read(row, "id")!, Read(row, "sourceName")!,
+                Read(Find(inferred, Read(row, "id")!), "type") ?? "unknown"))
+            .Where(row => !linkedSourceIds.Contains(row.Id)).ToArray();
+        var unmatchedTargets = targets.Where(row => Read(row, "status") == "unmapped" &&
+                row.GetProperty("candidates").GetArrayLength() == 0)
+            .Select(row => new MappingAiTarget(Read(row, "id")!, Read(row, "name")!,
+                Read(row, "type")!)).ToArray();
+
+        var modelUsed = false;
+        IReadOnlyDictionary<string, MappingAiAnswer> answers = new Dictionary<string, MappingAiAnswer>();
+        if (unmatchedTargets.Length > 0 && unusedSources.Length > 0)
+        {
+            if (!AzureOpenAiEvidenceAssistant.IsEnabled(
+                context.RequestServices.GetRequiredService<IConfiguration>()))
+                return Error(503, "AZURE_OPENAI_UNAVAILABLE");
+            try
+            {
+                answers = await AzureOpenAiMappingSuggestionAssistant.GenerateAsync(context, unusedSources, unmatchedTargets);
+                modelUsed = true;
+            }
+            catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
+        }
+
+        var suggestions = unmatchedTargets.Select(target =>
+        {
+            var answer = answers.GetValueOrDefault(target.Id);
+            var source = answer?.SourceId is null ? null :
+                unusedSources.FirstOrDefault(item => item.Id == answer.SourceId);
+            var reviewTypes = source is not null && source.Type != target.Type &&
+                !(source.Type == "integer" && target.Type == "decimal");
+            return new
+            {
+                targetId = target.Id, targetColumn = target.Name, targetType = target.Type,
+                sourceId = source?.Id, sourceColumn = source?.Name, sourceType = source?.Type,
+                status = source is null ? "held" : "suggested",
+                typeReviewRequired = reviewTypes,
+                reason = answer?.Reason ?? (unusedSources.Length == 0
+                    ? "남은 미사용 Source 컬럼이 없어 추천을 보류합니다."
+                    : "해당 Target의 AI 응답이 없어 추천을 보류합니다.")
+            };
+        }).ToArray();
+
+        return Results.Ok(new
+        {
+            mode = "mapping_ai_suggestions", previewId = id, revision = Read(result, "revision"), modelUsed,
+            approvalEligible = false, executionAllowed = false,
+            existingRuleTargets = targets.Count(row => Read(row, "status") == "candidate"),
+            unmatchedTargetCount = unmatchedTargets.Length,
+            suggestedCount = suggestions.Count(row => row.status == "suggested"),
+            suggestions
+        });
     }
 
     private static async Task<IResult> RecommendAllAsync(
