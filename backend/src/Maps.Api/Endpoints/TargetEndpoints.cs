@@ -1,0 +1,162 @@
+// 2026-11-23(월) [관리자가 타겟 설계를 확정하고 취소하고 상태를 볼 수 있어야 해서] 타겟 확정 · 조회 · 취소 API 추가 (docs/api/target-confirm.md)
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Maps.Api.Auth;
+using Maps.Api.Data;
+using Maps.Api.Domain;
+using Maps.Api.Integrations;
+using Microsoft.EntityFrameworkCore;
+
+namespace Maps.Api.Endpoints;
+
+public record TargetColumnBody(string? ColumnId, string? Name, string? DataType, string? CandidateId, string? DictionaryVersion, bool Reviewed = false);
+public record TargetTableBody(string? TableId, string? Name, List<TargetColumnBody>? Columns);
+public record TargetConfirmBody(string? RequestId, bool CustomerProvided, List<TargetTableBody>? Tables);
+
+public static partial class TargetEndpoints
+{
+    internal const string StageTarget = "타겟 설계";
+    internal const string Confirm = "확정";
+    static readonly HashSet<string> DataTypes = ["string", "integer", "decimal", "date", "datetime", "boolean"];
+    static readonly HashSet<string> Reserved = new(
+        new[] { "CON", "PRN", "AUX", "NUL" }.Concat(Enumerable.Range(1, 9).SelectMany(i => new[] { $"COM{i}", $"LPT{i}" })),
+        StringComparer.OrdinalIgnoreCase);
+    static readonly UTF8Encoding Strict = new(false, true);
+
+    record OpenBatch(Guid Id, Guid CompanyId);
+
+    [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\z")] private static partial Regex IdentifierRx();
+
+    public static void MapTarget(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/batches/{batchId:guid}/target").WithTags("Target");
+        g.MapGet("", ReadAsync).RequireAuthorization(Policies.AdminOrViewer);
+        g.MapPost("confirm", ConfirmAsync).RequireAuthorization(Policies.AdminOnly);
+        g.MapPost("revoke", RevokeAsync).RequireAuthorization(Policies.AdminOnly);
+    }
+
+    static Task<OpenBatch?> OpenBatchAsync(MapsDbContext db, Guid batchId, CancellationToken ct) =>
+        db.Batches.AsNoTracking().Where(x => x.Id == batchId && x.FinishedAt == null && x.RejectedAt == null)
+            .Select(x => new OpenBatch(x.Id, x.CompanyId)).FirstOrDefaultAsync(ct);
+
+    static Task<Decision?> ActiveAsync(MapsDbContext db, Guid batchId, CancellationToken ct) =>
+        db.Decisions.Where(d => d.BatchId == batchId && d.Stage == StageTarget && d.Action == Confirm && d.RevertedByDecisionId == null)
+            .OrderByDescending(d => d.At).FirstOrDefaultAsync(ct);
+
+    static IResult Bad(string message) => Results.BadRequest(new { code = "INVALID_TARGET", message });
+    static IResult Conflict(string code, string message) => Results.Conflict(new { code, message });
+
+    static bool Id(string? value) => value is not null && IdentifierRx().IsMatch(value) && !Reserved.Contains(value);
+
+    static bool Text(string? value)
+    {
+        if (value is null || string.IsNullOrWhiteSpace(value) || value.EnumerateRunes().Count() > 256 || value.Any(char.IsControl)) return false;
+        try { Strict.GetByteCount(value); return true; }
+        catch (EncoderFallbackException) { return false; }
+    }
+
+    // 같은 requestId는 같은 판본 ID가 되어서, 저장 도중 실패해도 다시 보내면 같은 키에 이어서 저장한다.
+    static string RevisionFor(Guid batchId, string requestId) =>
+        "t-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{batchId:D}:{requestId}")))[..24];
+
+    static (IResult? Failure, TargetStructure? Structure) Build(TargetConfirmBody b, string revision)
+    {
+        if (b.Tables is not { Count: > 0 and <= 64 }) return (Bad("타겟 테이블을 확인해 주세요."), null);
+        var tableIds = new HashSet<string>(StringComparer.Ordinal);
+        var tableNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var tables = new List<TargetTableDoc>();
+        foreach (var table in b.Tables)
+        {
+            if (table is null || !Id(table.TableId) || !Text(table.Name) || table.Columns is not { Count: > 0 and <= 512 } ||
+                !tableIds.Add(table.TableId!) || !tableNames.Add(table.Name!))
+                return (Bad("타겟 테이블을 확인해 주세요."), null);
+            var columnIds = new HashSet<string>(StringComparer.Ordinal);
+            var columnNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var columns = new List<TargetColumnDoc>();
+            foreach (var column in table.Columns)
+            {
+                if (column is null || !Id(column.ColumnId) || !Text(column.Name) || column.DataType is null || !DataTypes.Contains(column.DataType) ||
+                    !columnIds.Add(column.ColumnId!) || !columnNames.Add(column.Name!))
+                    return (Bad("타겟 컬럼을 확인해 주세요."), null);
+                if (!column.Reviewed) return (Conflict("TARGET_UNREVIEWED_COLUMNS", "검토하지 않은 컬럼이 있어요."), null);
+                // 프로젝트 표준이나 미등록 용어는 AI 쪽에 버전 고정된 ID와 승인 연결이 생길 때까지 확정할 수 없다.
+                if (column.CandidateId is null) return (Conflict("TARGET_UNREGISTERED_TERM", "표준용어에 연결되지 않은 컬럼이 있어요."), null);
+                var termId = DirectCsvNative.ResolvePublicTermId(column.CandidateId, column.DictionaryVersion);
+                if (termId is null) return (Bad("표준용어 후보를 확인해 주세요."), null);
+                columns.Add(new(column.ColumnId!, column.Name!, column.DataType, termId));
+            }
+            tables.Add(new(table.TableId!, table.Name!, columns));
+        }
+        return (null, new TargetStructure(revision, tables));
+    }
+
+    static async Task<IResult> ReadAsync(Guid batchId, MapsDbContext db, HttpResponse response, CancellationToken ct)
+    {
+        response.Headers.CacheControl = "no-store";
+        if (await OpenBatchAsync(db, batchId, ct) is null) return Results.NotFound();
+        var active = await ActiveAsync(db, batchId, ct);
+        return Results.Ok(active is null
+            ? (object)new { state = "none" }
+            : new { state = "confirmed", revision = active.Target, structureFingerprint = active.Note, confirmedAt = active.At, confirmedBy = active.Actor });
+    }
+
+    static async Task<IResult> ConfirmAsync(Guid batchId, TargetConfirmBody b, MapsDbContext db, ITargetStore store,
+        ClaimsPrincipal u, HttpResponse response, CancellationToken ct)
+    {
+        response.Headers.CacheControl = "no-store";
+        var batch = await OpenBatchAsync(db, batchId, ct);
+        if (batch is null) return Results.NotFound();
+        var requestId = b.RequestId?.Trim();
+        if (string.IsNullOrEmpty(requestId) || requestId.Length > 64) return Bad("requestId를 확인해 주세요.");
+        var revision = RevisionFor(batchId, requestId);
+        var (failure, structure) = Build(b, revision);
+        if (failure is not null) return failure;
+        var fingerprint = TargetFingerprint.Compute(structure!);
+
+        var prior = await db.Decisions.AsNoTracking()
+            .FirstOrDefaultAsync(d => d.BatchId == batchId && d.Stage == StageTarget && d.Action == Confirm && d.Target == revision, ct);
+        if (prior is not null)
+            return prior.Note == fingerprint && prior.RevertedByDecisionId is null
+                ? Results.Ok(new { revision, structureFingerprint = fingerprint, decisionId = prior.Id })
+                : Conflict("TARGET_REQUEST_CONFLICT", "같은 requestId로 다른 내용을 보냈거나 이미 되돌린 요청이에요.");
+        if (await ActiveAsync(db, batchId, ct) is not null)
+            return Conflict("TARGET_ALREADY_CONFIRMED", "이미 확정한 타겟이 있어요. 확정을 취소한 뒤 다시 확정해 주세요.");
+
+        var decisionId = Guid.NewGuid();
+        var scope = new TargetScope(batch.CompanyId.ToString("D"), batch.Id.ToString("D"));
+        if (!await store.SaveConfirmedAsync(new(scope, revision, b.CustomerProvided, structure!, fingerprint, decisionId), ct))
+            return Results.Json(new { code = "TARGET_STORE_NOT_CONFIGURED", message = "타겟 저장소가 아직 연결되지 않았어요." },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+
+        db.Decisions.Add(new Decision
+        {
+            Id = decisionId, BatchId = batchId, Stage = StageTarget, Action = Confirm, Target = revision,
+            Actor = u.Identity?.Name ?? "", Note = fingerprint,
+        });
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { revision, structureFingerprint = fingerprint, decisionId });
+    }
+
+    static async Task<IResult> RevokeAsync(Guid batchId, MapsDbContext db, ClaimsPrincipal u, CancellationToken ct)
+    {
+        if (await OpenBatchAsync(db, batchId, ct) is null) return Results.NotFound();
+        var active = await ActiveAsync(db, batchId, ct);
+        if (active is null) return Results.NotFound();
+        var hasMapping = await (from a in db.MappingApprovals
+                                join d in db.Decisions on a.DecisionId equals d.Id
+                                where a.BatchId == batchId && d.RevertedByDecisionId == null
+                                select a.Id).AnyAsync(ct);
+        if (hasMapping) return Conflict("TARGET_HAS_APPROVALS", "매핑 승인이나 반려가 남아 있어서 확정을 취소할 수 없어요. 먼저 되돌려 주세요.");
+        var undo = new Decision
+        {
+            BatchId = batchId, Stage = StageTarget, Action = DecisionEndpoints.Undo, Target = active.Target,
+            Actor = u.Identity?.Name ?? "", Note = "확정 되돌림",
+        };
+        db.Decisions.Add(undo);
+        active.RevertedByDecisionId = undo.Id;
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+}
