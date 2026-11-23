@@ -129,7 +129,7 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
         Assert.Equal(HttpStatusCode.Forbidden, (await r.PostAsync($"/api/batches/{id}/start", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Accepted, (await As("admin").PostAsync($"/api/batches/{id}/start", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await r.PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Accepted, (await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
     }
 

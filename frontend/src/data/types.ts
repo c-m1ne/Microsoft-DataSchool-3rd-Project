@@ -512,6 +512,8 @@ export interface BatchSummary {
   reviewedAt?: string | null;
   finishedAt?: string | null;
   rejectedAt?: string | null;
+  // 2026-11-23(월) [프로파일링 화면이 시작 버튼을 보일지 정하려고] 프로파일링 · DQ 파이프라인을 시작했는지 추가
+  profilingStarted?: boolean;
 }
 
 /** files: deleted = 저장소 파일 삭제함, none = 지울 파일 없음, failed = 반려는 됐지만 파일 삭제 실패 */
