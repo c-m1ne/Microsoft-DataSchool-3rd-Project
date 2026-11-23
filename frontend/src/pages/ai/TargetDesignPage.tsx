@@ -302,7 +302,8 @@ function DirectSourceCsvPanel({ run }: {
               if (first) document.getElementById(prefix + '-' + first.id + '-candidate')?.focus();
             }}>+ 직접 추가</button>
             <button type="button" className="maps-local-button" disabled={selectedRows.length === 0} onClick={() => {
-              const lines = selections.filter(row => selectedRows.includes(row.sourceId)).map(row => `${row.name}	${row.type}`);
+              // 2026-11-23(월) [Source 없는 컬럼은 sourceId가 null이라 타입 검사가 실패해서] null이 아닐 때만 선택 행에서 찾도록 수정
+              const lines = selections.filter(row => row.sourceId !== null && selectedRows.includes(row.sourceId)).map(row => `${row.name}	${row.type}`);
               if (lines.length) void navigator.clipboard?.writeText(lines.join('\n')).catch(() => setError('복사 권한을 확인해 주세요.'));
             }}>선택 행 복사 · {selectedRows.length}개</button>
           </div>
