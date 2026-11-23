@@ -36,6 +36,8 @@ public class RequesterBatchOwnerFilter : IEndpointFilter
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
     {
         var http = ctx.HttpContext;
+        // 2026-11-23(월) [관리자 역할도 가진 계정이 자기 회원사가 아닌 제출을 열 때 404가 나서] 관리자는 회원사 확인을 건너뛰도록 수정
+        if (http.User.IsInRole(Roles.Admin)) return await next(ctx);
         if (http.Request.RouteValues["batchId"] is string raw && Guid.TryParse(raw, out var batchId))
         {
             var db = http.RequestServices.GetRequiredService<MapsDbContext>();
