@@ -14,6 +14,7 @@ import { useSession } from '../../session/SessionContext';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { MappingAgentPanel } from './MappingAgentPanel';
 import { useDevAiFlow } from '../aiLocal/DevAiFlow';
+import { summarizeTargetPreview } from './targetPreviewSummary';
 import { type SourceTable } from '../aiLocal/schemaMetadata';
 import { buildLinks, linkKey, mappingProgress, rankSourceCandidates, type MappingLink } from '../aiLocal/targetAgentModel';
 import type { TargetColumn } from '../aiLocal/flowModel';
@@ -117,7 +118,21 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
       </p>
 
       {flow.mappingTasks.length > 1 && <div className="am-completed-tasks" role="status">
-        <div><strong>검토용 Target {flow.mappingTasks.length}개</strong><span>{flow.mappingTasks.map(task => task.targetPhysical).join(' · ')}</span></div>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <strong>검토용 Target {flow.mappingTasks.length}개 · 서로 독립적인 세션 초안</strong>
+          <div role="list" aria-label="Target별 매핑 근거 요약" style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+            {flow.mappingTasks.map((task, index) => {
+              const review = summarizeTargetPreview(task);
+              return <div role="listitem" key={review.id} style={{ display: 'grid', gap: 3 }}>
+                <span><strong>Target {index + 1} · {task.targetLogical}</strong> · <code>{task.targetPhysical}</code>
+                  {task.id === flow.activeDesignId ? ' · 현재 선택' : ''}</span>
+                <span>서버 연결 후보 {review.candidateTargets}개 · 판단 보류 {review.heldTargets}개 · 미연결 Target {review.unmappedTargets.length}개 · 미사용 Source {review.unusedSources.length}개</span>
+                {review.unmappedTargets.length > 0 && <span>미연결 Target: {review.unmappedTargets.join(', ')} · 서버 연결 후보 없음 (업무상 불가능 판정 아님)</span>}
+                {review.unassessedTargets > 0 && <span>상태 미확인 Target {review.unassessedTargets}개 · 서버 확인 필요</span>}
+              </div>;
+            })}
+          </div>
+        </div>
         <Link to={ROUTES.aiMappingErd} className="maps-local-button">누적 ERD 보기</Link>
         <button type="button" className="maps-local-button dark" disabled={session?.role !== 'admin'} onClick={() => navigate(ROUTES.aiTargetPreview)}>Target 설계 목록으로</button>
       </div>}
