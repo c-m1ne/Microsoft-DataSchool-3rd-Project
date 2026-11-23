@@ -34,7 +34,10 @@ export function ProcessingView({ info, onRetry }: { info: ProcessingInfo; onRetr
           {indeterminate || info.percent === null ? (
             <circle className="e-spin" cx="38" cy="38" r="31" stroke="var(--b1D1D1F)" strokeWidth="7" strokeLinecap="round" strokeDasharray="52 143" />
           ) : (
-            <circle cx="38" cy="38" r="31" stroke="var(--b1D1D1F)" strokeWidth="7" strokeLinecap="round" strokeDasharray="194.8" strokeDashoffset={194.8 * (1 - info.percent / 100)} transform="rotate(-90 38 38)" style={{ transition: 'stroke-dashoffset .4s ease' }} />
+            // 2026-11-23(월) [50%에서 원이 멈춘 것처럼 보여서] 진행률 호를 계속 돌게 수정
+            <g className={info.failedText ? undefined : 'e-spin'}>
+              <circle cx="38" cy="38" r="31" stroke="var(--b1D1D1F)" strokeWidth="7" strokeLinecap="round" strokeDasharray="194.8" strokeDashoffset={194.8 * (1 - info.percent / 100)} transform="rotate(-90 38 38)" style={{ transition: 'stroke-dashoffset .4s ease' }} />
+            </g>
           )}
         </svg>
         <span style={{ fontSize: 28, fontWeight: 700, letterSpacing: -0.6 }}>{label}</span>
