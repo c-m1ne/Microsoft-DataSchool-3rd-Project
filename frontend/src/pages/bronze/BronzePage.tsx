@@ -3,6 +3,7 @@
 // 2026-11-16(월) [결과를 기다리는 동안 지루하지 않도록] 대기 중 고양이 게임을 붙이고 결과가 준비돼도 게임이 끝날 때까지 알림과 버튼만 보여주도록 수정
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useBronzeStart } from '../../components/BronzeStart';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
 import { useToast } from '../../components/Toast';
 import { WaitCompanion } from '../../components/WaitCompanion';
@@ -46,6 +47,8 @@ export function BronzePage() {
   // 2026-11-17(화) [결과를 끝내 못 읽었을 때 "등록된 데이터 없음"과 구분하려고] 조회 실패 상태와 다시 불러오기 횟수 추가
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // 2026-11-23(월) [브론즈 적재를 관리자가 시작하게 바뀌어서] 적재 전에는 이 화면에서도 시작 버튼을 보여주도록 추가
+  const bronze = useBronzeStart({ onStarted: () => setAttempt((n) => n + 1) });
   const holding = result !== undefined && gameActive && !released;
 
   useEffect(() => {
@@ -119,10 +122,12 @@ export function BronzePage() {
       current={1}
       narrow={requester}
       kicker={requester ? '2단계 · 제출' : '2단계 · 자동 · 확인'}
-      chip={hold ? '지금 할 일' : '완료'}
+      // 2026-11-23(월) [적재 전에 "완료"로 보이던 것을] 막으려고 결과가 없으면 시작 가능 여부에 따라 지금 할 일 · 대기 중으로 표시
+      chip={result === null ? (bronze.canStart ? '지금 할 일' : '대기 중') : hold ? '지금 할 일' : '완료'}
       title={requester ? '제출 내용 확인' : 'Bronze 적재'}
       actions={actions}
     >
+      {bronze.modal}
       {/* 2026-11-16(월) [적재 직후 결과가 늦게 보여도 빈 화면으로 보이지 않도록] 불러오는 동안 대기 카드 표시 */}
       {failed ? (
         <EmptyStage
@@ -155,18 +160,24 @@ export function BronzePage() {
         // 2026-11-18(수) [용어를 회원사 · 업로드 · 제출로 통일하고 관리자는 회원사를 먼저 고르게] 빈 화면 안내와 버튼 수정
         <EmptyStage
           icon={INBOX_ICON}
-          title={requester ? '아직 업로드한 데이터가 없어요' : selected ? '아직 적재 결과가 없어요' : '처리할 회원사를 선택해 주세요'}
+          title={requester ? '아직 업로드한 데이터가 없어요' : bronze.canStart ? '아직 적재를 시작하지 않았어요' : selected ? '아직 적재 결과가 없어요' : '처리할 회원사를 선택해 주세요'}
           description={
             requester
               ? '데이터 업로드에서 파일을 업로드하고 제출을 시작하면, 이 화면에 결과가 표시돼요.'
-              : selected
+              : bronze.canStart
+                ? '업로드된 파일을 브론즈 테이블에 적재해요. 시작하면 이 화면에 결과가 표시돼요.'
+                : selected
                 ? `${selected.company}의 적재가 끝나면, 이 화면에 결과가 표시돼요.`
-                : '적재를 마치고 제출한 회원사를 고르면, 이 화면에 결과가 표시돼요.'
+                : '파일을 업로드한 회원사를 고르면, 이 화면에서 적재를 시작할 수 있어요.'
           }
           actions={
             requester ? (
               <button type="button" onClick={() => navigate(ROUTES.dataRegistration)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 22px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
                 데이터 업로드로 가기
+              </button>
+            ) : bronze.canStart ? (
+              <button type="button" onClick={bronze.open} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 22px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
+                브론즈 적재 시작
               </button>
             ) : !selected ? (
               <button type="button" onClick={picker.open} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 22px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
