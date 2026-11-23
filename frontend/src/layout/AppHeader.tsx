@@ -5,7 +5,7 @@ import { navFor, ROUTES } from '../routes';
 import { useSession } from '../session/SessionContext';
 import { ROLE_LABEL } from '../session/types';
 import { THEME_OPTIONS, useTheme } from '../theme/ThemeContext';
-import { BellIcon, LogOutIcon, SearchIcon, WorkflowIcon } from './icons';
+import { BellIcon, LogOutIcon, SearchIcon } from './icons';
 
 /** 알림 한 건. 연동 전에는 비어 있다. */
 export interface NotificationItem {
@@ -76,18 +76,19 @@ export function AppHeader({ notifications }: Props) {
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
-            gap: 10,
+            gap: 12,
             color: 'var(--f1D1D1F)',
             padding: 0,
             minHeight: 44,
             whiteSpace: 'nowrap',
           }}
         >
-          <WorkflowIcon size={22} style={{ stroke: 'var(--f1D1D1F)' }} />
-          <span style={{ fontSize: 17, fontWeight: 600 }}>Data Migration Workflow</span>
+          {/* 2026-11-23(월) [브랜드를 MAPS로 바꾸고 아이콘을 없애려고] 좌측 아이콘 제거, 이름을 'MAPS 흩어진 데이터를, 하나의 표준으로'로 수정 */}
+          <span style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-0.01em' }}>MAPS</span>
+          <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--f6E6E73)' }}>흩어진 데이터를, 하나의 표준으로</span>
         </button>
 
-        <nav aria-label="주 메뉴" style={{ display: 'flex', gap: 0, marginLeft: 4 }}>
+        <nav aria-label="주 메뉴" style={{ display: 'flex', gap: 0, marginLeft: 24 }}>
           {nav.map((n) => (
             <NavLink
               key={n.path}
