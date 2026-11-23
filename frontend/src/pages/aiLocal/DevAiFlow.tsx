@@ -7,7 +7,7 @@ import { useDirectCsvSession, type ReviewDraft } from '../ai/DirectCsvSession';
 import { physicalSqlIdentifier, removePreviewColumn, restorePreviewColumn, type RemovedTargetColumn, type TargetColumn } from './flowModel';
 import type { CompletedTarget } from './completedTargetModel';
 import type { SourceTable } from './schemaMetadata';
-import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggestionQuestion, isSequentialTargetSuggestionQuestion, provisionalUnboundPhysicalName, requestedUnboundTargetConcept, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
+import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggestionQuestion, isSequentialTargetSuggestionQuestion, orderedNextTargetContext, recordTargetSuggestionAttempt, provisionalUnboundPhysicalName, requestedUnboundTargetConcept, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
 import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind, type CustomerContextUpload } from './customerContext';
 import { validateTargetDraft } from './targetDraftValidation';
 
@@ -352,29 +352,41 @@ function useFlowState() {
         (sequentialRequest ? null : lastSource);
       const preferredSourceId = mentionedSource && !excluded.has(mentionedSource)
         ? mentionedSource : null;
-      const orderedNext = isNextTargetSuggestionQuestion(text) && !preferredSourceId;
-      const answer = orderedNext
-        ? await provider.directCsvAssistant(result, remaining[0], null, '해당 Source 컬럼의 Target 명칭 후보를 추천해줘', signal)
-        : await provider.directCsvAssistant(result, '__single__', null,
-          text.slice(0, 240), signal, {
-            ...(preferredSourceId ? { preferredSourceId } : {}),
-            excludedSourceIds: [...excluded],
-            recentTurns,
-          });
+      const sourceIds = result.standardization.map(row => row.id);
+      const orderedNext = isNextTargetSuggestionQuestion(text) && !preferredSourceId
+        ? orderedNextTargetContext(sourceIds, excluded) : null;
+      // Use the conversational model for every single-column follow-up. Limiting
+      // eligible Source IDs preserves upload order without losing AI reasoning.
+      const answer = await provider.directCsvAssistant(result, '__single__', null,
+        text.slice(0, 240), signal, {
+          ...(orderedNext ? { preferredSourceId: orderedNext.preferredSourceId }
+            : preferredSourceId ? { preferredSourceId } : {}),
+          excludedSourceIds: orderedNext?.excludedSourceIds ?? [...excluded],
+          recentTurns,
+        });
       if (signal.aborted) return;
+      // A successful "held" response is still an attempted Source. Advance after
+      // ambiguity, but do not consume an ID for failed or aborted HTTP requests.
+      if (orderedNext) {
+        suggestedSourceIds.current[result.previewId] = recordTargetSuggestionAttempt(
+          suggestedSourceIds.current[result.previewId] ?? [],
+          orderedNext.preferredSourceId, sourceIds);
+      }
       const source = result.standardization.find(item =>
-        item.id === (orderedNext ? remaining[0] : answer.singleSourceId) && !excluded.has(item.id));
-      if (answer.singleSourceId && !source) {
-        return { text: '서버가 이미 선택했거나 이전에 제안한 Source 컬럼을 반환하여 이번 추천을 보류했습니다.',
+        item.id === answer.singleSourceId && !excluded.has(item.id));
+      if (answer.singleSourceId && (!source ||
+          (orderedNext && answer.singleSourceId !== orderedNext.preferredSourceId))) {
+        return { text: '서버가 허용되지 않은 Source 컬럼을 반환하여 이번 추천을 보류했습니다.',
           modelUsed: answer.modelUsed, recommendationSource: 'held' as const, recommendationMode: 'single' as const,
-          steps: ['Source 식별자와 제외 대상 검증', '중복 추천 차단'], proposals: [] };
+          steps: ['Source 식별자와 후보 순서 검증', '잘못된 Source 연결 차단'], proposals: [] };
       }
       const inferred = source && result.inferredColumns.find(item => item.id === source.id);
       const physical = source && proposeTargetPhysicalName(source, result.standardization);
       if (source && answer.recommendationSource !== 'held') {
         lastQuestion.current[scope] = { preview: result.previewId, sourceId: source.id, candidateId: null };
         const previous = suggestedSourceIds.current[result.previewId] ?? [];
-        suggestedSourceIds.current[result.previewId] = [...new Set([...previous, source.id])];
+        suggestedSourceIds.current[result.previewId] = recordTargetSuggestionAttempt(
+          previous, source.id, sourceIds);
       }
       const aiProposals: ColumnProposal[] = source && inferred && physical && answer.suggestedTerm &&
         answer.recommendationSource === 'ai_new' ? [{
@@ -398,7 +410,10 @@ function useFlowState() {
         ? termMatches.length === 1 ? termMatches
           : selectSingleDictionaryProposal(recommended, source.id, null)
         : [];
-      return { text: answer.answer, modelUsed: answer.modelUsed,
+      const responseText = orderedNext && answer.recommendationSource === 'held'
+        ? answer.answer + '\n\n이번 Source는 추천 보류로 기록했습니다. 다음 요청에서는 원본의 다음 컬럼을 검토합니다.'
+        : answer.answer;
+      return { text: responseText, modelUsed: answer.modelUsed,
         recommendationSource: answer.recommendationSource, recommendationMode: 'single' as const,
         steps: ['선택한 업무 개념 분석', 'Source 컬럼 1개 이하 검증', '검토 전 후보 확인'],
         proposals: [...dictionaryProposals, ...aiProposals].slice(0, 1) };

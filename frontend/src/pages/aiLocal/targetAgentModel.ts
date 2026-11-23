@@ -90,6 +90,28 @@ export function availableTargetSourceIds(
   return remaining;
 }
 
+/** Constrain the next model call to one Source in original CSV column order. */
+export function orderedNextTargetContext(
+  sourceIds: ReadonlyArray<string>,
+  excluded: Iterable<string>,
+): { preferredSourceId: string; excludedSourceIds: string[] } | null {
+  const all = [...new Set(sourceIds.filter(id => id.length > 0))];
+  const preferredSourceId = availableTargetSourceIds(all, excluded)[0];
+  if (!preferredSourceId) return null;
+  return { preferredSourceId, excludedSourceIds: all.filter(id => id !== preferredSourceId) };
+}
+
+/** Held suggestions count as attempts, preventing an endless retry of an ambiguous Source. */
+export function recordTargetSuggestionAttempt(
+  previous: ReadonlyArray<string>,
+  attemptedId: string,
+  sourceIds: ReadonlyArray<string>,
+): string[] {
+  return sourceIds.includes(attemptedId)
+    ? [...new Set([...previous, attemptedId])]
+    : [...previous];
+}
+
 /** Shared user intent for an unbound, one-at-a-time Target candidate. */
 export const targetPriorityPrompt = 'Target 컬럼 1개 추천해줘';
 
