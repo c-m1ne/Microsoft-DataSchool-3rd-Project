@@ -1,9 +1,10 @@
 // 2026-11-18(수) [관리자가 처리할 회원사를 직접 고르게] 회원사 선택 팝업과 어느 화면에서든 여는 통로 추가
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useDataProvider } from '../data/DataProviderContext';
-import type { BatchQueue, PreSubmitQueueItem, QueueStage, SubmittedQueueItem } from '../data/types';
+import type { BatchQueue, LinkedCompany, PreSubmitQueueItem, QueueStage, SubmittedQueueItem } from '../data/types';
 import { CheckIcon, ChevronDownIcon, ClockIcon, CloseIcon, SearchIcon } from '../layout/icons';
 import { getSelectedBatch, setSelectedBatch, useSelectedBatch } from '../session/selectedBatch';
+import { setSelectedLinked, useSelectedLinked } from '../session/selectedLinked';
 import { useSession } from '../session/SessionContext';
 import { CopyButton } from './CopyButton';
 import { Modal } from './Modal';
@@ -36,7 +37,7 @@ export function useBatchPicker(): PickerApi {
 type Item = SubmittedQueueItem | PreSubmitQueueItem;
 
 // 2026-11-23(월) [회원사는 업로드까지만 하고 적재는 관리자가 시작하게 바뀌어서] 단계 이름을 업로드 · 적재 기준으로 하나로 합치도록 수정
-const STAGE_CHIP: Record<QueueStage, string> = { uploading: '업로드 중', uploaded: '적재 대기', loading: '적재 중', failed: '적재 실패', review: '확인 대기', working: '진행 중', unknown: '확인 필요' };
+const STAGE_CHIP: Record<QueueStage, string> = { uploading: '업로드 중', uploaded: '적재 대기', loading: '적재 중', failed: '적재 실패', importing: '가져오는 중', importFailed: '가져오기 실패', review: '확인 대기', working: '진행 중', unknown: '확인 필요' };
 
 const stageLabel = (x: Item) => STAGE_CHIP[x.stage];
 
@@ -101,7 +102,7 @@ function DoneRow({ x, on, onPick, grouped, isAdmin, onReject }: RowProps & { x: 
           </span>
           <IdLine x={x} />
         </span>
-        <span style={x.stage === 'failed' ? failChip : chip}>{STAGE_CHIP[x.stage]}</span>
+        <span style={x.stage === 'failed' || x.stage === 'importFailed' ? failChip : chip}>{STAGE_CHIP[x.stage]}</span>
       </button>
       <CopyButton value={x.id} label="배치 ID 복사" done="배치 ID를 복사했어요" />
       {isAdmin && <RejectButton disabled={!x.canReject} hint="적재가 끝난 뒤에 반려할 수 있어요" onClick={() => onReject(rejectTarget(x))} />}
@@ -122,9 +123,29 @@ function PreRow({ x, grouped, isAdmin, onReject }: RowProps & { x: PreSubmitQueu
         </span>
         <IdLine x={x} />
       </span>
-      <span style={x.stage === 'failed' ? failChip : chip}>{STAGE_CHIP[x.stage]}</span>
+      <span style={x.stage === 'failed' || x.stage === 'importFailed' ? failChip : chip}>{STAGE_CHIP[x.stage]}</span>
       <CopyButton value={x.id} label="배치 ID 복사" done="배치 ID를 복사했어요" />
       {isAdmin && <RejectButton disabled={!x.canReject} hint="적재가 끝난 뒤에 반려할 수 있어요" onClick={() => onReject(rejectTarget(x))} />}
+    </div>
+  );
+}
+
+// 2026-11-24(화) [시스템 연동 회원사는 제출 없이 파이프라인으로 가져와서] 연동 회원사 선택 행 추가
+function LinkedRow({ x, on, onPick }: { x: LinkedCompany; on: boolean; onPick: () => void }) {
+  return (
+    <div style={{ ...rowBox, border: on ? '1.5px solid var(--f1D1D1F)' : '1px solid var(--fE5E5EA)', background: on ? 'var(--bFAFAFA)' : 'var(--bFFFFFF)' }}>
+      <button type="button" role="radio" aria-checked={on} onClick={onPick} style={{ font: 'inherit', flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 14, border: 0, background: 'transparent', padding: 0, minHeight: 70, color: 'var(--f1D1D1F)', textAlign: 'left', cursor: 'pointer' }}>
+        <span aria-hidden="true" style={{ flex: 'none', width: 22, height: 22, boxSizing: 'border-box', borderRadius: 11, display: 'flex', alignItems: 'center', justifyContent: 'center', background: on ? 'var(--b1D1D1F)' : 'transparent', border: on ? 0 : '1.5px solid var(--fC7C7CC)', color: 'var(--fFFFFFF)' }}>
+          {on && <CheckIcon size={14} strokeWidth={3} />}
+        </span>
+        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span style={{ fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.company}</span>
+          <span style={{ fontSize: 13, color: 'var(--f6E6E73)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            파이프라인 <span style={mono}>{x.pipelineName}</span>
+          </span>
+        </span>
+        <span style={chip}>시스템 연동</span>
+      </button>
     </div>
   );
 }
@@ -184,15 +205,17 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
   const { session } = useSession();
   const toast = useToast();
   const current = useSelectedBatch();
+  const currentLinked = useSelectedLinked();
   const isAdmin = session?.role === 'admin';
 
   const [queue, setQueue] = useState<BatchQueue | null>(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'done' | 'pre'>('done');
+  const [tab, setTab] = useState<'done' | 'pre' | 'linked'>('done');
   const [view, setView] = useState<'list' | 'group'>('list');
   const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set());
   const [q, setQ] = useState('');
   const [pick, setPick] = useState<string | null>(current?.id ?? null);
+  const [pickLinked, setPickLinked] = useState<string | null>(currentLinked?.companyId ?? null);
   const [rejecting, setRejecting] = useState<RejectTarget | null>(null);
 
   const load = useCallback(async () => {
@@ -218,9 +241,21 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
   const submitted = (queue?.submitted ?? []).filter(matches);
   const pre = (queue?.notSubmitted ?? []).filter(matches);
   const chosen = queue?.submitted.find((x) => x.id === pick);
+  const linkedAll = queue?.linked ?? [];
+  const linked = linkedAll.filter((x) => !needle || [x.company, x.pipelineName].some((v) => v.toLowerCase().includes(needle)));
+  const chosenLinked = linkedAll.find((x) => x.companyId === pickLinked);
 
   const select = () => {
+    if (tab === 'linked') {
+      if (!chosenLinked) return;
+      setSelectedBatch(null);
+      setSelectedLinked({ companyId: chosenLinked.companyId, company: chosenLinked.company, pipelineName: chosenLinked.pipelineName });
+      toast.show(`${chosenLinked.company}을(를) 선택했어요`);
+      onClose();
+      return;
+    }
     if (!chosen) return;
+    setSelectedLinked(null);
     setSelectedBatch({ id: chosen.id, runId: chosen.runId, companyId: chosen.companyId, company: chosen.company });
     toast.show(`${chosen.company} 건을 처리해요`);
     onClose();
@@ -248,7 +283,7 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
       return next;
     });
 
-  const tabBtn = (key: 'done' | 'pre'): CSSProperties => ({
+  const tabBtn = (key: 'done' | 'pre' | 'linked'): CSSProperties => ({
     font: 'inherit',
     height: 36,
     padding: '0 18px',
@@ -289,7 +324,7 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
           <div>
             <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: -0.3 }}>처리할 회원사 선택</div>
             <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>
-              {tab === 'done' ? '업로드를 마친 회원사만 골라서 진행해요' : (isAdmin ? '아직 업로드를 마치지 않은 건이에요. 진행할 수는 없고, 반려만 할 수 있어요' : '아직 업로드를 마치지 않은 건이에요. 진행할 수 없어요')}
+              {tab === 'done' ? '업로드를 마친 회원사만 골라서 진행해요' : tab === 'linked' ? '시스템 연동 회원사예요. 고르면 진행 현황에서 연동 데이터를 가져올 수 있어요' : (isAdmin ? '아직 업로드를 마치지 않은 건이에요. 진행할 수는 없고, 반려만 할 수 있어요' : '아직 업로드를 마치지 않은 건이에요. 진행할 수 없어요')}
             </div>
           </div>
           <div style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -314,6 +349,11 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
           <button type="button" role="tab" aria-selected={tab === 'pre'} onClick={() => setTab('pre')} style={tabBtn('pre')}>
             업로드 중{queue ? ` ${queue.notSubmitted.length}` : ''}
           </button>
+          {isAdmin && linkedAll.length > 0 && (
+            <button type="button" role="tab" aria-selected={tab === 'linked'} onClick={() => setTab('linked')} style={tabBtn('linked')}>
+              시스템 연동 {linkedAll.length}
+            </button>
+          )}
         </div>
 
         <label style={{ display: 'flex', alignItems: 'center', gap: 10, height: 44, boxSizing: 'border-box', marginTop: 16, padding: '0 14px', borderRadius: 12, background: 'var(--bF2F2F4)', color: 'var(--f6E6E73)' }}>
@@ -350,6 +390,9 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
               </Accordion>
             ))}
 
+          {queue && tab === 'linked' && linked.length === 0 && empty('찾는 회원사가 없어요')}
+          {queue && tab === 'linked' && linked.map((x) => <LinkedRow key={x.companyId} x={x} on={pickLinked === x.companyId} onPick={() => setPickLinked(x.companyId)} />)}
+
           {queue && tab === 'pre' && pre.length === 0 && empty(needle ? '찾는 건이 없어요' : '업로드 중인 건이 없어요')}
           {queue && tab === 'pre' && view === 'list' && pre.map((x) => <PreRow key={x.id} x={x} grouped={false} {...rowProps} />)}
           {queue && tab === 'pre' && view === 'group' &&
@@ -373,12 +416,12 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
           </>
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 24 }}>
-            <span style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>선택하면 그 회원사의 데이터만 보여요</span>
+            <span style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>{tab === 'linked' ? '선택한 뒤 진행 현황에서 연동 데이터 가져오기를 눌러요' : '선택하면 그 회원사의 데이터만 보여요'}</span>
             <div style={{ display: 'flex', gap: 10 }}>
               <button type="button" onClick={onClose} style={ghost}>
                 닫기
               </button>
-              <button type="button" onClick={select} disabled={!chosen} style={{ font: 'inherit', fontSize: 15, minHeight: 48, padding: '0 28px', borderRadius: 24, border: 0, background: chosen ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', fontWeight: 600, cursor: chosen ? 'pointer' : 'not-allowed' }}>
+              <button type="button" onClick={select} disabled={tab === 'linked' ? !chosenLinked : !chosen} style={{ font: 'inherit', fontSize: 15, minHeight: 48, padding: '0 28px', borderRadius: 24, border: 0, background: (tab === 'linked' ? chosenLinked : chosen) ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', fontWeight: 600, cursor: (tab === 'linked' ? chosenLinked : chosen) ? 'pointer' : 'not-allowed' }}>
                 선택하기
               </button>
             </div>

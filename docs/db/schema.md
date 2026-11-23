@@ -55,6 +55,8 @@ erDiagram
 | | `ContractStart` · `ContractEnd` | DATE NULL | 종료일은 시작일 이후 |
 | | `Retention` | NVARCHAR(20) | 마이그레이션 직후 삭제 · 완료 후 30일 · 완료 후 90일 · 계약 종료 시 |
 | | `Consent` | BIT | 개인정보 처리 위탁 동의 |
+| | `SystemLinked` | BIT 기본 0 | 시스템 연동 회원사 여부 (2026-11-24(화) 추가). 연동이면 업로드 대신 파이프라인으로 데이터를 가져온다 |
+| | `PipelineName` | NVARCHAR(200) NULL | 연동 데이터를 가져올 Fabric 파이프라인 이름. 시스템 연동일 때만 값이 있다 (2026-11-24(화) 추가) |
 | | `UpdatedAt` | DATETIME2 | |
 | `CompanyContact` | `Id` · `CompanyId` FK | | 담당자 |
 | | `Name` · `Role` · `Email` · `Tel` | NVARCHAR | 이름 필수, 이메일 형식 검사 |
@@ -82,6 +84,8 @@ erDiagram
 | | `SubmittedAt` | DATETIME2 NULL | 요청사 제출 |
 | | `ReviewedAt` | DATETIME2 NULL | 관리자 적재 확인 |
 | | `FinishedAt` | DATETIME2 NULL | 마이그레이션 종료 |
+| | `ImportPipelineId` · `ImportRunId` | VARCHAR(64) NULL | 연동 데이터 가져오기 파이프라인 ID · 실행 ID (2026-11-24(화) 추가). 실행 ID가 있고 `SubmittedAt`이 없으면 가져오는 중이거나 실패한 건 |
+| | `ImportStartedAt` | DATETIME2 NULL | 연동 데이터 가져오기를 시작한 시각 (2026-11-24(화) 추가) |
 | | `FabricRunId` | VARCHAR(64) NULL | Bronze 적재 파이프라인 실행 ID (2026-11-16(월) [적재 시작 후 새로고침해도 같은 실행을 이어서 보려고] 추가) |
 | | `ProfilingRunId` | VARCHAR(64) NULL | 프로파일링 · DQ 파이프라인 실행 ID (2026-11-19(목) [적재와 프로파일링 · DQ를 두 파이프라인으로 나눠서] 추가). 관리자 적재 확인 때 채우고, 재시도하면 새 실행 ID로 바뀐다 |
 | | `Domain` | NVARCHAR(20) NULL | 분야별 에이전트 (금융 등) |

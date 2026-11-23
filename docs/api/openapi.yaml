@@ -148,6 +148,31 @@ paths:
       description: "제출 완료(submitted)는 확인 대기(review) · 진행 중(working), 제출 전(notSubmitted)은 업로드만 함(uploaded) · 적재 중(loading) · 적재 실패(failed) · 확인 필요(unknown). 적재 중인 건은 canReject가 false (Fabric 실행을 멈출 수 없어서)"
       x-roles: [admin, viewer]
       responses: { '200': { description: 목록, content: { application/json: { schema: { $ref: '#/components/schemas/BatchQueue' } } } } }
+  /api/batches/import:
+    post:
+      tags: [진행 현황 · 결정 이력 (SCR-003 · 011)]
+      summary: 시스템 연동 회원사의 연동 데이터 가져오기 시작 (관리자). 2026-11-24(화) 추가
+      description: |
+        회원사에 저장된 파이프라인 이름으로 Fabric 파이프라인을 찾아 실행한다. 폴더 경로 값 4개(`p_ingest_date` yyyy-MM-dd, `p_batch_id`, `p_customer_id`, `p_customer_name`)만 넘기고 나머지는 파이프라인 기본값을 쓴다 (Salesforce는 Account · Contact · Case). 파이프라인은 `_landing/ingest_date=…/batch_id=…/customer_id=…/customer_name=…/{객체}.csv`에 써야 한다. 새 제출은 실행 전에 만들고 실행을 시작하지 못하면 지운다. 이름은 워크스페이스의 DataPipeline에서 대소문자 무시로 찾고, 없으면 422 PIPELINE_NOT_FOUND, 같은 이름이 여럿이면 422 PIPELINE_AMBIGUOUS.
+        제출(Batch)이 없으면 새로 만들고, 실패했거나 파일 등록 전인 건이 있으면 같은 제출로 다시 시작한다. 이미 실행 중이면 409 IMPORT_RUNNING (batch에 id · runId), 다른 처리 중 제출이 있으면 409 BATCH_IN_PROGRESS.
+        시스템 연동 회원사가 아니면 409 NOT_SYSTEM_LINKED, Fabric 연결이 없으면 503 FABRIC_NOT_CONFIGURED.
+      x-roles: [admin]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [companyId], properties: { companyId: { type: string, format: uuid } } } } } }
+      responses:
+        '202': { description: 시작함 (registered는 이미 파일 등록까지 끝난 건이면 true), content: { application/json: { schema: { type: object, properties: { id: { type: string }, runId: { type: string }, company: { type: string }, registered: { type: boolean } } } } } }
+        '409': { description: NOT_SYSTEM_LINKED | IMPORT_RUNNING | BATCH_IN_PROGRESS }
+        '422': { description: PIPELINE_NOT_FOUND | PIPELINE_AMBIGUOUS | NAME }
+        '503': { description: FABRIC_NOT_CONFIGURED }
+  /api/batches/{batchId}/import/run:
+    get:
+      tags: [진행 현황 · 결정 이력 (SCR-003 · 011)]
+      summary: 연동 데이터 가져오기 진행 상태 (관리자). 2026-11-24(화) 추가
+      description: "status는 notStarted · running · succeeded · failed · unknown. succeeded가 되는 순간 배치 폴더 {BatchFolder}/customer_id={회원사 ID}/customer_name={회원사 이름}/ 의 CSV를 제출 파일로 등록하고 업로드 완료(SubmittedAt)로 표시한다. 저장소가 연결돼 있는데 CSV가 없으면 failed (code NO_LANDED_FILES). 폴더 규칙은 `Storage:PathPrefix`가 없을 때(개발계 현재 설정)만 파이프라인 경로와 같다"
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses:
+        '200': { description: 상태, content: { application/json: { schema: { type: object, properties: { status: { type: string, enum: [notStarted, running, succeeded, failed, unknown] }, registered: { type: boolean }, fileCount: { type: integer }, message: { type: string }, code: { type: string } } } } } }
+        '409': { description: BATCH_FINISHED }
   /api/batches/mine/latest:
     get:
       tags: [데이터 등록 (SCR-004)]
@@ -579,13 +604,14 @@ components:
         folder: { type: string, description: '저장소 컨테이너 기준 배치 폴더 경로 (_landing/[접두어/]ingest_date=…/batch_id=…). 반려하면 이 폴더를 지운다. 2026-11-18(수) 추가' }
         submittedAt: { type: string, description: 'yyyy-MM-dd HH:mm (KST). 제출 완료 목록에만 있다' }
         uploadedAt: { type: string, description: 'yyyy-MM-dd HH:mm (KST). 제출 전 목록에만 있다' }
-        stage: { type: string, enum: [review, working, uploaded, loading, failed, unknown] }
-        canReject: { type: boolean }
+        stage: { type: string, enum: [review, working, uploaded, loading, failed, importing, importFailed, unknown], description: '2026-11-24(화) importing(연동 데이터 가져오는 중) · importFailed(가져오기 실패) 추가' }
+        canReject: { type: boolean, description: 'loading · importing이면 false' }
     BatchQueue:
       type: object
       properties:
         submitted: { type: array, items: { $ref: '#/components/schemas/BatchQueueItem' } }
         notSubmitted: { type: array, items: { $ref: '#/components/schemas/BatchQueueItem' } }
+        linked: { type: array, description: '시스템 연동 회원사 (활성 · 보관 아님 · 파이프라인 이름 있음). 제출이 없어도 고를 수 있다. 2026-11-24(화) 추가', items: { type: object, properties: { companyId: { type: string }, company: { type: string }, pipelineName: { type: string } } } }
     MemberTeam: { type: object, properties: { id: { type: string }, company: { type: string }, team: { type: string }, industry: { type: string } } }
     CompanyContact: { type: object, properties: { name: { type: string }, role: { type: string }, email: { type: string }, tel: { type: string } } }
     CompanyTeam: { type: object, properties: { name: { type: string }, owner: { type: string }, description: { type: string } } }
@@ -611,6 +637,8 @@ components:
         lastUpload: { type: string, nullable: true }
         entraAccounts: { type: array, items: { type: string }, description: "연결된 Entra 로그인 계정(UPN) 목록. 2026-11-23(월) 수정 (이전에는 계정 하나를 entraUpn으로 내렸다). object id는 내려주지 않는다" }
         entraLinked: { type: boolean, description: 계정을 Entra에서 확인해 연결했는지 }
+        systemLinked: { type: boolean, description: '시스템 연동 회원사 여부. 2026-11-24(화) 추가' }
+        pipelineName: { type: string, nullable: true, description: '연동 데이터를 가져올 Fabric 파이프라인 이름 (시스템 연동일 때 필수, 200자 이하). 일반 회원사로 바꾸면 비운다. 2026-11-24(화) 추가' }
     CompanySave:
       allOf:
         - { $ref: '#/components/schemas/Company' }

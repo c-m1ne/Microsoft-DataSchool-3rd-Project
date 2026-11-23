@@ -431,6 +431,9 @@ export interface Company {
   // 2026-11-23(월) [한 회원사에 계정이 여러 개일 수 있어서] 로그인 계정 하나(entraUpn)를 목록(entraAccounts)으로 수정
   entraAccounts?: string[];
   entraLinked?: boolean;
+  // 2026-11-24(화) [팀장님 지시: 시스템 연동 회원사는 파이프라인으로 데이터를 가져오게 해서] 회원사 유형과 실행할 파이프라인 이름 추가
+  systemLinked?: boolean;
+  pipelineName?: string;
 }
 
 export interface CompanyRun {
@@ -475,7 +478,8 @@ interface QueueBase {
 
 // 2026-11-23(월) [회원사는 업로드까지만 하고 적재는 관리자가 시작하게 바뀌어서] 한 건의 단계를 하나로 합치고 업로드 완료 · 업로드 중 탭으로 수정
 /** uploading = 업로드 중, uploaded = 적재 대기, loading = 적재 중, failed = 적재 실패, review = 적재 확인 대기, working = 진행 중, unknown = 확인 필요 */
-export type QueueStage = 'uploading' | 'uploaded' | 'loading' | 'failed' | 'review' | 'working' | 'unknown';
+// 2026-11-24(화) [시스템 연동 회원사는 파이프라인이 가져오는 중이라서] importing(가져오는 중) · importFailed(가져오기 실패) 추가
+export type QueueStage = 'uploading' | 'uploaded' | 'loading' | 'failed' | 'review' | 'working' | 'unknown' | 'importing' | 'importFailed';
 
 /** 업로드 완료 탭 (회원사가 업로드를 마친 건) */
 export interface SubmittedQueueItem extends QueueBase {
@@ -489,9 +493,33 @@ export interface PreSubmitQueueItem extends QueueBase {
   stage: QueueStage;
 }
 
+/** 진행 현황에서 고를 수 있는 시스템 연동 회원사 (제출이 없어도 나온다) */
+export interface LinkedCompany {
+  companyId: string;
+  company: string;
+  pipelineName: string;
+}
+
 export interface BatchQueue {
   submitted: SubmittedQueueItem[];
   notSubmitted: PreSubmitQueueItem[];
+  linked?: LinkedCompany[];
+}
+
+/** 연동 데이터 가져오기 시작 결과. registered가 true이면 이미 파일 등록까지 끝난 건이다 */
+export interface ImportStarted {
+  id: string;
+  runId: string;
+  company: string;
+  registered: boolean;
+}
+
+/** 연동 데이터 가져오기 진행 상태 (running 중에는 화면이 다시 읽는다) */
+export interface ImportRun {
+  status: 'notStarted' | 'running' | 'succeeded' | 'failed' | 'unknown';
+  registered: boolean;
+  fileCount?: number;
+  message?: string;
 }
 
 // 2026-11-23(월) [업로드 완료 화면에 업로드한 내용을 보여주려고] 업로드 요약 타입 추가

@@ -22,6 +22,10 @@ public class Batch
     public string? FabricRunId { get; set; }
     // 2026-11-19(목) [적재와 프로파일링 · DQ를 두 파이프라인으로 나눠서] 관리자가 적재 확인 후 시작한 두 번째 Fabric 실행 ID를 저장하려고 ProfilingRunId 추가
     public string? ProfilingRunId { get; set; }
+    // 2026-11-24(화) [시스템 연동 회원사는 업로드 없이 Fabric 파이프라인이 gen2에 적재해서] 가져오기 실행의 파이프라인 ID · 실행 ID · 시작 시각 추가
+    public string? ImportPipelineId { get; set; }
+    public string? ImportRunId { get; set; }
+    public DateTime? ImportStartedAt { get; set; }
     public List<BatchFile> Files { get; set; } = new();
 }
 

@@ -6,7 +6,7 @@ import { createTargetConfirmApi } from './targetConfirm';
 import { createMappingWebPreviewApi } from './mappingWebPreview';
 import { createRagWebReviewApi } from './ragWebReview';
 import { entraEnabled } from '../session/entra';
-import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DqCheckResult, DqReviewResult, HistoryEntry, IngestRun, MyCompany, ProfilingResult, RejectResult, SelectableMember, UploadSummary } from './types';
+import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DqCheckResult, DqReviewResult, HistoryEntry, ImportRun, ImportStarted, IngestRun, MyCompany, ProfilingResult, RejectResult, SelectableMember, UploadSummary } from './types';
 // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
 import { BatchCancelledError, BatchInProgressError, NoUploadedFilesError } from './batchErrors';
 import { buildProgress } from './progressFromBatch';
@@ -30,6 +30,9 @@ function toCompany(r: Record<string, unknown>): Company {
     // 2026-11-23(월) [한 회원사에 계정이 여러 개일 수 있어서] 계정 목록으로 수정
     entraAccounts: Array.isArray(r.entraAccounts) ? (r.entraAccounts as string[]) : [],
     entraLinked: r.entraLinked === true,
+    // 2026-11-24(화) [시스템 연동 회원사 유형을 화면에 보여주려고] 유형과 파이프라인 이름을 매핑
+    systemLinked: r.systemLinked === true,
+    pipelineName: (r.pipelineName as string | null) ?? '',
   };
 }
 
@@ -249,6 +252,22 @@ export function createApiProvider(
       }),
     // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 제출 목록 · 요약 · 반려 · 반려 알림 · 종료 · 회원사 취소 안내 연결 추가
     getBatchQueue: () => call<BatchQueue>('/api/batches/queue'),
+    // 2026-11-24(화) [시스템 연동 회원사의 연동 데이터 가져오기]를 서버 호출로 연결
+    startLinkedImport: async (companyId) => {
+      try {
+        return await call<ImportStarted>('/api/batches/import', { method: 'POST', body: JSON.stringify({ companyId }) });
+      } catch (err) {
+        const status = (err as { status?: number }).status;
+        if (status === undefined) throw new Error('서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+        const body = parseBody(err);
+        // 2026-11-24(화) [이미 가져오는 중이면 같은 제출을 이어서 보여주려고] IMPORT_RUNNING(409)은 오류가 아니라 진행 중인 제출로 돌려주도록 추가
+        if (status === 409 && body.code === 'IMPORT_RUNNING' && body.batch) return { id: body.batch.id, runId: body.batch.runId, company: '', registered: false };
+        const busy = busyError(err);
+        if (busy !== err) throw busy;
+        throw new Error(messageOf(err, '연동 데이터를 가져오지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
+      }
+    },
+    getImportRun: (batchId) => call<ImportRun>(`/api/batches/${batchId}/import/run`),
     // 2026-11-19(목) [진행 현황이 선택한 회원사의 현재 단계를 색으로 보여주려고] 제출 요약 · 프로파일링 · DQ 리뷰 결과로 단계 상태 계산을 연결 (회원사 계정에는 진행 현황이 없어 null)
     getProgress: async () => {
       const batchId = role === 'requester' ? null : getSelectedBatch()?.id;
