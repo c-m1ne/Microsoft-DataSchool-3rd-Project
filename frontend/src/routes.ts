@@ -6,6 +6,8 @@ export const ROUTES = {
   landing: '/',
   login: '/login',
   dataRegistration: '/data-registration',
+  // 2026-11-23(월) [한 계정이 여러 회원사에 속할 때 먼저 고르게] 회원사 선택 경로 추가
+  selectCompany: '/select-company',
   progress: '/progress',
   bronze: '/bronze',
   submitted: '/submitted',

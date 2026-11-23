@@ -15,6 +15,7 @@ import { CsvIssueList } from './CsvIssueList';
 import { BusyNotice, CancelledBanner, NoCompanyNotice } from './BatchNotices';
 import { MemberPicker } from './MemberPicker';
 import { ROUTES } from '../../routes';
+import { getSelectedCompanyId, setSelectedCompanyId } from '../../session/selectedCompany';
 
 const ICON: Record<FileKind, string> = {
   table: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M3 9h18 M3 15h18 M12 3v18',
@@ -70,6 +71,8 @@ export function RegistrationPage() {
   const [cancelled, setCancelled] = useState<CancelledBatch | null>(null);
   // 2026-11-18(수) [회원사 계정으로 로그인하면 회원사를 자동으로 정하려고] 계정에 연결된 회원사로 고정됐는지와 연결이 없을 때의 막힘 상태 추가
   const [fixedMember, setFixedMember] = useState(false);
+  // 2026-11-23(월) [여러 회원사에 속한 계정이 회원사를 바꿀 수 있게] 고정된 회원사를 다시 고르러 가는 버튼 표시 여부 추가
+  const [canSwitch, setCanSwitch] = useState(false);
   const [blocked, setBlocked] = useState<MemberAccessCode | null>(null);
 
   // 2026-11-18(수) [업로드나 제출 시작 뒤 관리자가 취소해도 화면에 "업로드했어요"가 남고 지울 수도 없어서] 취소를 알아차리면 올린 파일 · 제출 상태를 비우고 취소 안내를 보여주도록 추가
@@ -145,9 +148,22 @@ export function RegistrationPage() {
         .then((me) => {
           if (!alive) return;
           if (me.mode === 'fixed') {
+            setSelectedCompanyId(me.company.id);
             setFixedMember(true);
             setMembers([me.company]);
             setMember(me.company);
+          } else if (me.mode === 'choose') {
+            // 2026-11-23(월) [한 계정이 여러 회원사에 속할 때] 고른 회원사가 없거나 소속이 아니면 선택 화면으로 보내고, 고른 회원사가 있으면 그 회원사로 고정한다
+            const picked = me.companies.find((c) => c.id === getSelectedCompanyId());
+            if (!picked) {
+              setSelectedCompanyId(null);
+              navigate(ROUTES.selectCompany, { replace: true });
+              return;
+            }
+            setFixedMember(true);
+            setCanSwitch(true);
+            setMembers([picked]);
+            setMember(picked);
           } else void loadSelectable();
         })
         .catch((err) => {
@@ -358,7 +374,7 @@ export function RegistrationPage() {
       ) : (
         <>
           {cancelled && files.length === 0 && <CancelledBanner runId={cancelled.runId} noticeSent={cancelled.noticeSent} onClose={dismissCancelled} />}
-          <MemberPicker members={members} selected={member} fileCount={files.length} fixed={fixedMember} onSelect={selectMember} />
+          <MemberPicker members={members} selected={member} fileCount={files.length} fixed={fixedMember} onSwitch={canSwitch ? () => navigate(ROUTES.selectCompany) : undefined} onSelect={selectMember} />
           <section
             aria-disabled={!member}
             aria-label="파일 업로드"

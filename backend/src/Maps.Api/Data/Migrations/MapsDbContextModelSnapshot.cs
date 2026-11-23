@@ -156,13 +156,6 @@ namespace Maps.Api.Data.Migrations
                     b.Property<DateOnly?>("ContractStart")
                         .HasColumnType("date");
 
-                    b.Property<Guid?>("EntraObjectId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("EntraUpn")
-                        .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
-
                     b.Property<string>("Industry")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -189,10 +182,6 @@ namespace Maps.Api.Data.Migrations
                         .HasColumnType("datetime2");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("EntraObjectId")
-                        .IsUnique()
-                        .HasFilter("[EntraObjectId] IS NOT NULL");
 
                     b.HasIndex("Name")
                         .IsUnique();
@@ -230,6 +219,29 @@ namespace Maps.Api.Data.Migrations
                     b.HasIndex("CompanyId");
 
                     b.ToTable("CompanyContacts");
+                });
+
+            modelBuilder.Entity("Maps.Api.Domain.CompanyMember", b =>
+                {
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EntraObjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Upn")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.HasKey("CompanyId", "EntraObjectId");
+
+                    b.HasIndex("EntraObjectId");
+
+                    b.ToTable("CompanyMembers");
                 });
 
             modelBuilder.Entity("Maps.Api.Domain.CompanyPassword", b =>
@@ -437,6 +449,15 @@ namespace Maps.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Maps.Api.Domain.CompanyMember", b =>
+                {
+                    b.HasOne("Maps.Api.Domain.Company", null)
+                        .WithMany("Members")
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Maps.Api.Domain.CompanyPassword", b =>
                 {
                     b.HasOne("Maps.Api.Domain.Company", null)
@@ -463,6 +484,8 @@ namespace Maps.Api.Data.Migrations
             modelBuilder.Entity("Maps.Api.Domain.Company", b =>
                 {
                     b.Navigation("Contacts");
+
+                    b.Navigation("Members");
 
                     b.Navigation("Password");
                 });

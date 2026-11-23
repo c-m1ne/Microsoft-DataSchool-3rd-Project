@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { endEntraSession, entraEnabled, initEntra, rolesOf, startEntraLogin, storedRole } from './entra';
 import { setSelectedBatch } from './selectedBatch';
+import { setSelectedCompanyId } from './selectedCompany';
 import type { Role, Session } from './types';
 
 interface SessionValue {
@@ -51,6 +52,8 @@ export function SessionProvider({ children, initial = null }: { children: ReactN
       signOut: () => {
         // 2026-11-18(수) [다음 로그인에서 이전에 고른 회원사가 남지 않게] 로그아웃할 때 선택한 제출을 지우도록 수정
         setSelectedBatch(null);
+        // 2026-11-23(월) [다음 로그인에서 이전에 고른 회원사가 남지 않게] 고른 회원사도 지우도록 추가
+        setSelectedCompanyId(null);
         setSession(null);
         if (entraEnabled) void endEntraSession();
       },

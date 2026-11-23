@@ -9,6 +9,8 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
     public DbSet<Company> Companies => Set<Company>();
     public DbSet<CompanyContact> CompanyContacts => Set<CompanyContact>();
     public DbSet<CompanyPassword> CompanyPasswords => Set<CompanyPassword>();
+    // 2026-11-23(월) [한 사람이 여러 회원사에 속하도록] CompanyMembers 테이블 등록
+    public DbSet<CompanyMember> CompanyMembers => Set<CompanyMember>();
 
     // 2026-11-04(수) [배치 · 파일 · 결정 이력 추가]로 테이블 등록
     public DbSet<Batch> Batches => Set<Batch>();
@@ -25,11 +27,16 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
             e.Property(x => x.Name).HasMaxLength(100);
             e.Property(x => x.BizNo).HasMaxLength(12).IsUnicode(false);
             e.Property(x => x.Memo).HasMaxLength(500);
-            // 2026-11-18(수) [한 Entra 계정이 두 회원사에 연결되면 로그인한 회원사를 정할 수 없어서] object id에 고유 인덱스 추가 (연결 안 된 행은 제외)
-            e.Property(x => x.EntraUpn).HasMaxLength(256);
-            e.HasIndex(x => x.EntraObjectId).IsUnique().HasFilter("[EntraObjectId] IS NOT NULL");
+            e.HasMany(x => x.Members).WithOne().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(x => x.Contacts).WithOne().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Password).WithOne().HasForeignKey<CompanyPassword>(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
+        });
+        // 2026-11-23(월) [한 사람이 여러 회원사에 속하도록] 회원사와 계정의 쌍을 키로 두고, 로그인 때 계정으로 회원사를 찾으므로 object id에 인덱스 추가
+        b.Entity<CompanyMember>(e =>
+        {
+            e.HasKey(x => new { x.CompanyId, x.EntraObjectId });
+            e.Property(x => x.Upn).HasMaxLength(256);
+            e.HasIndex(x => x.EntraObjectId);
         });
         b.Entity<Batch>(e =>
         {
