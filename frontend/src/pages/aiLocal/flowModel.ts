@@ -50,9 +50,39 @@ export function restorePreviewColumn(rows: TargetColumn[], removed: RemovedTarge
 }
 
 
+// The preview emits unquoted SQL identifiers. Reject common T-SQL reserved words.
+// This guard is not a substitute for server-side SQL validation.
+const UNQUOTED_SQL_RESERVED = new Set([
+  'ADD', 'ALL', 'ALTER', 'AND', 'ANY', 'AS', 'ASC', 'AUTHORIZATION',
+  'BACKUP', 'BEGIN', 'BETWEEN', 'BREAK', 'BROWSE', 'BULK', 'BY',
+  'CASCADE', 'CASE', 'CHECK', 'CLOSE', 'CLUSTERED', 'COALESCE', 'COLLATE',
+  'COLUMN', 'COMMIT', 'CONSTRAINT', 'CONTAINS', 'CONTINUE', 'CONVERT',
+  'CREATE', 'CROSS', 'CURRENT', 'CURRENT_DATE', 'CURRENT_TIME',
+  'CURRENT_TIMESTAMP', 'CURRENT_USER', 'CURSOR', 'DATABASE', 'DBCC',
+  'DEALLOCATE', 'DECLARE', 'DEFAULT', 'DELETE', 'DENY', 'DESC', 'DISTINCT',
+  'DISTRIBUTED', 'DOUBLE', 'DROP', 'DUMP', 'ELSE', 'END', 'ERRLVL',
+  'ESCAPE', 'EXCEPT', 'EXEC', 'EXECUTE', 'EXISTS', 'EXTERNAL', 'FETCH',
+  'FILE', 'FILLFACTOR', 'FOR', 'FOREIGN', 'FREETEXT', 'FROM', 'FULL',
+  'FUNCTION', 'GOTO', 'GRANT', 'GROUP', 'HAVING', 'HOLDLOCK', 'IDENTITY',
+  'IF', 'IN', 'INDEX', 'INNER', 'INSERT', 'INTERSECT', 'INTO', 'IS',
+  'JOIN', 'KEY', 'KILL', 'LEFT', 'LIKE', 'LINENO', 'LOAD', 'MERGE',
+  'NATIONAL', 'NOCHECK', 'NONCLUSTERED', 'NOT', 'NULL', 'OF', 'OFF',
+  'ON', 'OPEN', 'OPTION', 'OR', 'ORDER', 'OUTER', 'OVER', 'PERCENT',
+  'PIVOT', 'PLAN', 'PRECISION', 'PRIMARY', 'PRINT', 'PROC', 'PROCEDURE',
+  'PUBLIC', 'RAISERROR', 'READ', 'RECONFIGURE', 'REFERENCES', 'REPLICATION',
+  'RESTORE', 'RESTRICT', 'RETURN', 'REVERT', 'REVOKE', 'RIGHT', 'ROLLBACK',
+  'ROWCOUNT', 'RULE', 'SAVE', 'SCHEMA', 'SELECT', 'SESSION_USER', 'SET',
+  'SHUTDOWN', 'SOME', 'STATISTICS', 'SYSTEM_USER', 'TABLE', 'TABLESAMPLE',
+  'TEXTSIZE', 'THEN', 'TO', 'TOP', 'TRAN', 'TRANSACTION', 'TRIGGER',
+  'TRUNCATE', 'TRY_CONVERT', 'UNION', 'UNIQUE', 'UNPIVOT', 'UPDATE',
+  'UPDATETEXT', 'USE', 'USER', 'VALUES', 'VARYING', 'VIEW', 'WAITFOR',
+  'WHEN', 'WHERE', 'WHILE', 'WITH', 'WRITETEXT',
+]);
+
 export function physicalSqlIdentifier(raw: string): string | null {
   const normalized = raw.trim().toUpperCase();
-  return /^[A-Z][A-Z0-9_]{0,59}$/.test(normalized) ? normalized : null;
+  return /^[A-Z][A-Z0-9_]{0,59}$/.test(normalized) &&
+    !UNQUOTED_SQL_RESERVED.has(normalized) ? normalized : null;
 }
 /** Build a complete, unexecuted Target DDL preview, including held columns. */
 export function syntheticFullTargetDdl(table: string, rows: TargetColumn[]): string {

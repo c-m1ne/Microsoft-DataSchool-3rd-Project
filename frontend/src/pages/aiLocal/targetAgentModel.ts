@@ -117,7 +117,7 @@ export function mappingSpec({ customerName, targetLogical, targetPhysical, colum
     sources: tables.map(table => ({
       id: table.id, label: table.label, table: table.table, sourceRevision: table.id, origin: table.origin,
       columns: sourceColumnInventory(table, columns, overrides),
-      unmappedSourceColumns: sourceColumnInventory(table, columns, overrides).filter(column => column.status !== 'mapped'),
+      unmappedSourceColumns: sourceColumnInventory(table, columns, overrides).filter(column => column.status === 'unmapped'),
       mappings: buildLinks(table, columns, overrides).filter(link => link.source !== null).map(link => ({
         sourceColumn: link.source, targetColumn: columns.find(column => column.id === link.targetId)?.physicalName ?? link.targetId,
         basis: link.basis, confidence: null, confidenceValidated: false,
@@ -147,7 +147,13 @@ export function mappingDdl({ targetPhysical, columns, tables, overrides }: Mappi
     const from = lineage.get(column.id);
     return `    ${name} ${SAFE_TYPE.test(type) ? type : 'VARCHAR(100)'}${index < columns.length - 1 ? ',' : ''}${from?.length ? `  -- ${from.join(', ')}` : '  -- 원본 없음'}`;
   });
-  const unused = tables.flatMap(table => sourceColumnInventory(table, columns, overrides).filter(column => column.status !== 'mapped').map(column => `-- Unmapped Source: ${table.table}.${column.name.replace(/[\r\n]/g, ' ')} (${column.dataType}) [${column.status}]`));
+  const unused = tables.flatMap(table => sourceColumnInventory(table, columns, overrides)
+    .filter(column => column.status !== 'mapped')
+    .map(column => {
+      const label = column.status === 'pending' ? 'Pending Source' :
+        column.status === 'rejected' ? 'Rejected Source' : 'Unmapped Source';
+      return `-- ${label}: ${table.table}.${column.name.replace(/[\r\n]/g, ' ')} (${column.dataType}) [${column.status}]`;
+    }));
   return `${unused.join('\n')}\n-- MAPS DEV 미리보기 · 실행·배포하지 않음\n-- 원본 ${tables.length}개 → Target 1개\nCREATE TABLE ${tableName} (\n${lines.join('\n')}\n);`;
 }
 
