@@ -19,11 +19,19 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         public Task<MetaResults?> GetAsync(Guid batchId, CancellationToken ct) => Task.FromResult(Results);
     }
 
+    // 2026-11-23(월) [Silver 반영 근거를 데이터 팀 이력으로 확인하려고] silver_load_history 읽기를 흉내 내는 클래스 추가
+    public class FakeSilver : ISilverLoadReader
+    {
+        public IReadOnlyList<SilverLoadRow>? Rows { get; set; }
+        public Task<IReadOnlyList<SilverLoadRow>?> GetAsync(Guid batchId, CancellationToken ct) => Task.FromResult(Rows);
+    }
+
     public class Factory : WebApplicationFactory<Program>
     {
         public FabricStartTests.FakeFabric Fabric { get; } = new();
         public BronzeResultTests.FakeBronze Bronze { get; } = new();
         public FakeMeta Meta { get; } = new();
+        public FakeSilver Silver { get; } = new();
         protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder b) =>
             b.ConfigureServices(s =>
             {
@@ -32,6 +40,7 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
                 s.AddSingleton<IFabricGateway>(Fabric);
                 s.AddSingleton<IBronzeReader>(Bronze);
                 s.AddSingleton<IMetaReader>(Meta);
+                s.AddSingleton<ISilverLoadReader>(Silver);
             });
     }
 
@@ -112,6 +121,69 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         Assert.Equal(HttpStatusCode.Forbidden, (await As("requester").GetAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
             (await As("viewer").GetAsync($"/api/batches/{Guid.NewGuid()}/ai-mapping-readiness")).StatusCode);
+    }
+
+    // 2026-11-23(월) [Silver 반영 근거를 데이터 팀 이력으로 확인하려고] 이력이 모두 갖춰졌을 때만 DQ가 완료로 나오는지 확인하는 시험 추가
+    static SilverLoadRow SilverRow(string batch, string file, string dq) =>
+        new(file, batch, 1, dq, "LH_MAPS_SILVER.dbo.silver_file_" + file.Replace("-", ""), "SUCCEEDED",
+            T0.AddMinutes(11), T0.AddMinutes(12), null, null, 100, 100, 3, "snap-" + file[..4], "COMPLETED");
+
+    static IReadOnlyList<SilverLoadRow> SilverRows(string batch, string kind)
+    {
+        var a = SilverRow(batch, A, "dqa");
+        a = kind switch
+        {
+            "noDelta" => a with { DeltaVersion = null },
+            "notRequired" => a with { CopyStatus = "NOT_REQUIRED" },
+            "failed" => a with { RunStatus = "FAILED", ErrorCode = "X" },
+            "otherDq" => a with { DqRunId = "other" },
+            "otherBatch" => a with { SourceBatchId = Guid.NewGuid().ToString() },
+            _ => a,
+        };
+        return kind == "none" ? new List<SilverLoadRow>() : new List<SilverLoadRow> { a, SilverRow(batch, B, "dqb") };
+    }
+
+    async Task<JsonElement> ReadinessAfterApproval(string name, string kind)
+    {
+        var batch = await Confirmed(name, "succeeded", Done());
+        f.Fabric.ProfilingRun = new("succeeded", T0.AddMinutes(-1), T0.AddMinutes(10), null, []);
+        Assert.Equal(HttpStatusCode.NoContent, (await As("admin").PostAsJsonAsync($"/api/batches/{batch}/dq-review/decisions", new { fileIds = new[] { A, B }, decision = "silver" })).StatusCode);
+        f.Silver.Rows = SilverRows(batch, kind);
+        return await Get("viewer", $"/api/batches/{batch}/ai-mapping-readiness");
+    }
+
+    [Fact] public async Task Silver_이력이_모두_갖춰지면_DQ는_완료로_나오지만_표준화_근거가_없어서_진입은_막는다()
+    {
+        var result = await ReadinessAfterApproval("근거완료", "ok");
+        Assert.Equal("complete", result.GetProperty("dq").GetProperty("state").GetString());
+        Assert.Equal("silver_evidence_verified", result.GetProperty("dq").GetProperty("reason").GetString());
+        Assert.Equal("unknown", result.GetProperty("standardization").GetProperty("state").GetString());
+        Assert.False(result.GetProperty("canEnter").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("none", "unknown", "silver_history_unavailable")]
+    [InlineData("noDelta", "unknown", "silver_snapshot_unavailable")]
+    [InlineData("notRequired", "incomplete", "silver_copy_not_completed")]
+    [InlineData("failed", "incomplete", "silver_not_completed")]
+    [InlineData("otherDq", "unknown", "silver_dq_run_mismatch")]
+    [InlineData("otherBatch", "unknown", "silver_history_batch_mismatch")]
+    public async Task Silver_이력이_하나라도_비거나_다르면_DQ_완료로_보지_않는다(string kind, string state, string reason)
+    {
+        var result = await ReadinessAfterApproval("근거부족" + kind, kind);
+        Assert.Equal(state, result.GetProperty("dq").GetProperty("state").GetString());
+        Assert.Equal(reason, result.GetProperty("dq").GetProperty("reason").GetString());
+        Assert.False(result.GetProperty("canEnter").GetBoolean());
+    }
+
+    [Fact] public async Task Silver_이력을_읽지_못하면_이전처럼_판본_미확인으로_남는다()
+    {
+        var batch = await Confirmed("근거미연결", "succeeded", Done());
+        f.Fabric.ProfilingRun = new("succeeded", T0.AddMinutes(-1), T0.AddMinutes(10), null, []);
+        await As("admin").PostAsJsonAsync($"/api/batches/{batch}/dq-review/decisions", new { fileIds = new[] { A, B }, decision = "silver" });
+        f.Silver.Rows = null;
+        var dq = (await Get("viewer", $"/api/batches/{batch}/ai-mapping-readiness")).GetProperty("dq");
+        Assert.Equal("dq_source_revision_unverified", dq.GetProperty("reason").GetString());
     }
 
     static MetaResults Done() => new(
