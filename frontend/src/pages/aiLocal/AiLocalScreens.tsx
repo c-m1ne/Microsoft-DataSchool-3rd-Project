@@ -7,6 +7,7 @@ import { useSession } from '../../session/SessionContext';
 import { useSelectedBatch } from '../../session/selectedBatch';
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { useDevAiFlow } from './DevAiFlow';
+import { validateTargetDraft } from './targetDraftValidation';
 import { physicalSqlIdentifier, syntheticFullTargetDdl, type TargetColumn } from './flowModel';
 import { downloadPreviewText, targetOutputNames } from './targetOutputNames';
 import { sourceRefLabel } from './schemaMetadata';
@@ -214,8 +215,13 @@ export function TargetDesignPage() {
   const selectedRows = flow.columns.filter(row => selectedIds.includes(row.id));
   const pending = flow.columns.filter(row => row.decision !== 'approved-preview' && physicalSqlIdentifier(row.physicalName));
   const invalidNames = flow.columns.filter(row => !physicalSqlIdentifier(row.physicalName));
-  const duplicateNames = new Set(flow.columns.map(row => row.physicalName)).size !== flow.columns.length;
-  const canConfirmAll = flow.columns.length > 0 && invalidNames.length === 0 && !duplicateNames && flow.columns.every(row => validTargetType(row.type));
+  const duplicateNames = new Set(flow.columns.map(row => physicalSqlIdentifier(row.physicalName))).size !== flow.columns.length;
+  const canConfirmAll = flow.columns.length > 0 && invalidNames.length === 0 && !duplicateNames &&
+    flow.columns.every(row => validTargetType(row.type) && !row.needsPhysicalNameReview);
+  const draftValidation = flow.result && !flow.targetFile ? validateTargetDraft({
+    tableName: flow.tableName, physicalName: flow.physicalName,
+    columns: flow.columns, standardization: flow.result.standardization,
+  }) : null;
   const starters = flow.recommended.slice(0, 8);
   const sourcePicker = useRef<HTMLInputElement>(null);
   const targetPicker = useRef<HTMLInputElement>(null);
@@ -367,24 +373,25 @@ export function TargetDesignPage() {
       summary={`Target 컬럼 ${flow.columns.length}개 · 확정 ${confirmedCount}개 · 서버 검증 후 세션 초안으로 표시합니다`}
       action="Target 초안 검토" disabled={flow.columns.length === 0 || viewOnly || flow.busy}
       onAction={async () => {
-        if (confirmedCount === flow.columns.length && canConfirmAll) { if (await flow.saveTargetDesign()) navigate(paths.final); }
-        else setReviewBeforeNext(true);
+        if (draftValidation?.issues.length) {
+          setReviewBeforeNext(true);
+          return;
+        }
+        if (await flow.saveTargetDesign()) navigate(paths.final);
       }} />
     {flow.designError && <p className="maps-local-alert" role="alert">{flow.designError}</p>}
     {reviewBeforeNext && <div className="maps-local-modal-overlay" role="presentation" onMouseDown={() => setReviewBeforeNext(false)}>
       <section className="maps-local-modal" role="dialog" aria-modal="true" aria-labelledby="maps-bulk-review-title"
         onMouseDown={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape') setReviewBeforeNext(false); }}>
-        <h2 id="maps-bulk-review-title">미검토 컬럼을 포함하시겠습니까?</h2>
-        <p>현재 {flow.columns.length - confirmedCount}개 컬럼이 미확정입니다. 선택한 컬럼을 DEV API로 검증해 세션 초안을 만듭니다.</p>
-        {(!canConfirmAll || viewOnly) && <p className="maps-local-alert" role="alert">{viewOnly ? '관리자만 컬럼을 승인할 수 있습니다.' : '유효하지 않거나 중복된 물리명이 있습니다. 먼저 재검토해 주세요.'}</p>}
+        <h2 id="maps-bulk-review-title">초안 검토 전에 확인할 항목</h2>
+        <p>컬럼 검토 표시는 서버 승인이나 데이터 저장이 아닙니다. 아래 항목을 확인한 뒤 다시 초안 검토를 선택하세요.</p>
+        {draftValidation?.issues.length ? <ul className="maps-local-review-issues">
+          {draftValidation.issues.slice(0, 12).map((item, index) =>
+            <li key={`${item.columnId ?? 'table'}-${index}`}><strong>{item.label}</strong>: {item.reason}</li>)}
+          {draftValidation.issues.length > 12 && <li>추가 확인 항목 {draftValidation.issues.length - 12}개가 있습니다.</li>}
+        </ul> : <p>검토할 항목이 변경되었습니다. 다시 확인해 주세요.</p>}
         <div className="maps-local-actions end">
-          <button type="button" className="maps-local-button" autoFocus onClick={() => setReviewBeforeNext(false)}>재검토</button>
-          <button type="button" className="maps-local-button dark" disabled={!canConfirmAll || !!viewOnly} onClick={async () => {
-            if (await flow.saveTargetDesign()) {
-              setReviewBeforeNext(false);
-              navigate(paths.final);
-            }
-          }}>초안 검토 · {flow.columns.length - confirmedCount}개</button>
+          <button type="button" className="maps-local-button dark" autoFocus onClick={() => setReviewBeforeNext(false)}>컬럼 검토로 돌아가기</button>
         </div>
       </section>
     </div>}

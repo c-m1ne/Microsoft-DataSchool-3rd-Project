@@ -9,6 +9,7 @@ import type { CompletedTarget } from './completedTargetModel';
 import type { SourceTable } from './schemaMetadata';
 import { proposeTargetPhysicalName, selectApplicableTargetProposals, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
 import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind, type CustomerContextUpload } from './customerContext';
+import { validateTargetDraft } from './targetDraftValidation';
 
 type Scope = 'target' | 'mapping';
 export interface ChatTurn {
@@ -17,11 +18,6 @@ export interface ChatTurn {
 }
 type Chat = { id: string; scope: Scope; title: string; createdAt: string; previewId: string; turns: ChatTurn[] };
 const types: Record<string, string> = { string: 'VARCHAR(100)', integer: 'INTEGER', decimal: 'DECIMAL(18,2)', date: 'DATE', datetime: 'DATETIME', boolean: 'BOOLEAN' };
-function apiType(type: string) {
-  return Object.entries(types).find(([, value]) => value === type)?.[0]
-    ?? (/^(?:VAR)?CHAR\(/.test(type) ? 'string' : /^(?:DECIMAL|NUMERIC|NUMBER)\(/.test(type) ? 'decimal' : type === 'BIGINT' ? 'integer' : undefined);
-}
-
 function sourceFor(result: DirectSourceCsvResult, name: string): SourceTable {
   return { id: result.revision, table: 'Source CSV', label: name, origin: 'csv',
     columns: result.standardization.map((col, position) => ({ name: col.sourceName, position, sourceType: result.inferredColumns[position].type })) };
@@ -163,29 +159,26 @@ function useFlowState() {
   }
   async function saveTargetDesign() {
     if (!admin || !result || !file || !provider.directSourceCsv || busy) return false;
-    if (columns.some(row => row.needsPhysicalNameReview)) {
-      setDesignError('임시 물리명을 수정한 뒤 Target 컬럼을 검토해 주세요.');
+    const checked = targetFile ? null : validateTargetDraft({
+      tableName, physicalName, columns, standardization: result.standardization,
+    });
+    if (checked?.issues.length) {
+      setDesignError(checked.issues.slice(0, 8).map(item =>
+        `${item.label}: ${item.reason}`).join(' '));
       return false;
     }
+    const selections: DirectTargetSelection[] = checked?.selections ?? [];
     const fields: ReviewDraft['workspace']['fields'] = {};
-    const selections: DirectTargetSelection[] = columns.flatMap((row): DirectTargetSelection[] => {
-      const column = result.standardization.find(item => item.id === row.sourceId);
-      const candidate = column?.candidates.find(item => item.id === row.candidateId);
-      const name = physicalSqlIdentifier(row.physicalName), type = apiType(row.type);
-      if (!column || !name || !type) return [];
-      if (candidate) {
-        fields[column.id] = { candidateId: candidate.id, name, type };
-        return [{ sourceId: column.id, candidateId: candidate.id, name, type, version: candidate.version }];
+    for (const selection of selections) {
+      if (selection.candidateId !== null) {
+        fields[selection.sourceId] = {
+          candidateId: selection.candidateId, name: selection.name, type: selection.type,
+        };
       }
-      if (row.candidateId || row.dictionary !== 'unregistered' ||
-          row.decision !== 'approved-preview' ||
-          row.logicalName.trim().length < 2 || row.logicalName.trim().length > 40) return [];
-      return [{ sourceId: column.id, candidateId: null, name, type, version: null,
-        aiTerm: row.logicalName.trim(), reviewAcknowledged: true }];
-    });
+    }
     if (!physicalSqlIdentifier(physicalName) || !tableName.trim() || !columns.length ||
         (targetFile ? !result.mapping : selections.length !== columns.length)) {
-      setDesignError('Target 이름, 자료형 및 서버 근거가 있는 컬럼을 확인해 주세요.');
+      setDesignError('Target 컬럼과 서버 검증 상태가 일치하지 않습니다. 컬럼을 다시 검토해 주세요.');
       return false;
     }
     controller.current?.abort();
@@ -304,13 +297,13 @@ function useFlowState() {
     setTargetFile: (input?: File) => { if (file) void analyze(file, input ?? null); else setTargetFile(input); },
     reset, startNewTarget: reset, saveTargetDesign, selectTargetDesign, addProposals, ask,
     updateColumn: (id: string, changes: Partial<TargetColumn>) => {
-      if (admin) setColumns(rows => rows.map(row => {
+      if (admin) { setDesignError(''); setColumns(rows => rows.map(row => {
         if (row.id !== id) return row;
         const updated = { ...row, ...changes };
         if (typeof changes.physicalName === 'string' && changes.physicalName !== row.physicalName &&
             physicalSqlIdentifier(changes.physicalName)) updated.needsPhysicalNameReview = false;
         return updated;
-      }));
+      })); }
     },
     removeColumn: (id: string) => {
       if (!admin) return false;
@@ -324,8 +317,8 @@ function useFlowState() {
       return true;
     },
     confirmColumns: (ids: string[], checked: boolean) => {
-      if (admin) setColumns(rows => rows.map(row => ids.includes(row.id)
-        ? { ...row, decision: checked ? 'approved-preview' : 'pending' } : row));
+      if (admin) { setDesignError(''); setColumns(rows => rows.map(row => ids.includes(row.id)
+        ? { ...row, decision: checked ? 'approved-preview' : 'pending' } : row)); }
     },
     chats: chats.filter(chat => chat.previewId === result?.previewId), activeChat, appendTurn,
     updateTurn: (scope: Scope, turnId: string, changes: Partial<ChatTurn>) => setChats(items => items.map(item =>
