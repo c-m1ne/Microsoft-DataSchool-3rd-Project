@@ -1,0 +1,71 @@
+// 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 타겟 확정 · 조회 · 취소 API 호출과 세션 초안 변환 추가 (docs/api/target-confirm.md)
+import type { ReviewDraft } from '../pages/ai/DirectCsvSession';
+
+export interface TargetConfirmColumn {
+  columnId: string; name: string; dataType: string;
+  candidateId: string | null; dictionaryVersion: string | null; reviewed: boolean;
+}
+export interface TargetConfirmBody {
+  requestId: string; customerProvided: boolean;
+  tables: Array<{ tableId: string; name: string; columns: TargetConfirmColumn[] }>;
+}
+export type TargetConfirmState =
+  | { state: 'none' }
+  | { state: 'confirmed'; revision: string; structureFingerprint: string; confirmedAt: string; confirmedBy: string };
+
+const messages: Record<string, string> = {
+  INVALID_TARGET: '타겟 이름이나 자료형을 확인해 주세요.',
+  TARGET_UNREVIEWED_COLUMNS: '검토하지 않은 컬럼이 있어요.',
+  TARGET_UNREGISTERED_TERM: '표준용어에 연결되지 않은 컬럼이 있어요. 지금은 표준용어에 연결된 컬럼만 확정할 수 있어요.',
+  TARGET_ALREADY_CONFIRMED: '이미 확정한 타겟이 있어요. 확정을 취소한 뒤 다시 확정해 주세요.',
+  TARGET_REQUEST_CONFLICT: '같은 요청에 다른 내용이 들어갔어요. 화면을 새로 고친 뒤 다시 시도해 주세요.',
+  TARGET_STORE_NOT_CONFIGURED: '서버의 타겟 저장소가 아직 연결되지 않았어요.',
+  TARGET_HAS_APPROVALS: '매핑 승인이나 반려가 남아 있어서 확정을 취소할 수 없어요. 먼저 되돌려 주세요.',
+};
+
+export class TargetConfirmError extends Error {
+  constructor(public readonly code: string, message: string) { super(message); }
+}
+
+export function canConfirmAllDrafts(drafts: ReviewDraft[]): boolean {
+  return drafts.length > 0 && drafts.every(draft => draft.reviewedAll === true &&
+    !!draft.preview.targetDraft?.columns.length && !!draft.workspace.physicalName.trim());
+}
+
+export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string): TargetConfirmBody {
+  return {
+    requestId, customerProvided: drafts.some(draft => !!draft.workspace.suppliedTarget),
+    tables: drafts.map(({ preview, workspace, reviewedAll }) => ({
+      tableId: workspace.physicalName.trim(),
+      name: workspace.logicalName.trim() || workspace.physicalName.trim(),
+      columns: (preview.targetDraft?.columns ?? []).map(column => {
+        const candidateId = workspace.fields[column.sourceId]?.candidateId ?? null;
+        const version = candidateId === null ? null : preview.standardization.find(item => item.id === column.sourceId)
+          ?.candidates.find(item => item.id === candidateId)?.version ?? null;
+        return { columnId: column.id, name: column.name, dataType: column.type,
+          candidateId, dictionaryVersion: version, reviewed: reviewedAll === true };
+      }),
+    })),
+  };
+}
+
+export function createTargetConfirmApi(base: string, auth: () => Promise<Record<string, string>>) {
+  const path = (batchId: string) => `${base}/api/batches/${encodeURIComponent(batchId)}/target`;
+  async function send(url: string, init: RequestInit): Promise<unknown> {
+    const response = await fetch(url, { ...init, cache: 'no-store',
+      headers: { ...await auth(), 'Content-Type': 'application/json' } });
+    if (response.ok) return response.status === 204 ? null : response.json();
+    const value = await response.json().catch(() => null) as { code?: string } | null;
+    const code = value?.code ?? `HTTP_${response.status}`;
+    if (response.status === 404) throw new TargetConfirmError(code, '진행 중인 배치를 찾지 못했어요.');
+    if ([401, 403].includes(response.status)) throw new TargetConfirmError(code, '타겟을 확정할 권한이 없어요.');
+    throw new TargetConfirmError(code, Object.prototype.hasOwnProperty.call(messages, code)
+      ? messages[code] : '타겟 확정 요청을 처리하지 못했어요.');
+  }
+  return {
+    get: (batchId: string, signal?: AbortSignal) => send(path(batchId), { signal }) as Promise<TargetConfirmState>,
+    confirm: (batchId: string, body: TargetConfirmBody) => send(`${path(batchId)}/confirm`,
+      { method: 'POST', body: JSON.stringify(body) }) as Promise<{ revision: string; structureFingerprint: string; decisionId: string }>,
+    revoke: (batchId: string) => send(`${path(batchId)}/revoke`, { method: 'POST' }) as Promise<null>,
+  };
+}

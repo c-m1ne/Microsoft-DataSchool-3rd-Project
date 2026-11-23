@@ -16,6 +16,8 @@ export interface DataProvider {
   directCsvAssistant?: ReturnType<typeof import('./directSourceCsv').createDirectCsvAssistantApi>;
   directSourceCsv?: ReturnType<typeof import('./directSourceCsv').createDirectSourceCsvApi>;
   getAiMappingSuggestions?: ReturnType<typeof import('./directSourceCsv').createAiMappingSuggestionsApi>;
+  // 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 타겟 확정 · 조회 · 취소 호출 자리 추가. 관리자만 쓴다
+  targetConfirm?: ReturnType<typeof import('./targetConfirm').createTargetConfirmApi>;
   /** 진행 현황 (SCR-003). 데이터가 아직 없으면 null */
   getProgress(): Promise<ProgressSnapshot | null>;
   // 2026-11-04(수) [SCR-004 구현]으로 회원사 선택 목록 조회 추가

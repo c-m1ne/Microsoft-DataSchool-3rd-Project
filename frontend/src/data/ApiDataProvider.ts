@@ -2,6 +2,7 @@
 import { createPublicTermSnapshotApi } from './publicTermSnapshot';
 import { emptyProvider, type DataProvider } from './DataProvider';
 import { createAiMappingSuggestionsApi, createDirectCsvAssistantApi, createDirectSourceCsvApi } from './directSourceCsv';
+import { createTargetConfirmApi } from './targetConfirm';
 import { createMappingWebPreviewApi } from './mappingWebPreview';
 import { createRagWebReviewApi } from './ragWebReview';
 import { entraEnabled } from '../session/entra';
@@ -140,6 +141,8 @@ export function createApiProvider(
     directCsvAssistant: allowDirectCsv ? createDirectCsvAssistantApi(baseUrl, authHeaders) : undefined,
     directSourceCsv: allowDirectCsv ? createDirectSourceCsvApi(baseUrl, authHeaders) : undefined,
     getAiMappingSuggestions: allowDirectCsv ? createAiMappingSuggestionsApi(baseUrl, authHeaders) : undefined,
+    // 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 타겟 확정 · 조회 · 취소 연결 추가
+    targetConfirm: role === 'admin' ? createTargetConfirmApi(baseUrl, authHeaders) : undefined,
     publicTermSnapshot: role === 'requester' ? undefined : createPublicTermSnapshotApi(baseUrl, authHeaders),
     getSelectableMembers: () => call<SelectableMember[]>('/api/members/selectable'),
     // 2026-11-18(수) [회원사 계정으로 로그인하면 회원사를 자동으로 정하려고] 로그인한 계정의 회원사 조회 추가
