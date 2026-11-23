@@ -200,3 +200,67 @@ export function createDirectCsvAssistantApi(base: string, auth: () => Promise<Re
       referenceVersion: value.referenceVersion, evidence: value.evidence };
   };
 }
+
+
+export type MappingAiSuggestion = {
+  targetId: string; targetColumn: string; targetType: string;
+  sourceId: string | null; sourceColumn: string | null; sourceType: string | null;
+  status: 'suggested' | 'held'; typeReviewRequired: boolean; reason: string;
+};
+
+export type MappingAiSuggestions = {
+  previewId: string; revision: string; modelUsed: boolean;
+  existingRuleTargets: number; unmatchedTargetCount: number; suggestedCount: number;
+  suggestions: MappingAiSuggestion[];
+};
+
+/** Separate explicit AI call; returns review-only suggestions, not mapping decisions. */
+export function createAiMappingSuggestionsApi(base: string, auth: () => Promise<Record<string, string>>) {
+  return async (preview: DirectSourceCsvResult, signal: AbortSignal): Promise<MappingAiSuggestions> => {
+    if (!preview.mapping) throw new Error('Target 매핑 분석 결과를 먼저 생성해 주세요.');
+    const response = await fetch(base + '/api/ai-validation/source-csv/mapping-suggestions', {
+      method: 'POST', cache: 'no-store', signal,
+      headers: { ...await auth(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ previewId: preview.previewId }),
+    });
+    if (response.status === 404) throw new Error('분석 세션이 만료됐어요. Target 초안을 다시 분석해 주세요.');
+    if (response.status === 401 || response.status === 403) throw new Error('AI 추가 매핑 조회 권한이 없습니다.');
+    if (response.status === 409) throw new Error('Source–Target 매핑 미리보기를 먼저 생성해 주세요.');
+    if (response.status === 503) throw new Error('Azure OpenAI 추가 매핑 추천을 받을 수 없습니다. 서버 인증·배포를 확인해 주세요.');
+    if (!response.ok) throw new Error('추가 매핑 후보 조회에 실패했습니다.');
+    const value = await response.json().catch(() => null);
+    const targets = preview.mapping.targets.filter(row => row.status === 'unmapped' && row.candidates.length === 0);
+    const linked = new Set(preview.mapping.targets.flatMap(row => row.candidates.map(hit => hit.sourceId)));
+    const remaining = new Map(preview.standardization.filter(row => !linked.has(row.id)).map(row => [row.id, row]));
+    const targetById = new Map(targets.map(row => [row.id, row]));
+    const inferredById = new Map(preview.inferredColumns.map(row => [row.id, row.type]));
+    const usedSources = new Set<string>();
+    if (value?.mode !== 'mapping_ai_suggestions' || value.previewId !== preview.previewId ||
+        value.revision !== preview.revision || typeof value.modelUsed !== 'boolean' ||
+        value.approvalEligible !== false || value.executionAllowed !== false ||
+        value.existingRuleTargets !== preview.mapping.targets.filter(row => row.status === 'candidate').length ||
+        value.unmatchedTargetCount !== targets.length || !Number.isInteger(value.suggestedCount) ||
+        !Array.isArray(value.suggestions) || value.suggestions.length !== targets.length ||
+        !value.suggestions.every((item: MappingAiSuggestion) => {
+          const target = targetById.get(item?.targetId);
+          if (!target || target.name !== item.targetColumn || target.type !== item.targetType ||
+              !['suggested', 'held'].includes(item.status) || typeof item.reason !== 'string' ||
+              item.reason.length < 1 || item.reason.length > 160 || typeof item.typeReviewRequired !== 'boolean') return false;
+          if (item.status === 'held') {
+            return item.sourceId === null && item.sourceColumn === null &&
+              item.sourceType === null && !item.typeReviewRequired;
+          }
+          if (!value.modelUsed || typeof item.sourceId !== 'string' || usedSources.has(item.sourceId)) return false;
+          const source = remaining.get(item.sourceId);
+          if (!source || source.sourceName !== item.sourceColumn ||
+              inferredById.get(item.sourceId) !== item.sourceType) return false;
+          usedSources.add(item.sourceId);
+          return true;
+        }) || new Set(value.suggestions.map((item: MappingAiSuggestion) => item.targetId)).size !== targets.length ||
+        value.suggestedCount !== value.suggestions.filter((item: MappingAiSuggestion) => item.status === 'suggested').length)
+      throw new Error('서버에서 받은 AI 추가 후보의 Source–Target 식별자를 검증하지 못했습니다.');
+    return { previewId: value.previewId, revision: value.revision, modelUsed: value.modelUsed,
+      existingRuleTargets: value.existingRuleTargets, unmatchedTargetCount: value.unmatchedTargetCount,
+      suggestedCount: value.suggestedCount, suggestions: value.suggestions };
+  };
+}

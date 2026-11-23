@@ -1,7 +1,7 @@
 // 2026-11-04(수) [백엔드 골격이 생겨 회원사 · 회원사 선택을 실제 API로 받을 필요]로 API 데이터 제공자 추가
 import { createPublicTermSnapshotApi } from './publicTermSnapshot';
 import { emptyProvider, type DataProvider } from './DataProvider';
-import { createDirectCsvAssistantApi, createDirectSourceCsvApi } from './directSourceCsv';
+import { createAiMappingSuggestionsApi, createDirectCsvAssistantApi, createDirectSourceCsvApi } from './directSourceCsv';
 import { createMappingWebPreviewApi } from './mappingWebPreview';
 import { createRagWebReviewApi } from './ragWebReview';
 import { entraEnabled } from '../session/entra';
@@ -139,6 +139,7 @@ export function createApiProvider(
     },
     directCsvAssistant: allowDirectCsv ? createDirectCsvAssistantApi(baseUrl, authHeaders) : undefined,
     directSourceCsv: allowDirectCsv ? createDirectSourceCsvApi(baseUrl, authHeaders) : undefined,
+    getAiMappingSuggestions: allowDirectCsv ? createAiMappingSuggestionsApi(baseUrl, authHeaders) : undefined,
     publicTermSnapshot: role === 'requester' ? undefined : createPublicTermSnapshotApi(baseUrl, authHeaders),
     getSelectableMembers: () => call<SelectableMember[]>('/api/members/selectable'),
     // 2026-11-18(수) [회원사 계정으로 로그인하면 회원사를 자동으로 정하려고] 로그인한 계정의 회원사 조회 추가

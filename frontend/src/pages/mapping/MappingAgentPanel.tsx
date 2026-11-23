@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { MappingTable, MappingTarget } from '../../data/types';
 import { useDevAiFlow } from '../aiLocal/DevAiFlow';
+import { useDataProvider } from '../../data/DataProviderContext';
+import type { MappingAiSuggestions } from '../../data/directSourceCsv';
 import { AgentIcon } from '../aiLocal/AgentIcons';
 import '../aiLocal/aiAgent.css';
 
@@ -27,6 +29,11 @@ export function MappingAgentPanel({ table, focusId, onClose }: {
   const [input, setInput] = useState('');
   // 2026-11-17 대화는 현재 CSV 세션의 기록에 쌓인다: 새 채팅을 눌러도 이전 대화는 기록에 남는다.
   const flow = useDevAiFlow();
+  const provider = useDataProvider();
+  const [aiResults, setAiResults] = useState<MappingAiSuggestions | null>(null);
+  const [aiError, setAiError] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const aiRequest = useRef<AbortController>();
   const chat = flow.activeChat('mapping');
   const messages = chat?.turns ?? [];
   const history = flow.chats.filter(item => item.scope === 'mapping');
@@ -56,6 +63,26 @@ export function MappingAgentPanel({ table, focusId, onClose }: {
     setSelectedId(focusId && table.targets.some(item => item.id === focusId) ? focusId : table.targets[0]?.id ?? '');
   }, [focusId, table.id]);
   useEffect(() => () => { request.current?.abort(); request.current = undefined; }, [flow.result?.previewId]);
+  useEffect(() => {
+    aiRequest.current?.abort();
+    aiRequest.current = undefined;
+    setAiResults(null); setAiError(''); setAiBusy(false);
+    return () => { aiRequest.current?.abort(); aiRequest.current = undefined; };
+  }, [flow.result?.previewId]);
+  const askAdditionalMapping = async () => {
+    if (!flow.result?.mapping || !provider.getAiMappingSuggestions || aiRequest.current) return;
+    const controller = new AbortController();
+    aiRequest.current = controller; setAiBusy(true); setAiError(''); setAiResults(null);
+    try {
+      const result = await provider.getAiMappingSuggestions(flow.result, controller.signal);
+      if (!controller.signal.aborted) setAiResults(result);
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setAiError(error instanceof Error ? error.message : 'AI 추가 추천을 조회하지 못했습니다.');
+    } finally {
+      if (aiRequest.current === controller) { aiRequest.current = undefined; setAiBusy(false); }
+    }
+  };
   useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' }); }, [messages.length, phase]);
 
   const selectColumn = (id: string) => { setSelectedId(id); setColumnOpen(false); };
@@ -146,6 +173,29 @@ export function MappingAgentPanel({ table, focusId, onClose }: {
           <strong>{item.title}</strong><small>{item.createdAt} · 메시지 {item.turns.length}개{item.id === chat?.id ? ' · 지금 대화' : ''}</small></button>)}
     </div>}
     <div className="maps-agent-body" ref={scrollRef}>
+      <section className="maps-agent-apply" aria-label="AI 추가 매핑 후보 비교">
+        <div className="maps-agent-apply-head">
+          <strong>규칙 미연결 컬럼 · AI 추가 후보</strong>
+          <span className="maps-agent-badge warning">읽기 전용 · 승인·저장 안 함</span>
+        </div>
+        <p>기존 규칙 매핑은 유지합니다. 별도 요청 시 미연결 Target과 미사용 Source의 컬럼명·추정 자료형만 Azure AI에 전달합니다.</p>
+        <button type="button" className="maps-local-button"
+          disabled={!provider.getAiMappingSuggestions || !flow.result?.mapping || aiBusy}
+          onClick={() => void askAdditionalMapping()}>
+          {aiBusy ? 'AI 추가 후보 확인 중…' : 'Azure AI로 미연결 후보 찾아보기'}
+        </button>
+        {aiError && <p role="alert" className="maps-local-alert">{aiError}</p>}
+        {aiResults && <div role="status">
+          <p>규칙 연결 후보 {aiResults.existingRuleTargets}개 · 규칙 미연결 Target {aiResults.unmatchedTargetCount}개 · AI 추가 제안 {aiResults.suggestedCount}개 (미검증)</p>
+          <p>{aiResults.modelUsed ? 'Azure OpenAI 응답 · 승인 아님' : '미연결 후보가 없어 모델 호출 없음'}</p>
+          {aiResults.suggestions.map(item => <div key={item.targetId} className="maps-agent-diff">
+            <span>{item.status === 'suggested' ? (item.sourceColumn ?? '원본 없음') : '판단 보류'}</span>
+            <span>→</span><code>{item.targetColumn}</code>
+            <small>{item.reason}{item.typeReviewRequired ? ' · 자료형 변환 검토 필요' : ''}
+              {item.status === 'suggested' ? ' · AI 후보 · 미승인' : ' · 매핑 미확정'}</small>
+          </div>)}
+        </div>}
+      </section>
       {phase === 'idle' && messages.length === 0 ? <>
         <div className="maps-agent-greeting"><h2>어떤 매핑을 살펴볼까요?</h2><p>확인이 필요한 연결 후보 <strong>{needsReview.length}개</strong>가 있습니다. 단어를 직접 입력하거나 컬럼을 골라 질문해 보세요.</p></div>
         <div className="maps-agent-tasks">
