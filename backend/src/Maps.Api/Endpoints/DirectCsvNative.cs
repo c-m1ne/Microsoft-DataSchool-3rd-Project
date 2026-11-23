@@ -135,7 +135,7 @@ internal static partial class DirectCsvNative
                 standardVerified = row.CandidateId is not null }),
             confirmed = false
         };
-        var linked = mapped?.Where(row => row.Status == "candidate").Select(row => row.Candidates[0].SourceId).ToHashSet();
+        var linked = mapped?.SelectMany(row => row.Candidates).Select(row => row.SourceId).ToHashSet();
         return JsonSerializer.SerializeToElement(new
         {
             mode = "direct_csv", revision, rowCount = rows.Length, azureSearchUsed = false, modelUsed = false,
@@ -223,9 +223,18 @@ internal static partial class DirectCsvNative
     {
         var results = targets.Select(target =>
         {
-            // Unregistered AI terms remain unmapped until the separate mapping review.
-            if (target.SourceId is not null && target.CandidateId is null)
-                return new Mapped(target.Id, target.Name, target.Type, "unmapped", []);
+            // A reviewed Target draft keeps its selected Source identity as a pending mapping.
+            // This is a candidate, not evidence of dictionary registration or approval.
+            if (target.SourceId is not null)
+            {
+                var source = columns.Single(row => row.Id == target.SourceId);
+                var transform = source.Status != "inferred" ? null : source.Type == target.Type ? "identity"
+                    : source.Type == "integer" && target.Type == "decimal" ? "integer_to_decimal" : null;
+                var evidence = target.CandidateId is null ? "reviewed_source_binding" : "dictionary_term";
+                return new Mapped(target.Id, target.Name, target.Type,
+                    transform is null ? "type_review" : "candidate",
+                    [new Link(source.Id, evidence, target.CandidateId is null ? null : Edition, transform)]);
+            }
             var links = new List<Link>();
             var ambiguous = false;
             for (var pos = 0; pos < columns.Length; pos++)
