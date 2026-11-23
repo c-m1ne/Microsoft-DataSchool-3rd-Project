@@ -15,6 +15,7 @@ export interface DataProvider {
   getMappingReadiness?: (batchId: string, signal: AbortSignal) => Promise<import('../pages/mapping/MappingReadinessPanel').MappingReadiness>;
   directCsvAssistant?: ReturnType<typeof import('./directSourceCsv').createDirectCsvAssistantApi>;
   directSourceCsv?: ReturnType<typeof import('./directSourceCsv').createDirectSourceCsvApi>;
+  getAiMappingSuggestions?: ReturnType<typeof import('./directSourceCsv').createAiMappingSuggestionsApi>;
   /** 진행 현황 (SCR-003). 데이터가 아직 없으면 null */
   getProgress(): Promise<ProgressSnapshot | null>;
   // 2026-11-04(수) [SCR-004 구현]으로 회원사 선택 목록 조회 추가
