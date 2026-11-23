@@ -137,14 +137,16 @@ function TargetRow({ row, index, viewOnly, selected, onConfirm, onDelete, onAsk,
         {standardOpen && createPortal(<div className="maps-local-modal-overlay" onMouseDown={() => setStandardOpen(false)}><section className="maps-local-modal" role="dialog" aria-modal="true" aria-label="MAPS 표준사전 추가" data-no-row-select onMouseDown={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape') setStandardOpen(false); }}>
           <strong>{row.logicalName} · {row.physicalName} · {row.type}</strong>
           <label>정의<input aria-label="표준용어 정의" value={definition} onChange={event => setDefinition(event.target.value)} /></label>
-          <p>데모: 브라우저 내 표준사전에 추가됩니다. 서버에는 저장되지 않습니다.</p>
+          <p>표준사전 서버 등록은 아직 연결되지 않았습니다. 정의는 이 화면의 세션 초안에만 반영됩니다.</p>
           <button type="button" disabled={viewOnly || !validName || !validTargetType(row.type) || !definition.trim()} onClick={() => {
-            setStandardNotice('서버 사전 등록은 연결되지 않았습니다.');
-          }}>추가</button><button type="button" onClick={() => setStandardOpen(false)}>취소</button>
+            updateColumn(row.id, { definition: definition.trim(), decision: 'pending' });
+            setStandardNotice('정의를 Target 세션 초안에 반영했습니다. MAPS 표준사전에 적재하지 않았습니다.');
+            setStandardOpen(false);
+          }}>세션 초안에 반영</button><button type="button" onClick={() => setStandardOpen(false)}>취소</button>
         </section></div>, document.body)}
         {standardNotice && <span role="status">{standardNotice}</span>}
         {!validName && <span className="maps-local-hold-reason">물리명은 A-Z, 숫자, _ 만</span>}
-        {row.needsPhysicalNameReview && <span className="maps-local-hold-reason">임시 물리명입니다. 수정 후 검토하세요.</span>}
+        {row.needsPhysicalNameReview && <span className="maps-local-hold-reason">임시 물리명입니다. 수정 후 확정하세요.</span>}
       </div>
       <div className="maps-local-cell">
         <label className="maps-local-cell-label">원본 근거 · 스키마 메타데이터</label>
@@ -356,7 +358,11 @@ export function TargetDesignPage() {
             <button type="button" key={entry.key} disabled={viewOnly} onClick={() => ask(`${entry.term} 추가해줘`)}>{entry.term}</button>)}</div>
           <button type="button" className="maps-local-button dark" disabled={viewOnly} onClick={() => ask(targetPriorityPrompt)}>Target 컬럼 1개 추천</button>
         </div>}
-        <div className="maps-local-actions wrap"><button type="button" className="maps-local-button" disabled title="직접 추가에는 서버 표준 후보 연결이 필요합니다.">+ 직접 추가</button>
+        <div className="maps-local-actions wrap"><button type="button" className="maps-local-button"
+          disabled={viewOnly || !flow.result || flow.busy || flow.columns.length >= 64}
+          onClick={() => setNotification(flow.addManualColumn()
+            ? 'Source 미연결 Target 컬럼을 추가했습니다. 이름·물리명·자료형을 입력하고 확정하세요.'
+            : '직접 추가할 수 없습니다. CSV 분석과 컬럼 수를 확인하세요.')}>+ 직접 추가</button>
           <button type="button" className="maps-local-button dark" disabled={viewOnly || !canConfirmAll || pending.length === 0} onClick={() => confirmAll(false)}>
             {selectedRows.length ? `선택 ${selectedRows.length}개 확정하기` : `전체 컬럼 확정하기 · ${pending.length}개`}</button>
           <button type="button" className="maps-local-button" disabled={!flow.columns.length} onClick={() => navigator.clipboard?.writeText((selectedRows.length ? selectedRows : flow.columns).map(row => `${row.logicalName}\t${row.physicalName}\t${row.type}`).join('\n')).then(() => setNotification(selectedRows.length ? '선택한 행을 복사했습니다.' : '표를 복사했습니다.')).catch(() => setNotification('복사를 허용해 주세요.'))}>{selectedRows.length ? `선택 행 복사 · ${selectedRows.length}개` : '표 복사'}</button>

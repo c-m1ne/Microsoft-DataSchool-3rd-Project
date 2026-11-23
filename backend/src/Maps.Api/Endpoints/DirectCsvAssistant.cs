@@ -69,6 +69,14 @@ internal static class DirectCsvAssistant
                 return Error(400, "INVALID_QUESTION");
             return await RecommendAllAsync(context, id, result, request.ColumnContexts);
         }
+        if (request.SourceId == "__target__")
+        {
+            if (request.CandidateId is not null || request.ColumnContexts is { Length: > 0 } ||
+                request.PreferredSourceId is not null || request.ExcludedSourceIds is { Length: > 0 } ||
+                request.RecentTurns is { Length: > 0 })
+                return Error(400, "INVALID_QUESTION");
+            return await RecommendUnboundTargetAsync(context, id, result, question);
+        }
         if (request.SourceId == "__single__")
         {
             if (request.CandidateId is not null || request.ColumnContexts is { Length: > 0 } ||
@@ -207,6 +215,53 @@ internal static class DirectCsvAssistant
             previewId = id, revision = Read(result, "revision"), kind, answer, evidence,
             recommendationSource, suggestedTerm,
             referenceVersion = version, referenceProvider = Read(result, "referenceProvider") });
+    }
+
+    private static async Task<IResult> RecommendUnboundTargetAsync(
+        HttpContext context, string previewId, JsonElement result, string question)
+    {
+        var request = System.Text.RegularExpressions.Regex.Match(question.Trim(),
+            @"^(?<label>[\p{L}\p{N} _·()\-]{2,40}?)\s*(?:컬럼|필드|항목)?\s*(?:추천해줘|제안해줘|추가해줘)$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        if (!request.Success) return Error(400, "INVALID_QUESTION");
+        var concept = request.Groups["label"].Value.Trim();
+        if (concept.Length is < 2 or > 40 || concept is "전체" or "공통" or "Target" or "타겟")
+            return Error(400, "INVALID_QUESTION");
+        if (!AzureOpenAiEvidenceAssistant.IsEnabled(
+            context.RequestServices.GetRequiredService<IConfiguration>()))
+            return Error(503, "AZURE_OPENAI_UNAVAILABLE");
+
+        // Public dictionary matches are reference evidence only, not registration or Source bindings.
+        var catalog = JsonSerializer.SerializeToElement(DirectCsvNative.BrowseTerms(concept, 1));
+        var exact = catalog.GetProperty("terms").EnumerateArray().Where(row =>
+            StringComparer.OrdinalIgnoreCase.Equals(Read(row, "Label"), concept) ||
+            row.GetProperty("Aliases").EnumerateArray().Any(alias =>
+                StringComparer.OrdinalIgnoreCase.Equals(alias.GetString(), concept))).Take(3)
+            .Select(row => Read(row, "Label")).Where(label => label is not null).ToArray();
+        AiDraftCandidate draft;
+        try
+        {
+            draft = await AzureOpenAiCandidateAssistant.GenerateAsync(
+                context, concept, null, null, null, targetOnly: true);
+        }
+        catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
+        var suggested = draft.Term is not null;
+        var evidence = exact.Length > 0
+            ? new[] { new Evidence("공공표준 사전에서 요청 용어와 동일한 후보가 발견됐지만 Target 등록 및 Source 매핑은 확인되지 않았습니다.", Read(result.GetProperty("references"), "public")) }
+            : new[] { new Evidence("Source 스키마에 연결되지 않은 신규 Target 설계 후보이며, 사전 등록과 매핑을 별도로 검토해야 합니다.") };
+        var answer = suggested
+            ? $"[MAPSgent 신규 Target 후보 · 미검증]\n요청: {concept}\n추천 논리명: {draft.Term}\n추천 이유: {draft.Reason}\n" +
+              "원본 Source ID를 생성하거나 자동 매핑하지 않습니다. 물리명·자료형을 확인하고 사람이 확정하세요."
+            : $"[MAPSgent 신규 Target 제안 보류]\n{draft.Reason}\n업무 정의를 보완하거나 직접 추가해 주세요.";
+        return Results.Ok(new
+        {
+            mode = "evidence_assistant", modelUsed = true, azureSearchUsed = false,
+            previewId, revision = Read(result, "revision"), kind = "candidate", answer,
+            evidence, recommendationSource = suggested ? "ai_new" : "held",
+            suggestedTerm = suggested ? draft.Term : null,
+            referenceVersion = Read(result.GetProperty("references"), "public"),
+            referenceProvider = Read(result, "referenceProvider")
+        });
     }
 
     private static async Task<IResult> RecommendSingleAsync(

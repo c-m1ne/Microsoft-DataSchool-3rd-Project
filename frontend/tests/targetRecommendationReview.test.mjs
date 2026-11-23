@@ -166,3 +166,14 @@ test('first chat example uses available schema names across domains, without a f
   assert.equal(prompt(['  ', 'document_id']), 'document_id 컬럼 추천해줘');
   assert.equal(prompt([]), '추천해줘');
 });
+
+test('a named Target-only request is parsed without fabricating a Source identity', () => {
+  const requested = model.exports.requestedUnboundTargetConcept;
+  assert.equal(requested('고객등급 추천해줘'), '고객등급');
+  assert.equal(requested('고객등급 컬럼 추천해줘'), '고객등급');
+  assert.equal(requested('전체 컬럼 추천해줘'), '전체');
+  assert.equal(requested('왜 그랬어?'), null);
+  const provisional = model.exports.provisionalUnboundPhysicalName;
+  assert.equal(provisional([{ physicalName: 'PENDING_COLUMN_1' }]), 'PENDING_COLUMN_2');
+  assert.equal(provisional([]), 'PENDING_COLUMN_1');
+});

@@ -5,6 +5,8 @@ export type PreviewDictionary = 'public' | 'project' | 'unregistered';
 export interface TargetColumn {
   id: string;
   sourceId?: string;
+  /** An explicitly reviewed Target-only column with no Source binding. */
+  sourceUnbound?: boolean;
   candidateId?: string;
   needsPhysicalNameReview?: boolean;
   mappingStatus?: 'unmapped' | 'ambiguous' | 'candidate' | 'type_review';

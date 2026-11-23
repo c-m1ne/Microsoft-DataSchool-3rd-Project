@@ -21,8 +21,10 @@ function fixture() {
       { id: 'target-2', sourceId: 'source-2', name: 'STATUS_CD', type: 'string' },
     ] },
     mapping: { targets: [
-      { id: 'target-1', name: 'CUSTOMER_NM', type: 'string', status: 'candidate' },
-      { id: 'target-2', name: 'STATUS_CD', type: 'string', status: 'unmapped' },
+      { id: 'target-1', name: 'CUSTOMER_NM', type: 'string', status: 'candidate',
+        candidates: [{ sourceId: 'source-1' }] },
+      { id: 'target-2', name: 'STATUS_CD', type: 'string', status: 'unmapped',
+        candidates: [{ sourceId: 'source-2' }] },
     ] },
   };
   return { reviewedAll: true, e2eConfirmed: true, preview,
@@ -89,4 +91,13 @@ test('whole-session reviewed Target navigation needs all saved snapshots', () =>
   assert.equal(markAll([first, { ...second, reviewedAll: false }], second.preview, 'batch-01'), false);
   assert.equal(markAll(drafts, undefined, 'batch-01'), false);
   assert.equal(markAll([first, first], first.preview, 'batch-01'), false);
+});
+test('reviewed Source-unbound Target is allowed only as truly unmapped', () => {
+  const data = fixture();
+  data.preview.targetDraft.columns[1].sourceId = null;
+  data.preview.mapping.targets[1].status = 'unmapped';
+  data.preview.mapping.targets[1].candidates = [];
+  assert.equal(loaded.exports.canMarkDevE2eTarget(data, 'batch-01'), true);
+  data.preview.mapping.targets[1].status = 'candidate';
+  assert.equal(loaded.exports.canMarkDevE2eTarget(data, 'batch-01'), false);
 });

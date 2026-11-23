@@ -26,14 +26,18 @@ export function canMarkDevE2eTarget(draft: DevE2eReviewedTarget | undefined, bat
   const sourceUsed = new Set<string>();
   const physicalNames = new Set<string>();
   for (const col of targetDraft.columns) {
-    if (!col || !col.id || !col.sourceId || !sourceIds.has(col.sourceId) ||
-        !col.name || !col.type || targetIds.has(col.id) || sourceUsed.has(col.sourceId) ||
+    const unbound = col?.sourceId === null;
+    if (!col || !col.id || (!unbound && (!col.sourceId || !sourceIds.has(col.sourceId))) ||
+        !col.name || !col.type || targetIds.has(col.id) ||
+        (!unbound && sourceUsed.has(col.sourceId!)) ||
         physicalNames.has(col.name.toUpperCase())) return false;
     const mapped = mapping.targets.find(target => target.id === col.id);
     if (!mapped || mapped.name !== col.name || mapped.type !== col.type ||
         !['unmapped', 'candidate', 'ambiguous', 'type_review'].includes(mapped.status)) return false;
+    if (unbound && (mapped.status !== 'unmapped' || mapped.candidates.length !== 0)) return false;
+    if (!unbound && !mapped.candidates.some(link => link.sourceId === col.sourceId)) return false;
     targetIds.add(col.id);
-    sourceUsed.add(col.sourceId);
+    if (!unbound) sourceUsed.add(col.sourceId!);
     physicalNames.add(col.name.toUpperCase());
   }
   return true;

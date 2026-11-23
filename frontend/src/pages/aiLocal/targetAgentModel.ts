@@ -5,6 +5,7 @@ import type { SourceRef, SourceTable, SourceTableId } from './schemaMetadata';
 export interface ColumnProposal {
   key: string;
   sourceId?: string;
+  sourceUnbound?: boolean;
   basis?: 'public' | 'project' | 'unregistered';
   candidateId?: string;
   needsPhysicalNameReview?: boolean;
@@ -98,6 +99,24 @@ export function isSequentialTargetSuggestionQuestion(question: string): boolean 
   return isNextTargetSuggestionQuestion(text) ||
     /공통\s*(?:컬럼|열|필드)/i.test(text) ||
     /(?:target\s*)?(?:컬럼|열|필드)\s*(?:1개|한\s*개|하나)\s*추천/i.test(text);
+}
+
+/** Extract an explicit Target-only request without guessing a Source identifier. */
+export function requestedUnboundTargetConcept(question: string): string | null {
+  const match = /^([\p{L}\p{N} _·()\-]{2,40}?)\s*(?:컬럼|필드|항목)?\s*(?:추천해줘|제안해줘|추가해줘)$/iu.exec(question.normalize('NFKC').trim());
+  if (!match) return null;
+  const concept = match[1].trim();
+  return concept.length >= 2 && concept.length <= 40 ? concept : null;
+}
+
+/** Produce a distinct provisional physical name; the human must edit it. */
+export function provisionalUnboundPhysicalName(existing: ReadonlyArray<{ physicalName: string }>): string | null {
+  const names = new Set(existing.map(row => row.physicalName.toUpperCase()));
+  for (let index = 1; index <= 64; index++) {
+    const candidate = `PENDING_COLUMN_${index}`;
+    if (!names.has(candidate)) return candidate;
+  }
+  return null;
 }
 
 /** A single request must never expand into a list of dictionary candidates. */
