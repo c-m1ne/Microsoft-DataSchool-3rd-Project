@@ -76,7 +76,9 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         f.Fabric.Run = new("succeeded", T0, T0, null, []);
         f.Bronze.Tables = [Table('a', "상담내역.csv", 100), Table('b', "고객정보.csv", 50)];
         f.Fabric.ProfilingRun = new(runStatus, T0, null, null, []);
-        Assert.Equal(HttpStatusCode.Accepted, (await As("admin").PostAsync($"/api/batches/{batch}/bronze/confirm", null)).StatusCode);
+        // 2026-11-23(월) [프로파일링을 따로 시작하게 바뀌어서] 적재 확인 뒤 프로파일링 시작을 이어서 하도록 수정
+        Assert.Equal(HttpStatusCode.OK, (await As("admin").PostAsync($"/api/batches/{batch}/bronze/confirm", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await As("admin").PostAsync($"/api/batches/{batch}/profiling/start", null)).StatusCode);
         f.Meta.Results = meta;
         return batch;
     }

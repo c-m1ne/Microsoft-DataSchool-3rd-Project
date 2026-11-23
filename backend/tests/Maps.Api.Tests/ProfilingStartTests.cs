@@ -68,12 +68,24 @@ public class ProfilingStartTests : IClassFixture<ProfilingStartTests.Factory>
         Assert.Null(new BronzeTableInfo("silver_file_" + new string('a', 32), "a.csv", 1, []).FileId);
     }
 
-    [Fact] public async Task 적재_확인은_파일_ID와_함께_두_번째_파이프라인을_시작한다()
+    // 2026-11-23(월) [프로파일링을 프로파일링 화면의 시작 버튼으로 시작하게 바뀌어서] 적재 확인은 파이프라인을 시작하지 않고, 프로파일링 시작이 파일 ID와 함께 시작하도록 수정
+    [Fact] public async Task 프로파일링_시작은_파일_ID와_함께_두_번째_파이프라인을_시작한다()
     {
         var batch = await SubmittedBatch("프로파일사A", Table('a', "상담내역.csv"), Table('b', "고객정보.csv"));
         f.Fabric.ProfilingRun = new("running", DateTime.UtcNow, null, null, []);
-        var res = await As("admin").PostAsync($"/api/batches/{batch}/bronze/confirm", null);
+        var before = f.Fabric.ProfilingStarts;
+        Assert.Equal(HttpStatusCode.OK, (await As("admin").PostAsync($"/api/batches/{batch}/bronze/confirm", null)).StatusCode);
+        Assert.Equal(before, f.Fabric.ProfilingStarts);
+        var idle = JsonDocument.Parse(await As("admin").GetStringAsync($"/api/batches/{batch}/profiling/run")).RootElement;
+        Assert.Equal("notStarted", idle.GetProperty("status").GetString());
+        Assert.False(JsonDocument.Parse(await As("admin").GetStringAsync($"/api/batches/{batch}/summary")).RootElement.GetProperty("profilingStarted").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await As("requester").PostAsync($"/api/batches/{batch}/profiling/start", null)).StatusCode);
+        var res = await As("admin").PostAsync($"/api/batches/{batch}/profiling/start", null);
         Assert.Equal(HttpStatusCode.Accepted, res.StatusCode);
+        Assert.Equal(before + 1, f.Fabric.ProfilingStarts);
+        Assert.True(JsonDocument.Parse(await As("admin").GetStringAsync($"/api/batches/{batch}/summary")).RootElement.GetProperty("profilingStarted").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{batch}/profiling/start", null)).StatusCode);
 
         Assert.Equal(batch, f.Fabric.LastProfiling!.BatchId);
         Assert.Equal("프로파일사A", f.Fabric.LastProfiling.CustomerName);
@@ -94,25 +106,35 @@ public class ProfilingStartTests : IClassFixture<ProfilingStartTests.Factory>
         Assert.Equal("notStarted", run.GetProperty("status").GetString());
     }
 
-    [Fact] public async Task 시작하지_못하면_확인으로_기록하지_않고_다시_누를_수_있다()
+    [Fact] public async Task 적재_확인_전에는_프로파일링을_시작할_수_없다()
+    {
+        var batch = await SubmittedBatch("프로파일사H", Table('c', "a.csv"));
+        var before = f.Fabric.ProfilingStarts;
+        Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{batch}/profiling/start", null)).StatusCode);
+        Assert.Equal(before, f.Fabric.ProfilingStarts);
+    }
+
+    [Fact] public async Task 시작하지_못하면_기록하지_않고_다시_누를_수_있다()
     {
         var batch = await SubmittedBatch("프로파일사C", Table('c', "a.csv"));
+        Assert.Equal(HttpStatusCode.OK, (await As("admin").PostAsync($"/api/batches/{batch}/bronze/confirm", null)).StatusCode);
         f.Fabric.ProfilingFail = true;
-        try { Assert.Equal(HttpStatusCode.BadGateway, (await As("admin").PostAsync($"/api/batches/{batch}/bronze/confirm", null)).StatusCode); }
+        try { Assert.Equal(HttpStatusCode.BadGateway, (await As("admin").PostAsync($"/api/batches/{batch}/profiling/start", null)).StatusCode); }
         finally { f.Fabric.ProfilingFail = false; }
 
         var summary = JsonDocument.Parse(await As("admin").GetStringAsync($"/api/batches/{batch}/summary")).RootElement;
-        Assert.Equal(JsonValueKind.Null, summary.GetProperty("reviewedAt").ValueKind);
-        Assert.Equal(HttpStatusCode.Accepted, (await As("admin").PostAsync($"/api/batches/{batch}/bronze/confirm", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{batch}/bronze/confirm", null)).StatusCode);
+        Assert.False(summary.GetProperty("profilingStarted").GetBoolean());
+        Assert.Equal(HttpStatusCode.Accepted, (await As("admin").PostAsync($"/api/batches/{batch}/profiling/start", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{batch}/profiling/start", null)).StatusCode);
     }
 
     [Fact] public async Task 적재_결과를_읽을_수_없으면_시작하지_않고_409()
     {
         var batch = await SubmittedBatch("프로파일사D", Table('d', "a.csv"));
+        Assert.Equal(HttpStatusCode.OK, (await As("admin").PostAsync($"/api/batches/{batch}/bronze/confirm", null)).StatusCode);
         f.Bronze.Tables = [];
         var before = f.Fabric.ProfilingStarts;
-        var res = await As("admin").PostAsync($"/api/batches/{batch}/bronze/confirm", null);
+        var res = await As("admin").PostAsync($"/api/batches/{batch}/profiling/start", null);
         Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
         Assert.Contains("BRONZE_NOT_READY", await res.Content.ReadAsStringAsync());
         Assert.Equal(before, f.Fabric.ProfilingStarts);
@@ -121,8 +143,9 @@ public class ProfilingStartTests : IClassFixture<ProfilingStartTests.Factory>
     [Fact] public async Task 파일_ID를_구할_수_없으면_시작하지_않고_502()
     {
         var batch = await SubmittedBatch("프로파일사E", new BronzeTableInfo("bronze_dataset_x", "a.csv", 10, ["x"]));
+        Assert.Equal(HttpStatusCode.OK, (await As("admin").PostAsync($"/api/batches/{batch}/bronze/confirm", null)).StatusCode);
         var before = f.Fabric.ProfilingStarts;
-        var res = await As("admin").PostAsync($"/api/batches/{batch}/bronze/confirm", null);
+        var res = await As("admin").PostAsync($"/api/batches/{batch}/profiling/start", null);
         Assert.Equal(HttpStatusCode.BadGateway, res.StatusCode);
         Assert.Contains("FILE_ID", await res.Content.ReadAsStringAsync());
         Assert.Equal(before, f.Fabric.ProfilingStarts);
@@ -132,6 +155,7 @@ public class ProfilingStartTests : IClassFixture<ProfilingStartTests.Factory>
     {
         var batch = await SubmittedBatch("프로파일사F", Table('f', "a.csv"));
         await As("admin").PostAsync($"/api/batches/{batch}/bronze/confirm", null);
+        await As("admin").PostAsync($"/api/batches/{batch}/profiling/start", null);
         var started = f.Fabric.ProfilingStarts;
 
         f.Fabric.ProfilingRun = new("running", DateTime.UtcNow, null, null, []);

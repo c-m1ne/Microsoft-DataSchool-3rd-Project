@@ -73,8 +73,13 @@ export function BronzePage() {
   const hold = !!result && !result.reviewedAt;
   const canAct = !!provider.confirmBronze && !viewer;
 
+  // 2026-11-23(월) [프로파일링을 프로파일링 화면에서 따로 시작하게 바뀌어서] 적재 확인을 기록한 뒤 프로파일링 화면으로 이동만 하도록 수정 (이미 확인한 건은 이동만 한다)
   const act = async () => {
     if (busy || !result) return;
+    if (result.reviewedAt) {
+      navigate(ROUTES.profiling);
+      return;
+    }
     setBusy(true);
     try {
       await provider.confirmBronze?.();
@@ -87,17 +92,17 @@ export function BronzePage() {
     }
   };
 
-  const actLabel = '적재 확인 · 다음 단계로';
+  const actLabel = '데이터 준비하러 가기';
   const actions = result && !holding ? (
     <button
       type="button"
-      disabled={!hold || !canAct || busy}
-      title={viewer ? '조회 권한으로는 할 수 없어요' : !canAct ? '백엔드 연동 후 사용할 수 있어요' : undefined}
+      disabled={hold ? !canAct || busy : busy}
+      title={viewer && hold ? '조회 권한으로는 할 수 없어요' : hold && !canAct ? '백엔드 연동 후 사용할 수 있어요' : undefined}
       onClick={() => {
-        if (viewer) toast.show('조회 권한으로는 할 수 없어요');
+        if (viewer && hold) toast.show('조회 권한으로는 할 수 없어요');
         else void act();
       }}
-      style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: hold && canAct ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: hold && canAct ? 'pointer' : 'not-allowed', whiteSpace: 'nowrap' }}
+      style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: !hold || canAct ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: !hold || canAct ? 'pointer' : 'not-allowed', whiteSpace: 'nowrap' }}
     >
       {actLabel}
     </button>
@@ -210,7 +215,7 @@ function BronzeBody({ result, hold }: { result: BronzeResult; hold: boolean }) {
           <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 18, padding: '12px 16px', borderRadius: 12, background: 'var(--bF5F5F7)', fontSize: 14 }}>
             <Check />
             <span>
-              아래 테이블을 확인한 뒤 오른쪽 위 <b>[적재 확인 · 다음 단계로]</b>를 누르면 프로파일링부터 진행돼요.
+              아래 테이블을 확인한 뒤 오른쪽 위 <b>[데이터 준비하러 가기]</b>를 누르면 프로파일링 화면으로 가요. 프로파일링은 거기서 시작해요.
             </span>
           </div>
         )}

@@ -271,8 +271,8 @@ public static class BatchEndpoints
             }
         }).RequireAuthorization();
 
-        // 2026-11-19(목) [적재와 프로파일링 · DQ를 두 파이프라인으로 나눠서] 적재 확인을 누르면 파일별 프로파일링 · DQ 파이프라인을 시작하도록 수정 (시작하지 못하면 확인으로 기록하지 않아 다시 누를 수 있다)
-        g.MapPost("{batchId:guid}/bronze/confirm", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, BronzeSnapshotService snapshots, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
+        // 2026-11-23(월) [프로파일링을 프로파일링 화면에서 따로 시작하게 바뀌어서] 적재 확인은 확인만 기록하고 프로파일링 · DQ 파이프라인은 시작하지 않도록 수정
+        g.MapPost("{batchId:guid}/bronze/confirm", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
         {
             if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
             // 2026-11-23(월) [적재를 관리자가 시작하게 바뀌어서] 회원사 제출 여부 대신 적재를 시작했고 Fabric 실행이 성공했는지 서버에서 확인한 뒤에만 확인을 받도록 수정 (Fabric 설정이 없는 개발 환경은 실행 ID가 없어 확인을 건너뛴다)
@@ -291,20 +291,27 @@ public static class BatchEndpoints
                     return Results.Conflict(new { message = "적재가 아직 끝나지 않았어요. 끝난 뒤에 다시 눌러 주세요." });
             }
 
-            string? profilingRunId = null;
-            // Fabric 적재를 거친 건만 두 번째 파이프라인을 시작한다 (Fabric 설정이 없는 개발 환경은 확인만 기록한다)
-            if (b.FabricRunId is not null)
-            {
-                var started = await StartProfilingAsync(b, db, fabric, snapshots, log, ct);
-                if (started.Error is not null) return started.Error;
-                profilingRunId = started.RunId;
-            }
-
             b.ReviewedAt = DateTime.UtcNow;
-            b.ProfilingRunId = profilingRunId;
             db.Decisions.Add(new Decision { BatchId = b.Id, Stage = "Bronze 적재", Action = "적재 확인", Target = b.RunId, Actor = u.Identity?.Name ?? "" });
             await db.SaveChangesAsync(ct);
-            return Results.Accepted($"/api/batches/{batchId}", new { reviewedAt = b.ReviewedAt, profilingRunId });
+            return Results.Ok(new { reviewedAt = b.ReviewedAt });
+        }).RequireAuthorization(Policies.AdminOnly);
+
+        // 2026-11-23(월) [프로파일링을 프로파일링 화면의 시작 버튼으로 시작하게 바뀌어서] 적재 확인을 마친 건의 프로파일링 · DQ 파이프라인을 시작하는 엔드포인트 추가 (시작하지 못하면 기록하지 않아 다시 누를 수 있다)
+        g.MapPost("{batchId:guid}/profiling/start", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, BronzeSnapshotService snapshots, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
+        {
+            if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
+            var why = Finished(b) ?? (b.ReviewedAt is null ? "적재 확인을 먼저 해 주세요." : b.ProfilingRunId is not null ? "이미 프로파일링을 시작했어요." : null);
+            if (why is not null) return Results.Conflict(new { message = why });
+
+            var started = await StartProfilingAsync(b, db, fabric, snapshots, log, ct);
+            if (started.Error is not null) return started.Error;
+            if (started.RunId is null) return Results.Conflict(new { code = "NOT_CONFIGURED", message = "프로파일링을 시작할 설정이 아직 없어요. 데이터 팀에 문의해 주세요." });
+
+            b.ProfilingRunId = started.RunId;
+            db.Decisions.Add(new Decision { BatchId = b.Id, Stage = "프로파일링", Action = "시작", Target = b.RunId, Actor = u.Identity?.Name ?? "" });
+            await db.SaveChangesAsync(ct);
+            return Results.Accepted($"/api/batches/{batchId}", new { profilingRunId = b.ProfilingRunId });
         }).RequireAuthorization(Policies.AdminOnly);
 
         // 2026-11-19(목) [프로파일링 · DQ 화면이 진행 상태를 보여주려고] 두 번째 파이프라인의 실행 상태 조회 추가 (적재 상태 조회와 같은 모양, Fabric 오류 원문은 로그에만 남김)
@@ -312,7 +319,8 @@ public static class BatchEndpoints
         {
             if (await db.Batches.AsNoTracking().FirstOrDefaultAsync(x => x.Id == batchId, ct) is not { } b) return Results.NotFound();
             if (b.ReviewedAt is null) return Results.Ok(new { status = "notStarted", steps = Array.Empty<object>() });
-            if (b.ProfilingRunId is null) return Results.Ok(new { status = "unknown", steps = Array.Empty<object>() });
+            // 2026-11-23(월) [프로파일링을 따로 시작하게 바뀌어서] Fabric 적재를 거친 건은 시작 전이면 notStarted로 알리도록 수정
+            if (b.ProfilingRunId is null) return Results.Ok(new { status = b.FabricRunId is not null ? "notStarted" : "unknown", steps = Array.Empty<object>() });
             try
             {
                 var run = await fabric.GetProfilingRunAsync(b.ProfilingRunId, ct);
@@ -453,11 +461,13 @@ public static class BatchEndpoints
             {
                 id = b.Id, runId = b.RunId, companyId = b.CompanyId, company = company?.Name ?? "", ingestDate = b.IngestDate,
                 startedAt = b.StartedAt, submittedAt = b.SubmittedAt, reviewedAt = b.ReviewedAt, finishedAt = b.FinishedAt, rejectedAt = b.RejectedAt,
+                // 2026-11-23(월) [프로파일링 화면이 시작 버튼을 보일지 정하려고] 프로파일링을 시작했는지 추가
+                profilingStarted = b.ProfilingRunId is not null,
             });
         }).RequireAuthorization(Policies.AdminOrViewer);
     }
 
-    // 2026-11-19(목) [적재 확인과 재시도가 같은 방식으로 두 번째 파이프라인을 시작하려고] 적재된 파일 ID를 읽어 파이프라인을 시작하는 함수 추가
+    // 2026-11-19(목) [프로파일링 시작과 재시도가 같은 방식으로 두 번째 파이프라인을 시작하려고] 적재된 파일 ID를 읽어 파이프라인을 시작하는 함수 추가
     static async Task<(string? RunId, IResult? Error)> StartProfilingAsync(Batch b, MapsDbContext db, IFabricGateway fabric, BronzeSnapshotService snapshots, ILogger<Program> log, CancellationToken ct)
     {
         var company = await db.Companies.FindAsync([b.CompanyId], ct);

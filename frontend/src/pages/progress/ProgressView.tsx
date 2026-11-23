@@ -329,7 +329,8 @@ function StageTile({ i, s, allDone, locked, caption, onOpen, style }: TileProps)
   const delay = allDone ? `${(i * 0.12).toFixed(2)}s` : `${(i * 0.08).toFixed(2)}s`;
   // 2026-11-22(일) [가운데 묶음 카드는 상태 줄이 같은 높이에 맞춰져야 해서] 위아래로 늘어나는 양옆 카드만 상태 줄을 올린다
   const lift = style?.gridRow !== undefined;
-  const black = now || allDone;
+  // 2026-11-23(월) [적재 중인 단계가 흰 카드로 보여 눈에 띄지 않아서] 실행 중인 단계도 지금 할 일처럼 검정으로 채우도록 수정
+  const black = now || run || allDone;
   const mute = black ? 'var(--fA1A1A6)' : 'var(--f6E6E73)';
   const foot = now ? s.nowCta ?? '' : run ? '실행 중' : er ? '오류 · 다시 실행 필요' : done ? `완료${s.completedAt ? ` · ${s.completedAt}` : ''}` : '대기 중';
   return (
@@ -344,7 +345,7 @@ function StageTile({ i, s, allDone, locked, caption, onOpen, style }: TileProps)
         animationDelay: delay,
         font: 'inherit',
         minWidth: 0,
-        border: allDone ? '0' : next ? '1.5px dashed var(--fC7C7CC)' : now ? '0' : run || er || done ? '2px solid var(--f1D1D1F)' : '1px solid var(--fE5E5EA)',
+        border: allDone ? '0' : next ? '1.5px dashed var(--fC7C7CC)' : now || run ? '0' : er || done ? '2px solid var(--f1D1D1F)' : '1px solid var(--fE5E5EA)',
         position: 'relative',
         overflow: 'hidden',
         borderRadius: 20,
@@ -380,7 +381,7 @@ function StageTile({ i, s, allDone, locked, caption, onOpen, style }: TileProps)
       </span>
       <span style={{ fontSize: 14, color: mute, marginTop: 2, wordBreak: 'keep-all' }}>{caption}</span>
       {s.agentLabel && (now || run) && (
-        <span style={{ marginTop: 10, alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500, padding: '3px 9px', borderRadius: 999, background: now ? 'rgba(255,255,255,.14)' : 'var(--fF2F2F4)', color: now ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }}>
+        <span style={{ marginTop: 10, alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500, padding: '3px 9px', borderRadius: 999, background: black ? 'rgba(255,255,255,.14)' : 'var(--fF2F2F4)', color: black ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }}>
           <span className="e-agdot" aria-hidden="true" />
           {s.agentLabel} 에이전트
         </span>
