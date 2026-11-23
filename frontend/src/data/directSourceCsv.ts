@@ -4,7 +4,7 @@ export const DIRECT_CSV_MAX_BYTES = 1024 * 1024;
 
 export interface DirectMapping {
   targets: Array<{ id: string; name: string; type: string; status: 'unmapped' | 'ambiguous' | 'candidate' | 'type_review';
-    candidates: Array<{ sourceId: string; evidence: 'dictionary_term' | 'exact_column_name';
+    candidates: Array<{ sourceId: string; evidence: 'dictionary_term' | 'exact_column_name' | 'reviewed_source_binding';
       termVersion: string | null; transform: 'identity' | 'integer_to_decimal' | null }> }>;
   unmappedSourceIds: string[];
 }
@@ -129,7 +129,7 @@ function validMapping(mapping: DirectMapping, ids: Set<string>): boolean {
     typeof row.type === 'string' && ['unmapped', 'ambiguous', 'candidate', 'type_review'].includes(row.status) &&
     Array.isArray(row.candidates) && (row.status !== 'candidate' || row.candidates.length === 1) &&
     row.candidates.every(hit => ids.has(hit?.sourceId) &&
-      ['dictionary_term', 'exact_column_name'].includes(hit.evidence) &&
+      ['dictionary_term', 'exact_column_name', 'reviewed_source_binding'].includes(hit.evidence) &&
       (hit.termVersion === null || typeof hit.termVersion === 'string') &&
       (hit.transform === null || ['identity', 'integer_to_decimal'].includes(hit.transform))));
 }
