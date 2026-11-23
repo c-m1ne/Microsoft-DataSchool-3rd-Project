@@ -53,6 +53,12 @@ export function sourceIdForTargetQuestion(
 }
 
 
+/** Example text is generated from the current Source schema, never a fixed domain name. */
+export function targetExampleQuestion(sourceNames: readonly string[]): string {
+  const first = sourceNames.find(name => name.trim().length > 0);
+  return first ? `${first} 컬럼 추천해줘` : '추천해줘';
+}
+
 /** Only explicit all-column intent may request a bulk recommendation. */
 export function targetQuestionScope(question: string, _hasSourceContext: boolean): 'all' | 'single' {
   const text = question.normalize('NFKC').toLocaleLowerCase();

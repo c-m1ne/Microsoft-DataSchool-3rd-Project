@@ -127,3 +127,12 @@ test('non-recommendation free-text does not expand to the entire Source schema',
   assert.equal(classify('이 컬럼 자료형 설명해줘', true), 'single');
   assert.equal(classify('필드 전체를 추천해줘', false), 'all');
 });
+
+
+test('first chat example uses available schema names across domains, without a fixed field', () => {
+  const prompt = model.exports.targetExampleQuestion;
+  assert.equal(prompt(['order_total', 'shipping_zip']), 'order_total 컬럼 추천해줘');
+  assert.equal(prompt(['', 'sensor_reading']), 'sensor_reading 컬럼 추천해줘');
+  assert.equal(prompt(['  ', 'document_id']), 'document_id 컬럼 추천해줘');
+  assert.equal(prompt([]), '추천해줘');
+});

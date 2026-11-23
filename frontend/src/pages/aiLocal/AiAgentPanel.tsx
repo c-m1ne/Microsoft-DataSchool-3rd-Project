@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useDevAiFlow, type ChatTurn } from './DevAiFlow';
 import { syntheticFullTargetDdl } from './flowModel';
-import { type ColumnProposal } from './targetAgentModel';
+import { targetExampleQuestion, type ColumnProposal } from './targetAgentModel';
 import { sourceRefLabel } from './schemaMetadata';
 import { AgentIcon } from './AgentIcons';
 import { useSession } from '../../session/SessionContext';
@@ -85,7 +85,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
     try {
       const local = command === 'ddl'
         ? { text: '현재 표의 SQL 미리보기입니다.', code: syntheticFullTargetDdl(flow.physicalName, flow.columns) }
-        : command === 'help' ? { text: '예: "추천해줘"는 검토할 후보 1개, "고객번호 컬럼 추천해줘"는 특정 Source에 대한 후보 1개, "전체 컬럼 추천해줘"는 업로드한 모든 컬럼의 후보를 보여줍니다. "왜 추천했어?" 같은 후속 질문도 가능합니다. @는 컬럼 선택, /는 기능 메뉴입니다. 실제 Source와 맞는 이름을 사용하세요.' } : null;
+        : command === 'help' ? { text: `예: "추천해줘"는 후보 1개, "${sourcePrompt}"는 특정 Source의 후보 1개, "전체 컬럼 추천해줘"는 모든 Source의 후보 목록을 보여줍니다. "왜 추천했어?" 같은 후속 질문도 가능합니다. @는 컬럼 선택, /는 기능 메뉴입니다.` } : null;
       const reply = local ?? await flow.ask('target', value, controller.signal);
       if (!reply || controller.signal.aborted) return;
       flow.updateTurn('target', assistantId, { ...reply, pending: false });
@@ -151,8 +151,8 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
     flow.updateTurn('target', turn.id, { proposals: turn.proposals?.map(p => p.key === key ? { ...p, ...changes } : p) });
 
   const starters = flow.recommended.slice(0, 6);
-  const exampleSource = flow.result?.standardization.find(item => item.sourceName.trim())?.sourceName;
-  const sourcePrompt = exampleSource ? `${exampleSource} 컬럼 추천해줘` : '추천해줘';
+  const sourcePrompt = targetExampleQuestion(
+    flow.result?.standardization.map(item => item.sourceName) ?? []);
 
   const panel = <aside className="maps-agent-panel" aria-label="AI Agent 대화 패널">
     <header className="maps-agent-header">
