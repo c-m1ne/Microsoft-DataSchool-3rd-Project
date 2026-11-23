@@ -279,14 +279,11 @@ function LaneTitle({ title, note }: { title: string; note: string }) {
   );
 }
 
+// 2026-11-23(월) [연결선 시작에 점이 남아 보여서] 선 위를 지나가던 점을 지우고 선만 남기도록 수정
 function Conn({ i, stages, allDone, style }: { i: number; stages: StageInfo[]; allDone: boolean; style?: CSSProperties }) {
   const done = stages[i].state === 'done';
-  const nextState = stages[i + 1]?.state;
-  const flowing = done && nextState !== 'next' && nextState !== 'err' && i < 6;
   return (
-    <span className="e-ln maps-progress-conn" aria-hidden="true" style={{ animationDelay: `${(0.3 + i * 0.08).toFixed(2)}s`, flex: 'none', width: 24, alignSelf: 'center', position: 'relative', height: 2, background: lineColor(done || allDone), ...style }}>
-      {(flowing || allDone) && <span className="e-dot" />}
-    </span>
+    <span className="e-ln maps-progress-conn" aria-hidden="true" style={{ animationDelay: `${(0.3 + i * 0.08).toFixed(2)}s`, flex: 'none', width: 24, alignSelf: 'center', position: 'relative', height: 2, background: lineColor(done || allDone), ...style }} />
   );
 }
 
@@ -340,7 +337,9 @@ function StageTile({ i, s, allDone, locked, caption, onOpen, style }: TileProps)
         animationDelay: delay,
         font: 'inherit',
         minWidth: 0,
-        border: allDone ? '0' : next ? '1.5px dashed var(--fC7C7CC)' : now ? '0' : run || er ? '1.5px solid var(--f1D1D1F)' : '1px solid var(--fE5E5EA)',
+        border: allDone ? '0' : next ? '1.5px dashed var(--fC7C7CC)' : now ? '0' : run || er || done ? '2px solid var(--f1D1D1F)' : '1px solid var(--fE5E5EA)',
+        position: 'relative',
+        overflow: 'hidden',
         borderRadius: 20,
         background: black ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)',
         color: black ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)',
@@ -354,6 +353,11 @@ function StageTile({ i, s, allDone, locked, caption, onOpen, style }: TileProps)
         ...style,
       }}
     >
+      {done && !allDone && (
+        <svg style={{ position: 'absolute', right: -6, top: 70, opacity: 0.09, stroke: 'var(--f1D1D1F)', pointerEvents: 'none' }} width="150" height="150" viewBox="0 0 24 24" fill="none" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M20 6 9 17l-5-5" />
+        </svg>
+      )}
       <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{ width: 46, height: 46, borderRadius: 13, background: black ? 'rgba(255,255,255,.12)' : er ? 'var(--f1D1D1F)' : 'var(--fF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <svg style={{ stroke: black || er ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }} width="24" height="24" viewBox="0 0 24 24" fill="none" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -376,9 +380,14 @@ function StageTile({ i, s, allDone, locked, caption, onOpen, style }: TileProps)
       )}
       {/* 2026-11-22(일) [카드가 위아래로 늘어나도 상태가 맨 아래로 떨어지지 않게] 상태 줄 위아래에 여백을 나눠 중간 아래에 둔다 */}
       <span aria-hidden="true" style={{ flexGrow: 1 }} />
+      {/* 2026-11-23(월) [완료 · 진행 중 · 진행 전을 박스에서 바로 구분하려고] 목업 3안대로 진행 바와 완료 배경 체크 추가 */}
+      <span aria-hidden="true" style={{ position: 'relative', display: 'block', height: 8, borderRadius: 4, marginTop: lift ? 12 : 8, overflow: 'hidden', background: black ? 'rgba(255,255,255,.2)' : next ? 'transparent' : 'var(--bE8E8ED)', border: next ? '1.5px dashed var(--fC7C7CC)' : 0, boxSizing: 'border-box' }}>
+        {(done || allDone) && <span style={{ position: 'absolute', inset: 0, borderRadius: 4, background: black ? 'var(--fFFFFFF)' : 'var(--b1D1D1F)' }} />}
+        {(now || run) && <span className="e-mv" style={{ background: black ? 'var(--fFFFFFF)' : 'var(--b1D1D1F)' }} />}
+      </span>
       <span
         style={{
-          marginTop: lift ? 12 : 0,
+          marginTop: 12,
           paddingTop: 12,
           borderTop: `1px solid ${black ? 'rgba(255,255,255,.16)' : 'var(--fF0F0F2)'}`,
           display: 'flex',
