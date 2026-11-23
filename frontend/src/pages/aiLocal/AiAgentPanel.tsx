@@ -216,7 +216,8 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
               {!!turn.proposals?.length && <ProposalCard turn={turn} picked={picked[turn.id] ?? []} viewOnly={isViewer}
                 existing={flow.columns.flatMap(c => c.sourceId ? [c.sourceId] : [])}
                 onToggle={key => togglePick(turn.id, key)} onEdit={(key, changes) => editProposal(turn, key, changes)} onApply={() => applyProposals(turn)}
-                onRetry={() => send(turn.proposals?.map(p => p.logicalName).join(', ') ?? '추천해줘')} />}
+                onRetry={() => send(turn.recommendationMode === 'all' ? '전체 컬럼 추천해줘'
+                   : turn.proposals?.[0] ? `${turn.proposals[0].logicalName} 추천해줘` : '추천해줘')} />}
             </>}
           </div>
         </div>)}

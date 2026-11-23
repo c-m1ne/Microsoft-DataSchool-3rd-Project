@@ -64,3 +64,41 @@ test('rejects a mismatched bulk recommendation identity', async t => {
     /검증하지 못했어요/
   );
 });
+
+
+test('single-column response is strictly bound to one existing Source ID', async t => {
+  const preview = {
+    previewId, revision, referenceProvider: 'local', references: { public: version, project: null },
+    standardization: [{ id: 'column-2', sourceName: 'INBOUND_TYPE' }]
+  };
+  const valid = {
+    mode: 'evidence_assistant', previewId, revision, modelUsed: true, azureSearchUsed: false,
+    referenceVersion: version, referenceProvider: 'local', recommendationSource: 'ai_new',
+    suggestedTerm: '상담 인입 유형', singleSourceId: 'column-2', singleSourceName: 'INBOUND_TYPE',
+    answer: '단일 Target 후보입니다.', evidence: []
+  };
+  const mock = t.mock.method(globalThis, 'fetch', async () => Response.json(valid));
+  const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
+  const answer = await ask(preview, '__single__', null, '인바운드 추천해줘', signal);
+  assert.equal(answer.singleSourceId, 'column-2');
+  assert.equal(answer.suggestedTerm, '상담 인입 유형');
+  assert.equal(answer.bulkRecommendations, undefined);
+  assert.deepEqual(JSON.parse(mock.mock.calls[0].arguments[1].body), {
+    previewId, sourceId: '__single__', candidateId: null, text: '인바운드 추천해줘'
+  });
+});
+
+test('single-column response rejects an invented Source identity', async t => {
+  const preview = {
+    previewId, revision, referenceProvider: 'local', references: { public: version, project: null },
+    standardization: [{ id: 'column-2', sourceName: 'INBOUND_TYPE' }]
+  };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    mode: 'evidence_assistant', previewId, revision, modelUsed: true, azureSearchUsed: false,
+    referenceVersion: version, referenceProvider: 'local', recommendationSource: 'ai_new',
+    suggestedTerm: '상담 인입 유형', singleSourceId: 'column-99', singleSourceName: 'INBOUND_TYPE',
+    answer: 'Source ID 검증 필요', evidence: []
+  }));
+  const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
+  await assert.rejects(ask(preview, '__single__', null, '인바운드 추천해줘', signal), /Source 연결/);
+});

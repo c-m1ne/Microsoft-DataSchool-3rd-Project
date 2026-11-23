@@ -149,6 +149,8 @@ export type DirectCsvAnswer = {
   recommendationSource: DirectCsvRecommendationSource;
   suggestedTerm: string | null;
   bulkRecommendations?: BulkReviewRecommendation[];
+  singleSourceId?: string | null;
+  singleSourceName?: string | null;
   referenceVersion: string;
   evidence: { detail: string; version: string | null }[];
 };
@@ -195,8 +197,22 @@ export function createDirectCsvAssistantApi(base: string, auth: () => Promise<Re
     } else if (bulk !== undefined) {
       throw new Error('전체 컬럼 응답이 단일 컬럼 결과와 혼합되었습니다.');
     }
+    if (sourceId === '__single__') {
+      const source = result.standardization.find(col => col.id === value.singleSourceId);
+      const validSingle = value.modelUsed === true &&
+        (value.recommendationSource === 'ai_new'
+          ? source && source.sourceName === value.singleSourceName &&
+            typeof value.suggestedTerm === 'string' &&
+            value.suggestedTerm.length >= 2 && value.suggestedTerm.length <= 40
+          : value.recommendationSource === 'held' && value.singleSourceId === null &&
+            value.singleSourceName === null && value.suggestedTerm === null);
+      if (!validSingle) throw new Error('단일 컬럼 추천의 Source 연결 근거를 확인하지 못했습니다.');
+    } else if (value.singleSourceId !== undefined || value.singleSourceName !== undefined) {
+      throw new Error('단일 추천 응답이 다른 컬럼 질의와 혼합되었습니다.');
+    }
     return { answer: value.answer, modelUsed: value.modelUsed, recommendationSource: value.recommendationSource,
       suggestedTerm: value.suggestedTerm, bulkRecommendations: bulk,
+      singleSourceId: value.singleSourceId, singleSourceName: value.singleSourceName,
       referenceVersion: value.referenceVersion, evidence: value.evidence };
   };
 }
