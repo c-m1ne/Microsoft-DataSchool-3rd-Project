@@ -6,6 +6,8 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../../session/SessionContext';
 import { useSelectedBatch } from '../../session/selectedBatch';
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
+import { canMarkDevE2eTarget, canMarkAllDevE2eTargets } from '../ai/devE2eTargetGate';
+import { useDataProvider } from '../../data/DataProviderContext';
 import { useDevAiFlow } from './DevAiFlow';
 import { validateTargetDraft } from './targetDraftValidation';
 import { physicalSqlIdentifier, syntheticFullTargetDdl, type TargetColumn } from './flowModel';
@@ -431,6 +433,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 
 export function FinalReviewPage() {
   const navigate = useNavigate();
+  const provider = useDataProvider();
   const flow = useDevAiFlow();
   const e2eSession = useDirectCsvSession();
   const batchId = useSelectedBatch()?.id;
@@ -443,9 +446,12 @@ export function FinalReviewPage() {
   const [saveNotice, setSaveNotice] = useState('');
   const currentSaved = (flow.activeDesignId !== '') && flow.designedTargets.some(item => item.id === flow.activeDesignId);
   const canFinish = flow.tableName.trim().length > 0 && flow.columns.length > 0 && confirmed === flow.columns.length && invalid === 0 && new Set(flow.columns.map(row => row.physicalName)).size === flow.columns.length && flow.columns.every(row => validTargetType(row.type)) && !!outputNames;
-  const savedE2eDraft = e2eSession.drafts.find(draft => draft.preview.previewId === flow.activeDesignId);
-  const canMarkForE2e = !!batchId && currentSaved && canFinish && savedE2eDraft?.reviewedAll === true &&
-    savedE2eDraft.preview.previewId === flow.result?.previewId;
+  const reviewedTargetCount = e2eSession.drafts.filter(draft => canMarkDevE2eTarget(draft, batchId)).length;
+  const allTargetsReviewed = e2eSession.drafts.length > 0 &&
+    reviewedTargetCount === e2eSession.drafts.length;
+  const canCompleteAllDevTargets = !viewOnly && currentSaved && allTargetsReviewed &&
+    import.meta.env.MODE === 'development' && !!provider.directCsvAssistant &&
+    canMarkAllDevE2eTargets(e2eSession.drafts, flow.result, batchId);
   const json = JSON.stringify(targetSpec(flow.customerName, flow.tableName, flow.physicalName, flow.columns, false), null, 2);
   const sql = syntheticFullTargetDdl(flow.physicalName, flow.columns);
   const code = reportTab === 'json' ? json : sql;
@@ -499,19 +505,22 @@ export function FinalReviewPage() {
       <div className="maps-local-saved-designs">{flow.designedTargets.map(item => <button type="button" key={item.id} className="maps-local-button" disabled={!currentSaved && flow.columns.length > 0} onClick={() => { flow.selectTargetDesign(item.id); setSaveNotice('세션 Target 초안을 열었습니다.'); }}>{item.targetLogical} · {item.targetPhysical}</button>)}</div>
       <div className="maps-local-actions wrap">
         <button type="button" className="maps-local-button" disabled={!!viewOnly || (!currentSaved && flow.columns.length > 0)} onClick={() => { flow.startNewTarget(); navigate(paths.target); }}>타겟테이블 추가하기</button>
-        <button type="button" className="maps-local-button dark" disabled aria-describedby="maps-target-completion-unavailable">전체 Target 설계 완료</button>
-        <button type="button" className="maps-local-button dark"
-          disabled={viewOnly || !canMarkForE2e || e2eSession.e2eTargetReady}
-          onClick={() => setSaveNotice(e2eSession.markE2eTarget(flow.activeDesignId)
-            ? "DEV E2E용 Target 검토 완료. 운영 승인·저장·Gold 적재는 수행하지 않았습니다."
-            : "현재 Source 또는 Target 판본이 변경되어 E2E 검토 상태를 표시할 수 없습니다.")}>
-          DEV E2E용 Target 검토 확정
-        </button>
+        {import.meta.env.MODE === 'development' ? (
+          <button type="button" className="maps-local-button dark"
+            disabled={!canCompleteAllDevTargets || e2eSession.e2eAllTargetsReady}
+            onClick={() => setSaveNotice(e2eSession.markAllDevE2eTargets()
+              ? "전체 Target의 DEV 세션 검토를 표시했습니다. 운영 Target/표준화 승인, 저장 및 Gold 적재는 수행하지 않았습니다."
+              : "저장된 Target을 모두 검토하고 현재 배치의 최신 초안을 다시 선택해 주세요.")}>
+            전체 Target 설계 완료 (DEV 세션)
+          </button>
+        ) : (
+          <button type="button" className="maps-local-button dark" disabled aria-describedby="maps-target-completion-unavailable">전체 Target 설계 완료</button>
+        )}
       </div>
-      <p id="maps-target-completion-unavailable">운영 Target 전체 확정·서버 적재는 미연동입니다. E2E 확정은 현재 로그인·배치의 브라우저 세션에서만 유효합니다.</p>
-      {e2eSession.e2eTargetReady
-        ? <Link className="maps-local-button dark" to={paths.mapping}>DQ 완료 가정 · AI 매핑 테스트</Link>
-        : <p role="status">모든 컬럼을 검토해 세션 Target을 저장한 뒤 E2E용 확정 버튼을 눌러야 합니다. 선택한 배치가 필요합니다.</p>}
+      <p id="maps-target-completion-unavailable">전체 {e2eSession.drafts.length}개 Target 중 검토 완료 {reviewedTargetCount}개입니다. DEV 완료 표시는 현재 배치의 브라우저 세션에만 적용되며, 서버 승인·표준화 확정·저장·Gold 적재는 수행하지 않습니다.</p>
+      {e2eSession.e2eAllTargetsReady && canCompleteAllDevTargets
+        ? <Link className="maps-local-button dark" to={paths.mapping}>DEV 세션 AI 매핑 미리보기로</Link>
+        : <p role="status">각 Target의 모든 컬럼을 검토해 초안을 저장하세요. 2개 이상인 경우에도 전체 검토 후 한 번만 DEV 세션 완료를 표시하면 됩니다.</p>}
     </section>}
   </main></PageGuard>;
 }
