@@ -135,7 +135,11 @@ function validMapping(mapping: DirectMapping, ids: Set<string>): boolean {
 }
 
 export type DirectCsvQuestionContext = { customerMetadata?: string; businessDefinition?: string;
-  columnContexts?: Array<{ sourceId: string; customerMetadata?: string; businessDefinition?: string }> };
+  columnContexts?: Array<{ sourceId: string; customerMetadata?: string; businessDefinition?: string }>;
+  preferredSourceId?: string;
+  excludedSourceIds?: string[];
+  recentTurns?: Array<{ role: 'user' | 'assistant'; text: string }>;
+};
 export type BulkReviewRecommendation = {
   sourceId: string; sourceName: string; status: 'suggested' | 'held';
   term: string | null; reason: string;
@@ -164,7 +168,10 @@ export function createDirectCsvAssistantApi(base: string, auth: () => Promise<Re
       body: JSON.stringify({ previewId: result.previewId, sourceId, candidateId, text,
         ...(context?.customerMetadata ? { customerMetadata: context.customerMetadata } : {}),
         ...(context?.businessDefinition ? { businessDefinition: context.businessDefinition } : {}),
-        ...(context?.columnContexts?.length ? { columnContexts: context.columnContexts } : {}) }),
+        ...(context?.columnContexts?.length ? { columnContexts: context.columnContexts } : {}),
+        ...(context?.preferredSourceId ? { preferredSourceId: context.preferredSourceId } : {}),
+        ...(context?.excludedSourceIds?.length ? { excludedSourceIds: context.excludedSourceIds } : {}),
+        ...(context?.recentTurns?.length ? { recentTurns: context.recentTurns } : {}) }),
     });
     if (response.status === 404) throw new Error('질문할 분석 근거가 없거나 만료됐어요. CSV를 다시 분석해 주세요.');
     if (response.status === 401 || response.status === 403) throw new Error('질문 API를 사용할 권한이 없어요.');
@@ -204,8 +211,9 @@ export function createDirectCsvAssistantApi(base: string, auth: () => Promise<Re
           ? source && source.sourceName === value.singleSourceName &&
             typeof value.suggestedTerm === 'string' &&
             value.suggestedTerm.length >= 2 && value.suggestedTerm.length <= 40
-          : value.recommendationSource === 'held' && value.singleSourceId === null &&
-            value.singleSourceName === null && value.suggestedTerm === null);
+          : ['held', 'not_applicable'].includes(value.recommendationSource) &&
+            value.singleSourceId === null && value.singleSourceName === null &&
+            value.suggestedTerm === null);
       if (!validSingle) throw new Error('단일 컬럼 추천의 Source 연결 근거를 확인하지 못했습니다.');
     } else if (value.singleSourceId !== undefined || value.singleSourceName !== undefined) {
       throw new Error('단일 추천 응답이 다른 컬럼 질의와 혼합되었습니다.');

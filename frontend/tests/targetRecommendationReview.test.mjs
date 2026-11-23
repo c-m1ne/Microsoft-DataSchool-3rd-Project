@@ -114,3 +114,14 @@ test('single-column requests do not display multiple dictionary candidates', () 
   assert.deepEqual(select(choices, 'column-1', 'candidate-a'), [choices[0]]);
   assert.deepEqual(select(choices, 'column-2', null), [choices[2]]);
 });
+
+
+test('non-recommendation free-text does not expand to the entire Source schema', () => {
+  const classify = model.exports.targetQuestionScope;
+  assert.equal(classify('이 컬럼은 무슨 의미야?', false), 'single');
+  assert.equal(classify('자료형을 어떻게 정해야 해?', false), 'single');
+  assert.equal(classify('왜 그렇게 추천했어?', false), 'single');
+  assert.equal(classify('다른 것도 보여줘', false), 'single');
+  assert.equal(classify('내 질문에 답해줘', false), 'single');
+  assert.equal(classify('필드 전체를 추천해줘', false), 'all');
+});

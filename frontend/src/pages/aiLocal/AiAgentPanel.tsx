@@ -184,10 +184,11 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
     <div className="maps-agent-body" ref={scrollRef}>
       {turns.length === 0 ? <>
         <div className="maps-agent-greeting"><h2>어떤 타겟 테이블을 만들까요?</h2>
-          <p>필요한 업무 용어를 입력하면 <strong>원본 스키마 {(flow.result ? 1 : 0)}종</strong>에서 대응 컬럼을 찾아 왼쪽 표에 추가해 드려요. </p></div>
+          <p>추천해줘, 이 컬럼 설명해줘 등 자유롭게 질문하세요. 일반 추천은 검토 후보 1개를 제시하고, 전체 컬럼 추천은 별도 버튼으로 실행합니다. 원본 스키마 {(flow.result ? 1 : 0)}종을 참조합니다.</p></div>
         <div className="maps-agent-tasks">
           <button type="button" onClick={() => runCommand('recommend')}><span className="maps-agent-task-icon"><AgentIcon name="sparkle" /></span><span><strong>공통 컬럼 추천받기</strong><small>Source CSV 1개여도 전체 컬럼의 Target 후보를 추천해요</small></span></button>
-          <button type="button" onClick={() => send(flow.recommended[0]?.term ?? '컬럼 추천')}><span className="maps-agent-task-icon"><AgentIcon name="plus" /></span><span><strong>추천 용어 추가하기</strong><small>현재 CSV에서 확인된 표준 후보</small></span></button>
+          <button type="button" onClick={() => send(flow.recommended[0]?.term
+              ? `${flow.recommended[0].term} 추천해줘` : '추천해줘')}><span className="maps-agent-task-icon"><AgentIcon name="plus" /></span><span><strong>추천 용어 추가하기</strong><small>현재 CSV에서 확인된 표준 후보</small></span></button>
           <button type="button" onClick={() => runCommand('schema')}><span className="maps-agent-task-icon"><AgentIcon name="database" /></span><span><strong>원본 스키마 둘러보기</strong><small>DEV 서버의 CSV 스키마 분석 결과</small></span></button>
         </div>
         {starters.length > 0 && <div className="maps-agent-term-chips"><strong>추천 용어</strong>
