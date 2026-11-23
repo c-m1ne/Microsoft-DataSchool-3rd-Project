@@ -32,6 +32,10 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
   const turns = chat?.turns ?? [];
   const history = flow.chats.filter(item => item.scope === 'target');
   const running = turns.find(turn => turn.pending) ?? null;
+  const latestCompleted = [...turns].reverse().find(turn => turn.role === 'assistant' && !turn.pending);
+  const modelStatus = latestCompleted?.modelUsed === true ? 'Azure OpenAI 응답 · 승인 아님'
+    : latestCompleted?.modelUsed === false ? '서버 근거 · 모델 미사용'
+    : latestCompleted ? '로컬 도구 · 모델 호출 없음' : '모델 사용 여부 · 응답 후 확인';
   const [input, setInput] = useState('');
   const request = useRef<AbortController>();
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -210,7 +214,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
                 : 'Azure OpenAI 생성 설명 · 승인 아님'}</small>}
               {turn.code && <pre className="maps-agent-ddl">{turn.code}</pre>}
               {!!turn.proposals?.length && <ProposalCard turn={turn} picked={picked[turn.id] ?? []} viewOnly={isViewer}
-                existing={flow.columns.map(c => c.physicalName.toUpperCase())}
+                existing={flow.columns.flatMap(c => c.sourceId ? [c.sourceId] : [])}
                 onToggle={key => togglePick(turn.id, key)} onEdit={(key, changes) => editProposal(turn, key, changes)} onApply={() => applyProposals(turn)}
                 onRetry={() => send(turn.proposals?.map(p => p.logicalName).join(', ') ?? '추천해줘')} />}
             </>}
@@ -235,7 +239,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
       <div className="maps-agent-composer-footer"><div>
         <button type="button" aria-label="명령 메뉴 열기" title="명령" onClick={() => { setInput('/'); textareaRef.current?.focus(); }}>/</button>
         <button type="button" aria-label="추천 용어 열기" title="추천 용어" onClick={() => { setInput(prev => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}@`); textareaRef.current?.focus(); }}>@</button>
-        <span>서버 근거 · LLM 미사용</span></div>
+        <span>{modelStatus}</span></div>
         <button type="button" className="maps-agent-send" onClick={() => send(input)} disabled={!input.trim() || !!running} aria-label="메시지 보내기"><AgentIcon name="send" size={17} strokeWidth={2.2} /></button></div>
     </div>
   </aside>;
@@ -257,16 +261,16 @@ function ProposalCard({ turn, picked, viewOnly, existing, onToggle, onEdit, onAp
 }) {
   const proposals = turn.proposals ?? [];
   const applied = turn.appliedKeys ?? [];
-  const selectable = proposals.filter(p => !applied.includes(p.key) && !existing.includes(p.physicalName.toUpperCase()));
+  const selectable = proposals.filter(p => !applied.includes(p.key) && !(p.sourceId && existing.includes(p.sourceId)));
   const count = selectable.filter(p => picked.includes(p.key)).length;
   return <div className="maps-agent-apply maps-agent-proposals">
     <div className="maps-agent-apply-head"><strong>표에 추가할 컬럼</strong><span className="maps-agent-badge">{proposals.length}개 제안 · 검토 전 후보</span></div>
     {proposals.map(p => {
-      const done = applied.includes(p.key) || existing.includes(p.physicalName.toUpperCase());
+      const done = applied.includes(p.key) || !!(p.sourceId && existing.includes(p.sourceId));
       return <div key={p.key} className={`maps-agent-proposal${done ? ' done' : ''}`}>
         <label className="maps-agent-proposal-check">
           <input type="checkbox" checked={done || picked.includes(p.key)} disabled={done || viewOnly} onChange={() => onToggle(p.key)} aria-label={`${p.logicalName} 선택`} />
-          <span><strong>{p.logicalName}</strong>{p.basis === 'unregistered' && <em>GPT 미등록 후보</em>}
+          <span><strong>{p.logicalName}</strong>{p.basis === 'unregistered' && <em>GPT 독립 후보 · 표준 등록 미확인</em>}
             {done && <em>표에 있음</em>}</span>
         </label>
         <div className="maps-agent-proposal-fields">

@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import ts from 'typescript';
+
+const compile = source => ts.transpileModule(readFileSync(new URL(source, import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+}).outputText;
+const types = { exports: {} };
+new Function('exports', 'require', 'module', compile('../src/pages/aiLocal/designBatchModel.ts'))(
+  types.exports, () => { throw new Error('Unexpected import'); }, types,
+);
+const rules = { exports: {} };
+new Function('exports', 'require', 'module', compile('../src/pages/aiLocal/flowModel.ts'))(
+  rules.exports, () => { throw new Error('Unexpected import'); }, rules,
+);
+const validator = { exports: {} };
+new Function('exports', 'require', 'module', compile('../src/pages/aiLocal/targetDraftValidation.ts'))(
+  validator.exports, name => {
+    if (name === './designBatchModel') return types.exports;
+    if (name === './flowModel') return rules.exports;
+    throw new Error('Unexpected import: ' + name);
+  }, validator,
+);
+const { validateTargetDraft } = validator.exports;
+const sources = Array.from({ length: 22 }, (_, index) => ({
+  id: 'column-' + (index + 1), sourceName: 'SRC_' + (index + 1), candidates: [],
+}));
+const row = (sourceId, name, decision = 'pending', more = {}) => ({
+  id: sourceId, sourceId, logicalName: name, physicalName: name, type: 'VARCHAR(100)',
+  dictionary: 'unregistered', decision, ...more,
+});
+const draft = columns => ({
+  tableName: 'Synthetic Target', physicalName: 'TB_SYNTHETIC', standardization: sources, columns,
+});
+
+test('partial review among 22 Source columns identifies only the unreviewed Target rows', () => {
+  const columns = [
+    row('column-1', 'FIELD_A', 'approved-preview'),
+    row('column-2', 'FIELD_B'),
+    row('column-3', 'FIELD_C'),
+  ];
+  const result = validateTargetDraft(draft(columns));
+  assert.equal(result.issues.length, 2);
+  assert(result.issues.every(item => item.reason.includes('검토 버튼')));
+  assert.equal(result.selections.length, 1);
+});
+
+test('reviewing all selected GPT proposals creates exact Source-bound draft selections', () => {
+  const columns = [
+    row('column-1', 'FIELD_A', 'approved-preview'),
+    row('column-2', 'FIELD_B', 'approved-preview'),
+    row('column-3', 'FIELD_C', 'approved-preview', { type: 'DATE' }),
+  ];
+  const result = validateTargetDraft(draft(columns));
+  assert.equal(result.issues.length, 0);
+  assert.deepEqual(result.selections.map(item => item.sourceId), ['column-1', 'column-2', 'column-3']);
+  assert.equal(result.selections[2].type, 'date');
+  assert(result.selections.every(item => item.candidateId === null && item.reviewAcknowledged));
+});
+
+test('rejects stale bindings, duplicate Target names and invalid physical types', () => {
+  const result = validateTargetDraft(draft([
+    row('missing', 'FIELD_A', 'approved-preview'),
+    row('column-2', 'FIELD_A', 'approved-preview'),
+    row('column-3', 'FIELD_C', 'approved-preview', { type: 'VARCHAR(0)' }),
+  ]));
+  assert(result.issues.some(item => item.reason.includes('Source 스키마')));
+  assert(result.issues.some(item => item.reason.includes('중복')));
+  assert(result.issues.some(item => item.reason.includes('자료형')));
+});
+
+test('requires an edited physical identifier when a generated name is provisional', () => {
+  const result = validateTargetDraft(draft([
+    row('column-1', 'PENDING_COLUMN_1', 'approved-preview', { needsPhysicalNameReview: true }),
+  ]));
+  assert(result.issues.some(item => item.reason.includes('임시 물리명')));
+});
+
+test('server dictionary selections require a pinned current dictionary candidate', () => {
+  const standardization = [{
+    id: 'column-1', sourceName: 'SOURCE_A',
+    candidates: [{ id: 'public-1', basis: 'public', version: 'snapshot-1' }],
+  }];
+  const valid = validateTargetDraft({ ...draft([
+    row('column-1', 'FIELD_A', 'approved-preview', { candidateId: 'public-1', dictionary: 'public' }),
+  ]), standardization });
+  assert.equal(valid.issues.length, 0);
+  assert.equal(valid.selections[0].candidateId, 'public-1');
+  const stale = validateTargetDraft({ ...draft([
+    row('column-1', 'FIELD_A', 'approved-preview', { candidateId: 'missing', dictionary: 'public' }),
+  ]), standardization });
+  assert(stale.issues.some(item => item.reason.includes('서버 사전')));
+});
