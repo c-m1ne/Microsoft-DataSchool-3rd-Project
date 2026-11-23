@@ -73,3 +73,19 @@ test('only current eligible proposals count as applied, with one proposal per So
     .map(item => item.key), ['ai-2']);
   assert.deepEqual(selectApplicableTargetProposals([candidate('ai-old', 'column-3', '지난 추천')], [], dictionary, currentAi), []);
 });
+
+test('GPT Target labels resolve to their corresponding Source without positional fallback', () => {
+  const targets = [
+    { logicalName: '상담 식별자', sourceId: 'column-1' },
+    { logicalName: '상담원 식별자', sourceId: 'column-19' },
+    { logicalName: '상담원 이름', sourceId: 'column-20' },
+  ];
+  assert.equal(model.exports.sourceIdForTargetQuestion('상담원 식별자 원본 컬럼 다시 찾아줘', targets), 'column-19');
+  assert.equal(model.exports.sourceIdForTargetQuestion('@상담원 식별자', targets), 'column-19');
+  assert.equal(model.exports.sourceIdForTargetQuestion('상담원 이름 설명해줘', targets), 'column-20');
+  assert.equal(model.exports.sourceIdForTargetQuestion('알 수 없는 컬럼', targets), null);
+  assert.equal(model.exports.sourceIdForTargetQuestion('상담원 식별자', [
+    { logicalName: '상담원 식별자', sourceId: 'column-19' },
+    { logicalName: '상담원 식별자', sourceId: 'column-20' }
+  ]), null);
+});

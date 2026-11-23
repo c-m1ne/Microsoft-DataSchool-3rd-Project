@@ -36,6 +36,22 @@ export function proposeTargetPhysicalName(
   return null;
 }
 
+
+/** Resolve a requested Target label to its bound Source, never to an unrelated first column. */
+export function sourceIdForTargetQuestion(
+  question: string,
+  targets: ReadonlyArray<{ logicalName: string; sourceId?: string }>,
+): string | null {
+  const normalized = question.toLocaleLowerCase();
+  const found = targets.filter(row => !!row.sourceId && row.logicalName.trim().length > 1 &&
+    normalized.includes(row.logicalName.trim().toLocaleLowerCase()));
+  if (!found.length) return null;
+  const longest = Math.max(...found.map(row => row.logicalName.trim().length));
+  const distinct = [...new Set(found.filter(row => row.logicalName.trim().length === longest)
+    .map(row => row.sourceId!))];
+  return distinct.length === 1 ? distinct[0] : null;
+}
+
 export function selectApplicableTargetProposals(
   selected: ReadonlyArray<ColumnProposal>,
   existingSourceIds: Iterable<string>,
