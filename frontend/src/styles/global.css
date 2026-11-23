@@ -8,7 +8,6 @@
 body{margin:0;background:var(--bF5F5F7)}
 a{color:var(--f1D1D1F)}a:hover{color:var(--f6E6E73)}
 @keyframes epulse{0%{box-shadow:0 0 0 0 rgba(var(--ink-rgb),.3)}70%{box-shadow:0 0 0 12px rgba(var(--ink-rgb),0)}100%{box-shadow:0 0 0 0 rgba(var(--ink-rgb),0)}}
-@keyframes eflow{0%{left:0;opacity:0}20%{opacity:1}80%{opacity:1}100%{left:calc(100% - 6px);opacity:0}}
 @keyframes ein{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @keyframes ebar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @keyframes etoast{from{opacity:0;transform:translate(-50%,12px)}to{opacity:1;transform:translate(-50%,0)}}
@@ -37,7 +36,6 @@ a{color:var(--f1D1D1F)}a:hover{color:var(--f6E6E73)}
 .e-fin{animation:efin .7s cubic-bezier(.2,.8,.2,1) backwards}
 @keyframes eshine{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
 .e-shine{position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(var(--paper-rgb),.18),transparent);animation:eshine 1.4s .9s ease-out both;pointer-events:none}
-.e-dot{position:absolute;top:-2px;width:6px;height:6px;border-radius:50%;background:var(--b1D1D1F);animation:eflow 1.8s linear infinite}
 .e-in{animation:ein .4s cubic-bezier(.2,.8,.2,1) both}
 .e-bar{transform-origin:left;animation:ebar .9s cubic-bezier(.2,.8,.2,1) both}
 .e-toast{animation:etoast .3s cubic-bezier(.2,.8,.2,1) both}
@@ -45,9 +43,13 @@ a{color:var(--f1D1D1F)}a:hover{color:var(--f6E6E73)}
 .e-load{animation:eload 1.6s linear both}
 .e-spin{animation:espin .9s linear infinite;transform-origin:center}
 /* 2026-11-23(월) [데이터 준비 단계 카드 사이 선이 실행 중임을 보이려고] 움직이는 점선 추가 */
-.e-flow{height:2px;background-image:repeating-linear-gradient(90deg,var(--f1D1D1F) 0 6px,transparent 6px 11px);background-size:11px 2px;animation:eflow .6s linear infinite}
-@keyframes eflow{to{background-position:11px 0}}
+.e-flow{height:2px;background-image:repeating-linear-gradient(90deg,var(--f1D1D1F) 0 6px,transparent 6px 11px);background-size:11px 2px;animation:eflowdash .6s linear infinite}
+@keyframes eflowdash{to{background-position:11px 0}}
 @media (prefers-reduced-motion: reduce){.e-flow{animation:none!important}}
+/* 2026-11-23(월) [진행 중 박스 아래 진행 바가 움직이게] 움직이는 진행 바 추가 */
+.e-mv{position:absolute;top:0;height:100%;width:42%;border-radius:4px;animation:emv 1.4s ease-in-out infinite}
+@keyframes emv{0%{left:-45%}100%{left:105%}}
+@media (prefers-reduced-motion: reduce){.e-mv{animation:none!important;left:0}}
 @keyframes agp{0%,100%{opacity:.25;transform:scale(.8)}50%{opacity:1;transform:scale(1)}}
 .e-agdot{display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;animation:agp 1.2s ease-in-out infinite}
 .e-netp{animation:agp 1s ease-in-out infinite}
