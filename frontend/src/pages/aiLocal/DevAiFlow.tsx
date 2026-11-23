@@ -7,7 +7,7 @@ import { useDirectCsvSession, type ReviewDraft } from '../ai/DirectCsvSession';
 import { physicalSqlIdentifier, removePreviewColumn, restorePreviewColumn, type RemovedTargetColumn, type TargetColumn } from './flowModel';
 import type { CompletedTarget } from './completedTargetModel';
 import type { SourceTable } from './schemaMetadata';
-import { proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
+import { allMappingDraftsReviewed, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
 import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind, type CustomerContextUpload } from './customerContext';
 import { validateTargetDraft } from './targetDraftValidation';
 
@@ -84,6 +84,8 @@ function useFlowState() {
   const saved = state.drafts.map(targetFor);
   const current = selected && targetFor(selected);
   const mappingTasks = current && !saved.some(task => task.id === current.id) ? [...saved, current] : saved;
+  const allMappingReviewsComplete = allMappingDraftsReviewed(mappingTasks, reviewsByPreview.current,
+    result?.previewId, linkOverrides);
   const sources = Array.from(new Map(mappingTasks.flatMap(task => task.sources).map(table => [table.id, table])).values());
   const source = result && sourceFor(result, file?.name ?? 'Source CSV');
   const availableColumns = source?.columns.length ?? 0;
@@ -97,10 +99,10 @@ function useFlowState() {
   })) ?? [];
   const activeChat = (scope: Scope) => chats.find(chat => chat.scope === scope && chat.id === active[scope] && chat.previewId === result?.previewId) ?? null;
 
-  function reset() {
+  function reset(preserveMappingReviews = false) {
     controller.current?.abort();
     scopedAiProposals.current = undefined;
-    reviewsByPreview.current = {};
+    if (!preserveMappingReviews) reviewsByPreview.current = {};
     contextEpoch.current++; setContextUploads({}); setContextBusy(false);
     setBusy(false); setFile(undefined); setTargetFile(undefined); setTableName(''); setPhysicalName('');
     setColumns([]); setLastRemoved(null); setDesignError(''); setActiveDesign(''); setHiddenSources([]); setOverrides({});
@@ -374,6 +376,7 @@ function useFlowState() {
   return { admin, tableName, physicalName, setTableName, setPhysicalName, columns, file, targetFile, busy, designError, result, availableColumns,
     contextUploads, contextBusy, uploadContext,
     customerName: batch?.company ?? '선택한 회원사 없음', lastRemoved, recommended, designedTargets: saved, mappingTasks, activeDesignId,
+    allMappingReviewsComplete,
     selectedSources: current?.sourceIds.filter(id => !hiddenSources.includes(id)) ?? [], sources,
     linkOverrides,
     toggleSource: (id: string) => { if (current?.sourceIds.includes(id)) setHiddenSources(ids => ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id]); },
@@ -388,7 +391,7 @@ function useFlowState() {
     },
     analyze,
     setTargetFile: (input?: File) => { if (file) void analyze(file, input ?? null); else setTargetFile(input); },
-    reset, startNewTarget: reset, saveTargetDesign, selectTargetDesign, addProposals, ask,
+    reset, startNewTarget: () => reset(true), saveTargetDesign, selectTargetDesign, addProposals, ask,
     updateColumn: (id: string, changes: Partial<TargetColumn>) => {
       if (admin) { setDesignError(''); setColumns(rows => rows.map(row => {
         if (row.id !== id) return row;

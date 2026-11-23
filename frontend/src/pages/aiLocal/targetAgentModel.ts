@@ -62,8 +62,8 @@ export function targetExampleQuestion(sourceNames: readonly string[]): string {
 /** Only explicit all-column intent may request a bulk recommendation. */
 export function targetQuestionScope(question: string, _hasSourceContext: boolean): 'all' | 'single' {
   const text = question.normalize('NFKC').toLocaleLowerCase();
-  const allColumns = /(?:전체|모든|모두|전부|all|공통)\s*(?:source\s*)?(?:컬럼|열|columns?|fields?)/i.test(text) ||
-    /(?:컬럼|열|columns?|fields?)\s*(?:전체|모든|모두|전부|all)/i.test(text);
+  const allColumns = /(?:전체|모든|모두|전부|all|공통)\s*(?:source\s*)?(?:컬럼|열|필드|columns?|fields?)/i.test(text) ||
+    /(?:컬럼|열|필드|columns?|fields?)\s*(?:전체|모든|모두|전부|all)/i.test(text);
   if (allColumns && /(추천|찾아|생성|suggest|recommend)/i.test(text)) return 'all';
   // Leave all non-bulk requests to the conversational model instead of keyword routing.
   return 'single';
@@ -123,6 +123,26 @@ export function mappingProgress(tables: SourceTable[], columns: TargetColumn[], 
   const approved = real.filter(link => link.decision === 'approved').length;
   return { links, total: real.length, pending, approved, rejected: real.length - pending - approved,
     complete: tables.length > 0 && columns.length > 0 && real.length > 0 && pending === 0 && approved > 0 };
+}
+
+/** A DEV navigation gate, not a mapping approval or Fabric execution authorization. */
+export function allMappingDraftsReviewed(
+  tasks: ReadonlyArray<{ id: string; columns: TargetColumn[]; sources: SourceTable[]; sourceIds: string[] }>,
+  storedOverrides: Readonly<Record<string, LinkOverrides>>,
+  activePreviewId: string | undefined,
+  activeOverrides: LinkOverrides,
+): boolean {
+  if (tasks.length === 0) return false;
+  return tasks.every(task => {
+    const tables = task.sources.filter(table => task.sourceIds.includes(table.id));
+    if (task.columns.length === 0 || tables.length === 0 || tables.length !== task.sourceIds.length) return false;
+    const overrides = task.id === activePreviewId ? activeOverrides : storedOverrides[task.id] ?? {};
+    const links = tables.flatMap(table => buildLinks(table, task.columns, overrides));
+    const connected = links.filter(link => link.source !== null);
+    return links.length === tables.length * task.columns.length && links.length > 0 &&
+      connected.length === links.length && connected.every(link => link.decision !== 'pending') &&
+      connected.some(link => link.decision === 'approved');
+  });
 }
 
 /** 원본 컬럼 후보 정렬: 이름이 비슷한 순. */

@@ -49,3 +49,26 @@ export function canEnterDevE2eMapping(
     !!active && active.previewId === draft.preview.previewId &&
     active.revision === draft.preview.revision && active.mapping === draft.preview.mapping;
 }
+/** DEV-only aggregate review gate, never an operational Target or standardization approval. */
+export function canMarkAllDevE2eTargets(
+  drafts: ReadonlyArray<DevE2eReviewedTarget>,
+  active: DirectSourceCsvResult | undefined,
+  batchId: string | undefined,
+): boolean {
+  if (!batchId || !active || drafts.length === 0 || drafts.length > 8 ||
+      !drafts.every(draft => canMarkDevE2eTarget(draft, batchId))) return false;
+  const previewIds = new Set(drafts.map(draft => draft.preview.previewId));
+  if (previewIds.size !== drafts.length) return false;
+  return drafts.some(draft => draft.preview.previewId === active.previewId &&
+    draft.preview.revision === active.revision && draft.preview.mapping === active.mapping);
+}
+
+/** Requires all saved Targets to be marked and the selected snapshot still in scope. */
+export function canEnterAllDevE2eMapping(
+  drafts: ReadonlyArray<DevE2eReviewedTarget>,
+  active: DirectSourceCsvResult | undefined,
+  batchId: string | undefined,
+): boolean {
+  if (!canMarkAllDevE2eTargets(drafts, active, batchId)) return false;
+  return drafts.every(draft => draft.e2eConfirmed === true);
+}

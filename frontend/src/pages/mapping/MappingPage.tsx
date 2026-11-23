@@ -14,6 +14,7 @@ import { useSession } from '../../session/SessionContext';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { MappingAgentPanel } from './MappingAgentPanel';
 import type { MappingAiSuggestion } from '../../data/directSourceCsv';
+import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { useDevAiFlow } from '../aiLocal/DevAiFlow';
 import { summarizeTargetPreview } from './targetPreviewSummary';
 import { type SourceTable } from '../aiLocal/schemaMetadata';
@@ -61,6 +62,7 @@ function toMappingTable(table: SourceTable, columns: TargetColumn[], links: Mapp
 /** SCR-009 AI 매핑 · Source–Target 매핑 검토 (MVP: 고객 원본 N개 → 타겟 테이블 1개) */
 export function MappingPage({ onExit }: { onExit: () => void }) {
   const flow = useDevAiFlow();
+  const { e2eAllTargetsReady } = useDirectCsvSession();
   const navigate = useNavigate();
   const toast = useToast();
   const { session } = useSession();
@@ -317,6 +319,9 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
             <strong>③ 매핑 후보 검토</strong>
             <span>서버 제안 {progress.total}개 · 운영 확정 없음</span>
             <Link className="maps-local-button dark" to={ROUTES.aiMappingErd}>ERD 보기</Link>
+            {flow.admin && e2eAllTargetsReady && flow.allMappingReviewsComplete &&
+              <Link className="maps-local-button dark" to={ROUTES.gold}>골드 테이블 적재 화면 보기</Link>}
+            <span>DEV 화면 이동만 지원합니다. Gold 적재·Fabric Pipeline 실행·운영 매핑 승인은 수행하지 않습니다.</span>
           </section>
 
           {evidence && (

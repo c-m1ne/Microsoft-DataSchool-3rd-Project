@@ -126,3 +126,20 @@ test('candidate source picker includes all schema columns and rejects invented s
   assert.equal(model.exports.buildLinks(source, [target], invalid)[0].source, names[0]);
   assert.deepEqual(model.exports.rankSourceCandidates(source, target), names);
 });
+test('whole-Target Gold navigation requires every Target mapping to be resolved', () => {
+  const second = { ...target, id: 'synthetic-target-2', physicalName: 'STATUS_CD',
+    sources: [] };
+  const tasks = [
+    { id: 'preview-a', columns: [target], sources: [source], sourceIds: [source.id] },
+    { id: 'preview-b', columns: [second], sources: [source], sourceIds: [source.id] },
+  ];
+  const keyA = model.exports.linkKey(source.id, target.id);
+  const keyB = model.exports.linkKey(source.id, second.id);
+  const stored = { 'preview-a': { [keyA]: { decision: 'approved' } } };
+  assert.equal(model.exports.allMappingDraftsReviewed(tasks, stored, 'preview-b', {}), false);
+  const approved = { [keyB]: { source: names[1], decision: 'approved' } };
+  assert.equal(model.exports.allMappingDraftsReviewed(tasks, stored, 'preview-b', approved), true);
+  assert.equal(model.exports.allMappingDraftsReviewed(tasks, stored, 'preview-b', {
+    [keyB]: { source: names[1], decision: 'pending' },
+  }), false);
+});

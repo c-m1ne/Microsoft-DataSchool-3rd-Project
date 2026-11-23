@@ -30,7 +30,7 @@ export function OperationalMappingPage() {
   const provider = useDataProvider();
   const { session } = useSession();
   const batchId = useSelectedBatch()?.id;
-  const { preview, workspace, e2eTargetReady } = useDirectCsvSession();
+  const { preview, e2eTargetReady } = useDirectCsvSession();
   const flow = useDevAiFlow();
   const [enteredBatch, setEnteredBatch] = useState<string>();
   const [previewEntered, setPreviewEntered] = useState(false);
@@ -38,24 +38,25 @@ export function OperationalMappingPage() {
     setEnteredBatch(undefined);
     setPreviewEntered(false);
   }, [batchId, provider]);
-  const direct = import.meta.env.MODE === 'development' && session?.role === 'admin' &&
-    !!batchId && e2eTargetReady && provider.directCsvAssistant && preview?.mapping ? preview : undefined;
-
-  const devDemoEnabled =
+  // DEV-only display; this does not change operational DQ or approval state.
+  const devPreviewVisible =
     import.meta.env.MODE === 'development' &&
-    import.meta.env.VITE_ENABLE_DEMO === 'true' &&
     session?.role === 'admin' &&
-    !!provider.directCsvAssistant;
+    (import.meta.env.VITE_ENABLE_DEMO === 'true' || e2eTargetReady);
 
-  const devDemoReady =
-    devDemoEnabled &&
+  // Open only the currently scoped preview; never enter with a stale or empty Target.
+  const devPreviewReady =
+    devPreviewVisible &&
+    !!batchId &&
+    !!provider.directCsvAssistant &&
     !!preview?.mapping &&
-    flow.mappingTasks.some(task => task.columns.length > 0);
+    flow.result?.previewId === preview.previewId &&
+    flow.mappingTasks.some(task => task.id === preview.previewId && task.columns.length > 0);
   if (batchId && enteredBatch === batchId) return <MappingReview key={batchId} />;
   const uncheckedSteps = stageSteps(0).map((step, index) => ({
     title: step.title, state: index === 5 ? 'now' as const : 'next' as const,
   }));
-  if (previewEntered && (direct || devDemoEnabled))
+  if (previewEntered && devPreviewReady)
     return <MappingPage
       key={preview?.previewId ?? batchId ?? 'local-preview'}
       onExit={() => setPreviewEntered(false)}
@@ -63,13 +64,7 @@ export function OperationalMappingPage() {
   // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
   return <div className="maps-mapping-gate">
     <StageFrame steps={uncheckedSteps} current={5} kicker="4단계 · 수동" chip="진입 전" title="AI 매핑">
-      <MappingReadinessPanel key={direct?.previewId ?? 'no-preview'}
-        targetLabel={direct ? workspace?.logicalName || 'DEV E2E Target 검토본' : undefined}
-        onEnter={setEnteredBatch}
-        onPreviewEnter={direct ? () => setPreviewEntered(true) : undefined} />
-      {direct ? <p role="status">선택한 배치에서 검토 확정한 세션 Target입니다. DQ 완료 가정으로만 읽기 전용 매핑을 시작합니다.</p>
-        : <p role="status">DEV E2E를 시작하려면 표준화 단계에서 CSV를 업로드하고 Target 전체 컬럼을 검토한 뒤 세션 저장 및 E2E 확정을 완료하세요.</p>}
-      {devDemoEnabled && (
+      {devPreviewVisible ? (
         <section className="maps-local-card" aria-label="DEV read-only mapping preview">
           <h3>DEV 전용 AI 매핑 화면</h3>
           <p>
@@ -79,18 +74,20 @@ export function OperationalMappingPage() {
           <button
             type="button"
             className="maps-local-button dark"
-            disabled={!devDemoEnabled}
-            onClick={() => setPreviewEntered(true)}
+            disabled={!devPreviewReady}
+            onClick={() => { if (devPreviewReady) setPreviewEntered(true); }}
           >
             DEV 매핑 화면 미리보기
           </button>
-          {!devDemoReady && (
+          {!devPreviewReady && (
             <p role="status">
-              AI Target 설계에서 Source CSV를 분석하고
-              Target 초안을 저장한 뒤 다시 확인하세요.
+              회원사 배치를 선택하고 AI Target 설계에서 Source CSV를 분석한 뒤,
+              현재 세션의 Target 초안을 준비해 주세요.
             </p>
           )}
         </section>
+      ) : (
+        <MappingReadinessPanel onEnter={setEnteredBatch} />
       )}
     </StageFrame>
   </div>;
