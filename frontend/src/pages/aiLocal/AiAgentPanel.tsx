@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useDevAiFlow, type ChatTurn } from './DevAiFlow';
 import { syntheticFullTargetDdl } from './flowModel';
-import { targetExampleQuestion, type ColumnProposal } from './targetAgentModel';
+import { targetExampleQuestion, targetPriorityPrompt, type ColumnProposal } from './targetAgentModel';
 import { sourceRefLabel } from './schemaMetadata';
 import { AgentIcon } from './AgentIcons';
 import { useSession } from '../../session/SessionContext';
@@ -189,7 +189,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
           <p>원본 스키마를 참고해 AI가 질문에 답합니다. 일반 추천은 한 번에 1개, 전체 추천은 Source 컬럼별로 보여드려요. 모든 추천은 검토 전 후보입니다.</p></div>
         <div className="maps-agent-tasks">
           <button type="button" onClick={() => send('전체 컬럼 추천해줘')}><span className="maps-agent-task-icon"><AgentIcon name="sparkle" /></span><span><strong>전체 컬럼 추천받기</strong><small>예: 전체 컬럼 추천해줘 · 원본 전체의 Target 후보</small></span></button>
-          <button type="button" onClick={() => send(sourcePrompt)}><span className="maps-agent-task-icon"><AgentIcon name="plus" /></span><span><strong>특정 컬럼 하나 추천받기</strong><small>예: {sourcePrompt} · 후보 최대 1개</small></span></button>
+          <button type="button" onClick={() => send(targetPriorityPrompt)}><span className="maps-agent-task-icon"><AgentIcon name="plus" /></span><span><strong>Target 컬럼 1개 추천</strong><small>예: {targetPriorityPrompt} · Source 기반 후보 최대 1개</small></span></button>
           <button type="button" onClick={() => runCommand('schema')}><span className="maps-agent-task-icon"><AgentIcon name="database" /></span><span><strong>원본 스키마 살펴보기</strong><small>업로드한 CSV의 컬럼명과 추론 자료형 확인</small></span></button>
         </div>
         <div className="maps-agent-term-chips"><strong>이렇게 질문해 보세요</strong>

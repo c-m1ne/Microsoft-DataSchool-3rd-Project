@@ -120,6 +120,19 @@ test('sequential Target questions exclude previously proposed or already selecte
   assert.deepEqual(remaining([], []), []);
 });
 
+test('both Target-one recommendation actions use one sequential, non-bulk request', () => {
+  const prompt = model.exports.targetPriorityPrompt;
+  const classify = model.exports.targetQuestionScope;
+  const sequential = model.exports.isSequentialTargetSuggestionQuestion;
+  assert.equal(prompt, 'Target 컬럼 1개 추천해줘');
+  assert.equal(classify(prompt, true), 'single');
+  assert.equal(sequential(prompt), true);
+  assert.equal(sequential('다른 공통 컬럼 추천해줘'), true);
+  assert.equal(sequential('남은 Target 설계 후보 확인해줘'), true);
+  assert.equal(sequential('전체 컬럼 추천해줘'), false);
+  assert.equal(classify('전체 컬럼 추천해줘', true), 'all');
+});
+
 test('single-column requests do not display multiple dictionary candidates', () => {
   const choices = [
     { sourceId: 'column-1', candidateId: 'candidate-a' },

@@ -7,7 +7,7 @@ import { useDirectCsvSession, type ReviewDraft } from '../ai/DirectCsvSession';
 import { physicalSqlIdentifier, removePreviewColumn, restorePreviewColumn, type RemovedTargetColumn, type TargetColumn } from './flowModel';
 import type { CompletedTarget } from './completedTargetModel';
 import type { SourceTable } from './schemaMetadata';
-import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggestionQuestion, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
+import { allMappingDraftsReviewed, availableTargetSourceIds, isSequentialTargetSuggestionQuestion, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
 import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind, type CustomerContextUpload } from './customerContext';
 import { validateTargetDraft } from './targetDraftValidation';
 
@@ -280,9 +280,7 @@ function useFlowState() {
           text: turn.text.replace(/\s+/g, ' ').trim().slice(0, 240),
         }));
       const lastSource = last?.preview === result.previewId ? last.sourceId : null;
-      const nextRequest = isNextTargetSuggestionQuestion(text);
-      const commonRequest = /공통\s*(?:컬럼|열|필드)/i.test(text);
-      const sequentialRequest = nextRequest || commonRequest;
+      const sequentialRequest = isSequentialTargetSuggestionQuestion(text);
       const excluded = new Set(columns.flatMap(row => row.sourceId ? [row.sourceId] : []));
       if (sequentialRequest) {
         for (const id of suggestedSourceIds.current[result.previewId] ?? []) excluded.add(id);
