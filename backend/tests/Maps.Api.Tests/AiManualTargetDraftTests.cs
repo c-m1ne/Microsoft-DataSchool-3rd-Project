@@ -13,7 +13,7 @@ public sealed class AiManualTargetDraftTests
     private const string Route = "/api/ai-validation/source-csv";
 
     [Fact]
-    public async Task Reviewed_unregistered_logical_name_creates_only_an_unmapped_session_preview()
+    public async Task Reviewed_unregistered_logical_name_keeps_an_unapproved_source_bound_preview()
     {
         await using var factory = new WebApplicationFactory<Program>();
         using var app = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Development")
@@ -55,7 +55,13 @@ public sealed class AiManualTargetDraftTests
         Assert.Equal("상담 시도 횟수", column.GetProperty("logicalName").GetString());
         Assert.Equal(JsonValueKind.Null, column.GetProperty("standardCandidateId").ValueKind);
         Assert.False(column.GetProperty("standardVerified").GetBoolean());
-        Assert.Equal("unmapped", result.GetProperty("mapping").GetProperty("targets")[0].GetProperty("status").GetString());
+        var mapped = result.GetProperty("mapping").GetProperty("targets")[0];
+        Assert.Equal("candidate", mapped.GetProperty("status").GetString());
+        var candidateLink = Assert.Single(mapped.GetProperty("candidates").EnumerateArray());
+        Assert.Equal("column-1", candidateLink.GetProperty("sourceId").GetString());
+        Assert.Equal("reviewed_source_binding", candidateLink.GetProperty("evidence").GetString());
+        Assert.Equal("identity", candidateLink.GetProperty("transform").GetString());
+        Assert.Equal(0, result.GetProperty("mapping").GetProperty("unmappedSourceIds").GetArrayLength());
 
         using var unreviewed = await client.PostAsJsonAsync(Route, Draft(false));
         Assert.Equal(HttpStatusCode.BadRequest, unreviewed.StatusCode);
