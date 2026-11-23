@@ -60,9 +60,12 @@ public class TargetConfirmTests
     public class FakeStore : ITargetStore
     {
         public bool Configured = true;
+        // 2026-11-23(월) [ADLS 저장 실패 응답을 확인하려고] 저장 실패를 흉내 내는 Fails 추가
+        public bool Fails;
         public readonly List<TargetSaveRequest> Saved = [];
         public Task<bool> SaveConfirmedAsync(TargetSaveRequest request, CancellationToken ct)
         {
+            if (Fails) throw new TargetStoreException("저장 실패");
             if (Configured) Saved.Add(request);
             return Task.FromResult(Configured);
         }
@@ -89,6 +92,7 @@ public class TargetConfirmTests
         {
             f = factory;
             f.Store.Configured = true;
+            f.Store.Fails = false;
             f.Store.Saved.Clear();
         }
 
@@ -243,6 +247,18 @@ public class TargetConfirmTests
             var r = await As("admin").PostAsJsonAsync($"/api/batches/{id}/target/confirm", Body());
             Assert.Equal(HttpStatusCode.ServiceUnavailable, r.StatusCode);
             Assert.Equal("TARGET_STORE_NOT_CONFIGURED", (await JsonOf(r)).GetProperty("code").GetString());
+            using var scope = f.Services.CreateScope();
+            Assert.False(await scope.ServiceProvider.GetRequiredService<MapsDbContext>().Decisions.AnyAsync(x => x.BatchId == id));
+        }
+
+        // 2026-11-23(월) [ADLS 저장이 실패하면 확정으로 보지 않아야 해서] 저장 실패 시 503과 이력 없음 확인 테스트 추가
+        [Fact] public async Task 저장소에_저장하지_못하면_503이고_이력을_만들지_않는다()
+        {
+            f.Store.Fails = true;
+            var (id, _) = await NewBatchAsync();
+            var r = await As("admin").PostAsJsonAsync($"/api/batches/{id}/target/confirm", Body());
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, r.StatusCode);
+            Assert.Equal("TARGET_STORE_FAILED", (await JsonOf(r)).GetProperty("code").GetString());
             using var scope = f.Services.CreateScope();
             Assert.False(await scope.ServiceProvider.GetRequiredService<MapsDbContext>().Decisions.AnyAsync(x => x.BatchId == id));
         }

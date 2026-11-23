@@ -134,7 +134,18 @@ builder.Services.AddSingleton<IMappingAuthority, NotConfiguredMappingAuthority>(
 builder.Services.AddSingleton<IMappingCandidateSource, NotConfiguredMappingCandidateSource>();
 builder.Services.AddScoped<MappingLedger>();
 // 2026-11-23(월) [타겟 확정 판본을 저장할 자리가 필요해서] ITargetStore 등록 (기본: 미연결)
-builder.Services.AddSingleton<ITargetStore, NotConfiguredTargetStore>();
+// 2026-11-23(월) [확정한 타겟을 ADLS에 저장하려고] Storage:AccountName, TargetStore:Container, TargetStore:Prefix가 모두 있으면 ADLS 저장소를 쓰도록 수정 (TargetStore:AllowWrites가 true일 때만 실제로 쓴다)
+var targetContainer = builder.Configuration["TargetStore:Container"];
+var targetPrefix = builder.Configuration["TargetStore:Prefix"];
+if (string.IsNullOrWhiteSpace(storageAccount) || string.IsNullOrWhiteSpace(targetContainer) || string.IsNullOrWhiteSpace(targetPrefix))
+    builder.Services.AddSingleton<ITargetStore, NotConfiguredTargetStore>();
+else
+    builder.Services.AddSingleton<ITargetStore>(_ => new AdlsTargetStore(
+        new BlobJsonObjectStore(
+            new Azure.Storage.Blobs.BlobServiceClient(new Uri($"https://{storageAccount}.blob.core.windows.net"), new Azure.Identity.DefaultAzureCredential())
+                .GetBlobContainerClient(targetContainer),
+            targetPrefix),
+        builder.Configuration.GetValue<bool>("TargetStore:AllowWrites")));
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])
     .AllowAnyHeader().AllowAnyMethod()));

@@ -103,7 +103,7 @@ public static partial class TargetEndpoints
     }
 
     static async Task<IResult> ConfirmAsync(Guid batchId, TargetConfirmBody b, MapsDbContext db, ITargetStore store,
-        ClaimsPrincipal u, HttpResponse response, CancellationToken ct)
+        ILoggerFactory loggers, ClaimsPrincipal u, HttpResponse response, CancellationToken ct)
     {
         response.Headers.CacheControl = "no-store";
         var batch = await OpenBatchAsync(db, batchId, ct);
@@ -126,9 +126,19 @@ public static partial class TargetEndpoints
 
         var decisionId = Guid.NewGuid();
         var scope = new TargetScope(batch.CompanyId.ToString("D"), batch.Id.ToString("D"));
-        if (!await store.SaveConfirmedAsync(new(scope, revision, b.CustomerProvided, structure!, fingerprint, decisionId), ct))
-            return Results.Json(new { code = "TARGET_STORE_NOT_CONFIGURED", message = "타겟 저장소가 아직 연결되지 않았어요." },
+        // 2026-11-23(월) [ADLS 저장이 실패해도 이력을 만들지 않고 안내하려고] 저장소 예외를 503 TARGET_STORE_FAILED로 바꾸도록 수정
+        try
+        {
+            if (!await store.SaveConfirmedAsync(new(scope, revision, b.CustomerProvided, structure!, fingerprint, decisionId), ct))
+                return Results.Json(new { code = "TARGET_STORE_NOT_CONFIGURED", message = "타겟 저장소가 아직 연결되지 않았어요." },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (TargetStoreException e)
+        {
+            loggers.CreateLogger("Target").LogWarning("타겟 저장 실패: batch={BatchId}, revision={Revision}, {Reason}", batchId, revision, e.Message);
+            return Results.Json(new { code = "TARGET_STORE_FAILED", message = "타겟을 저장하지 못했어요. 잠시 뒤 다시 시도해 주세요." },
                 statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
 
         db.Decisions.Add(new Decision
         {
