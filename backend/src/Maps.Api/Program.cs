@@ -36,7 +36,9 @@ else
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy(Policies.AdminOnly, p => p.RequireRole(Roles.Admin))
     .AddPolicy(Policies.AdminOrViewer, p => p.RequireRole(Roles.Admin, Roles.Viewer))
-    .AddPolicy(Policies.RequesterOnly, p => p.RequireRole(Roles.Requester));
+    .AddPolicy(Policies.RequesterOnly, p => p.RequireRole(Roles.Requester))
+    // 2026-11-23(월) [브론즈 적재를 관리자가 시작하게 바뀌어서] 회원사와 관리자가 함께 쓰는 권한 추가
+    .AddPolicy(Policies.RequesterOrAdmin, p => p.RequireRole(Roles.Requester, Roles.Admin));
 
 // 2026-11-16(월) [적재 시작을 실제 Fabric 파이프라인 실행으로 연결]하려고 Fabric:WorkspaceId · PipelineId 설정이 있으면 실제 게이트웨이를 쓰도록 수정
 var fabricWorkspace = builder.Configuration["Fabric:WorkspaceId"];

@@ -98,7 +98,7 @@ public static class BatchEndpoints
         }).RequireAuthorization(Policies.RequesterOnly);
 
         // 2026-11-16(월) [적재 시작을 실제 Fabric 파이프라인 실행으로 연결]하려고 실행 요청 후 FabricRunId를 저장하고, 실패하면 시작하지 않은 상태로 두도록 수정
-        g.MapPost("{batchId:guid}/start", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, IUploadUrlIssuer issuer, IConfiguration cfg, ILogger<Program> log, CancellationToken ct) =>
+        g.MapPost("{batchId:guid}/start", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, IUploadUrlIssuer issuer, IConfiguration cfg, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
         {
             if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
             // 2026-11-18(수) [취소된 제출을 "이미 시작했어요"로 안내하면 회원사가 취소를 알 수 없어서] 취소 · 종료 확인을 앞으로 옮기고 화면이 구분할 코드(BATCH_FINISHED)를 추가
@@ -119,12 +119,12 @@ public static class BatchEndpoints
                     var registered = await db.BatchFiles.AsNoTracking().Where(x => x.BatchId == b.Id).Select(x => x.BlobPath).ToListAsync(ct);
                     present = await issuer.ListPathsAsync($"{BatchFolder(cfg, b)}/");
                     if (!registered.Any(present.Contains))
-                        return Results.Conflict(new { code = "NO_UPLOADED_FILES", message = "업로드된 파일이 없어요. 관리자에게 문의해 주세요." });
+                        return Results.Conflict(new { code = "NO_UPLOADED_FILES", message = Say(u, "업로드된 파일이 없어요. 관리자에게 문의해 주세요.", "업로드된 파일이 없어요. 회원사에 업로드를 요청해 주세요.") });
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     log.LogError(ex, "제출 전 업로드 파일 확인에 실패했어요. batch={BatchId}", batchId);
-                    return Results.Json(new { message = "제출을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+                    return Results.Json(new { message = Say(u, "제출을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.", "브론즈 적재를 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.") }, statusCode: StatusCodes.Status502BadGateway);
                 }
             }
 
@@ -141,7 +141,7 @@ public static class BatchEndpoints
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 log.LogError(ex, "Fabric 적재 시작에 실패했어요. batch={BatchId}", batchId);
-                return Results.Json(new { message = "제출을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+                return Results.Json(new { message = Say(u, "제출을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.", "브론즈 적재를 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.") }, statusCode: StatusCodes.Status502BadGateway);
             }
 
             b.StartedAt = DateTime.UtcNow;
@@ -149,7 +149,8 @@ public static class BatchEndpoints
             await db.SaveChangesAsync(ct);
             // Fabric 설정이 없으면 null → 작업 번호 없이 접수만 한다
             return Results.Accepted($"/api/batches/{batchId}", new { taskId = (Guid?)null, fabricRunId });
-        }).RequireAuthorization(Policies.RequesterOnly);
+        // 2026-11-23(월) [관리자가 진행 현황에서 브론즈 적재를 시작하게] 관리자도 호출할 수 있도록 수정 (회원사 제출 흐름은 그대로 둔다)
+        }).RequireAuthorization(Policies.RequesterOrAdmin);
 
         // 2026-11-16(월) [화면이 적재 진행 상태를 보여주려고] Fabric 실행 상태 조회 추가 (Fabric 오류 원문은 개인정보가 섞일 수 있어 화면에 주지 않고 로그에만 남김)
         g.MapGet("{batchId:guid}/run", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>

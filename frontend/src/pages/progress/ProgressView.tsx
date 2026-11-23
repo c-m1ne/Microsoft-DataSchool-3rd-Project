@@ -30,6 +30,8 @@ interface Props {
   selectedCompany?: string | null;
   /** 선택한 회원사 건을 종료한다. 종료할 수 있는 상태일 때만 넘긴다 */
   onFinish?: () => void;
+  // 2026-11-23(월) [브론즈 적재를 관리자가 시작하게 바뀌어서] 선택한 회원사의 적재를 시작하는 버튼 연결 추가
+  onStartBronze?: () => void;
   /** 누를 수 없는 단계 번호 (관리자 · 조회자는 0번 데이터 등록) */
   lockedStages?: number[];
 }
@@ -67,7 +69,7 @@ function footIcon(state: StageState) {
   return state === 'done' ? I_CHECK : I_CLOCK;
 }
 
-export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotifyRequester, onOpenHistory, onPickMember, selectedCompany, onFinish, lockedStages }: Props) {
+export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotifyRequester, onOpenHistory, onPickMember, selectedCompany, onFinish, onStartBronze, lockedStages }: Props) {
   const stages = STAGE_DEFS.map((_, i) => snapshot?.stages[i] ?? IDLE_STAGE);
   const allDone = !!snapshot?.allDone;
   const halted = snapshot?.halted;
@@ -76,7 +78,7 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
   const todo =
     snapshot?.todo ??
     (picking && !selectedCompany
-      ? { title: '처리할 회원사를 선택해 주세요', description: '적재를 마치고 제출한 회원사를 위 버튼으로 골라요.' }
+      ? { title: '처리할 회원사를 선택해 주세요', description: '파일을 업로드한 회원사를 위 버튼으로 골라요.' }
       : picking && selectedCompany
         ? { title: `${selectedCompany} 건을 처리하고 있어요`, description: '단계 카드를 눌러 이어서 진행해요' }
         : { title: '제출을 기다리고 있어요', description: '회원사가 파일을 업로드하고 제출하면 여기서 이어서 진행해요' });
@@ -91,6 +93,11 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
         <h1 style={{ margin: 0, fontSize: 28, fontWeight: 600, letterSpacing: -0.3 }}>마이그레이션 진행 현황</h1>
         {onPickMember && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {onStartBronze && (
+            <button type="button" onClick={onStartBronze} style={{ font: 'inherit', minHeight: 44, padding: '0 20px', borderRadius: 22, fontSize: 14, fontWeight: 600, cursor: 'pointer', border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>
+              브론즈 적재 시작
+            </button>
+          )}
           {onFinish && (
             <button type="button" onClick={onFinish} style={{ font: 'inherit', minHeight: 44, padding: '0 20px', borderRadius: 22, fontSize: 14, fontWeight: 600, cursor: 'pointer', border: 0, background: 'var(--bE8E8ED)', color: 'var(--f1D1D1F)' }}>
               종료하기

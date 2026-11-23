@@ -493,6 +493,8 @@ export interface BatchSummary {
   runId: string;
   companyId: string;
   company: string;
+  // 2026-11-23(월) [브론즈 적재를 관리자가 시작하게 바뀌어서] 적재를 시작한 시각 추가
+  startedAt?: string | null;
   submittedAt?: string | null;
   reviewedAt?: string | null;
   finishedAt?: string | null;
