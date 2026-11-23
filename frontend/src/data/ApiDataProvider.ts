@@ -3,6 +3,7 @@ import { createPublicTermSnapshotApi } from './publicTermSnapshot';
 import { emptyProvider, type DataProvider } from './DataProvider';
 import { createDirectCsvAssistantApi, createDirectSourceCsvApi } from './directSourceCsv';
 import { createMappingWebPreviewApi } from './mappingWebPreview';
+import { createRagWebReviewApi } from './ragWebReview';
 import { entraEnabled } from '../session/entra';
 import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DqCheckResult, DqReviewResult, HistoryEntry, IngestRun, MyCompany, ProfilingResult, RejectResult, SelectableMember } from './types';
 // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
@@ -129,6 +130,7 @@ export function createApiProvider(
     ...emptyProvider,
     kind: 'api',
     getMappingWebPreview: role === 'requester' ? undefined : createMappingWebPreviewApi(baseUrl, authHeaders),
+    getRagWebReview: role === 'requester' ? undefined : createRagWebReviewApi(baseUrl, authHeaders),
     getMappingReadiness: role === 'requester' ? undefined : async (batchId, signal) => {
       const result = await call<import('../pages/mapping/MappingReadinessPanel').MappingReadiness>(
         `/api/batches/${encodeURIComponent(batchId)}/ai-mapping-readiness`, { signal, cache: 'no-store' });
