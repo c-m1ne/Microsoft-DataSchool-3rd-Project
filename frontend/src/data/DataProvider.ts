@@ -10,6 +10,7 @@ import type { UploadFilesFn } from './upload';
 export interface DataProvider {
   readonly kind: 'empty' | 'api';
   publicTermSnapshot?: ReturnType<typeof import('./publicTermSnapshot').createPublicTermSnapshotApi>;
+  getMappingWebPreview?: ReturnType<typeof import('./mappingWebPreview').createMappingWebPreviewApi>;
   getMappingReadiness?: (batchId: string, signal: AbortSignal) => Promise<import('../pages/mapping/MappingReadinessPanel').MappingReadiness>;
   directCsvAssistant?: ReturnType<typeof import('./directSourceCsv').createDirectCsvAssistantApi>;
   directSourceCsv?: ReturnType<typeof import('./directSourceCsv').createDirectSourceCsvApi>;

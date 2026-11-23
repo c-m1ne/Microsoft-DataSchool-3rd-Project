@@ -147,6 +147,7 @@ app.MapPublicTermSnapshot();
 // 2026-11-19(목) [프로파일링 · DQ 결과 조회]를 위해 결과 엔드포인트 등록 추가
 app.MapResults();
 app.MapMappingReadiness();
+app.MapMappingWebPreview();
 // 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]을 보내려고 알림 엔드포인트 연결
 app.MapNotifications();
 // 2026-11-04(수) [화면이 로그인 역할을 확인할 필요]로 현재 사용자 조회 추가

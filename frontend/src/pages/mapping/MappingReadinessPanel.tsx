@@ -6,6 +6,7 @@ import { useDataProvider } from '../../data/DataProviderContext';
 import { ROUTES } from '../../routes';
 import { useSelectedBatch } from '../../session/selectedBatch';
 import { AgentIcon } from '../aiLocal/AgentIcons';
+import { MappingWebPreviewPanel } from './MappingWebPreviewPanel';
 import './mappingReadiness.css';
 
 type State = 'complete' | 'incomplete' | 'unknown';
@@ -101,6 +102,7 @@ export function MappingReadinessPanel({ targetLabel, onEnter, onPreviewEnter }: 
         <button type="button" disabled={busy || !isComplete(result)} onClick={() => void enter()}>AI 매핑 시작</button>
       </div>
     </section>
+    <MappingWebPreviewPanel batchId={batchId} />
     {canDemoPreview && <section className="maps-local-card" aria-label="DEV 시연용 DQ 가정" style={{ marginTop: 16 }}>
       <h3>DEV 시연 · DQ 완료 가정 <span className="am-demo-badge">읽기 전용</span></h3>
       <p>실제 DQ 상태와 표준화 확정 상태는 위에 표시된 서버 조회 결과를 유지합니다. 아래 선택은 운영 완료 판정을 변경하지 않습니다.</p>
