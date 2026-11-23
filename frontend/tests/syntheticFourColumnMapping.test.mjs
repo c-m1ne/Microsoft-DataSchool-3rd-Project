@@ -95,3 +95,34 @@ test('unquoted SQL identifiers reject reserved words without rejecting safe comp
   assert.match(ddl, /Review PENDING_COLUMN names/);
   assert.ok(!ddl.includes('    AS VARCHAR'));
 });
+
+
+test('reviewed Source identity appears as a pending mapping instead of unmapped', () => {
+  const reviewed = { ...target, sources: [{ tableId: source.id,
+    column: names[0], mapping: 'reviewed_source_binding' }] };
+  const [link] = model.exports.buildLinks(source, [reviewed], {});
+  assert.equal(link.source, names[0]);
+  assert.equal(link.basis, 'reviewed-source');
+  assert.equal(link.decision, 'pending');
+  assert.equal(model.exports.mappingSpec({ ...input({}), columns: [reviewed] }).persisted, false);
+});
+
+test('manual Source override survives reviewer approval and can be cleared', () => {
+  const key = model.exports.linkKey(source.id, target.id);
+  const changed = model.exports.updateLinkOverrides({}, key, { source: names[2], decision: 'pending' });
+  assert.equal(model.exports.buildLinks(source, [target], changed)[0].source, names[2]);
+  const approved = model.exports.updateLinkOverrides(changed, key, { decision: 'approved' });
+  assert.equal(approved[key].source, names[2]);
+  assert.equal(model.exports.buildLinks(source, [target], approved)[0].decision, 'approved');
+  assert.equal(model.exports.mappingSpec(input(approved)).persisted, false);
+  const cleared = model.exports.updateLinkOverrides(approved, key, { source: null, decision: 'pending' });
+  assert.equal(model.exports.buildLinks(source, [target], cleared)[0].source, null);
+  assert.equal(model.exports.mappingProgress([source], [target], cleared).complete, false);
+});
+
+test('candidate source picker includes all schema columns and rejects invented source identities', () => {
+  const key = model.exports.linkKey(source.id, target.id);
+  const invalid = { [key]: { source: 'ABSENT', decision: 'pending' } };
+  assert.equal(model.exports.buildLinks(source, [target], invalid)[0].source, names[0]);
+  assert.deepEqual(model.exports.rankSourceCandidates(source, target), names);
+});
