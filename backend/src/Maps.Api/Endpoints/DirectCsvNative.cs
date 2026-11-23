@@ -19,7 +19,8 @@ internal static partial class DirectCsvNative
     static readonly Lazy<ILookup<string, Term>> Terms = new(LoadTerms);
     internal sealed record Request(string Csv, string? BusinessContext, string? ReferenceProvider, string? Target, string? TargetFormat, Draft? Draft);
     internal sealed record Draft(string SourceRevision, Selection[] Selections);
-    internal sealed record Selection(string SourceId, string CandidateId, string Name, string Type, string Version);
+    internal sealed record Selection(string SourceId, string? CandidateId, string Name, string Type,
+        string? Version, string? AiTerm = null, bool ReviewAcknowledged = false);
     sealed record Term(string Id, string Label, string[] Aliases);
     static readonly Lazy<Term[]> CatalogTerms = new(() => Terms.Value.SelectMany(group => group)
         .DistinctBy(term => term.Id).OrderBy(term => term.Label, StringComparer.Ordinal).ThenBy(term => term.Id, StringComparer.Ordinal).ToArray());
@@ -129,7 +130,9 @@ internal static partial class DirectCsvNative
         var mapped = targets is null ? null : Map(targets, columns, review);
         object? targetDraft = request.Draft is null ? null : new
         {
-            columns = targets!.Select(row => new { row.Id, row.SourceId, row.Name, row.Type }),
+            columns = targets!.Select(row => new { row.Id, row.SourceId, row.Name, row.Type,
+                logicalName = row.Term, standardCandidateId = row.CandidateId,
+                standardVerified = row.CandidateId is not null }),
             confirmed = false
         };
         var linked = mapped?.Where(row => row.Status == "candidate").Select(row => row.Candidates[0].SourceId).ToHashSet();
@@ -157,6 +160,18 @@ internal static partial class DirectCsvNative
                 throw new InvalidPreview("INVALID_DRAFT");
             var pos = Array.FindIndex(columns, row => row.Id == item.SourceId);
             if (pos < 0 || columns[pos].Status != "inferred") throw new InvalidPreview("INVALID_DRAFT");
+            if (item.AiTerm is not null)
+            {
+                // This is a reviewed, unregistered human-selected draft, not a public standard.
+                var term = item.AiTerm.Trim();
+                if (!item.ReviewAcknowledged || item.CandidateId is not null || item.Version is not null ||
+                    term.Length is < 2 or > 40 || !term.Any(char.IsLetter) ||
+                    term.Any(ch => !(char.IsLetterOrDigit(ch) || ch is ' ' or '-' or '_' or '(' or ')' or '·')))
+                    throw new InvalidPreview("INVALID_DRAFT");
+                return new Target($"target-{index + 1}", item.Name, item.Type, item.SourceId, null, term);
+            }
+            if (item.CandidateId is null || item.Version is null || item.ReviewAcknowledged)
+                throw new InvalidPreview("INVALID_DRAFT");
             var candidate = review[pos].Candidates.SingleOrDefault(hit => hit.Id == item.CandidateId && hit.Version == item.Version);
             if (candidate is null) throw new InvalidPreview("INVALID_DRAFT");
             return new Target($"target-{index + 1}", item.Name, item.Type, item.SourceId, candidate.Id, candidate.LogicalName);
@@ -208,6 +223,9 @@ internal static partial class DirectCsvNative
     {
         var results = targets.Select(target =>
         {
+            // Unregistered AI terms remain unmapped until the separate mapping review.
+            if (target.SourceId is not null && target.CandidateId is null)
+                return new Mapped(target.Id, target.Name, target.Type, "unmapped", []);
             var links = new List<Link>();
             var ambiguous = false;
             for (var pos = 0; pos < columns.Length; pos++)

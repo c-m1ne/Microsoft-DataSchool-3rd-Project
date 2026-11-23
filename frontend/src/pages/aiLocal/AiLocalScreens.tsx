@@ -106,6 +106,7 @@ function TargetRow({ row, index, viewOnly, selected, onConfirm, onDelete, onAsk,
   const registered = row.dictionary === 'public' || row.dictionary === 'project';
   const confirmed = row.decision === 'approved-preview';
   const validName = !!physicalSqlIdentifier(row.physicalName);
+  const canReview = validName && !row.needsPhysicalNameReview;
   return <div className={`maps-local-column v2 ${confirmed ? 'approved' : ''} ${!row.sources?.length ? 'unregistered' : ''} ${selected ? 'selected' : ''}`}
     onMouseDown={event => onRowMouseDown(index, event)} onMouseEnter={() => onRowMouseEnter(index)}>
     <div className="maps-local-column-main v2">
@@ -137,6 +138,7 @@ function TargetRow({ row, index, viewOnly, selected, onConfirm, onDelete, onAsk,
         </section></div>, document.body)}
         {standardNotice && <span role="status">{standardNotice}</span>}
         {!validName && <span className="maps-local-hold-reason">물리명은 A-Z, 숫자, _ 만</span>}
+        {row.needsPhysicalNameReview && <span className="maps-local-hold-reason">임시 물리명입니다. 수정 후 검토하세요.</span>}
       </div>
       <div className="maps-local-cell">
         <label className="maps-local-cell-label">원본 근거 · 스키마 메타데이터</label>
@@ -148,7 +150,7 @@ function TargetRow({ row, index, viewOnly, selected, onConfirm, onDelete, onAsk,
         {confirmed ? <>
           <StatusChip tone="green">확정</StatusChip>
           <button data-no-row-select className="maps-local-link-button" type="button" disabled={viewOnly} onClick={() => onConfirm(row.id, false)}>되돌리기</button>
-        </> : <button data-no-row-select type="button" className="maps-local-button small dark" disabled={viewOnly || !validName || !validTargetType(row.type)} onClick={() => onConfirm(row.id, true)}>검토</button>}
+        </> : <button data-no-row-select type="button" className="maps-local-button small dark" disabled={viewOnly || !canReview || !validTargetType(row.type)} onClick={() => onConfirm(row.id, true)}>검토</button>}
       </div>
     </div>
   </div>;

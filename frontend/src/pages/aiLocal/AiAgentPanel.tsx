@@ -10,7 +10,7 @@ import './aiAgent.css';
 
 type Command = 'recommend' | 'schema' | 'ddl' | 'help';
 const COMMANDS: { token: string; title: string; description: string; command: Command }[] = [
-  { token: '/추천', title: '공통 컬럼 추천', description: '원본 여러 곳에 공통인 컬럼을 골라 제안', command: 'recommend' },
+  { token: '/추천', title: '전체 컬럼 추천', description: '현재 Source CSV 전체 컬럼에 대한 MAPS·GPT 추천', command: 'recommend' },
   { token: '/스키마', title: '원본 스키마 보기', description: 'CSV 원본과 컬럼 수', command: 'schema' },
   { token: '/DDL', title: 'DDL 미리보기', description: '지금 표로 만든 CREATE TABLE', command: 'ddl' },
   { token: '/도움말', title: '사용 방법', description: '무엇을 물어볼 수 있는지', command: 'help' },
@@ -86,7 +86,8 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
       if (!reply || controller.signal.aborted) return;
       flow.updateTurn('target', assistantId, { ...reply, pending: false });
       if ('proposals' in reply) setPicked(prev => ({ ...prev,
-        [assistantId]: (reply.proposals ?? []).slice(0, 1).map(proposal => proposal.key) }));
+        [assistantId]: (reply.proposals?.some(proposal => proposal.basis === 'unregistered')
+          ? [] : (reply.proposals ?? []).slice(0, 1).map(proposal => proposal.key)) }));
     } catch (reason) {
       if (!controller.signal.aborted) flow.updateTurn('target', assistantId, { pending: false,
         text: reason instanceof Error ? reason.message : 'DEV 서버 답변을 받지 못했습니다.' });
@@ -123,10 +124,19 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
   const applyProposals = (turn: ChatTurn) => {
     if (isViewer || !turn.proposals) return;
     const keys = picked[turn.id] ?? [];
-    const chosen = turn.proposals.filter(p => keys.includes(p.key));
-    const added = flow.addProposals(chosen);
-    flow.updateTurn('target', turn.id, { appliedKeys: [...(turn.appliedKeys ?? []), ...chosen.map(p => p.key)] });
-    onNotice(added ? `AI Agent 제안 ${added}개를 Target 표에 추가했어요. 표에서 이름·자료형을 고치고 확정하세요.` : '선택한 컬럼은 이미 표에 있어요.');
+    const usedSources = new Set<string>();
+    const chosen = turn.proposals.filter(p => {
+      if (!keys.includes(p.key) || !p.sourceId || usedSources.has(p.sourceId)) return false;
+      usedSources.add(p.sourceId);
+      return true;
+    });
+    const appliedKeys = flow.addProposals(chosen);
+    if (appliedKeys.length) flow.updateTurn('target', turn.id, {
+      appliedKeys: [...(turn.appliedKeys ?? []), ...appliedKeys],
+    });
+    onNotice(appliedKeys.length
+      ? `AI Agent 제안 ${appliedKeys.length}개를 Target 표에 추가했어요. 표에서 이름·자료형을 검토하세요.`
+      : '선택한 후보를 추가하지 못했습니다. 이미 추가됐거나 최신 추천 결과와 다를 수 있습니다.');
   };
   const togglePick = (turnIdValue: string, key: string) =>
     setPicked(prev => {
@@ -172,7 +182,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
         <div className="maps-agent-greeting"><h2>어떤 타겟 테이블을 만들까요?</h2>
           <p>필요한 업무 용어를 입력하면 <strong>원본 스키마 {(flow.result ? 1 : 0)}종</strong>에서 대응 컬럼을 찾아 왼쪽 표에 추가해 드려요. </p></div>
         <div className="maps-agent-tasks">
-          <button type="button" onClick={() => runCommand('recommend')}><span className="maps-agent-task-icon"><AgentIcon name="sparkle" /></span><span><strong>공통 컬럼 추천받기</strong><small>원본 여러 곳에 함께 있는 컬럼부터 골라 드려요</small></span></button>
+          <button type="button" onClick={() => runCommand('recommend')}><span className="maps-agent-task-icon"><AgentIcon name="sparkle" /></span><span><strong>공통 컬럼 추천받기</strong><small>Source CSV 1개여도 전체 컬럼의 Target 후보를 추천해요</small></span></button>
           <button type="button" onClick={() => send(flow.recommended[0]?.term ?? '컬럼 추천')}><span className="maps-agent-task-icon"><AgentIcon name="plus" /></span><span><strong>추천 용어 추가하기</strong><small>현재 CSV에서 확인된 표준 후보</small></span></button>
           <button type="button" onClick={() => runCommand('schema')}><span className="maps-agent-task-icon"><AgentIcon name="database" /></span><span><strong>원본 스키마 둘러보기</strong><small>DEV 서버의 CSV 스키마 분석 결과</small></span></button>
         </div>
@@ -250,13 +260,14 @@ function ProposalCard({ turn, picked, viewOnly, existing, onToggle, onEdit, onAp
   const selectable = proposals.filter(p => !applied.includes(p.key) && !existing.includes(p.physicalName.toUpperCase()));
   const count = selectable.filter(p => picked.includes(p.key)).length;
   return <div className="maps-agent-apply maps-agent-proposals">
-    <div className="maps-agent-apply-head"><strong>표에 추가할 컬럼</strong><span className="maps-agent-badge">{proposals.length}개 제안 · 서버 근거</span></div>
+    <div className="maps-agent-apply-head"><strong>표에 추가할 컬럼</strong><span className="maps-agent-badge">{proposals.length}개 제안 · 검토 전 후보</span></div>
     {proposals.map(p => {
       const done = applied.includes(p.key) || existing.includes(p.physicalName.toUpperCase());
       return <div key={p.key} className={`maps-agent-proposal${done ? ' done' : ''}`}>
         <label className="maps-agent-proposal-check">
           <input type="checkbox" checked={done || picked.includes(p.key)} disabled={done || viewOnly} onChange={() => onToggle(p.key)} aria-label={`${p.logicalName} 선택`} />
-          <span><strong>{p.logicalName}</strong>{done && <em>표에 있음</em>}</span>
+          <span><strong>{p.logicalName}</strong>{p.basis === 'unregistered' && <em>GPT 미등록 후보</em>}
+            {done && <em>표에 있음</em>}</span>
         </label>
         <div className="maps-agent-proposal-fields">
           {p.matched || done ? <code>{p.physicalName}</code> : <input aria-label={`${p.logicalName} 물리명`} value={p.physicalName} disabled={viewOnly}
@@ -273,6 +284,6 @@ function ProposalCard({ turn, picked, viewOnly, existing, onToggle, onEdit, onAp
       <button type="button" disabled={viewOnly || count === 0} onClick={onApply}>{selectable.length === 0 ? '모두 표에 추가됨' : `선택한 ${count}개 표에 추가`}</button>
       <button type="button" onClick={onRetry}>다시 찾기</button>
     </div>
-    <p>표에 추가해도 확정은 아니에요. 왼쪽 표에서 고치고 확정하세요.</p>
+    <p>표에 추가해도 확정은 아닙니다. GPT 후보는 검토 버튼으로 명시적으로 확인해야 세션 초안을 만들 수 있습니다. 표준사전 등록이나 DB 저장은 하지 않습니다.</p>
   </div>;
 }
