@@ -64,11 +64,12 @@ export function ProfilingPage() {
   return (
     // 2026-11-19(목) [목업처럼 다음 단계 버튼이 제목줄 오른쪽에 있어야 찾기 쉬워서] 표 아래에 있던 DQ 검사로 이동 버튼을 제목줄로 옮기도록 수정
     <StageFrame
-      steps={stageSteps(running ? 2 : 3)}
+      steps={stageSteps(result && !running ? 3 : 2)}
       current={2}
       // 2026-11-23(월) [단계 막대가 5단계로 합쳐져 3단계가 데이터 준비가 돼서] 단계 번호를 빼고 자동 · 수동만 표시하도록 수정
       kicker="자동"
-      chip={running ? '실행 중' : '완료'}
+      // 2026-11-23(월) [회원사를 고르지 않았는데 완료로 보여서] 결과가 없으면 대기 중으로 보이도록 수정
+      chip={running ? '실행 중' : result ? '완료' : '대기 중'}
       title="프로파일링"
       // 2026-11-23(월) [목업처럼 실행 중에도 제목줄 오른쪽에 상태를 보이려고] 프로파일링 실행 중 상태 버튼 추가
       actions={

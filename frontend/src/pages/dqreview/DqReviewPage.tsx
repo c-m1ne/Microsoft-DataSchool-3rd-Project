@@ -71,7 +71,8 @@ export function DqReviewPage() {
 
   return (
     // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
-    <StageFrame steps={stageSteps(3)} current={3} kicker="확인" chip={notReady ? '대기 중' : '완료'} title="프로파일링 리뷰" actions={actions}>
+    // 2026-11-23(월) [회원사를 고르지 않았는데 완료로 보여서] 파일이 없으면 대기 중으로 보이도록 수정
+    <StageFrame steps={stageSteps(3)} current={3} kicker="확인" chip={!file || notReady ? '대기 중' : '완료'} title="프로파일링 리뷰" actions={actions}>
       {result === undefined ? (
         loadError ? <LoadErrorNote onRetry={() => setTick((x) => x + 1)} /> : null
       ) : result === null ? (
