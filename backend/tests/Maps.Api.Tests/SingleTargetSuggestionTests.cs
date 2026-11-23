@@ -118,6 +118,106 @@ public sealed class SingleTargetSuggestionTests
         Assert.Equal(0, handler.RequestCount);
     }
 
+    [Fact]
+    public async Task Generic_recommendation_uses_bounded_context_and_returns_one_candidate()
+    {
+        var handler = new ModelHandler(Reply("""
+            {"status":"suggested","sourceId":"column-2","term":"상담 인입 유형","reason":"미사용 원본 컬럼을 기준으로 제안했습니다.","answer":null}
+            """));
+        using var app = App(handler);
+        using var client = Client(app);
+        var previewId = await Prepare(client);
+        using var response = await client.PostAsJsonAsync(Route + "/assistant", new
+        {
+            previewId, sourceId = "__single__", candidateId = (string?)null, text = "추천해줘",
+            excludedSourceIds = new[] { "column-1" }, preferredSourceId = (string?)null,
+            recentTurns = new[]
+            {
+                new { role = "user", text = "인바운드 스키마를 살펴봐줘" },
+                new { role = "assistant", text = "원본 컬럼 정보를 검토했습니다." }
+            }
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("ai_new", result.GetProperty("recommendationSource").GetString());
+        Assert.Equal("column-2", result.GetProperty("singleSourceId").GetString());
+        Assert.Equal("상담 인입 유형", result.GetProperty("suggestedTerm").GetString());
+        Assert.False(result.TryGetProperty("bulkRecommendations", out _));
+        using var request = JsonDocument.Parse(handler.Body!);
+        var messages = request.RootElement.GetProperty("messages");
+        Assert.DoesNotContain("return held", messages[0].GetProperty("content").GetString()!,
+            StringComparison.OrdinalIgnoreCase);
+        using var user = JsonDocument.Parse(messages[1].GetProperty("content").GetString()!);
+        Assert.Equal("column-1", user.RootElement.GetProperty("excludedSourceIds")[0].GetString());
+        Assert.Equal(2, user.RootElement.GetProperty("recentTurns").GetArrayLength());
+        Assert.DoesNotContain("SYNTHETIC_PRIVATE_ROW", handler.Body!);
+    }
+
+    [Fact]
+    public async Task Followup_explanation_returns_answer_without_target_proposal()
+    {
+        var handler = new ModelHandler(Reply("""
+            {"status":"answered","sourceId":null,"term":null,"reason":"기존 질문의 설명을 요청했습니다.","answer":"현재 Source 자료형은 추정값입니다. 실제 업무 정의를 확인해 주세요."}
+            """));
+        using var app = App(handler);
+        using var client = Client(app);
+        var previewId = await Prepare(client);
+        using var response = await client.PostAsJsonAsync(Route + "/assistant", new
+        {
+            previewId, sourceId = "__single__", candidateId = (string?)null, text = "왜 그렇게 추천했어?",
+            preferredSourceId = "column-2",
+            recentTurns = new[] { new { role = "assistant", text = "상담 인입 유형 추천 · 검토 전 후보" } }
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("not_applicable", result.GetProperty("recommendationSource").GetString());
+        Assert.Equal("answer", result.GetProperty("kind").GetString());
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("singleSourceId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("suggestedTerm").ValueKind);
+        Assert.Contains("추정값", result.GetProperty("answer").GetString());
+        using var sent = JsonDocument.Parse(handler.Body!);
+        using var content = JsonDocument.Parse(sent.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!);
+        Assert.Equal("column-2", content.RootElement.GetProperty("preferredSourceId").GetString());
+    }
+
+    [Fact]
+    public async Task Model_selection_of_an_already_used_source_is_held_for_review()
+    {
+        var handler = new ModelHandler(Reply("""
+            {"status":"suggested","sourceId":"column-2","term":"상담 인입 유형","reason":"다시 추천했습니다.","answer":null}
+            """));
+        using var app = App(handler);
+        using var client = Client(app);
+        var previewId = await Prepare(client);
+        using var response = await client.PostAsJsonAsync(Route + "/assistant", new
+        {
+            previewId, sourceId = "__single__", candidateId = (string?)null, text = "다른 거 추천해줘",
+            excludedSourceIds = new[] { "column-2" }
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("held", result.GetProperty("recommendationSource").GetString());
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("singleSourceId").ValueKind);
+    }
+
+    [Fact]
+    public async Task Unknown_preferred_source_is_rejected_without_model_call()
+    {
+        var handler = new ModelHandler(Reply("""
+            {"status":"held","sourceId":null,"term":null,"reason":"판단 보류","answer":null}
+            """));
+        using var app = App(handler);
+        using var client = Client(app);
+        var previewId = await Prepare(client);
+        using var response = await client.PostAsJsonAsync(Route + "/assistant", new
+        {
+            previewId, sourceId = "__single__", candidateId = (string?)null, text = "추천해줘",
+            preferredSourceId = "column-not-in-current-schema"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(0, handler.RequestCount);
+    }
+
     private static WebApplicationFactory<Program> App(ModelHandler handler)
     {
         var app = new WebApplicationFactory<Program>();

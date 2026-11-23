@@ -13,7 +13,9 @@ internal static class DirectCsvAssistant
     sealed record Preview(string Owner, JsonElement Result);
     sealed record Question(string? PreviewId, string? SourceId, string? CandidateId, string? Text,
         string? CustomerMetadata = null, string? BusinessDefinition = null,
-        ColumnContext[]? ColumnContexts = null);
+        ColumnContext[]? ColumnContexts = null,
+        string? PreferredSourceId = null, string[]? ExcludedSourceIds = null,
+        SingleQueryTurn[]? RecentTurns = null);
     sealed record ColumnContext(string? SourceId, string? CustomerMetadata, string? BusinessDefinition);
     sealed record MappingSuggestionQuestion(string? PreviewId);
     sealed record Evidence(string Detail, string? Version = null);
@@ -47,7 +49,13 @@ internal static class DirectCsvAssistant
             (request.ColumnContexts?.Any(item => item is null ||
                 item.SourceId is not { Length: > 0 and <= 64 } ||
                 InvalidCustomerContext(item.CustomerMetadata) ||
-                InvalidCustomerContext(item.BusinessDefinition)) ?? false))
+                InvalidCustomerContext(item.BusinessDefinition)) ?? false) ||
+            request.PreferredSourceId is { Length: > 64 } ||
+            request.ExcludedSourceIds is { Length: > 64 } ||
+            (request.ExcludedSourceIds?.Any(item => item is not { Length: > 0 and <= 64 }) ?? false) ||
+            request.RecentTurns is { Length: > 6 } ||
+            (request.RecentTurns?.Any(item => item is null || item.Role is not ("user" or "assistant") ||
+                item.Text is not { Length: > 0 and <= 240 } || item.Text.Any(char.IsControl)) ?? false))
             return Error(400, "INVALID_QUESTION");
         if (!Previews.TryGetValue<Preview>(id, out var preview) || preview is null || preview.Owner != Owner(context.User))
             return Error(404, "PREVIEW_UNAVAILABLE");
@@ -55,7 +63,9 @@ internal static class DirectCsvAssistant
         var result = preview.Result;
         if (request.SourceId == "__all__")
         {
-            if (request.CandidateId is not null || Classify(question) != "candidate")
+            if (request.CandidateId is not null || Classify(question) != "candidate" ||
+                request.PreferredSourceId is not null || request.ExcludedSourceIds is { Length: > 0 } ||
+                request.RecentTurns is { Length: > 0 })
                 return Error(400, "INVALID_QUESTION");
             return await RecommendAllAsync(context, id, result, request.ColumnContexts);
         }
@@ -64,9 +74,12 @@ internal static class DirectCsvAssistant
             if (request.CandidateId is not null || request.ColumnContexts is { Length: > 0 } ||
                 request.CustomerMetadata is not null || request.BusinessDefinition is not null)
                 return Error(400, "INVALID_QUESTION");
-            return await RecommendSingleAsync(context, id, result, question);
+            return await RecommendSingleAsync(context, id, result, question, request.PreferredSourceId,
+                request.ExcludedSourceIds ?? [], request.RecentTurns ?? []);
         }
-        if (request.ColumnContexts is { Length: > 0 }) return Error(400, "INVALID_QUESTION");
+        if (request.ColumnContexts is { Length: > 0 } || request.PreferredSourceId is not null ||
+            request.ExcludedSourceIds is { Length: > 0 } || request.RecentTurns is { Length: > 0 })
+            return Error(400, "INVALID_QUESTION");
         var column = Find(result.GetProperty("standardization"), request.SourceId);
         if (column.ValueKind == JsonValueKind.Undefined) return Error(404, "EVIDENCE_UNAVAILABLE");
         var candidates = column.GetProperty("candidates");
@@ -197,7 +210,8 @@ internal static class DirectCsvAssistant
     }
 
     private static async Task<IResult> RecommendSingleAsync(
-        HttpContext context, string previewId, JsonElement result, string question)
+        HttpContext context, string previewId, JsonElement result, string question,
+        string? preferredSourceId, string[] excludedSourceIds, SingleQueryTurn[] recentTurns)
     {
         if (!AzureOpenAiEvidenceAssistant.IsEnabled(
             context.RequestServices.GetRequiredService<IConfiguration>()))
@@ -207,13 +221,19 @@ internal static class DirectCsvAssistant
             .Select(row => new SingleQuerySource(Read(row, "id")!, Read(row, "sourceName")!,
                 Read(Find(inferred, Read(row, "id")!), "type") ?? "unknown")).ToArray();
         if (sourceColumns.Length is < 1 or > 64) return Error(400, "INVALID_QUESTION");
+        var identifiers = sourceColumns.Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
+        if (preferredSourceId is not null && !identifiers.Contains(preferredSourceId) ||
+            excludedSourceIds.Any(value => !identifiers.Contains(value)) ||
+            excludedSourceIds.Distinct(StringComparer.Ordinal).Count() != excludedSourceIds.Length)
+            return Error(400, "INVALID_QUESTION");
+        var dialog = new SingleQueryContext(preferredSourceId, excludedSourceIds, recentTurns);
         SingleQueryResult suggestion;
-        try { suggestion = await AzureOpenAiSingleQueryAssistant.GenerateAsync(context, question, sourceColumns); }
+        try { suggestion = await AzureOpenAiSingleQueryAssistant.GenerateAsync(context, question, sourceColumns, dialog); }
         catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
         var source = suggestion.SourceId is null ? null :
             sourceColumns.FirstOrDefault(row => row.Id == suggestion.SourceId);
-        var found = source is not null && suggestion.Term is not null;
-        var answer = found
+        var found = suggestion.Status == "suggested" && source is not null && suggestion.Term is not null;
+        var answer = suggestion.Status == "answered" ? suggestion.Answer! : found
             ? $"[Azure OpenAI 단일 컬럼 독립 추천]\n요청: {question}\n" +
               $"Source: {source!.Name} ({source.Type})\n추천 Target 명칭: {suggestion.Term}\n" +
               $"생성 이유(미검증): {suggestion.Reason}\n" +
@@ -225,9 +245,9 @@ internal static class DirectCsvAssistant
         return Results.Ok(new
         {
             mode = "evidence_assistant", modelUsed = true, azureSearchUsed = false,
-            previewId, revision = Read(result, "revision"), kind = "candidate",
+            previewId, revision = Read(result, "revision"), kind = suggestion.Status == "answered" ? "answer" : "candidate",
             answer, evidence = Array.Empty<Evidence>(),
-            recommendationSource = found ? "ai_new" : "held",
+            recommendationSource = found ? "ai_new" : suggestion.Status == "answered" ? "not_applicable" : "held",
             suggestedTerm = found ? suggestion.Term : null,
             singleSourceId = found ? source!.Id : null,
             singleSourceName = found ? source!.Name : null,
