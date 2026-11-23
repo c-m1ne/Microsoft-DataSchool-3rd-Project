@@ -212,7 +212,7 @@ export function buildLinks(table: SourceTable, columns: TargetColumn[], override
     const override = overrides[linkKey(table.id, column.id)];
     const manual = override && Object.prototype.hasOwnProperty.call(override, 'source') &&
       (override.source === null || available.has(override.source ?? ''));
-    const source = manual ? override.source ?? null : candidate?.column ?? null;
+    const source = manual ? override?.source ?? null : candidate?.column ?? null;
     const basis: MappingLink['basis'] = manual ? source === null ? 'none' : 'manual'
       : candidate?.mapping === 'dictionary_term' ? 'schema-term'
       : candidate?.mapping === 'reviewed_source_binding' ? 'reviewed-source'
