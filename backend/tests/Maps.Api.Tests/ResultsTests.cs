@@ -114,7 +114,8 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         Assert.True(response.Headers.CacheControl?.NoStore ?? false);
         var result = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(batch, result.GetProperty("batchId").GetString());
-        Assert.Equal("unknown", result.GetProperty("standardization").GetProperty("state").GetString());
+        // 2026-11-23(월) [타겟 확정 기록으로 표준화를 판단해서] 확정 전에는 미완료로 나오도록 기대값 수정
+        Assert.Equal("incomplete", result.GetProperty("standardization").GetProperty("state").GetString());
         Assert.Equal(dqState, result.GetProperty("dq").GetProperty("state").GetString());
         Assert.Equal(reason, result.GetProperty("dq").GetProperty("reason").GetString());
         Assert.False(result.GetProperty("canEnter").GetBoolean());
@@ -152,13 +153,45 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         return await Get("viewer", $"/api/batches/{batch}/ai-mapping-readiness");
     }
 
-    [Fact] public async Task Silver_이력이_모두_갖춰지면_DQ는_완료로_나오지만_표준화_근거가_없어서_진입은_막는다()
+    [Fact] public async Task Silver_이력이_모두_갖춰져도_타겟을_확정하기_전에는_진입을_막는다()
     {
         var result = await ReadinessAfterApproval("근거완료", "ok");
         Assert.Equal("complete", result.GetProperty("dq").GetProperty("state").GetString());
         Assert.Equal("silver_evidence_verified", result.GetProperty("dq").GetProperty("reason").GetString());
-        Assert.Equal("unknown", result.GetProperty("standardization").GetProperty("state").GetString());
+        Assert.Equal("incomplete", result.GetProperty("standardization").GetProperty("state").GetString());
+        Assert.Equal("target_not_confirmed", result.GetProperty("standardization").GetProperty("reason").GetString());
         Assert.False(result.GetProperty("canEnter").GetBoolean());
+    }
+
+    // 2026-11-23(월) [타겟 확정이 표준화 완료를 뜻해서] 확정하면 진입 가능, 확정을 되돌리면 다시 막히는지 확인하는 테스트 추가
+    [Fact] public async Task 타겟을_확정하면_표준화가_완료로_나오고_되돌리면_다시_막는다()
+    {
+        var batch = await Confirmed("확정진입", "succeeded", Done());
+        f.Fabric.ProfilingRun = new("succeeded", T0.AddMinutes(-1), T0.AddMinutes(10), null, []);
+        await As("admin").PostAsJsonAsync($"/api/batches/{batch}/dq-review/decisions", new { fileIds = new[] { A, B }, decision = "silver" });
+        f.Silver.Rows = SilverRows(batch, "ok");
+        var id = Guid.NewGuid();
+        using (var scope = f.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            db.Decisions.Add(new() { Id = id, BatchId = Guid.Parse(batch), Stage = "타겟 설계", Action = "확정", Target = "t-1", Actor = "admin" });
+            await db.SaveChangesAsync();
+        }
+        var path = $"/api/batches/{batch}/ai-mapping-readiness";
+        var ready = await Get("viewer", path);
+        Assert.Equal("complete", ready.GetProperty("standardization").GetProperty("state").GetString());
+        Assert.Equal("target_confirmed", ready.GetProperty("standardization").GetProperty("reason").GetString());
+        Assert.True(ready.GetProperty("canEnter").GetBoolean());
+
+        using (var scope = f.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            (await db.Decisions.FindAsync(id))!.RevertedByDecisionId = Guid.NewGuid();
+            await db.SaveChangesAsync();
+        }
+        var revoked = await Get("viewer", path);
+        Assert.Equal("incomplete", revoked.GetProperty("standardization").GetProperty("state").GetString());
+        Assert.False(revoked.GetProperty("canEnter").GetBoolean());
     }
 
     [Theory]

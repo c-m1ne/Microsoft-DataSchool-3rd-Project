@@ -110,7 +110,7 @@ SQL이 기준이다. ADLS 파일만 있고 `Decision`이 없으면 확정이 아
 |---|---|---|
 | 1 | 이 계약 검토(6장 1 · 2 · 3 · 4번은 답변 반영됨, 5번과 ADLS 계정 · 컨테이너가 남음) | 없음 |
 | 2 | `ITargetStore`(미연결 기본값), `GET /target`, `POST /target/confirm`, `POST /target/revoke`, 형식 검증, 구조 지문, `Decision` 저장, 테스트(가짜 저장소, 유리님 샘플 지문 3개). **`dotnet test backend --configuration Release`: 187개 중 187개 성공, 실패 0(2026-11-23, 사용자 로컬 실행)** | 1단계 |
-| 3 | `ai-mapping-readiness` 표준화 상태와 `IMappingAuthority`를 확정 상태에 연결 | 2단계, 6장 7번 |
+| 3 | `ai-mapping-readiness` 표준화 상태와 `IMappingAuthority`를 확정 상태에 연결. **표준화 상태는 연결함**(되돌리지 않은 확정 `Decision`이 있으면 `complete`/`target_confirmed`, 없으면 `incomplete`/`target_not_confirmed`, 2026-11-23, 테스트는 사용자 로컬 실행 전). **`IMappingAuthority`는 아직 막힘**: 승인이 묶일 AI 추천 결과 판본(`ResultVersion`, `ResultFingerprint`)을 우리 쪽이 받는 경로가 없다(확인 안 됨) | 2단계, 6장 7번 |
 | 4 | 프론트 "전체 Target 설계 완료" 버튼 연결과 미검토 확인 창 정리 | 2단계 |
 | 5 | ADLS 실제 저장 구현(`AdlsTargetStore`, 코드와 단위 테스트까지. 클라우드 실행은 안 함)과 클라우드 합성 테스트 | 6장 3 · 4번, 쓰기 승인 |
 

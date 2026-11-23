@@ -30,8 +30,10 @@ public static class MappingReadinessEndpoints
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(x => x.Id == batchId, ct);
         if (batch is null || batch.RejectedAt is not null || batch.FinishedAt is not null) return Results.NotFound();
 
-        // DEV does not publish a standardization approval bound to the current source revision.
-        var standardization = new Check(Unknown, "standardization_evidence_unavailable");
+        // 2026-11-23(월) [타겟 확정이 표준화 검토 완료를 함께 뜻해서(유리님 Q3, docs/api/target-confirm.md 3장)] 되돌리지 않은 확정 기록이 있으면 표준화를 완료로 판단하도록 수정
+        var targetConfirmed = await db.Decisions.AsNoTracking().AnyAsync(row => row.BatchId == batchId &&
+            row.Stage == TargetEndpoints.StageTarget && row.Action == TargetEndpoints.Confirm && row.RevertedByDecisionId == null, ct);
+        var standardization = targetConfirmed ? new Check(Complete, "target_confirmed") : new Check(Incomplete, "target_not_confirmed");
         if (batch.ReviewedAt is null || string.IsNullOrEmpty(batch.ProfilingRunId))
             return Results.Ok(new Readiness(batchId, standardization, new(Incomplete, "dq_not_started")));
 
