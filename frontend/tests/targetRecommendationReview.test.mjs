@@ -89,3 +89,28 @@ test('GPT Target labels resolve to their corresponding Source without positional
     { logicalName: '상담원 식별자', sourceId: 'column-20' }
   ]), null);
 });
+
+
+test('only explicit all-column requests enter the bulk recommendation path', () => {
+  const mode = model.exports.targetQuestionScope;
+  assert.equal(mode('전체 컬럼 추천해줘', false), 'all');
+  assert.equal(mode('공통 컬럼 추천받기', false), 'all');
+  assert.equal(mode('모든 Source 컬럼 추천', false), 'all');
+  assert.equal(mode('인바운드 추천해줘', false), 'single');
+  assert.equal(mode('추천해줘', false), 'single');
+  assert.equal(mode('상담 유형 컬럼 추가', true), 'single');
+  assert.equal(mode('인바운드', false), 'single');
+  assert.equal(mode('상담원 식별자 원본 다시 찾아줘', true), 'context');
+});
+
+test('single-column requests do not display multiple dictionary candidates', () => {
+  const choices = [
+    { sourceId: 'column-1', candidateId: 'candidate-a' },
+    { sourceId: 'column-1', candidateId: 'candidate-b' },
+    { sourceId: 'column-2', candidateId: 'candidate-c' }
+  ];
+  const select = model.exports.selectSingleDictionaryProposal;
+  assert.equal(select(choices, 'column-1', null).length, 0);
+  assert.deepEqual(select(choices, 'column-1', 'candidate-a'), [choices[0]]);
+  assert.deepEqual(select(choices, 'column-2', null), [choices[2]]);
+});
