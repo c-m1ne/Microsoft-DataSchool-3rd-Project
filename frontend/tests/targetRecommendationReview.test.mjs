@@ -94,13 +94,30 @@ test('GPT Target labels resolve to their corresponding Source without positional
 test('only explicit all-column requests enter the bulk recommendation path', () => {
   const mode = model.exports.targetQuestionScope;
   assert.equal(mode('전체 컬럼 추천해줘', false), 'all');
-  assert.equal(mode('공통 컬럼 추천받기', false), 'all');
+  assert.equal(mode('공통 컬럼 추천받기', false), 'single');
+  assert.equal(mode('공통 컬럼 추천해줘', false), 'single');
+  assert.equal(mode('다른 공통 컬럼 추천해줘', false), 'single');
+  assert.equal(mode('남은 Target 설계 후보 확인해줘', false), 'single');
+  assert.equal(mode('전체 공통 컬럼 추천해줘', false), 'all');
   assert.equal(mode('모든 Source 컬럼 추천', false), 'all');
   assert.equal(mode('인바운드 추천해줘', false), 'single');
   assert.equal(mode('추천해줘', false), 'single');
   assert.equal(mode('상담 유형 컬럼 추가', true), 'single');
   assert.equal(mode('인바운드', false), 'single');
   assert.equal(mode('상담원 식별자 원본 다시 찾아줘', true), 'single');
+});
+
+test('sequential Target questions exclude previously proposed or already selected Source IDs', () => {
+  const isNext = model.exports.isNextTargetSuggestionQuestion;
+  const remaining = model.exports.availableTargetSourceIds;
+  assert.equal(isNext('다른 공통 컬럼 추천해줘'), true);
+  assert.equal(isNext('남은 Target 설계 후보 확인해줘'), true);
+  assert.equal(isNext('다음 컬럼 알려줘'), true);
+  assert.equal(isNext('공통 컬럼 추천해줘'), false);
+  assert.equal(remaining(['source-a', 'source-b', 'source-c', 'source-c'],
+    new Set(['source-a', 'source-b'])).join(','), 'source-c');
+  assert.deepEqual(remaining(['source-a', 'source-b'], ['source-a', 'source-b']), []);
+  assert.deepEqual(remaining([], []), []);
 });
 
 test('single-column requests do not display multiple dictionary candidates', () => {

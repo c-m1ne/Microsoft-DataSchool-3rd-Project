@@ -62,11 +62,31 @@ export function targetExampleQuestion(sourceNames: readonly string[]): string {
 /** Only explicit all-column intent may request a bulk recommendation. */
 export function targetQuestionScope(question: string, _hasSourceContext: boolean): 'all' | 'single' {
   const text = question.normalize('NFKC').toLocaleLowerCase();
-  const allColumns = /(?:전체|모든|모두|전부|all|공통)\s*(?:source\s*)?(?:컬럼|열|필드|columns?|fields?)/i.test(text) ||
+  const allColumns = /(?:전체|모든|모두|전부|all)\s*(?:(?:source|공통)\s*)?(?:컬럼|열|필드|columns?|fields?)/i.test(text) ||
     /(?:컬럼|열|필드|columns?|fields?)\s*(?:전체|모든|모두|전부|all)/i.test(text);
   if (allColumns && /(추천|찾아|생성|suggest|recommend)/i.test(text)) return 'all';
   // Leave all non-bulk requests to the conversational model instead of keyword routing.
   return 'single';
+}
+
+/** Detect a follow-up asking for the next not-yet-suggested Source candidate. */
+export function isNextTargetSuggestionQuestion(question: string): boolean {
+  return /(?:다른|다음|또\s*하나|남은|나머지|remaining|another|next)/i.test(
+    question.normalize('NFKC'));
+}
+
+/** Compute untried Source identities without inventing or duplicating a Source ID. */
+export function availableTargetSourceIds(
+  sourceIds: ReadonlyArray<string>, excluded: Iterable<string>,
+): string[] {
+  const seen = new Set(excluded);
+  const remaining: string[] = [];
+  for (const id of sourceIds) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    remaining.push(id);
+  }
+  return remaining;
 }
 
 /** A single request must never expand into a list of dictionary candidates. */

@@ -7,7 +7,7 @@ import { useDirectCsvSession, type ReviewDraft } from '../ai/DirectCsvSession';
 import { physicalSqlIdentifier, removePreviewColumn, restorePreviewColumn, type RemovedTargetColumn, type TargetColumn } from './flowModel';
 import type { CompletedTarget } from './completedTargetModel';
 import type { SourceTable } from './schemaMetadata';
-import { allMappingDraftsReviewed, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
+import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggestionQuestion, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
 import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind, type CustomerContextUpload } from './customerContext';
 import { validateTargetDraft } from './targetDraftValidation';
 
@@ -75,6 +75,7 @@ function useFlowState() {
   const reviewsByPreview = useRef<Record<string, LinkOverrides>>({});
   const [activeDesignId, setActiveDesign] = useState('');
   const lastQuestion = useRef<Partial<Record<Scope, { preview: string; sourceId: string; candidateId: string | null }>>>({});
+  const suggestedSourceIds = useRef<Record<string, string[]>>({});
   const controller = useRef<AbortController>();
   const scopedAiProposals = useRef<{ previewId: string; proposals: ColumnProposal[] }>();
   const admin = session?.role === 'admin' && !!provider.directSourceCsv;
@@ -102,7 +103,7 @@ function useFlowState() {
   function reset(preserveMappingReviews = false) {
     controller.current?.abort();
     scopedAiProposals.current = undefined;
-    if (!preserveMappingReviews) reviewsByPreview.current = {};
+    if (!preserveMappingReviews) { reviewsByPreview.current = {}; suggestedSourceIds.current = {}; }
     contextEpoch.current++; setContextUploads({}); setContextBusy(false);
     setBusy(false); setFile(undefined); setTargetFile(undefined); setTableName(''); setPhysicalName('');
     setColumns([]); setLastRemoved(null); setDesignError(''); setActiveDesign(''); setHiddenSources([]); setOverrides({});
@@ -120,6 +121,7 @@ function useFlowState() {
       reviewsByPreview.current = {}; state.invalidateE2eTargets(); }
     controller.current?.abort();
     scopedAiProposals.current = undefined;
+    suggestedSourceIds.current = {};
     const request = new AbortController();
     controller.current = request;
     state.setPreview(undefined);
@@ -278,11 +280,22 @@ function useFlowState() {
           text: turn.text.replace(/\s+/g, ' ').trim().slice(0, 240),
         }));
       const lastSource = last?.preview === result.previewId ? last.sourceId : null;
-      const another = /(다른|다음|또 하나|another|next)/i.test(text);
+      const nextRequest = isNextTargetSuggestionQuestion(text);
+      const commonRequest = /공통\s*(?:컬럼|열|필드)/i.test(text);
+      const sequentialRequest = nextRequest || commonRequest;
       const excluded = new Set(columns.flatMap(row => row.sourceId ? [row.sourceId] : []));
-      if (another && lastSource) excluded.add(lastSource);
-      const mentionedSource = col?.id ?? boundSourceId ?? named?.sourceId ?? lastSource;
-      const preferredSourceId = mentionedSource && (!excluded.has(mentionedSource) || !another)
+      if (sequentialRequest) {
+        for (const id of suggestedSourceIds.current[result.previewId] ?? []) excluded.add(id);
+      }
+      const remaining = availableTargetSourceIds(result.standardization.map(row => row.id), excluded);
+      if (sequentialRequest && remaining.length === 0) {
+        return { text: '현재 Source에서 아직 제안하지 않은 컬럼이 없습니다. 이전 제안이 모두 업무적으로 적합하다는 뜻은 아니며, 전체 컬럼 추천에서 보류 항목을 확인할 수 있습니다.',
+          modelUsed: false, recommendationSource: 'held' as const, recommendationMode: 'single' as const,
+          steps: ['현재 Target 연결과 이전 제안 확인', '새로운 Source 후보 없음'], proposals: [] };
+      }
+      const mentionedSource = col?.id ?? boundSourceId ?? named?.sourceId ??
+        (sequentialRequest ? null : lastSource);
+      const preferredSourceId = mentionedSource && !excluded.has(mentionedSource)
         ? mentionedSource : null;
       const answer = await provider.directCsvAssistant(result, '__single__', null,
         text.slice(0, 240), signal, {
@@ -291,11 +304,20 @@ function useFlowState() {
           recentTurns,
         });
       if (signal.aborted) return;
-      const source = result.standardization.find(item => item.id === answer.singleSourceId);
-      const inferred = result.inferredColumns.find(item => item.id === answer.singleSourceId);
+      const source = result.standardization.find(item =>
+        item.id === answer.singleSourceId && !excluded.has(item.id));
+      if (answer.singleSourceId && !source) {
+        return { text: '서버가 이미 선택했거나 이전에 제안한 Source 컬럼을 반환하여 이번 추천을 보류했습니다.',
+          modelUsed: answer.modelUsed, recommendationSource: 'held' as const, recommendationMode: 'single' as const,
+          steps: ['Source 식별자와 제외 대상 검증', '중복 추천 차단'], proposals: [] };
+      }
+      const inferred = source && result.inferredColumns.find(item => item.id === source.id);
       const physical = source && proposeTargetPhysicalName(source, result.standardization);
-      if (source) lastQuestion.current[scope] = { preview: result.previewId,
-        sourceId: source.id, candidateId: null };
+      if (source && answer.recommendationSource !== 'held') {
+        lastQuestion.current[scope] = { preview: result.previewId, sourceId: source.id, candidateId: null };
+        const previous = suggestedSourceIds.current[result.previewId] ?? [];
+        suggestedSourceIds.current[result.previewId] = [...new Set([...previous, source.id])];
+      }
       const aiProposals: ColumnProposal[] = source && inferred && physical && answer.suggestedTerm &&
         answer.recommendationSource === 'ai_new' ? [{
           key: `ai-${result.revision}-${source.id}`, sourceId: source.id,
@@ -311,10 +333,17 @@ function useFlowState() {
         scopedAiProposals.current = { previewId: result.previewId,
           proposals: [...previous.filter(item => item.sourceId !== source?.id), ...aiProposals] };
       }
+      const termMatches = source && answer.recommendationSource === 'existing_standard'
+        ? recommended.filter(item => item.sourceId === source.id && item.logicalName === answer.suggestedTerm)
+        : [];
+      const dictionaryProposals = source && answer.recommendationSource === 'existing_standard'
+        ? termMatches.length === 1 ? termMatches
+          : selectSingleDictionaryProposal(recommended, source.id, null)
+        : [];
       return { text: answer.answer, modelUsed: answer.modelUsed,
         recommendationSource: answer.recommendationSource, recommendationMode: 'single' as const,
         steps: ['선택한 업무 개념 분석', 'Source 컬럼 1개 이하 검증', '검토 전 후보 확인'],
-        proposals: aiProposals };
+        proposals: [...dictionaryProposals, ...aiProposals].slice(0, 1) };
     }
     const sourceId = col?.id ?? boundSourceId ?? named?.sourceId ??
       (last?.preview === result.previewId ? last.sourceId : result.standardization[0]?.id);
