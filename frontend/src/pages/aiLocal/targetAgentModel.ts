@@ -101,13 +101,17 @@ export type LinkDecision = 'pending' | 'approved' | 'rejected';
 export interface LinkOverride { source?: string | null; decision?: LinkDecision }
 export type LinkOverrides = Record<string, LinkOverride>;
 
+export function updateLinkOverrides(current: LinkOverrides, key: string, update: LinkOverride): LinkOverrides {
+  return { ...current, [key]: { ...current[key], ...update } };
+}
+
 export interface MappingLink {
   tableId: SourceTableId;
   targetId: string;
   source: string | null;
   decision: LinkDecision;
   confidence: number;
-  basis: 'schema-term' | 'same-name' | 'manual' | 'none';
+  basis: 'schema-term' | 'same-name' | 'reviewed-source' | 'manual' | 'none';
 }
 
 export const linkKey = (tableId: string, targetId: string) => `${tableId}::${targetId}`;
@@ -201,14 +205,26 @@ export function mappingDdl({ targetPhysical, columns, tables, overrides }: Mappi
 
 
 export function buildLinks(table: SourceTable, columns: TargetColumn[], overrides: LinkOverrides): MappingLink[] {
+  const available = new Set(table.columns.map(item => item.name));
   return columns.map(column => {
-    const candidate = column.sources?.find(ref => ref.tableId === table.id && ref.mapping);
-    const decision = overrides[linkKey(table.id, column.id)]?.decision ?? 'pending';
-    return { tableId: table.id, targetId: column.id, source: candidate?.column ?? null, decision,
-      confidence: 0, basis: candidate?.mapping === 'dictionary_term' ? 'schema-term' : candidate ? 'same-name' : 'none' };
+    const candidate = column.sources?.find(ref => ref.tableId === table.id && ref.mapping &&
+      available.has(ref.column));
+    const override = overrides[linkKey(table.id, column.id)];
+    const manual = override && Object.prototype.hasOwnProperty.call(override, 'source') &&
+      (override.source === null || available.has(override.source ?? ''));
+    const source = manual ? override.source ?? null : candidate?.column ?? null;
+    const basis: MappingLink['basis'] = manual ? source === null ? 'none' : 'manual'
+      : candidate?.mapping === 'dictionary_term' ? 'schema-term'
+      : candidate?.mapping === 'reviewed_source_binding' ? 'reviewed-source'
+      : candidate ? 'same-name' : 'none';
+    return { tableId: table.id, targetId: column.id, source,
+      decision: override?.decision ?? 'pending', confidence: 0, basis };
   });
 }
 
 export function rankSourceCandidates(table: SourceTable, column: TargetColumn): string[] {
-  return (column.sources ?? []).filter(ref => ref.tableId === table.id && ref.mapping).map(ref => ref.column);
+  const valid = new Set(table.columns.map(item => item.name));
+  const preferred = (column.sources ?? []).filter(ref => ref.tableId === table.id &&
+    ref.mapping && valid.has(ref.column)).map(ref => ref.column);
+  return [...new Set([...preferred, ...table.columns.map(item => item.name)])];
 }

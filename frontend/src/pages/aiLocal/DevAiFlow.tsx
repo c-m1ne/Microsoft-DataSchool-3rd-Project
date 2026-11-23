@@ -7,7 +7,7 @@ import { useDirectCsvSession, type ReviewDraft } from '../ai/DirectCsvSession';
 import { physicalSqlIdentifier, removePreviewColumn, restorePreviewColumn, type RemovedTargetColumn, type TargetColumn } from './flowModel';
 import type { CompletedTarget } from './completedTargetModel';
 import type { SourceTable } from './schemaMetadata';
-import { proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
+import { proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
 import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind, type CustomerContextUpload } from './customerContext';
 import { validateTargetDraft } from './targetDraftValidation';
 
@@ -31,7 +31,8 @@ function targetFor(draft: ReviewDraft): CompletedTarget {
     const original = preview.targetDraft?.columns.find(col => col.id === target.id);
     const chosen = original && preview.standardization.find(col => col.id === original.sourceId)?.candidates
       .find(candidate => candidate.id === workspace.fields[original.sourceId]?.candidateId);
-    const sources = target.status === 'candidate' ? target.candidates.flatMap(hit => {
+    const sources = (target.status === 'candidate' || target.status === 'type_review') &&
+      target.candidates.length === 1 ? target.candidates.flatMap(hit => {
       const col = preview.standardization.find(item => item.id === hit.sourceId);
       return col ? [{ tableId: source.id, column: col.sourceName, mapping: hit.evidence }] : [];
     }) : [];
@@ -40,7 +41,8 @@ function targetFor(draft: ReviewDraft): CompletedTarget {
       type: types[target.type] ?? target.type, domain: '—', score: null, dictionary: chosen?.basis ?? 'unregistered', words: [],
       definition: target.candidates.map(hit => {
         const col = preview.standardization.find(item => item.id === hit.sourceId);
-        return [col?.sourceName, hit.evidence === 'dictionary_term' ? '표준 용어 일치' : '컬럼 이름 일치',
+        return [col?.sourceName, hit.evidence === 'dictionary_term' ? '표준 용어 일치'
+            : hit.evidence === 'reviewed_source_binding' ? 'Target 설계에서 검토한 원본' : '컬럼 이름 일치',
           hit.transform === 'integer_to_decimal' ? '정수 → 소수 변환 후보' : hit.transform === 'identity' ? '같은 자료형' : '자료형 검토',
           hit.termVersion].filter(Boolean).join(' · ');
       }).join('\n') || '연결 후보 없음',
@@ -70,6 +72,7 @@ function useFlowState() {
   const [active, setActive] = useState<Partial<Record<Scope, string>>>({});
   const [hiddenSources, setHiddenSources] = useState<string[]>([]);
   const [linkOverrides, setOverrides] = useState<LinkOverrides>({});
+  const reviewsByPreview = useRef<Record<string, LinkOverrides>>({});
   const [activeDesignId, setActiveDesign] = useState('');
   const lastQuestion = useRef<Partial<Record<Scope, { preview: string; sourceId: string; candidateId: string | null }>>>({});
   const controller = useRef<AbortController>();
@@ -97,6 +100,7 @@ function useFlowState() {
   function reset() {
     controller.current?.abort();
     scopedAiProposals.current = undefined;
+    reviewsByPreview.current = {};
     contextEpoch.current++; setContextUploads({}); setContextBusy(false);
     setBusy(false); setFile(undefined); setTargetFile(undefined); setTableName(''); setPhysicalName('');
     setColumns([]); setLastRemoved(null); setDesignError(''); setActiveDesign(''); setHiddenSources([]); setOverrides({});
@@ -111,7 +115,7 @@ function useFlowState() {
   async function analyze(input: File, suppliedTarget: File | null | undefined = targetFile) {
     if (!admin || !provider.directSourceCsv) return;
     if (input !== file) { contextEpoch.current++; setContextUploads({}); setContextBusy(false);
-      state.invalidateE2eTargets(); }
+      reviewsByPreview.current = {}; state.invalidateE2eTargets(); }
     controller.current?.abort();
     scopedAiProposals.current = undefined;
     const request = new AbortController();
@@ -194,6 +198,7 @@ function useFlowState() {
       const savedDraft = { preview, workspace: { source: file, suppliedTarget: targetFile, context: '', logicalName: tableName,
         physicalName, fields } };
       state.setPreview(preview, savedDraft.workspace);
+      setOverrides(reviewsByPreview.current[preview.previewId] ?? {});
       state.rememberDraft({ ...savedDraft, reviewedAll: columns.length > 0 &&
         columns.every(row => row.decision === 'approved-preview') });
       setActiveDesign(preview.previewId);
@@ -210,7 +215,9 @@ function useFlowState() {
     contextEpoch.current++; setContextUploads({}); setContextBusy(false);
     setFile(draft.workspace.source); setTargetFile(draft.workspace.suppliedTarget); setTableName(draft.workspace.logicalName);
     setPhysicalName(draft.workspace.physicalName); setColumns(targetFor(draft).columns);
-    setActiveDesign(id); setHiddenSources([]); setOverrides({}); setLastRemoved(null); setDesignError('');
+    setActiveDesign(id); setHiddenSources([]);
+    setOverrides(reviewsByPreview.current[id] ?? {});
+    setLastRemoved(null); setDesignError('');
   }
   async function ask(scope: Scope, text: string, signal: AbortSignal, columnName?: string) {
     if (!result || !admin || !provider.directCsvAssistant) throw new Error('CSV를 분석한 뒤 서버에 질문할 수 있어요.');
@@ -370,8 +377,15 @@ function useFlowState() {
     selectedSources: current?.sourceIds.filter(id => !hiddenSources.includes(id)) ?? [], sources,
     linkOverrides,
     toggleSource: (id: string) => { if (current?.sourceIds.includes(id)) setHiddenSources(ids => ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id]); },
-    setLinkOverride: (key: string, value: LinkOverrides[string]) => setOverrides(current => ({ ...current, [key]: value })),
-    resetMapping: () => setOverrides({}),
+    setLinkOverride: (key: string, value: LinkOverrides[string]) => setOverrides(current => {
+      const next = updateLinkOverrides(current, key, value);
+      if (result?.previewId) reviewsByPreview.current[result.previewId] = next;
+      return next;
+    }),
+    resetMapping: () => {
+      if (result?.previewId) delete reviewsByPreview.current[result.previewId];
+      setOverrides({});
+    },
     analyze,
     setTargetFile: (input?: File) => { if (file) void analyze(file, input ?? null); else setTargetFile(input); },
     reset, startNewTarget: reset, saveTargetDesign, selectTargetDesign, addProposals, ask,
