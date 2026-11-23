@@ -25,7 +25,8 @@ export function TargetFinalReviewPage() {
   const physical = workspace?.physicalName.trim() || '';
   const columns = draft?.columns.map(column => {
     const source = preview?.standardization.find(item => item.id === column.sourceId);
-    const chosen = source?.candidates.find(item => item.id === workspace?.fields[column.sourceId]?.candidateId);
+    // 2026-11-23(월) [Source 없는 컬럼은 sourceId가 null이라 타입 검사가 실패해서] null이면 후보 찾기를 건너뛰도록 수정
+    const chosen = source?.candidates.find(item => item.id === (column.sourceId ? workspace?.fields[column.sourceId]?.candidateId : undefined));
     const target = preview?.mapping?.targets.find(item => item.id === column.id);
     return { ...column, sourceName: source?.sourceName ?? '', standard: chosen?.logicalName ?? null,
       version: chosen?.version ?? null, mappingStatus: target?.status ?? null };
