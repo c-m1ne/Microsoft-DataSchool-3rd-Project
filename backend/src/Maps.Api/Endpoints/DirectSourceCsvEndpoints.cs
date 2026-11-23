@@ -19,5 +19,6 @@ public static class DirectSourceCsvEndpoints
         Func<HttpContext, Task<IResult>> assistant = DirectCsvAssistant.AskAsync;
         routes.MapPost("", analyze);
         routes.MapPost("/assistant", assistant);
+        routes.MapPost("/mapping-suggestions", DirectCsvAssistant.SuggestMappingsAsync);
     }
 }
