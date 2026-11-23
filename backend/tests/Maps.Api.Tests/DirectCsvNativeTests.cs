@@ -95,14 +95,15 @@ public sealed class DirectCsvNativeTests
         var targets = draft.GetProperty("mapping").GetProperty("targets").EnumerateArray().ToArray();
         Assert.Equal(3, targets.Length);
         Assert.Equal(0, draft.GetProperty("mapping").GetProperty("unmappedSourceIds").GetArrayLength());
-        Assert.All(targets, (item, index) =>
+        for (var index = 0; index < targets.Length; index++)
         {
+            var item = targets[index];
             Assert.Equal("candidate", item.GetProperty("status").GetString());
             var link = Assert.Single(item.GetProperty("candidates").EnumerateArray());
             Assert.Equal($"column-{index + 1}", link.GetProperty("sourceId").GetString());
             Assert.Equal("reviewed_source_binding", link.GetProperty("evidence").GetString());
             Assert.Equal("identity", link.GetProperty("transform").GetString());
-        });
+        }
         Assert.False(draft.GetProperty("approvalEligible").GetBoolean());
         Assert.False(draft.GetProperty("executionAllowed").GetBoolean());
         Assert.False(draft.GetProperty("targetDraft").GetProperty("confirmed").GetBoolean());
