@@ -7,7 +7,9 @@ import { useSession } from '../../session/SessionContext';
 import { useSelectedBatch } from '../../session/selectedBatch';
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { canMarkDevE2eTarget, canMarkAllDevE2eTargets } from '../ai/devE2eTargetGate';
+// 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 타겟 확정 호출과 변환 가져오기 추가
 import { useDataProvider } from '../../data/DataProviderContext';
+import { buildTargetConfirmBody, canConfirmAllDrafts, TargetConfirmError, type TargetConfirmState } from '../../data/targetConfirm';
 import { useDevAiFlow } from './DevAiFlow';
 import { validateTargetDraft } from './targetDraftValidation';
 import { targetPriorityPrompt } from './targetAgentModel';
@@ -444,6 +446,21 @@ export function FinalReviewPage() {
   const invalid = flow.columns.filter(row => !physicalSqlIdentifier(row.physicalName)).length;
   const outputNames = targetOutputNames(flow.physicalName);
   const [saveNotice, setSaveNotice] = useState('');
+  // 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 서버 확정 상태 조회 · 확정 · 취소 상태 추가
+  const targetApi = useDataProvider().targetConfirm;
+  const [serverTarget, setServerTarget] = useState<TargetConfirmState>();
+  const [serverBusy, setServerBusy] = useState(false);
+  const [serverError, setServerError] = useState('');
+  const [askRevoke, setAskRevoke] = useState(false);
+  const pendingRequest = useRef<{ key: string; id: string }>();
+  useEffect(() => {
+    setServerTarget(undefined); setServerError(''); setAskRevoke(false);
+    if (!targetApi || !batchId) return;
+    const request = new AbortController();
+    targetApi.get(batchId, request.signal).then(setServerTarget)
+      .catch(error => { if (!request.signal.aborted) setServerError(error instanceof Error ? error.message : '확정 상태를 읽지 못했어요.'); });
+    return () => request.abort();
+  }, [targetApi, batchId]);
   const currentSaved = (flow.activeDesignId !== '') && flow.designedTargets.some(item => item.id === flow.activeDesignId);
   const canFinish = flow.tableName.trim().length > 0 && flow.columns.length > 0 && confirmed === flow.columns.length && invalid === 0 && new Set(flow.columns.map(row => row.physicalName)).size === flow.columns.length && flow.columns.every(row => validTargetType(row.type)) && !!outputNames;
   const reviewedTargetCount = e2eSession.drafts.filter(draft => canMarkDevE2eTarget(draft, batchId)).length;
@@ -452,6 +469,32 @@ export function FinalReviewPage() {
   const canCompleteAllDevTargets = !viewOnly && currentSaved && allTargetsReviewed &&
     import.meta.env.MODE === 'development' && !!provider.directCsvAssistant &&
     canMarkAllDevE2eTargets(e2eSession.drafts, flow.result, batchId);
+  const allReviewed = canConfirmAllDrafts(e2eSession.drafts);
+  async function confirmAll() {
+    if (!targetApi || !batchId || serverBusy) return;
+    const draftKey = JSON.stringify(buildTargetConfirmBody(e2eSession.drafts, ''));
+    if (pendingRequest.current?.key !== draftKey) pendingRequest.current = { key: draftKey, id: crypto.randomUUID() };
+    setServerBusy(true); setServerError('');
+    try {
+      await targetApi.confirm(batchId, buildTargetConfirmBody(e2eSession.drafts, pendingRequest.current.id));
+      setServerTarget(await targetApi.get(batchId));
+      pendingRequest.current = undefined;
+      setSaveNotice('타겟 설계를 서버에 확정했어요.');
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : '타겟 확정에 실패했어요.');
+      if (error instanceof TargetConfirmError) pendingRequest.current = undefined;
+    } finally { setServerBusy(false); }
+  }
+  async function revokeAll() {
+    if (!targetApi || !batchId || serverBusy) return;
+    setServerBusy(true); setServerError('');
+    try {
+      await targetApi.revoke(batchId);
+      setServerTarget({ state: 'none' }); setAskRevoke(false);
+      setSaveNotice('타겟 확정을 취소했어요.');
+    } catch (error) { setServerError(error instanceof Error ? error.message : '확정을 취소하지 못했어요.'); }
+    finally { setServerBusy(false); }
+  }
   const json = JSON.stringify(targetSpec(flow.customerName, flow.tableName, flow.physicalName, flow.columns, false), null, 2);
   const sql = syntheticFullTargetDdl(flow.physicalName, flow.columns);
   const code = reportTab === 'json' ? json : sql;
@@ -505,6 +548,17 @@ export function FinalReviewPage() {
       <div className="maps-local-saved-designs">{flow.designedTargets.map(item => <button type="button" key={item.id} className="maps-local-button" disabled={!currentSaved && flow.columns.length > 0} onClick={() => { flow.selectTargetDesign(item.id); setSaveNotice('세션 Target 초안을 열었습니다.'); }}>{item.targetLogical} · {item.targetPhysical}</button>)}</div>
       <div className="maps-local-actions wrap">
         <button type="button" className="maps-local-button" disabled={!!viewOnly || (!currentSaved && flow.columns.length > 0)} onClick={() => { flow.startNewTarget(); navigate(paths.target); }}>타겟테이블 추가하기</button>
+        {/* 2026-11-23(월) [버튼 이름을 짧게 하려고] '전체 Target 설계 완료'를 '타겟설계 완료'로 수정 */}
+        <button type="button" className="maps-local-button dark"
+          disabled={viewOnly || !targetApi || !allReviewed || serverBusy || serverTarget?.state !== 'none'}
+          aria-describedby="maps-target-completion-unavailable" onClick={() => void confirmAll()}>
+          {serverBusy ? '처리 중…' : '타겟설계 완료'}</button>
+        {serverTarget?.state === 'confirmed' && (askRevoke
+          ? <>
+            <button type="button" className="maps-local-button" disabled={viewOnly || serverBusy} onClick={() => void revokeAll()}>정말 취소할게요</button>
+            <button type="button" className="maps-local-button" onClick={() => setAskRevoke(false)}>돌아가기</button>
+          </>
+          : <button type="button" className="maps-local-button" disabled={viewOnly || serverBusy} onClick={() => setAskRevoke(true)}>확정 취소</button>)}
         {import.meta.env.MODE === 'development' ? (
           <button type="button" className="maps-local-button dark"
             disabled={!canCompleteAllDevTargets || e2eSession.e2eAllTargetsReady}
@@ -517,6 +571,11 @@ export function FinalReviewPage() {
           <button type="button" className="maps-local-button dark" disabled aria-describedby="maps-target-completion-unavailable">전체 Target 설계 완료</button>
         )}
       </div>
+      <p id="maps-target-completion-unavailable" role="status">{serverTarget?.state === 'confirmed'
+        ? `서버에 확정했어요 · ${serverTarget.confirmedBy} · ${new Date(serverTarget.confirmedAt).toLocaleString('ko-KR')}`
+        : !allReviewed ? '모든 타겟 초안의 컬럼을 검토하고 세션에 저장하면 확정할 수 있어요.'
+          : '확정하면 타겟 설계가 서버에 기록돼요. E2E 확정은 현재 로그인·배치의 브라우저 세션에서만 유효해요.'}</p>
+      {serverError && <p className="maps-local-alert" role="alert">{serverError}</p>}
       <p id="maps-target-completion-unavailable">전체 {e2eSession.drafts.length}개 Target 중 검토 완료 {reviewedTargetCount}개입니다. DEV 완료 표시는 현재 배치의 브라우저 세션에만 적용되며, 서버 승인·표준화 확정·저장·Gold 적재는 수행하지 않습니다.</p>
       {e2eSession.e2eAllTargetsReady && canCompleteAllDevTargets
         ? <Link className="maps-local-button dark" to={paths.mapping}>DEV 세션 AI 매핑 미리보기로</Link>

@@ -26,7 +26,7 @@
 | 불변성 | 구조를 바꾸면 새 draft가 필요하다. 판본 ID는 `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` |
 | 저장 경로 | `customers/{customer_id}/projects/{project_id}/target_{status}/{version}.json` |
 | 지문 | 구조를 키 정렬, 공백 없는 JSON(UTF-8, 비ASCII 그대로)으로 만든 SHA-256 |
-| 우리 쪽 | `ai-mapping-readiness`의 표준화 상태는 항상 `unknown`이다. 프론트의 "전체 Target 설계 완료" 버튼은 비활성(미연동)이고, 타겟 초안은 서버가 아니라 브라우저 세션에 있다 |
+| 우리 쪽 | `ai-mapping-readiness`의 표준화 상태는 항상 `unknown`이다. 프론트의 "타겟설계 완료" 버튼은 비활성(미연동)이고, 타겟 초안은 서버가 아니라 브라우저 세션에 있다 |
 
 ## 3. 제안
 1. **확정 상태는 `Decision` 한 줄로 둔다.** Stage `타겟 설계`, Action `확정`, Target = 판본 ID, Note = 구조 지문. 되돌리지 않은 확정 한 줄이 "확정됨"이다. 별도 필드는 없다(유리님 Q3).
@@ -110,8 +110,8 @@ SQL이 기준이다. ADLS 파일만 있고 `Decision`이 없으면 확정이 아
 |---|---|---|
 | 1 | 이 계약 검토(6장 1 · 2 · 3 · 4번은 답변 반영됨, 5번과 ADLS 계정 · 컨테이너가 남음) | 없음 |
 | 2 | `ITargetStore`(미연결 기본값), `GET /target`, `POST /target/confirm`, `POST /target/revoke`, 형식 검증, 구조 지문, `Decision` 저장, 테스트(가짜 저장소, 유리님 샘플 지문 3개). **`dotnet test backend --configuration Release`: 187개 중 187개 성공, 실패 0(2026-11-23, 사용자 로컬 실행)** | 1단계 |
-| 3 | `ai-mapping-readiness` 표준화 상태와 `IMappingAuthority`를 확정 상태에 연결. **표준화 상태는 연결함**(되돌리지 않은 확정 `Decision`이 있으면 `complete`/`target_confirmed`, 없으면 `incomplete`/`target_not_confirmed`, 2026-11-23, 테스트는 사용자 로컬 실행 전). **`IMappingAuthority`는 아직 막힘**: 승인이 묶일 AI 추천 결과 판본(`ResultVersion`, `ResultFingerprint`)을 우리 쪽이 받는 경로가 없다(확인 안 됨) | 2단계, 6장 7번 |
-| 4 | 프론트 "전체 Target 설계 완료" 버튼 연결과 미검토 확인 창 정리 | 2단계 |
+| 3 | `ai-mapping-readiness` 표준화 상태와 `IMappingAuthority`를 확정 상태에 연결. **표준화 상태는 연결함**(되돌리지 않은 확정 `Decision`이 있으면 `complete`/`target_confirmed`, 없으면 `incomplete`/`target_not_confirmed`, 2026-11-23, `dotnet test` 223개 통과, 사용자 로컬 실행). **`IMappingAuthority`는 아직 막힘**: 승인이 묶일 AI 추천 결과 판본(`ResultVersion`, `ResultFingerprint`)을 우리 쪽이 받는 경로가 없다(확인 안 됨) | 2단계, 6장 7번 |
+| 4 | 프론트 "타겟설계 완료" 버튼 연결(`AiLocalScreens`의 `FinalReviewPage`, #95)과 미검토 확인 창 정리 | 2단계 |
 | 5 | ADLS 실제 저장 구현(`AdlsTargetStore`, 코드와 단위 테스트까지. 클라우드 실행은 안 함)과 클라우드 합성 테스트 | 6장 3 · 4번, 쓰기 승인 |
 
 설정값: `Storage:AccountName`(업로드와 같은 계정), `TargetStore:Container`, `TargetStore:Prefix`, `TargetStore:AllowWrites`(기본 false). 컨테이너와 접두사는 기본값이 없고(코드에 박지 않는다), 셋 중 하나라도 없으면 미연결(503)이다. `AllowWrites`를 켜야 실제로 쓴다. 2026-11-23 결정: 컨테이너는 기존 `data`, 접두사는 업로드 원본 영역 `_landing`과 겹치지 않는 별도 이름 `_targets`로 한다(이름은 임의로 정한 값이며 바꿀 수 있다). 이 값은 App Service 설정이라 사람이 넣는다.
