@@ -39,7 +39,11 @@ export function buildProgress(summary: BatchSummary, profiling: ProfilingResult 
     const big = count > 0 ? String(count) : '—';
     const unit = count > 0 ? '개 파일' : '';
     // 2026-11-22(일) [프로파일링과 DQ 검사를 한 단계로 합쳐서] 프로파일링 단계는 DQ 검사까지 끝나야 완료로 계산하도록 수정
-    if (!profiling) {
+    // 2026-11-23(월) [프로파일링을 프로파일링 화면의 시작 버튼으로 시작하게 바뀌어서] 적재를 확인했지만 시작 전이면 지금 할 일로 보여주도록 수정
+    if (summary.profilingStarted === false && active) {
+      stages[2] = { state: 'now', big: '—', unit: '', caption: '프로파일링을 시작해 주세요', nowCta: '프로파일링 시작' };
+      todo = { title: '프로파일링을 시작해 주세요', description: '프로파일링 화면의 "프로파일링 시작하기" 버튼으로 시작해요', ctaLabel: '프로파일링 열기', targetStage: 2 };
+    } else if (!profiling) {
       stages[2] = { state: 'run', big, unit, caption: '프로파일링을 준비하고 있어요' };
     } else if (proc?.failedText) {
       stages[2] = { state: 'err', big, unit, caption: '프로파일링에서 멈췄어요' };

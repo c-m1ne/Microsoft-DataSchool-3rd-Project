@@ -341,6 +341,11 @@ export function createApiProvider(
     getProfiling: () => readResult<ProfilingResult>('/profiling'),
     getDqCheck: () => readResult<DqCheckResult>('/dq'),
     getDqReview: () => readResult<DqReviewResult>('/dq-review'),
+    // 2026-11-23(월) [프로파일링을 프로파일링 화면의 시작 버튼으로 시작하게 바뀌어서] 프로파일링 시작 호출 추가
+    startProfiling: () =>
+      withBatch((id) => post(`/api/batches/${id}/profiling/start`)).catch((err) => {
+        throw new Error(messageOf(err, '프로파일링을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
+      }),
     retryProfiling: () =>
       withBatch((id) => post(`/api/batches/${id}/profiling/retry`)).catch((err) => {
         throw new Error(messageOf(err, '다시 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
