@@ -41,31 +41,35 @@ export function buildProgress(summary: BatchSummary, profiling: ProfilingResult 
       stages[2] = { state: 'done', big, unit, caption: '프로파일링과 DQ 검사를 마쳤어요' };
     }
 
-    // 검사가 끝난 파일부터 리뷰할 수 있어서, 승인 대기 파일이 있으면 프로파일링이 덜 끝나도 프로파일링 리뷰가 지금 할 일이다
-    const pending = review?.files.filter((f) => f.status === '승인 대기').length ?? 0;
-    if (pending > 0) {
-      stages[3] = { state: 'now', big: String(pending), unit: '개 파일', caption: '승인을 기다려요', nowCta: '리뷰 시작' };
-      todo = { title: '프로파일링 리뷰를 해 주세요', description: `파일 ${pending}개가 승인을 기다려요`, ctaLabel: '프로파일링 리뷰 열기', targetStage: 3 };
-    } else if (review && review.files.length > 0) {
-      // 2026-11-22(일) [실버 적재를 단계로 나눠서] 승인만 하고 적재 전인 파일이 있으면 프로파일링 리뷰가 아직 지금 할 일이고, 적재를 시작한 뒤의 상태는 실버 적재 단계로 계산하도록 수정
-      const toLoad = review.files.filter((f) => f.status === '승인됨').length;
-      const loading = review.files.filter((f) => f.status === 'Silver 반영 중').length;
-      const failed = review.files.filter((f) => f.status === 'Silver 반영 실패').length;
-      const loaded = review.files.filter((f) => f.status === 'Silver 반영 완료').length;
-      const decided = review.files.every((f) => f.status === '승인됨' || f.status === 'Silver 반영 중' || f.status === 'Silver 반영 실패' || f.status === 'Silver 반영 완료' || f.status === '반려');
-      if (toLoad > 0) {
-        stages[3] = { state: 'now', big: String(toLoad), unit: '개 파일', caption: '실버 테이블 적재를 기다려요', nowCta: '리뷰 이어서' };
-        todo = { title: '실버 테이블 적재를 시작해 주세요', description: `승인한 파일 ${toLoad}개가 아직 실버에 적재되지 않았어요`, ctaLabel: '프로파일링 리뷰 열기', targetStage: 3 };
-      } else if (decided) {
-        stages[3] = { state: 'done', big: String(review.files.length), unit: '개 파일', caption: '모든 파일을 결정했어요' };
-        if (failed > 0) {
-          stages[4] = { state: 'err', big: String(failed), unit: '개 파일', caption: '실버 테이블 적재에 실패했어요' };
-          todo = { title: '실버 테이블 적재에 실패한 파일이 있어요', description: `파일 ${failed}개를 다시 시도해 주세요`, ctaLabel: '실버 테이블 적재 열기', targetStage: 4 };
-        } else if (loading > 0) {
-          stages[4] = { state: 'run', big: String(loading), unit: '개 파일', caption: '실버에 적재 중이에요' };
-        } else if (loaded > 0) {
-          stages[4] = { state: 'done', big: String(loaded), unit: '개 파일', caption: '실버에 적재했어요' };
-        }
+    // 2026-11-23(월) [승인 · 반영을 실버 테이블 적재에서 하게 바뀌어서] 프로파일링 리뷰는 결과를 확인하는 단계로 검사가 끝나면 완료로 보고, 승인 대기 · 반영 대기는 실버 테이블 적재가 지금 할 일이 되도록 수정
+    const rf = review?.files ?? [];
+    if (rf.length > 0) {
+      const checking = rf.filter((f) => f.status === '검사 중').length;
+      const ready = rf.filter((f) => f.status !== '검사 중' && f.status !== '검사 실패');
+      if (checking > 0 && ready.length > 0) {
+        stages[3] = { state: 'now', big: String(ready.length), unit: '개 파일', caption: '결과를 확인해요', nowCta: '리뷰 열기' };
+      } else if (checking === 0) {
+        stages[3] = { state: 'done', big: String(rf.length), unit: '개 파일', caption: '결과를 확인했어요' };
+      }
+      const count = (st: string) => ready.filter((f) => f.status === st).length;
+      const pending = count('승인 대기');
+      const toLoad = count('승인됨');
+      const loading = count('Silver 반영 중');
+      const failed = count('Silver 반영 실패');
+      const loaded = count('Silver 반영 완료');
+      const rejected = count('반려');
+      if (failed > 0) {
+        stages[4] = { state: 'err', big: String(failed), unit: '개 파일', caption: '실버 테이블 적재에 실패했어요' };
+        todo = { title: '실버 테이블 적재에 실패한 파일이 있어요', description: `파일 ${failed}개를 다시 시도해 주세요`, ctaLabel: '실버 테이블 적재 열기', targetStage: 4 };
+      } else if (loading > 0) {
+        stages[4] = { state: 'run', big: String(loading), unit: '개 파일', caption: '실버에 적재 중이에요' };
+      } else if (pending + toLoad > 0) {
+        stages[4] = { state: 'now', big: String(pending + toLoad), unit: '개 파일', caption: pending > 0 ? '승인을 기다려요' : '실버 테이블 반영을 기다려요', nowCta: pending > 0 ? '승인하기' : '반영하기' };
+        todo = pending > 0
+          ? { title: '실버 테이블 적재에서 파일을 승인해 주세요', description: `파일 ${pending}개가 승인을 기다려요`, ctaLabel: '실버 테이블 적재 열기', targetStage: 4 }
+          : { title: '실버 테이블에 반영해 주세요', description: `승인한 파일 ${toLoad}개가 아직 실버에 적재되지 않았어요`, ctaLabel: '실버 테이블 적재 열기', targetStage: 4 };
+      } else if (loaded > 0 && loaded + rejected === ready.length) {
+        stages[4] = { state: 'done', big: String(loaded), unit: '개 파일', caption: '실버에 적재했어요' };
       }
     }
 

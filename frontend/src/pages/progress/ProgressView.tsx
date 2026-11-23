@@ -168,7 +168,7 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
           <span className="maps-progress-conn" style={{ gridColumn: 4, gridRow: 2, display: 'block', position: 'relative' }}><Bracket side="fork" row={2} on={stages[1].state === 'done' || allDone} /></span>
 
           <section aria-label="데이터 준비" style={{ ...lane, gridColumn: 5, gridRow: 1 }}>
-            <LaneTitle title="데이터 준비" note="자동 분석과 검사 후 수동 승인, 승인한 파일은 실버에 적재" />
+            <LaneTitle title="데이터 준비" note="자동 분석과 검사 후 결과를 확인하고, 실버 테이블 적재에서 승인 · 반영해요" />
             <div className="maps-progress-lane-row" style={{ display: 'flex', alignItems: 'stretch', flex: 1 }}>
               {tile(2, { flex: '1 1 0' })}
               <Conn i={2} stages={stages} allDone={allDone} />
