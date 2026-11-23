@@ -102,3 +102,65 @@ test('single-column response rejects an invented Source identity', async t => {
   const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
   await assert.rejects(ask(preview, '__single__', null, '인바운드 추천해줘', signal), /Source 연결/);
 });
+
+
+test('generic recommendation sends limited dialog and current Target bindings, not row values', async t => {
+  const preview = {
+    previewId, revision, referenceProvider: 'local',
+    references: { public: version, project: null },
+    standardization: [{ id: 'column-1', sourceName: 'CUSTOMER_ID' },
+      { id: 'column-2', sourceName: 'ORDER_TOTAL' }]
+  };
+  const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    mode: 'evidence_assistant', previewId, revision, modelUsed: true, azureSearchUsed: false,
+    referenceVersion: version, referenceProvider: 'local', recommendationSource: 'ai_new',
+    suggestedTerm: '주문 합계', singleSourceId: 'column-2', singleSourceName: 'ORDER_TOTAL',
+    answer: '미검증 단일 추천입니다.', evidence: []
+  }));
+  const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
+  const context = {
+    preferredSourceId: 'column-2',
+    excludedSourceIds: ['column-1'],
+    recentTurns: [{ role: 'user', text: '한 컬럼 추천해줘' },
+      { role: 'assistant', text: '이전 답변의 검토 요약' }]
+  };
+  const answer = await ask(preview, '__single__', null, '추천해줘', signal, context);
+  assert.equal(answer.singleSourceId, 'column-2');
+  assert.equal(answer.suggestedTerm, '주문 합계');
+  assert.equal(mock.mock.callCount(), 1);
+  assert.deepEqual(JSON.parse(mock.mock.calls[0].arguments[1].body), {
+    previewId, sourceId: '__single__', candidateId: null, text: '추천해줘',
+    preferredSourceId: context.preferredSourceId, excludedSourceIds: context.excludedSourceIds,
+    recentTurns: context.recentTurns
+  });
+});
+
+test('natural-language followup answer does not create a fabricated Target suggestion', async t => {
+  const preview = { previewId, revision, referenceProvider: 'local', references: { public: version },
+    standardization: [{ id: 'column-2', sourceName: 'ORDER_TOTAL' }] };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    mode: 'evidence_assistant', previewId, revision, modelUsed: true, azureSearchUsed: false,
+    referenceVersion: version, referenceProvider: 'local', recommendationSource: 'not_applicable',
+    suggestedTerm: null, singleSourceId: null, singleSourceName: null,
+    answer: '실제 값과 업무 정의를 확인해야 합니다.', evidence: []
+  }));
+  const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
+  const answer = await ask(preview, '__single__', null, '왜 추천했어?', signal, {
+    recentTurns: [{ role: 'assistant', text: '기존 추천 이유 요약' }]
+  });
+  assert.equal(answer.suggestedTerm, null);
+  assert.equal(answer.recommendationSource, 'not_applicable');
+});
+
+test('single reply cannot impersonate a full-column recommendation', async t => {
+  const preview = { previewId, revision, referenceProvider: 'local', references: { public: version },
+    standardization: [{ id: 'column-1', sourceName: 'SRC_ID' }] };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    mode: 'evidence_assistant', previewId, revision, modelUsed: true, azureSearchUsed: false,
+    referenceVersion: version, referenceProvider: 'local', recommendationSource: 'not_applicable',
+    suggestedTerm: null, singleSourceId: null, singleSourceName: null,
+    answer: '설명입니다.', evidence: [], bulkRecommendations: []
+  }));
+  const ask = createDirectCsvAssistantApi('https://api.example.test', headers);
+  await assert.rejects(ask(preview, '__single__', null, '설명해줘', signal), /혼합/);
+});

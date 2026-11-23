@@ -100,7 +100,7 @@ test('only explicit all-column requests enter the bulk recommendation path', () 
   assert.equal(mode('추천해줘', false), 'single');
   assert.equal(mode('상담 유형 컬럼 추가', true), 'single');
   assert.equal(mode('인바운드', false), 'single');
-  assert.equal(mode('상담원 식별자 원본 다시 찾아줘', true), 'context');
+  assert.equal(mode('상담원 식별자 원본 다시 찾아줘', true), 'single');
 });
 
 test('single-column requests do not display multiple dictionary candidates', () => {
@@ -113,4 +113,26 @@ test('single-column requests do not display multiple dictionary candidates', () 
   assert.equal(select(choices, 'column-1', null).length, 0);
   assert.deepEqual(select(choices, 'column-1', 'candidate-a'), [choices[0]]);
   assert.deepEqual(select(choices, 'column-2', null), [choices[2]]);
+});
+
+
+test('non-recommendation free-text does not expand to the entire Source schema', () => {
+  const classify = model.exports.targetQuestionScope;
+  assert.equal(classify('이 컬럼은 무슨 의미야?', false), 'single');
+  assert.equal(classify('자료형을 어떻게 정해야 해?', false), 'single');
+  assert.equal(classify('왜 그렇게 추천했어?', false), 'single');
+  assert.equal(classify('다른 것도 보여줘', false), 'single');
+  assert.equal(classify('내 질문에 답해줘', false), 'single');
+  assert.equal(classify('왜 그렇게 추천했어?', true), 'single');
+  assert.equal(classify('이 컬럼 자료형 설명해줘', true), 'single');
+  assert.equal(classify('필드 전체를 추천해줘', false), 'all');
+});
+
+
+test('first chat example uses available schema names across domains, without a fixed field', () => {
+  const prompt = model.exports.targetExampleQuestion;
+  assert.equal(prompt(['order_total', 'shipping_zip']), 'order_total 컬럼 추천해줘');
+  assert.equal(prompt(['', 'sensor_reading']), 'sensor_reading 컬럼 추천해줘');
+  assert.equal(prompt(['  ', 'document_id']), 'document_id 컬럼 추천해줘');
+  assert.equal(prompt([]), '추천해줘');
 });

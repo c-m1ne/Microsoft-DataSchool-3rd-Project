@@ -260,14 +260,33 @@ function useFlowState() {
           'MAPS 표준사전 후보 확인', 'Azure OpenAI 독립 추천', '검토 전 후보 확인'],
         proposals };
     }
-    if (scope === 'target' && text.includes('@') && !col && !boundSourceId && !named)
-      throw new Error('요청한 Target 용어의 Source 연결을 찾지 못했습니다. 현재 추천 또는 표에서 컬럼을 선택해 주세요.');
-    if (scope === 'target' && questionMode === 'single' && !col && !boundSourceId && !named) {
-      const answer = await provider.directCsvAssistant(result, '__single__', null, text.slice(0, 240), signal);
+    if (scope === 'target' && questionMode === 'single') {
+      const activeTurns = chats.find(chat => chat.scope === 'target' &&
+        chat.id === active.target && chat.previewId === result.previewId)?.turns ?? [];
+      const recentTurns = activeTurns.filter(turn => !turn.pending && turn.text.trim())
+        .slice(-6).map(turn => ({
+          role: turn.role,
+          text: turn.text.replace(/\s+/g, ' ').trim().slice(0, 240),
+        }));
+      const lastSource = last?.preview === result.previewId ? last.sourceId : null;
+      const another = /(다른|다음|또 하나|another|next)/i.test(text);
+      const excluded = new Set(columns.flatMap(row => row.sourceId ? [row.sourceId] : []));
+      if (another && lastSource) excluded.add(lastSource);
+      const mentionedSource = col?.id ?? boundSourceId ?? named?.sourceId ?? lastSource;
+      const preferredSourceId = mentionedSource && (!excluded.has(mentionedSource) || !another)
+        ? mentionedSource : null;
+      const answer = await provider.directCsvAssistant(result, '__single__', null,
+        text.slice(0, 240), signal, {
+          ...(preferredSourceId ? { preferredSourceId } : {}),
+          excludedSourceIds: [...excluded],
+          recentTurns,
+        });
       if (signal.aborted) return;
       const source = result.standardization.find(item => item.id === answer.singleSourceId);
       const inferred = result.inferredColumns.find(item => item.id === answer.singleSourceId);
       const physical = source && proposeTargetPhysicalName(source, result.standardization);
+      if (source) lastQuestion.current[scope] = { preview: result.previewId,
+        sourceId: source.id, candidateId: null };
       const aiProposals: ColumnProposal[] = source && inferred && physical && answer.suggestedTerm &&
         answer.recommendationSource === 'ai_new' ? [{
           key: `ai-${result.revision}-${source.id}`, sourceId: source.id,
