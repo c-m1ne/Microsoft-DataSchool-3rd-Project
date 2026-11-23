@@ -1,3 +1,4 @@
+// 2026-11-23(월) [프로파일링 리뷰에서 DQ 검사 결과 화면을 그대로 보여주려고] 결과 화면만 따로 쓸 수 있게 DqCheckView 추가
 // 2026-11-22(일) [DQ 검사를 프로파일링 단계에 합쳐서] 프로파일링 단계의 자세히 보기 화면으로 단계 표시 · 제목 · 다음 버튼 수정
 // 2026-11-04(수) [화면설계서 SCR-007 구현]으로 DQ 검사 화면(정상 비율 · 파일별 결과 · 격리 사유 · 분포) 추가
 import { useEffect, useState } from 'react';
@@ -25,6 +26,42 @@ function headline(p: number): string {
   if (p >= 95) return '거의 모두 바로 쓸 수 있어요';
   if (p >= 85) return '10건 중 9건은 바로 쓸 수 있어요';
   return '격리가 많아요. 원인을 먼저 확인해 주세요';
+}
+
+/** 프로파일링 리뷰 안에서 쓰는 DQ 검사 결과 (제목줄 없이 결과 화면만) */
+export function DqCheckView() {
+  const provider = useDataProvider();
+  const [result, setResult] = useState<DqCheckResult | null | undefined>(undefined);
+  const [fileId, setFileId] = useState<string>('all');
+  const [qOpen, setQOpen] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    provider.getDqCheck().then(
+      (r) => {
+        if (!alive) return;
+        setResult(r);
+        setLoadError(false);
+      },
+      () => alive && setLoadError(true),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [provider, tick]);
+  return (
+    <>
+      {result === undefined ? (
+        loadError ? <LoadErrorNote onRetry={() => setTick((x) => x + 1)} /> : null
+      ) : result === null ? (
+        <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
+      ) : (
+        <Body result={result} fileId={fileId} onFile={setFileId} onQuarantine={() => setQOpen(true)} />
+      )}
+      {qOpen && <QuarantineModal onClose={() => setQOpen(false)} />}
+    </>
+  );
 }
 
 /** SCR-007 DQ 검사 (관리자 · 조회자) */
