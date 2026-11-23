@@ -12,14 +12,14 @@ public record DqDecisionBody(List<string>? FileIds, string Decision);
 // 2026-11-20(금) [승인한 파일만 Silver에 반영하려고] 반영할 파일 목록 요청 타입 추가
 public record DqLoadBody(List<string>? FileIds);
 public record DqUndoBody(List<string>? FileIds);
-public record MappingDecisionBody(string Decision);
 public record ApproveSureBody(string Scope, string? TableId);
 
 public static class DecisionEndpoints
 {
     const string StageDq = "DQ 리뷰";
-    const string StageMapping = "AI 매핑";
-    const string Undo = "되돌림";
+    // 2026-11-22(일) [장부 서비스에서도 같은 값을 쓰려고] StageMapping, Undo를 internal로 변경
+    internal const string StageMapping = "AI 매핑";
+    internal const string Undo = "되돌림";
 
     public static void MapDecisions(this IEndpointRouteBuilder app)
     {
@@ -114,25 +114,40 @@ public static class DecisionEndpoints
             return Results.NoContent();
         }).RequireAuthorization(Policies.AdminOnly);
 
-        g.MapPost("{batchId:guid}/mapping/{targetId}/decision", async (Guid batchId, MappingDecisionBody b, MapsDbContext db, CancellationToken ct) =>
+        // 2026-11-22(일) [승인 · 반려를 DB 장부에 남기려고] 권한 검사를 통과하면 MappingLedger에 저장하도록 수정 (기본 구현은 계속 409)
+        g.MapPost("{batchId:guid}/mapping/{targetId}/decision", async (Guid batchId, string targetId, MappingDecisionBody b, MapsDbContext db, IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, CancellationToken ct) =>
         {
             if (b.Decision is not ("approve" or "reject")) return Results.BadRequest(new { message = "결정을 확인해 주세요." });
             if (!await db.Batches.AnyAsync(x => x.Id == batchId, ct)) return Results.NotFound();
-            return MappingAuthorityRequired();
+            var auth = await authority.CheckAsync(batchId, ct);
+            if (!auth.Allowed || auth.Binding is null) return MappingAuthorityRequired();
+            return LedgerResponse(await ledger.DecideAsync(batchId, targetId, b, auth.Binding, u.Identity?.Name ?? "", ct));
         }).RequireAuthorization(Policies.AdminOnly);
 
-        g.MapPost("{batchId:guid}/mapping/approve-sure", async (Guid batchId, ApproveSureBody b, MapsDbContext db, CancellationToken ct) =>
+        // 2026-11-22(일) [확실한 n개 승인도 장부에 남기려고] 권한 검사와 후보 계산을 통과하면 일괄 승인을 저장하도록 수정 (기본 구현은 계속 409)
+        g.MapPost("{batchId:guid}/mapping/approve-sure", async (Guid batchId, ApproveSureBody b, MapsDbContext db, IMappingAuthority authority, IMappingCandidateSource source, MappingLedger ledger, ClaimsPrincipal u, CancellationToken ct) =>
         {
             if (b.Scope is not ("table" or "all") || (b.Scope == "table" && string.IsNullOrWhiteSpace(b.TableId))) return Results.BadRequest(new { message = "범위를 확인해 주세요." });
             if (!await db.Batches.AnyAsync(x => x.Id == batchId, ct)) return Results.NotFound();
-            return MappingAuthorityRequired();
+            var auth = await authority.CheckAsync(batchId, ct);
+            if (!auth.Allowed || auth.Binding is null) return MappingAuthorityRequired();
+            var sure = await source.GetSureAsync(batchId, b.Scope, b.TableId?.Trim(), ct);
+            if (sure is null) return Results.Json(new { code = "AI_MAPPING_NOT_CONNECTED", message = "AI 매핑 결과가 아직 연결되지 않았어요." }, statusCode: StatusCodes.Status503ServiceUnavailable);
+            var r = await ledger.BulkApproveAsync(batchId, b.Scope == "all" ? "all" : $"table:{b.TableId!.Trim()}", sure, auth.Binding, u.Identity?.Name ?? "", ct);
+            if (r.Outcome != LedgerOutcome.Saved) return LedgerResponse(r);
+            return Results.Ok(new { decisionId = r.DecisionId, approvedTargetIds = r.TargetIds, approvedCount = r.TargetIds!.Count, resultVersion = auth.Binding.ResultVersion });
         }).RequireAuthorization(Policies.AdminOnly);
 
-        g.MapPost("{batchId:guid}/decisions/{decisionId:guid}/undo", async (Guid batchId, Guid decisionId, MapsDbContext db, ClaimsPrincipal u) =>
+        g.MapPost("{batchId:guid}/decisions/{decisionId:guid}/undo", async (Guid batchId, Guid decisionId, MapsDbContext db, IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, CancellationToken ct) =>
         {
-            var d = await db.Decisions.FirstOrDefaultAsync(x => x.Id == decisionId && x.BatchId == batchId);
+            var d = await db.Decisions.FirstOrDefaultAsync(x => x.Id == decisionId && x.BatchId == batchId, ct);
             if (d is null) return Results.NotFound();
-            if (d.Stage == StageMapping) return MappingAuthorityRequired();
+            // 2026-11-22(일) [매핑 되돌림도 같은 권한 검사를 거치게] 통과하면 장부에 되돌림을 남기도록 수정
+            if (d.Stage == StageMapping)
+            {
+                if (!(await authority.CheckAsync(batchId, ct)).Allowed) return MappingAuthorityRequired();
+                return LedgerResponse(await ledger.UndoAsync(batchId, decisionId, u.Identity?.Name ?? "", ct));
+            }
             if (d.Action == Undo || d.RevertedByDecisionId != null) return Results.Conflict(new { message = "이미 되돌렸거나 되돌릴 수 없는 결정이에요." });
             // 2026-11-20(금) [Silver에 반영을 시작한 뒤에는 되돌릴 수 없어서] 반영 시작 기록과, 반영을 시작한 파일의 승인은 되돌리지 못하게 추가
             if (d.Stage == StageDq && (d.Action == SilverLoad.StartAction || (SilverLoad.IsApprove(d.Action) && (await SilverLoad.LatestStartsAsync(db, batchId, default)).ContainsKey(d.Target))))
@@ -148,6 +163,18 @@ public static class DecisionEndpoints
         code = "AI_MAPPING_AUTHORITY_REQUIRED",
         message = "현재 배치의 표준화 확정, Target 전체 확정, DQ 판본을 검증한 뒤 매핑을 변경할 수 있어요.",
     });
+
+    // 2026-11-22(일) [장부 결과를 API 계약의 상태 코드로 바꾸려고] 변환 함수 추가
+    static IResult LedgerResponse(LedgerResult r) => r.Outcome switch
+    {
+        LedgerOutcome.Saved or LedgerOutcome.Replayed => Results.NoContent(),
+        LedgerOutcome.Invalid => Results.BadRequest(new { message = r.Message }),
+        LedgerOutcome.NotFound => Results.NotFound(),
+        LedgerOutcome.Stale => Results.Conflict(new { code = "AI_MAPPING_STALE_VERSION", message = r.Message }),
+        LedgerOutcome.AlreadyDecided => Results.Conflict(new { code = "AI_MAPPING_ALREADY_DECIDED", message = r.Message }),
+        LedgerOutcome.RequestConflict => Results.Conflict(new { code = "AI_MAPPING_REQUEST_CONFLICT", message = r.Message }),
+        _ => Results.Conflict(new { message = r.Message }),
+    };
 
     static Decision New(Guid batchId, string stage, string action, string target, ClaimsPrincipal u, string? note = null) =>
         new() { BatchId = batchId, Stage = stage, Action = action, Target = target, Actor = u.Identity?.Name ?? "", Note = note };

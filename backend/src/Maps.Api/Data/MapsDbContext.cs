@@ -14,6 +14,8 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
     public DbSet<Batch> Batches => Set<Batch>();
     public DbSet<BatchFile> BatchFiles => Set<BatchFile>();
     public DbSet<Decision> Decisions => Set<Decision>();
+    // 2026-11-22(일) [매핑 승인 내용을 구조화해 저장하려고] MappingApprovals 테이블 등록
+    public DbSet<MappingApproval> MappingApprovals => Set<MappingApproval>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -40,6 +42,29 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
             e.HasMany(x => x.Files).WithOne().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<Decision>().HasIndex(x => x.BatchId);
+        // 2026-11-22(일) [같은 컬럼의 중복 결정과 같은 요청 재전송을 DB에서도 막으려고] 매핑 승인 테이블 제약 추가
+        b.Entity<MappingApproval>(e =>
+        {
+            e.HasIndex(x => x.DecisionId).IsUnique();
+            e.HasIndex(x => x.BulkDecisionId);
+            e.HasIndex(x => new { x.BatchId, x.SourceSystemId, x.SourceTableId, x.SourceColumnId });
+            e.HasIndex(x => new { x.BatchId, x.RequestedBy, x.RequestId }).IsUnique();
+            foreach (var c in new[] { nameof(MappingApproval.SourceSystemId), nameof(MappingApproval.SourceTableId), nameof(MappingApproval.SourceColumnId), nameof(MappingApproval.TargetTableId), nameof(MappingApproval.TargetColumnId) })
+                e.Property(c).HasMaxLength(128);
+            e.Property(x => x.SelectionKind).HasMaxLength(20).IsUnicode(false);
+            e.Property(x => x.OverrideReason).HasMaxLength(500);
+            e.Property(x => x.MappingType).HasMaxLength(20).IsUnicode(false);
+            e.Property(x => x.ProcessType).HasMaxLength(20).IsUnicode(false);
+            e.Property(x => x.TransformationRule).HasMaxLength(256);
+            e.Property(x => x.CodeMappingRule).HasMaxLength(256);
+            e.Property(x => x.ResultVersion).HasMaxLength(64).IsUnicode(false);
+            e.Property(x => x.ResultFingerprint).HasMaxLength(128).IsUnicode(false);
+            e.Property(x => x.TargetVersion).HasMaxLength(64).IsUnicode(false);
+            e.Property(x => x.TargetFingerprint).HasMaxLength(128).IsUnicode(false);
+            e.Property(x => x.RequestedBy).HasMaxLength(256);
+            e.Property(x => x.RequestId).HasMaxLength(64).IsUnicode(false);
+            e.HasOne<Decision>().WithOne().HasForeignKey<MappingApproval>(x => x.DecisionId).OnDelete(DeleteBehavior.Restrict);
+        });
         b.Entity<CompanyPassword>().HasKey(x => x.CompanyId);
     }
 }
