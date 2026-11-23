@@ -15,6 +15,9 @@ export type MappingReadiness = { batchId: string; standardization: { state: Stat
   dq: { state: State; reason: string }; canEnter: boolean };
 const labels: Record<State, string> = { complete: '완료', incomplete: '미완료', unknown: '확인 불가' };
 const descriptions: Record<string, string> = {
+  // 2026-11-23(월) [타겟 확정 기록으로 표준화를 판단해서] 확정 여부 문구 추가
+  target_confirmed: 'Target 설계를 확정했어요.',
+  target_not_confirmed: 'Target 설계를 아직 확정하지 않았어요.',
   standardization_evidence_unavailable: '현재 Source 판본에 연결된 서버 표준화 확정 증거가 없어요.',
   dq_not_started: '현재 배치의 DQ를 시작하지 않았어요.',
   dq_not_completed: '현재 배치의 DQ가 아직 끝나지 않았어요.',
