@@ -54,13 +54,13 @@ export function sourceIdForTargetQuestion(
 
 
 /** Only explicit all-column intent may request a bulk recommendation. */
-export function targetQuestionScope(question: string, hasSourceContext: boolean): 'all' | 'single' | 'context' {
+export function targetQuestionScope(question: string, _hasSourceContext: boolean): 'all' | 'single' {
   const text = question.normalize('NFKC').toLocaleLowerCase();
   const allColumns = /(?:전체|모든|모두|전부|all|공통)\s*(?:source\s*)?(?:컬럼|열|columns?|fields?)/i.test(text) ||
     /(?:컬럼|열|columns?|fields?)\s*(?:전체|모든|모두|전부|all)/i.test(text);
   if (allColumns && /(추천|찾아|생성|suggest|recommend)/i.test(text)) return 'all';
-  if (/(추천|생성|추가|suggest|recommend)/i.test(text) || !hasSourceContext) return 'single';
-  return 'context';
+  // Leave all non-bulk requests to the conversational model instead of keyword routing.
+  return 'single';
 }
 
 /** A single request must never expand into a list of dictionary candidates. */

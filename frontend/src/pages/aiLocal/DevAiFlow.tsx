@@ -260,7 +260,7 @@ function useFlowState() {
           'MAPS 표준사전 후보 확인', 'Azure OpenAI 독립 추천', '검토 전 후보 확인'],
         proposals };
     }
-    if (scope === 'target' && questionMode === 'single' && !col && !boundSourceId && !named) {
+    if (scope === 'target' && questionMode === 'single') {
       const activeTurns = chats.find(chat => chat.scope === 'target' &&
         chat.id === active.target && chat.previewId === result.previewId)?.turns ?? [];
       const recentTurns = activeTurns.filter(turn => !turn.pending && turn.text.trim())
@@ -272,9 +272,12 @@ function useFlowState() {
       const another = /(다른|다음|또 하나|another|next)/i.test(text);
       const excluded = new Set(columns.flatMap(row => row.sourceId ? [row.sourceId] : []));
       if (another && lastSource) excluded.add(lastSource);
+      const mentionedSource = col?.id ?? boundSourceId ?? named?.sourceId ?? lastSource;
+      const preferredSourceId = mentionedSource && (!excluded.has(mentionedSource) || !another)
+        ? mentionedSource : null;
       const answer = await provider.directCsvAssistant(result, '__single__', null,
         text.slice(0, 240), signal, {
-          ...(lastSource && !another ? { preferredSourceId: lastSource } : {}),
+          ...(preferredSourceId ? { preferredSourceId } : {}),
           excludedSourceIds: [...excluded],
           recentTurns,
         });

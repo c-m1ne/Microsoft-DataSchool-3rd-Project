@@ -100,7 +100,7 @@ test('only explicit all-column requests enter the bulk recommendation path', () 
   assert.equal(mode('추천해줘', false), 'single');
   assert.equal(mode('상담 유형 컬럼 추가', true), 'single');
   assert.equal(mode('인바운드', false), 'single');
-  assert.equal(mode('상담원 식별자 원본 다시 찾아줘', true), 'context');
+  assert.equal(mode('상담원 식별자 원본 다시 찾아줘', true), 'single');
 });
 
 test('single-column requests do not display multiple dictionary candidates', () => {
@@ -123,5 +123,7 @@ test('non-recommendation free-text does not expand to the entire Source schema',
   assert.equal(classify('왜 그렇게 추천했어?', false), 'single');
   assert.equal(classify('다른 것도 보여줘', false), 'single');
   assert.equal(classify('내 질문에 답해줘', false), 'single');
+  assert.equal(classify('왜 그렇게 추천했어?', true), 'single');
+  assert.equal(classify('이 컬럼 자료형 설명해줘', true), 'single');
   assert.equal(classify('필드 전체를 추천해줘', false), 'all');
 });

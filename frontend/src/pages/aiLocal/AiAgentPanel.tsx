@@ -85,7 +85,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
     try {
       const local = command === 'ddl'
         ? { text: '현재 표의 SQL 미리보기입니다.', code: syntheticFullTargetDdl(flow.physicalName, flow.columns) }
-        : command === 'help' ? { text: 'CSV를 업로드하고 컬럼명이나 추천 용어를 질문하세요. @ 목록에서 용어를 선택할 수 있습니다.' } : null;
+        : command === 'help' ? { text: '예: "추천해줘"는 검토할 후보 1개, "고객번호 컬럼 추천해줘"는 특정 Source에 대한 후보 1개, "전체 컬럼 추천해줘"는 업로드한 모든 컬럼의 후보를 보여줍니다. "왜 추천했어?" 같은 후속 질문도 가능합니다. @는 컬럼 선택, /는 기능 메뉴입니다. 실제 Source와 맞는 이름을 사용하세요.' } : null;
       const reply = local ?? await flow.ask('target', value, controller.signal);
       if (!reply || controller.signal.aborted) return;
       flow.updateTurn('target', assistantId, { ...reply, pending: false });
@@ -151,6 +151,8 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
     flow.updateTurn('target', turn.id, { proposals: turn.proposals?.map(p => p.key === key ? { ...p, ...changes } : p) });
 
   const starters = flow.recommended.slice(0, 6);
+  const exampleSource = flow.result?.standardization.find(item => item.sourceName.trim())?.sourceName;
+  const sourcePrompt = exampleSource ? `${exampleSource} 컬럼 추천해줘` : '추천해줘';
 
   const panel = <aside className="maps-agent-panel" aria-label="AI Agent 대화 패널">
     <header className="maps-agent-header">
@@ -183,16 +185,22 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
     </div>}
     <div className="maps-agent-body" ref={scrollRef}>
       {turns.length === 0 ? <>
-        <div className="maps-agent-greeting"><h2>어떤 타겟 테이블을 만들까요?</h2>
-          <p>추천해줘, 이 컬럼 설명해줘 등 자유롭게 질문하세요. 일반 추천은 검토 후보 1개를 제시하고, 전체 컬럼 추천은 별도 버튼으로 실행합니다. 원본 스키마 {(flow.result ? 1 : 0)}종을 참조합니다.</p></div>
+        <div className="maps-agent-greeting"><h2>어떤 컬럼을 추천받고 싶으세요?</h2>
+          <p>원본 스키마를 참고해 AI가 질문에 답합니다. 일반 추천은 한 번에 1개, 전체 추천은 Source 컬럼별로 보여드려요. 모든 추천은 검토 전 후보입니다.</p></div>
         <div className="maps-agent-tasks">
-          <button type="button" onClick={() => runCommand('recommend')}><span className="maps-agent-task-icon"><AgentIcon name="sparkle" /></span><span><strong>공통 컬럼 추천받기</strong><small>Source CSV 1개여도 전체 컬럼의 Target 후보를 추천해요</small></span></button>
-          <button type="button" onClick={() => send(flow.recommended[0]?.term
-              ? `${flow.recommended[0].term} 추천해줘` : '추천해줘')}><span className="maps-agent-task-icon"><AgentIcon name="plus" /></span><span><strong>추천 용어 추가하기</strong><small>현재 CSV에서 확인된 표준 후보</small></span></button>
-          <button type="button" onClick={() => runCommand('schema')}><span className="maps-agent-task-icon"><AgentIcon name="database" /></span><span><strong>원본 스키마 둘러보기</strong><small>DEV 서버의 CSV 스키마 분석 결과</small></span></button>
+          <button type="button" onClick={() => send('전체 컬럼 추천해줘')}><span className="maps-agent-task-icon"><AgentIcon name="sparkle" /></span><span><strong>전체 컬럼 추천받기</strong><small>예: 전체 컬럼 추천해줘 · 원본 전체의 Target 후보</small></span></button>
+          <button type="button" onClick={() => send(sourcePrompt)}><span className="maps-agent-task-icon"><AgentIcon name="plus" /></span><span><strong>특정 컬럼 하나 추천받기</strong><small>예: {sourcePrompt} · 후보 최대 1개</small></span></button>
+          <button type="button" onClick={() => runCommand('schema')}><span className="maps-agent-task-icon"><AgentIcon name="database" /></span><span><strong>원본 스키마 살펴보기</strong><small>업로드한 CSV의 컬럼명과 추론 자료형 확인</small></span></button>
         </div>
-        {starters.length > 0 && <div className="maps-agent-term-chips"><strong>추천 용어</strong>
-          <div>{starters.map(entry => <button type="button" key={entry.key} onClick={() => send(`${entry.term} 추가해줘`)}>{entry.term}</button>)}</div></div>}
+        <div className="maps-agent-term-chips"><strong>이렇게 질문해 보세요</strong>
+          <div>
+            <button type="button" onClick={() => send('공통 컬럼 추천해줘')}>공통 컬럼 추천해줘</button>
+            <button type="button" onClick={() => send(sourcePrompt)}>{sourcePrompt}</button>
+            <button type="button" onClick={() => send('추천해줘')}>추천해줘</button>
+          </div>
+        </div>
+        {starters.length > 0 && <div className="maps-agent-term-chips"><strong>표준사전에서 찾은 용어</strong>
+          <div>{starters.map(entry => <button type="button" key={entry.key} onClick={() => send(`${entry.term} 추천해줘`)}>{entry.term}</button>)}</div></div>}
       </> : turns.map(turn => turn.role === 'user'
         ? <div key={turn.id} className="maps-agent-turn user"><p>{turn.text}</p></div>
         : <div key={turn.id} className="maps-agent-turn assistant">
@@ -237,7 +245,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
         <small>↑↓ 이동 · Enter 선택 · Esc 닫기</small></div>}
       <label htmlFor="maps-agent-message" className="maps-agent-screenreader">AI Agent에게 보낼 메시지</label>
       <textarea ref={textareaRef} id="maps-agent-message" rows={2} value={input} onChange={event => { setInput(event.target.value); setPaletteIndex(0); }} onKeyDown={onKeyDown}
-        placeholder={flow.columns.length ? '추가할 용어를 입력하세요 · @ 추천 용어 · / 명령' : '분석한 컬럼을 질문하세요 · @ 추천 용어'} />
+        placeholder={flow.columns.length ? '예: 추천해줘 · 왜 추천했어? · @ 컬럼 선택' : '예: 추천해줘 · 특정 컬럼 추천 · 전체 컬럼 추천'} />
       <div className="maps-agent-composer-footer"><div>
         <button type="button" aria-label="명령 메뉴 열기" title="명령" onClick={() => { setInput('/'); textareaRef.current?.focus(); }}>/</button>
         <button type="button" aria-label="추천 용어 열기" title="추천 용어" onClick={() => { setInput(prev => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}@`); textareaRef.current?.focus(); }}>@</button>
