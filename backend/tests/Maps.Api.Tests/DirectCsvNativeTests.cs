@@ -72,6 +72,69 @@ public sealed class DirectCsvNativeTests
     }
 
     [Fact]
+    public async Task Reviewed_ai_target_draft_retains_three_source_bindings_without_auto_approval()
+    {
+        await using var factory = new WebApplicationFactory<Program>();
+        using var app = Enabled(factory, allowDevelopment: true);
+        using var client = Client(app, "admin");
+        var csv = Convert.ToBase64String(
+            "consultation_id,ended_at,consultation_type\nSYNTHETIC_CASE,2026-11-20T09:00:00,inbound\n"u8);
+        var source = await Analyze(client, new { csv });
+        var selections = new[]
+        {
+            new { sourceId = "column-1", candidateId = (string?)null, name = "CONSULTATION_ID",
+                type = "string", version = (string?)null, aiTerm = "상담 식별자", reviewAcknowledged = true },
+            new { sourceId = "column-2", candidateId = (string?)null, name = "ENDED_AT",
+                type = "datetime", version = (string?)null, aiTerm = "상담 종료 일시", reviewAcknowledged = true },
+            new { sourceId = "column-3", candidateId = (string?)null, name = "CONSULTATION_TYPE",
+                type = "string", version = (string?)null, aiTerm = "상담 유형", reviewAcknowledged = true }
+        };
+        var draft = await Analyze(client, new { csv, draft = new {
+            sourceRevision = source.GetProperty("revision").GetString(), selections
+        }});
+        var targets = draft.GetProperty("mapping").GetProperty("targets").EnumerateArray().ToArray();
+        Assert.Equal(3, targets.Length);
+        Assert.Equal(0, draft.GetProperty("mapping").GetProperty("unmappedSourceIds").GetArrayLength());
+        Assert.All(targets, (item, index) =>
+        {
+            Assert.Equal("candidate", item.GetProperty("status").GetString());
+            var link = Assert.Single(item.GetProperty("candidates").EnumerateArray());
+            Assert.Equal($"column-{index + 1}", link.GetProperty("sourceId").GetString());
+            Assert.Equal("reviewed_source_binding", link.GetProperty("evidence").GetString());
+            Assert.Equal("identity", link.GetProperty("transform").GetString());
+        });
+        Assert.False(draft.GetProperty("approvalEligible").GetBoolean());
+        Assert.False(draft.GetProperty("executionAllowed").GetBoolean());
+        Assert.False(draft.GetProperty("targetDraft").GetProperty("confirmed").GetBoolean());
+        Assert.All(draft.GetProperty("targetDraft").GetProperty("columns").EnumerateArray(),
+            item => Assert.False(item.GetProperty("standardVerified").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task Reviewed_source_with_incompatible_type_remains_visible_as_type_review()
+    {
+        await using var factory = new WebApplicationFactory<Program>();
+        using var app = Enabled(factory, allowDevelopment: true);
+        using var client = Client(app, "admin");
+        var csv = Convert.ToBase64String("event_time\nnot-a-date\n"u8);
+        var source = await Analyze(client, new { csv });
+        var draft = await Analyze(client, new { csv, draft = new {
+            sourceRevision = source.GetProperty("revision").GetString(), selections = new[] {
+                new { sourceId = "column-1", candidateId = (string?)null,
+                    name = "EVENT_TIME", type = "datetime", version = (string?)null,
+                    aiTerm = "이벤트 시각", reviewAcknowledged = true }
+            }
+        }});
+        var mapped = draft.GetProperty("mapping").GetProperty("targets")[0];
+        Assert.Equal("type_review", mapped.GetProperty("status").GetString());
+        var link = Assert.Single(mapped.GetProperty("candidates").EnumerateArray());
+        Assert.Equal("column-1", link.GetProperty("sourceId").GetString());
+        Assert.Equal("reviewed_source_binding", link.GetProperty("evidence").GetString());
+        Assert.Equal(JsonValueKind.Null, link.GetProperty("transform").ValueKind);
+        Assert.False(draft.GetProperty("approvalEligible").GetBoolean());
+    }
+
+    [Fact]
     public async Task Native_routes_require_explicit_local_opt_in_when_entra_is_absent()
     {
         await using var factory = new WebApplicationFactory<Program>();
