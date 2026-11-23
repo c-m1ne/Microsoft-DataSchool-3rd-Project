@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { useNavigate } from 'react-router-dom';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
-import { BatchCancelledError, BatchInProgressError, NoUploadedFilesError, type BusyBatch } from '../../data/batchErrors';
+import { BatchCancelledError, BatchInProgressError, type BusyBatch } from '../../data/batchErrors';
 import { useDataProvider } from '../../data/DataProviderContext';
 // 2026-11-18(수) [회원사 계정 연결]로 회원사 접근 오류 연결 추가
 import { MemberAccessError, type MemberAccessCode } from '../../data/memberErrors';
@@ -13,7 +13,6 @@ import { StageFrame, type StageStep } from '../../layout/StageFrame';
 import { classifyFile, KIND_LABEL, type FileKind, type UploadFile } from './classify';
 import { CsvIssueList } from './CsvIssueList';
 import { BusyNotice, CancelledBanner, NoCompanyNotice } from './BatchNotices';
-import { IngestProgress, type IngestPhase } from './IngestProgress';
 import { MemberPicker } from './MemberPicker';
 import { ROUTES } from '../../routes';
 
@@ -30,11 +29,8 @@ const CHECK_MIN_MS = 1500;
 // 2026-11-16(월) [지금은 CSV만 받아서] 형식 칩을 CSV 하나로 수정
 const FORMATS = ['CSV'];
 
-// 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 2단계 이름을 업로드 / 제출로 수정 (화면설계서 SCR-004와 다름)
-const STEPS: StageStep[] = [
-  { title: '업로드', state: 'now' },
-  { title: '제출', state: 'next' },
-];
+// 2026-11-23(월) [회원사는 업로드까지만 하고 적재는 관리자가 시작하게 바뀌어서] 회원사 단계를 업로드 하나로 줄이도록 수정 (화면설계서 SCR-004와 다름)
+const STEPS: StageStep[] = [{ title: '업로드', state: 'now' }];
 
 function Svg({ d, size, sw = 2, stroke }: { d: string; size: number; sw?: number; stroke?: string }) {
   return (
@@ -68,7 +64,7 @@ export function RegistrationPage() {
   // 2026-11-16(월) [적재 대기 중 게임에서 바로 넘어갈 수 있도록] 적재 진행 카드에 [결과 확인하기] 이동 동작을 넘기도록 수정
   // 2026-11-16(월) [적재 시작을 Fabric 파이프라인 실행으로 연결]하려고 적재 진행 상태와 시작 · 상태 조회 추가
   const navigate = useNavigate();
-  const [ingest, setIngest] = useState<{ phase: IngestPhase; stale?: boolean } | null>(null);
+  const [completing, setCompleting] = useState(false);
   // 2026-11-18(수) [회원사당 처리 중인 제출은 1건, 관리자가 취소한 제출 안내]를 위해 처리 중 제출과 취소 안내 상태 추가
   const [busy, setBusy] = useState<BusyBatch | null>(null);
   const [cancelled, setCancelled] = useState<CancelledBatch | null>(null);
@@ -82,7 +78,6 @@ export function RegistrationPage() {
     setFiles([]);
     setPreviewId(null);
     setReviewing(false);
-    setIngest(null);
     setBusy(null);
     setDupOpen(false);
     setCancelled(c);
@@ -103,7 +98,7 @@ export function RegistrationPage() {
   };
   const checkRef = useRef(checkCancelled);
   checkRef.current = checkCancelled;
-  const tracking = reviewing || !!ingest || files.some((f) => f.upload?.state === 'done');
+  const tracking = reviewing || files.some((f) => f.upload?.state === 'done');
   useEffect(() => {
     if (!tracking) return;
     const run = () => void checkRef.current();
@@ -120,58 +115,21 @@ export function RegistrationPage() {
     };
   }, [tracking]);
 
-  const startIngest = async () => {
+  // 2026-11-23(월) [회원사는 업로드까지만 하고 적재는 관리자가 시작하게 바뀌어서] 제출 시작 대신 업로드 완료를 알리고 업로드 완료 화면으로 이동하도록 수정
+  const completeUpload = async () => {
     const id = batchRef.current;
-    if (!id || !provider.startIngest || ingest) return;
-    setIngest({ phase: 'starting' });
+    if (!id || !provider.completeUpload || completing) return;
+    setCompleting(true);
     try {
-      const res = await provider.startIngest(id);
-      setIngest({ phase: res.fabricRunId ? 'running' : 'unknown' });
+      await provider.completeUpload(id);
+      navigate(ROUTES.submitted);
     } catch (err) {
-      setIngest(null);
-      if (err instanceof BatchInProgressError) {
-        setReviewing(false);
-        setBusy(err.batch);
-        return;
-      }
-      if (err instanceof BatchCancelledError) {
-        await checkCancelled(true);
-        return;
-      }
-      // 2026-11-19(목) [파일이 올라가지 않은 채 제출한 경우] 서버가 준 안내 문구를 보여주도록 추가
-      if (err instanceof NoUploadedFilesError) {
-        toast.show(err.message);
-        return;
-      }
-      toast.show('제출을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요');
+      if (err instanceof BatchCancelledError) await checkCancelled(true);
+      else toast.show((err as Error).message);
+    } finally {
+      setCompleting(false);
     }
   };
-
-  const ingestPhase = ingest?.phase;
-  useEffect(() => {
-    const id = batchRef.current;
-    if (ingestPhase !== 'running' || !id || !provider.getIngestRun) return;
-    const getRun = provider.getIngestRun;
-    let alive = true;
-    let fails = 0;
-    const tick = async () => {
-      try {
-        const run = await getRun(id);
-        if (!alive) return;
-        fails = 0;
-        setIngest({ phase: run.status === 'succeeded' ? 'succeeded' : run.status === 'failed' ? 'failed' : run.status === 'running' ? 'running' : 'unknown' });
-      } catch {
-        fails += 1;
-        if (alive && fails >= 3) setIngest((p) => (p ? { ...p, stale: true } : p));
-      }
-    };
-    void tick();
-    const timer = setInterval(() => void tick(), 5000);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [ingestPhase, provider]);
 
   useEffect(() => {
     let alive = true;
@@ -353,27 +311,21 @@ export function RegistrationPage() {
   // 2026-11-16(월) [적재 시작을 Fabric 파이프라인 실행으로 연결]하려고 적재 시작 버튼을 활성화하고 진행 중 · 완료 · 실패 버튼으로 바꾸도록 수정
   const ghost = { font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: '1px solid var(--fC7C7CC)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' } as const;
   const solid = { font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer', whiteSpace: 'nowrap' } as const;
-  const canIngest = !!provider.startIngest && !!batchRef.current;
+  const canComplete = !!provider.completeUpload && !!batchRef.current && !completing;
   // 2026-11-18(수) [실패해도 회원사가 스스로 되돌릴 수 없어서] 제출 실패 · 확인 필요 화면에서 새로 올리기 버튼을 제거 (직접 취소는 다음 작업)
-  const actions = busy || blocked ? null : ingest ? (
-    ingest.phase === 'succeeded' ? (
-      <button type="button" onClick={() => navigate(ROUTES.bronze)} style={solid}>
-        결과 확인하기
-      </button>
-    ) : null
-  ) : reviewing ? (
+  const actions = busy || blocked ? null : reviewing ? (
     <>
-      <button type="button" onClick={() => setReviewing(false)} style={ghost}>
+      <button type="button" disabled={completing} onClick={() => setReviewing(false)} style={ghost}>
         이전
       </button>
       <button
         type="button"
-        disabled={!canIngest}
-        onClick={() => void startIngest()}
-        title={canIngest ? undefined : '백엔드 연동 후 사용할 수 있어요'}
-        style={canIngest ? solid : { ...solid, background: 'var(--bAEAEB2)', cursor: 'not-allowed' }}
+        disabled={!canComplete}
+        onClick={() => void completeUpload()}
+        title={provider.completeUpload ? undefined : '백엔드 연동 후 사용할 수 있어요'}
+        style={canComplete ? solid : { ...solid, background: 'var(--bAEAEB2)', cursor: 'not-allowed' }}
       >
-        제출 시작
+        {completing ? '업로드를 마치는 중…' : '업로드 완료'}
       </button>
     </>
   ) : (
@@ -389,26 +341,20 @@ export function RegistrationPage() {
 
   return (
     <StageFrame
-      steps={
-        ingest
-          ? [{ title: '업로드', state: 'done' }, { title: '제출', state: ingest.phase === 'succeeded' ? 'done' : ingest.phase === 'failed' ? 'err' : 'run' }]
-          : reviewing
-            ? [{ title: '업로드', state: 'done' }, { title: '제출', state: 'now' }]
-            : STEPS
-      }
-      current={ingest || reviewing ? 1 : 0}
+      steps={reviewing ? [{ title: '업로드', state: 'done' }] : STEPS}
+      current={0}
       narrow
-      kicker={ingest || reviewing ? '2단계 · 제출' : '1단계 · 파일 업로드'}
-      chip={ingest ? (ingest.phase === 'succeeded' ? '완료' : ingest.phase === 'failed' || ingest.phase === 'unknown' ? '확인 필요' : '진행 중') : '지금 할 일'}
-      title={ingest ? '제출' : reviewing ? '제출 전 확인' : '데이터 업로드'}
+      kicker="1단계 · 파일 업로드"
+      chip="지금 할 일"
+      title={reviewing ? '업로드 확인' : '데이터 업로드'}
       actions={actions}
     >
       {blocked ? (
         <NoCompanyNotice code={blocked} />
       ) : busy ? (
-        <BusyNotice company={member?.company ?? '해당 회원사'} batch={busy} onView={() => navigate(busy.submittedAt ? ROUTES.submitted : ROUTES.bronze)} onBack={() => setBusy(null)} />
+        <BusyNotice company={member?.company ?? '해당 회원사'} batch={busy} onView={() => navigate(ROUTES.submitted)} onBack={() => setBusy(null)} />
       ) : reviewing && member ? (
-        ingest ? <IngestProgress phase={ingest.phase} stale={ingest.stale} onNext={() => navigate(ROUTES.bronze)} /> : <ReviewSection member={member} files={files.filter((f) => f.kind !== 'error')} />
+        <ReviewSection member={member} files={files.filter((f) => f.kind !== 'error')} />
       ) : (
         <>
           {cancelled && files.length === 0 && <CancelledBanner runId={cancelled.runId} noticeSent={cancelled.noticeSent} onClose={dismissCancelled} />}
@@ -659,10 +605,10 @@ function ErrorPreview({ file, onClose }: { file: UploadFile; onClose: () => void
 }
 
 // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 적재 전 확인 카드를 업로드 완료 안내와 업로드한 파일 목록으로 다시 구성 (화면설계서 SCR-004와 다름)
-/** 제출 전 확인 (SCR-004). 업로드를 마친 파일을 보여주고 제출 시작을 안내한다. */
+/** 업로드 확인 (SCR-004). 업로드를 마친 파일을 보여주고 업로드 완료를 안내한다. */
 function ReviewSection({ member, files }: { member: SelectableMember; files: UploadFile[] }) {
   return (
-    <section aria-label="제출 전 확인" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '24px 28px', marginBottom: 14 }}>
+    <section aria-label="업로드 확인" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '24px 28px', marginBottom: 14 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
         <span style={{ width: 52, height: 52, borderRadius: 16, background: 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
           <Svg d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M9 15l2 2 4-4" size={24} sw={1.8} stroke="var(--f1D1D1F)" />
@@ -671,7 +617,7 @@ function ReviewSection({ member, files }: { member: SelectableMember; files: Upl
           <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>
             {member.company} · 파일 {files.length}개
           </div>
-          <div style={{ fontSize: 25, fontWeight: 700, letterSpacing: -0.4, marginTop: 2 }}>업로드를 완료했어요</div>
+          <div style={{ fontSize: 25, fontWeight: 700, letterSpacing: -0.4, marginTop: 2 }}>파일을 모두 올렸어요</div>
         </div>
       </div>
       <ul style={{ listStyle: 'none', margin: '20px 0 0', padding: 0, display: 'grid', gap: 8 }}>
@@ -685,7 +631,7 @@ function ReviewSection({ member, files }: { member: SelectableMember; files: Upl
       </ul>
       <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 18, padding: '12px 16px', borderRadius: 12, background: 'var(--bF5F5F7)', fontSize: 14 }}>
         <Svg d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 8v4 M12 16h.01" size={16} sw={2.2} />
-        <span>업로드를 완료했어요. 제출 시작 버튼을 눌러 제출을 진행해 주세요.</span>
+        <span>파일을 모두 올렸어요. 맞는지 확인한 뒤 업로드 완료 버튼을 눌러 주세요.</span>
       </div>
     </section>
   );

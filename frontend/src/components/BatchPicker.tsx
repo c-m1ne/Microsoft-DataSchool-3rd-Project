@@ -1,7 +1,7 @@
 // 2026-11-18(수) [관리자가 처리할 회원사를 직접 고르게] 회원사 선택 팝업과 어느 화면에서든 여는 통로 추가
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useDataProvider } from '../data/DataProviderContext';
-import type { BatchQueue, PreSubmitQueueItem, SubmittedQueueItem } from '../data/types';
+import type { BatchQueue, PreSubmitQueueItem, QueueStage, SubmittedQueueItem } from '../data/types';
 import { CheckIcon, ChevronDownIcon, ClockIcon, CloseIcon, SearchIcon } from '../layout/icons';
 import { getSelectedBatch, setSelectedBatch, useSelectedBatch } from '../session/selectedBatch';
 import { useSession } from '../session/SessionContext';
@@ -35,10 +35,10 @@ export function useBatchPicker(): PickerApi {
 
 type Item = SubmittedQueueItem | PreSubmitQueueItem;
 
-const SUBMITTED_CHIP: Record<SubmittedQueueItem['stage'], string> = { review: '확인 대기', working: '진행 중' };
-const PRE_CHIP: Record<PreSubmitQueueItem['stage'], string> = { uploaded: '제출 대기', loading: '적재 중', failed: '적재 실패', unknown: '확인 필요' };
+// 2026-11-23(월) [회원사는 업로드까지만 하고 적재는 관리자가 시작하게 바뀌어서] 단계 이름을 업로드 · 적재 기준으로 하나로 합치도록 수정
+const STAGE_CHIP: Record<QueueStage, string> = { uploading: '업로드 중', uploaded: '적재 대기', loading: '적재 중', failed: '적재 실패', review: '확인 대기', working: '진행 중', unknown: '확인 필요' };
 
-const stageLabel = (x: Item) => ('submittedAt' in x ? SUBMITTED_CHIP[x.stage] : PRE_CHIP[x.stage]);
+const stageLabel = (x: Item) => STAGE_CHIP[x.stage];
 
 const chip: CSSProperties = { flex: 'none', padding: '3px 10px', borderRadius: 999, background: 'var(--bF2F2F4)', fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap' };
 const failChip: CSSProperties = { ...chip, background: 'var(--danger-bg)', color: 'var(--danger)', fontWeight: 600 };
@@ -97,14 +97,14 @@ function DoneRow({ x, on, onPick, grouped, isAdmin, onReject }: RowProps & { x: 
         <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
           <span style={{ fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{grouped ? x.runId : x.company}</span>
           <span style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>
-            {!grouped && `${x.runId} · `}파일 {x.fileCount}개 · 제출 {x.submittedAt}
+            {!grouped && `${x.runId} · `}파일 {x.fileCount}개 · 업로드 {x.submittedAt}
           </span>
           <IdLine x={x} />
         </span>
-        <span style={chip}>{SUBMITTED_CHIP[x.stage]}</span>
+        <span style={x.stage === 'failed' ? failChip : chip}>{STAGE_CHIP[x.stage]}</span>
       </button>
       <CopyButton value={x.id} label="배치 ID 복사" done="배치 ID를 복사했어요" />
-      {isAdmin && <RejectButton onClick={() => onReject(rejectTarget(x))} />}
+      {isAdmin && <RejectButton disabled={!x.canReject} hint="적재가 끝난 뒤에 반려할 수 있어요" onClick={() => onReject(rejectTarget(x))} />}
     </div>
   );
 }
@@ -122,7 +122,7 @@ function PreRow({ x, grouped, isAdmin, onReject }: RowProps & { x: PreSubmitQueu
         </span>
         <IdLine x={x} />
       </span>
-      <span style={x.stage === 'failed' ? failChip : chip}>{PRE_CHIP[x.stage]}</span>
+      <span style={x.stage === 'failed' ? failChip : chip}>{STAGE_CHIP[x.stage]}</span>
       <CopyButton value={x.id} label="배치 ID 복사" done="배치 ID를 복사했어요" />
       {isAdmin && <RejectButton disabled={!x.canReject} hint="적재가 끝난 뒤에 반려할 수 있어요" onClick={() => onReject(rejectTarget(x))} />}
     </div>
@@ -212,7 +212,7 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
     void load();
   }, [load]);
 
-  // 2026-11-18(수) [같은 이름의 테스트 파일을 저장소와 대조하도록] 검색이 회원사 이름 · 실행 번호에 더해 배치 ID · 파일 이름도 찾고, 제출 전 탭에서도 되도록 수정
+  // 2026-11-18(수) [같은 이름의 테스트 파일을 저장소와 대조하도록] 검색이 회원사 이름 · 실행 번호에 더해 배치 ID · 파일 이름도 찾고, 업로드 중 탭에서도 되도록 수정
   const needle = q.trim().toLowerCase();
   const matches = (x: Item) => !needle || [x.company, x.runId, x.id, ...x.files].some((v) => v.toLowerCase().includes(needle));
   const submitted = (queue?.submitted ?? []).filter(matches);
@@ -289,7 +289,7 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
           <div>
             <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: -0.3 }}>처리할 회원사 선택</div>
             <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>
-              {tab === 'done' ? '적재를 마치고 제출한 회원사만 골라서 진행해요' : (isAdmin ? '아직 제출하지 않은 건이에요. 진행할 수는 없고, 반려만 할 수 있어요' : '아직 제출하지 않은 건이에요. 진행할 수 없어요')}
+              {tab === 'done' ? '업로드를 마친 회원사만 골라서 진행해요' : (isAdmin ? '아직 업로드를 마치지 않은 건이에요. 진행할 수는 없고, 반려만 할 수 있어요' : '아직 업로드를 마치지 않은 건이에요. 진행할 수 없어요')}
             </div>
           </div>
           <div style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -307,12 +307,12 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
-        <div role="tablist" aria-label="제출 구분" style={{ display: 'inline-flex', gap: 4, padding: 4, borderRadius: 12, background: 'var(--bF2F2F4)', marginTop: 20 }}>
+        <div role="tablist" aria-label="업로드 구분" style={{ display: 'inline-flex', gap: 4, padding: 4, borderRadius: 12, background: 'var(--bF2F2F4)', marginTop: 20 }}>
           <button type="button" role="tab" aria-selected={tab === 'done'} onClick={() => setTab('done')} style={tabBtn('done')}>
-            제출 완료{queue ? ` ${queue.submitted.length}` : ''}
+            업로드 완료{queue ? ` ${queue.submitted.length}` : ''}
           </button>
           <button type="button" role="tab" aria-selected={tab === 'pre'} onClick={() => setTab('pre')} style={tabBtn('pre')}>
-            제출 전{queue ? ` ${queue.notSubmitted.length}` : ''}
+            업로드 중{queue ? ` ${queue.notSubmitted.length}` : ''}
           </button>
         </div>
 
@@ -338,7 +338,7 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
           )}
           {!error && !queue && empty('목록을 불러오는 중이에요')}
 
-          {queue && tab === 'done' && submitted.length === 0 && empty(needle ? '찾는 건이 없어요' : '제출을 마친 회원사가 아직 없어요')}
+          {queue && tab === 'done' && submitted.length === 0 && empty(needle ? '찾는 건이 없어요' : '업로드를 마친 회원사가 아직 없어요')}
           {queue && tab === 'done' && view === 'list' &&
             submitted.map((x) => <DoneRow key={x.id} x={x} on={pick === x.id} onPick={() => setPick(x.id)} grouped={false} {...rowProps} />)}
           {queue && tab === 'done' && view === 'group' &&
@@ -350,7 +350,7 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
               </Accordion>
             ))}
 
-          {queue && tab === 'pre' && pre.length === 0 && empty(needle ? '찾는 건이 없어요' : '제출 전인 건이 없어요')}
+          {queue && tab === 'pre' && pre.length === 0 && empty(needle ? '찾는 건이 없어요' : '업로드 중인 건이 없어요')}
           {queue && tab === 'pre' && view === 'list' && pre.map((x) => <PreRow key={x.id} x={x} grouped={false} {...rowProps} />)}
           {queue && tab === 'pre' && view === 'group' &&
             preGroups.map((g) => (

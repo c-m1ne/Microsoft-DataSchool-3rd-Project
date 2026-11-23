@@ -225,7 +225,7 @@ public class EntraLinkTests : IClassFixture<EntraLinkTests.Factory>
 
         Assert.Equal(HttpStatusCode.OK, (await As("requester", mineOid).GetAsync($"/api/batches/{mineBatchId}/run")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await As("requester", otherOid).GetAsync($"/api/batches/{mineBatchId}/run")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await As("requester", otherOid).PostAsync($"/api/batches/{mineBatchId}/start", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await As("requester", otherOid).PostAsync($"/api/batches/{mineBatchId}/upload/complete", null)).StatusCode);
         // 관리자는 모든 제출을 볼 수 있다
         Assert.Equal(HttpStatusCode.OK, (await As("admin").GetAsync($"/api/batches/{mineBatchId}/run")).StatusCode);
         Assert.NotEqual(mineId, otherId);

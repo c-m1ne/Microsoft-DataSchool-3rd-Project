@@ -15,7 +15,7 @@ type Stage = 'select' | 'redirect' | 'done' | 'denied';
 
 const CHOICES: ReadonlyArray<{ role: Extract<Role, 'requester' | 'admin'>; title: string; desc: string; icon: string }> = [
   // 2026-11-18(수) [용어를 회원사로 통일하고 업로드 · 제출 용어로 맞추려고] 회원사 로그인 문구 수정
-  { role: 'requester', title: '회원사 로그인', desc: '회원사 담당자 · 데이터를 업로드하고 제출까지', icon: ICON.reg },
+  { role: 'requester', title: '회원사 로그인', desc: '회원사 담당자 · 데이터를 업로드해요', icon: ICON.reg },
   { role: 'admin', title: '관리자 로그인', desc: '적재 확인부터 마이그레이션 끝까지 진행', icon: ICON.dqr },
 ];
 

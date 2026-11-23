@@ -3,7 +3,7 @@ import { createPublicTermSnapshotApi } from './publicTermSnapshot';
 import { emptyProvider, type DataProvider } from './DataProvider';
 import { createDirectCsvAssistantApi, createDirectSourceCsvApi } from './directSourceCsv';
 import { entraEnabled } from '../session/entra';
-import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DqCheckResult, DqReviewResult, HistoryEntry, IngestRun, MyCompany, ProfilingResult, RejectResult, SelectableMember } from './types';
+import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DqCheckResult, DqReviewResult, HistoryEntry, IngestRun, MyCompany, ProfilingResult, RejectResult, SelectableMember, UploadSummary } from './types';
 // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
 import { BatchCancelledError, BatchInProgressError, NoUploadedFilesError } from './batchErrors';
 import { buildProgress } from './progressFromBatch';
@@ -171,12 +171,25 @@ export function createApiProvider(
     setCompanyArchived: (id, archived) =>
       call<void>(`/api/companies/${id}/${archived ? 'archive' : 'restore'}`, { method: 'POST' }),
     deleteCompany: (id) => call<void>(`/api/companies/${id}`, { method: 'DELETE' }),
-    // 2026-11-05(목) [결정 이력 · DQ 리뷰 · 매핑 결정을 서버 DB에 저장]하려고 제출 · 확인 · 결정 · 되돌리기 · 이력 연결 추가
-    // 2026-11-18(수) [서버가 제출을 거절한 이유(적재 미완료 · 이미 취소 등)를 화면에 보여주려고] 제출 · 확인 실패 시 서버 안내 문구를 오류 메시지로 쓰도록 수정
-    submitBronzeReview: () =>
-      withBatch((id) => call<{ submittedAt: string }>(`/api/batches/${id}/bronze/submit`, { method: 'POST' })).catch((err) => {
-        throw new Error(messageOf(err, '제출하지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
+    // 2026-11-05(목) [결정 이력 · DQ 리뷰 · 매핑 결정을 서버 DB에 저장]하려고 확인 · 결정 · 되돌리기 · 이력 연결 추가
+    // 2026-11-18(수) [서버가 확인을 거절한 이유(적재 미완료 · 이미 취소 등)를 화면에 보여주려고] 확인 실패 시 서버 안내 문구를 오류 메시지로 쓰도록 수정
+    // 2026-11-23(월) [회원사는 업로드까지만 하게 바뀌어서] 회원사 제출 호출을 없애고 업로드 완료 알림 · 요약 조회를 추가 (서버 안내 문구를 그대로 보여준다)
+    completeUpload: (batchId) =>
+      call<{ submittedAt: string }>(`/api/batches/${batchId}/upload/complete`, { method: 'POST' }).catch((err) => {
+        const known = busyError(err);
+        if (known !== err) throw known;
+        throw new Error(messageOf(err, '업로드를 마치지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
       }),
+    getUploadSummary: async () => {
+      const id = await activeBatchId();
+      if (!id) return null;
+      try {
+        return await call<UploadSummary>(`/api/batches/${id}/upload`);
+      } catch (err) {
+        if ((err as { status?: number }).status === 404) return null;
+        throw err;
+      }
+    },
     confirmBronze: () =>
       withBatch((id) => call<{ reviewedAt: string }>(`/api/batches/${id}/bronze/confirm`, { method: 'POST' })).catch((err) => {
         throw new Error(messageOf(err, '확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
@@ -233,7 +246,9 @@ export function createApiProvider(
       const [profiling, review] = summary.reviewedAt
         ? await Promise.all([readResult<ProfilingResult>('/profiling').catch(() => null), readResult<DqReviewResult>('/dq-review').catch(() => null)])
         : [null, null];
-      return buildProgress(summary, profiling, review);
+      // 2026-11-23(월) [적재를 관리자가 시작하게 바뀌어서] 적재 중 · 실패 · 끝남을 단계에 보여주려고 확인 전에는 적재 실행 상태도 함께 읽도록 추가
+      const run = summary.startedAt && !summary.reviewedAt ? await call<IngestRun>(`/api/batches/${batchId}/run`).catch(() => null) : null;
+      return buildProgress(summary, profiling, review, run);
     },
     getBatchSummary: async (batchId) => {
       try {

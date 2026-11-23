@@ -1,5 +1,5 @@
 // 2026-11-19(목) [진행 현황이 선택한 회원사의 현재 단계를 색으로 보여주려고] 제출 요약 · 프로파일링 · 프로파일링 리뷰 결과로 7단계 상태를 계산하는 함수 추가
-import type { BatchSummary, DqReviewResult, ProfilingResult, ProgressSnapshot, StageInfo, TodoInfo } from './types';
+import type { BatchSummary, DqReviewResult, IngestRun, ProfilingResult, ProgressSnapshot, StageInfo, TodoInfo } from './types';
 
 const idle = (): StageInfo => ({ state: 'next', big: '—', unit: '', caption: '' });
 
@@ -7,25 +7,28 @@ const idle = (): StageInfo => ({ state: 'next', big: '—', unit: '', caption: '
  * 선택한 회원사 건의 7단계 상태.
  * 값이 없는 단계(AI 매핑 · Gold)는 대기 중으로 둔다. 숫자는 화면에서 읽은 파일 수만 쓴다.
  */
-export function buildProgress(summary: BatchSummary, profiling: ProfilingResult | null, review: DqReviewResult | null): ProgressSnapshot {
+export function buildProgress(summary: BatchSummary, profiling: ProfilingResult | null, review: DqReviewResult | null, run: IngestRun | null = null): ProgressSnapshot {
   const stages: StageInfo[] = Array.from({ length: 7 }, idle);
   let todo: TodoInfo | undefined;
 
-  // 2026-11-23(월) [브론즈 적재를 관리자가 시작하게 바뀌어서] 회원사는 업로드까지만 하므로 업로드 단계는 건이 있으면 완료로 두고, 적재를 시작하기 전에는 브론즈 단계를 "적재 시작"이 지금 할 일이 되도록 수정
+  // 2026-11-23(월) [브론즈 적재를 관리자가 시작하게 바뀌어서] 회원사는 업로드까지만 하므로 업로드 단계는 업로드 완료 시각으로 보고, 적재 시작 전 · 적재 중 · 적재 실패 · 적재 확인 대기를 브론즈 단계에 나누어 보여주도록 수정
   const active = !summary.finishedAt && !summary.rejectedAt;
-  stages[0] = { state: 'done', big: '—', unit: '', caption: summary.submittedAt ? '회원사가 제출했어요' : '회원사가 업로드했어요' };
+  if (summary.submittedAt) stages[0] = { state: 'done', big: '—', unit: '', caption: '회원사가 업로드했어요' };
 
-  if (active && !summary.startedAt && !summary.submittedAt) {
+  if (active && summary.submittedAt && !summary.startedAt) {
     stages[1] = { state: 'now', big: '—', unit: '', caption: '브론즈 적재를 시작해 주세요', nowCta: '적재 시작' };
     todo = { title: '브론즈 적재를 시작해 주세요', description: '위쪽 "브론즈 적재 시작" 버튼을 눌러 시작해요' };
   }
-  if (active && summary.startedAt && !summary.submittedAt) {
-    stages[1] = { state: 'run', big: '—', unit: '', caption: '브론즈에 적재 중이에요' };
-  }
-
-  if (summary.submittedAt && !summary.reviewedAt) {
-    stages[1] = { state: 'now', big: '—', unit: '', caption: '적재 결과를 확인해 주세요', nowCta: '적재 확인하기' };
-    todo = { title: '적재 결과를 확인해 주세요', description: '표를 확인한 뒤 다음 단계로 넘겨요', ctaLabel: '브론즈 테이블 적재 열기', targetStage: 1 };
+  if (active && summary.startedAt && !summary.reviewedAt) {
+    if (run?.status === 'failed') {
+      stages[1] = { state: 'err', big: '—', unit: '', caption: '브론즈 적재에 실패했어요' };
+      todo = { title: '브론즈 적재에 실패했어요', description: '데이터 팀에 문의하거나 이 건을 반려해 주세요' };
+    } else if (run?.status === 'succeeded' || run?.status === 'unknown') {
+      stages[1] = { state: 'now', big: '—', unit: '', caption: '적재 결과를 확인해 주세요', nowCta: '적재 확인하기' };
+      todo = { title: '적재 결과를 확인해 주세요', description: '표를 확인한 뒤 다음 단계로 넘겨요', ctaLabel: '브론즈 테이블 적재 열기', targetStage: 1 };
+    } else {
+      stages[1] = { state: 'run', big: '—', unit: '', caption: '브론즈에 적재 중이에요' };
+    }
   }
 
   if (summary.reviewedAt) {

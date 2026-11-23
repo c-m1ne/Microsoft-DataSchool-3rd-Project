@@ -81,7 +81,7 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
       ? { title: '처리할 회원사를 선택해 주세요', description: '파일을 업로드한 회원사를 위 버튼으로 골라요.' }
       : picking && selectedCompany
         ? { title: `${selectedCompany} 건을 처리하고 있어요`, description: '단계 카드를 눌러 이어서 진행해요' }
-        : { title: '제출을 기다리고 있어요', description: '회원사가 파일을 업로드하고 제출하면 여기서 이어서 진행해요' });
+        : { title: '업로드를 기다리고 있어요', description: '회원사가 파일 업로드를 마치면 여기서 이어서 진행해요' });
 
   const tile = (i: number, style: CSSProperties, idleCaption?: string) => (
     <StageTile i={i} s={stages[i]} allDone={allDone} locked={!!lockedStages?.includes(i)} caption={stages[i].caption || idleCaption || STAGE_IDLE_CAPTION[i]} onOpen={() => onOpenStage(i)} style={style} />

@@ -98,12 +98,14 @@ public static class BatchEndpoints
         }).RequireAuthorization(Policies.RequesterOnly);
 
         // 2026-11-16(월) [적재 시작을 실제 Fabric 파이프라인 실행으로 연결]하려고 실행 요청 후 FabricRunId를 저장하고, 실패하면 시작하지 않은 상태로 두도록 수정
-        g.MapPost("{batchId:guid}/start", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, IUploadUrlIssuer issuer, IConfiguration cfg, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
+        g.MapPost("{batchId:guid}/start", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, IUploadUrlIssuer issuer, IConfiguration cfg, ILogger<Program> log, CancellationToken ct) =>
         {
             if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
             // 2026-11-18(수) [취소된 제출을 "이미 시작했어요"로 안내하면 회원사가 취소를 알 수 없어서] 취소 · 종료 확인을 앞으로 옮기고 화면이 구분할 코드(BATCH_FINISHED)를 추가
             if (b.FinishedAt is not null) return Results.Conflict(new { code = "BATCH_FINISHED", message = Finished(b) });
             if (b.StartedAt is not null) return Results.Conflict(new { message = "이미 시작했어요." });
+            // 2026-11-23(월) [적재를 관리자가 시작하게 바뀌어서] 회원사가 업로드를 마친 건만 시작할 수 있도록 추가
+            if (b.SubmittedAt is null) return Results.Conflict(new { message = "회원사가 아직 업로드를 마치지 않았어요." });
             var company = await db.Companies.FindAsync([b.CompanyId], ct);
             if (company is null) return Results.NotFound();
             // 2026-11-18(수) [업로드는 배치와 상관없이 되고 제출 시작에서 중복을 막는 흐름]이라 같은 회원사의 다른 미종료 건이 있으면 시작하지 못하도록 추가
@@ -119,12 +121,12 @@ public static class BatchEndpoints
                     var registered = await db.BatchFiles.AsNoTracking().Where(x => x.BatchId == b.Id).Select(x => x.BlobPath).ToListAsync(ct);
                     present = await issuer.ListPathsAsync($"{BatchFolder(cfg, b)}/");
                     if (!registered.Any(present.Contains))
-                        return Results.Conflict(new { code = "NO_UPLOADED_FILES", message = Say(u, "업로드된 파일이 없어요. 관리자에게 문의해 주세요.", "업로드된 파일이 없어요. 회원사에 업로드를 요청해 주세요.") });
+                        return Results.Conflict(new { code = "NO_UPLOADED_FILES", message = "업로드된 파일이 없어요. 회원사에 업로드를 요청해 주세요." });
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     log.LogError(ex, "제출 전 업로드 파일 확인에 실패했어요. batch={BatchId}", batchId);
-                    return Results.Json(new { message = Say(u, "제출을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.", "브론즈 적재를 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.") }, statusCode: StatusCodes.Status502BadGateway);
+                    return Results.Json(new { message = "브론즈 적재를 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
                 }
             }
 
@@ -141,7 +143,7 @@ public static class BatchEndpoints
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 log.LogError(ex, "Fabric 적재 시작에 실패했어요. batch={BatchId}", batchId);
-                return Results.Json(new { message = Say(u, "제출을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.", "브론즈 적재를 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.") }, statusCode: StatusCodes.Status502BadGateway);
+                return Results.Json(new { message = "브론즈 적재를 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
             }
 
             b.StartedAt = DateTime.UtcNow;
@@ -149,8 +151,49 @@ public static class BatchEndpoints
             await db.SaveChangesAsync(ct);
             // Fabric 설정이 없으면 null → 작업 번호 없이 접수만 한다
             return Results.Accepted($"/api/batches/{batchId}", new { taskId = (Guid?)null, fabricRunId });
-        // 2026-11-23(월) [관리자가 진행 현황에서 브론즈 적재를 시작하게] 관리자도 호출할 수 있도록 수정 (회원사 제출 흐름은 그대로 둔다)
-        }).RequireAuthorization(Policies.RequesterOrAdmin);
+        // 2026-11-23(월) [브론즈 적재를 관리자가 시작하게 바뀌어서] 회원사가 아니라 관리자만 호출하도록 수정
+        }).RequireAuthorization(Policies.AdminOnly);
+
+        // 2026-11-23(월) [회원사는 업로드까지만 하고 적재는 관리자가 시작하게 바뀌어서] 업로드를 마쳤다고 알리는 엔드포인트 추가 (SubmittedAt을 업로드 완료 시각으로 쓴다)
+        g.MapPost("{batchId:guid}/upload/complete", async (Guid batchId, MapsDbContext db, IUploadUrlIssuer issuer, IConfiguration cfg, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
+        {
+            if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
+            if (Finished(b) is { } done) return Results.Conflict(new { code = "BATCH_FINISHED", message = done });
+            if (b.SubmittedAt is not null) return Results.Conflict(new { message = "이미 업로드를 마쳤어요." });
+            var noFiles = Results.Conflict(new { code = "NO_UPLOADED_FILES", message = "업로드된 파일이 없어요. 파일을 업로드한 뒤 다시 눌러 주세요." });
+            var registered = await db.BatchFiles.AsNoTracking().Where(x => x.BatchId == b.Id).Select(x => x.BlobPath).ToListAsync(ct);
+            if (issuer.IsConfigured)
+            {
+                if (registered.Count == 0) return noFiles;
+                try
+                {
+                    var present = await issuer.ListPathsAsync($"{BatchFolder(cfg, b)}/");
+                    if (!registered.Any(present.Contains)) return noFiles;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    log.LogError(ex, "업로드 완료 전 파일 확인에 실패했어요. batch={BatchId}", batchId);
+                    return Results.Json(new { message = "업로드를 마치지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+                }
+            }
+            b.SubmittedAt = DateTime.UtcNow;
+            db.Decisions.Add(new Decision { BatchId = b.Id, Stage = "데이터 등록", Action = "업로드 완료", Target = b.RunId, Actor = u.Identity?.Name ?? "" });
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new { submittedAt = b.SubmittedAt });
+        }).RequireAuthorization(Policies.RequesterOnly);
+
+        // 2026-11-23(월) [업로드 완료 화면에 업로드한 내용을 보여주려고] 적재 결과가 없어도 읽을 수 있는 업로드 요약 조회 추가
+        g.MapGet("{batchId:guid}/upload", async (Guid batchId, MapsDbContext db, CancellationToken ct) =>
+        {
+            if (await db.Batches.AsNoTracking().Include(x => x.Files).FirstOrDefaultAsync(x => x.Id == batchId, ct) is not { } b) return Results.NotFound();
+            var company = await db.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == b.CompanyId, ct);
+            return Results.Ok(new
+            {
+                runId = b.RunId, company = company?.Name ?? "", fileCount = b.Files.Count,
+                files = b.Files.Select(f => f.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray(),
+                submittedAt = b.SubmittedAt is { } t ? t.AddHours(9).ToString("yyyy-MM-dd HH:mm") : null,
+            });
+        }).RequireAuthorization();
 
         // 2026-11-16(월) [화면이 적재 진행 상태를 보여주려고] Fabric 실행 상태 조회 추가 (Fabric 오류 원문은 개인정보가 섞일 수 있어 화면에 주지 않고 로그에만 남김)
         g.MapGet("{batchId:guid}/run", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
@@ -228,32 +271,25 @@ public static class BatchEndpoints
             }
         }).RequireAuthorization();
 
-        // 2026-11-18(수) [적재가 끝나지 않았는데 제출되는 것을 막으려고] Fabric 실행이 성공했는지 서버에서 확인한 뒤에만 제출을 받도록 수정 (Fabric 설정이 없는 개발 환경은 실행 ID가 없어 확인을 건너뛴다)
-        g.MapPost("{batchId:guid}/bronze/submit", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
-        {
-            if (await db.Batches.AsNoTracking().FirstOrDefaultAsync(x => x.Id == batchId, ct) is { } b
-                && b.FinishedAt is null && b.SubmittedAt is null && b.StartedAt is not null && b.FabricRunId is not null)
-            {
-                FabricRunInfo? run;
-                try { run = await fabric.GetRunAsync(b.FabricRunId, ct); }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    log.LogError(ex, "제출 전 Fabric 상태 확인에 실패했어요. batch={BatchId}", batchId);
-                    return Results.Json(new { message = "제출 상태를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
-                }
-                if (run is null || run.Status != "succeeded")
-                    return Results.Conflict(new { message = "아직 제출을 마칠 수 없어요. 제출이 끝난 뒤에 다시 눌러 주세요." });
-            }
-            return await Advance(db, batchId, u, "Bronze 적재", "제출", x => Finished(x) ?? (x.SubmittedAt is not null ? "이미 제출했어요." : x.StartedAt is null ? "제출을 먼저 시작해 주세요." : null),
-                x => x.SubmittedAt = DateTime.UtcNow, x => new { submittedAt = x.SubmittedAt }, accepted: false);
-        }).RequireAuthorization(Policies.RequesterOnly);
-
         // 2026-11-19(목) [적재와 프로파일링 · DQ를 두 파이프라인으로 나눠서] 적재 확인을 누르면 파일별 프로파일링 · DQ 파이프라인을 시작하도록 수정 (시작하지 못하면 확인으로 기록하지 않아 다시 누를 수 있다)
         g.MapPost("{batchId:guid}/bronze/confirm", async (Guid batchId, MapsDbContext db, IFabricGateway fabric, BronzeSnapshotService snapshots, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
         {
             if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
-            var why = Finished(b) ?? (b.ReviewedAt is not null ? "이미 확인했어요." : b.SubmittedAt is null ? "회원사가 아직 제출하지 않았어요." : null);
+            // 2026-11-23(월) [적재를 관리자가 시작하게 바뀌어서] 회원사 제출 여부 대신 적재를 시작했고 Fabric 실행이 성공했는지 서버에서 확인한 뒤에만 확인을 받도록 수정 (Fabric 설정이 없는 개발 환경은 실행 ID가 없어 확인을 건너뛴다)
+            var why = Finished(b) ?? (b.ReviewedAt is not null ? "이미 확인했어요." : b.StartedAt is null ? "브론즈 적재를 먼저 시작해 주세요." : null);
             if (why is not null) return Results.Conflict(new { message = why });
+            if (b.FabricRunId is not null)
+            {
+                FabricRunInfo? loadRun;
+                try { loadRun = await fabric.GetRunAsync(b.FabricRunId, ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    log.LogError(ex, "적재 확인 전 Fabric 상태 확인에 실패했어요. batch={BatchId}", batchId);
+                    return Results.Json(new { message = "적재 상태를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
+                }
+                if (loadRun is null || loadRun.Status != "succeeded")
+                    return Results.Conflict(new { message = "적재가 아직 끝나지 않았어요. 끝난 뒤에 다시 눌러 주세요." });
+            }
 
             string? profilingRunId = null;
             // Fabric 적재를 거친 건만 두 번째 파이프라인을 시작한다 (Fabric 설정이 없는 개발 환경은 확인만 기록한다)
@@ -338,7 +374,7 @@ public static class BatchEndpoints
             if (b.FinishedAt is not null) return Results.Conflict(new { message = b.RejectedAt is not null ? "이미 반려한 제출이에요." : "이미 종료한 제출이에요." });
 
             // 적재 중인 건은 Fabric 실행을 멈출 방법이 없어서 끝난 뒤에 반려하게 한다
-            if (b.StartedAt is not null && b.SubmittedAt is null && b.FabricRunId is not null)
+            if (b.StartedAt is not null && b.ReviewedAt is null && b.FabricRunId is not null)
             {
                 FabricRunInfo? run;
                 try { run = await fabric.GetRunAsync(b.FabricRunId, ct); }
@@ -377,17 +413,18 @@ public static class BatchEndpoints
             string Name(Guid id) => names.TryGetValue(id, out var n) ? n : "";
             string[] FileNames(Batch b) => b.Files.Select(f => f.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
 
-            var submitted = open.Where(b => b.SubmittedAt is not null).OrderByDescending(b => b.SubmittedAt).Select(b => new
+            // 2026-11-23(월) [회원사는 업로드까지만 하고 적재는 관리자가 시작하게 바뀌어서] 업로드 완료 탭(적재 대기 · 적재 중 · 적재 실패 · 확인 대기 · 진행 중)과 업로드 중 탭으로 나누도록 수정 (적재를 시작했지만 업로드 완료 기록이 없는 이전 건은 업로드 중에 둔다)
+            async Task<object> Row(Batch b)
             {
-                id = b.Id, runId = b.RunId, companyId = b.CompanyId, company = Name(b.CompanyId), fileCount = b.Files.Count, files = FileNames(b), folder = BatchFolder(cfg, b),
-                submittedAt = Time(b.SubmittedAt!.Value), stage = b.ReviewedAt is null ? "review" : "working", canReject = true,
-            }).ToList();
-
-            var before = await Task.WhenAll(open.Where(b => b.SubmittedAt is null).OrderByDescending(b => b.CreatedAt).Select(async b =>
-            {
-                var stage = await BeforeSubmitStage(b, fabric, log, ct);
-                return new { id = b.Id, runId = b.RunId, companyId = b.CompanyId, company = Name(b.CompanyId), fileCount = b.Files.Count, files = FileNames(b), folder = BatchFolder(cfg, b), uploadedAt = Time(b.CreatedAt), stage, canReject = stage != "loading" };
-            }));
+                var stage = await StageOf(b, fabric, log, ct);
+                return new
+                {
+                    id = b.Id, runId = b.RunId, companyId = b.CompanyId, company = Name(b.CompanyId), fileCount = b.Files.Count, files = FileNames(b), folder = BatchFolder(cfg, b),
+                    submittedAt = b.SubmittedAt is { } t ? Time(t) : null, uploadedAt = Time(b.CreatedAt), stage, canReject = stage != "loading",
+                };
+            }
+            var submitted = await Task.WhenAll(open.Where(b => b.SubmittedAt is not null).OrderByDescending(b => b.SubmittedAt).Select(Row));
+            var before = await Task.WhenAll(open.Where(b => b.SubmittedAt is null).OrderByDescending(b => b.CreatedAt).Select(Row));
             return Results.Ok(new { submitted, notSubmitted = before });
         }).RequireAuthorization(Policies.AdminOrViewer);
 
@@ -455,7 +492,7 @@ public static class BatchEndpoints
     // 종료되었거나 반려된 건은 더 진행할 수 없다
     static string? Finished(Batch b) => b.RejectedAt is not null ? "취소된 제출이에요." : b.FinishedAt is not null ? "이미 종료한 제출이에요." : null;
 
-    // 같은 회원사에서 제출을 시작했지만 아직 끝나지 않은 건 (exceptId는 자기 자신을 빼려는 값)
+    // 같은 회원사에서 적재를 시작했지만 아직 끝나지 않은 건 (exceptId는 자기 자신을 빼려는 값)
     static Task<Batch?> InProgress(MapsDbContext db, Guid companyId, Guid? exceptId) =>
         db.Batches.AsNoTracking().Where(b => b.CompanyId == companyId && b.FinishedAt == null && b.StartedAt != null && (exceptId == null || b.Id != exceptId))
             .OrderBy(b => b.CreatedAt).FirstOrDefaultAsync();
@@ -474,19 +511,20 @@ public static class BatchEndpoints
         return $"_landing/{(prefix.Length > 0 ? prefix + "/" : "")}ingest_date={b.IngestDate:yyyy-MM-dd}/batch_id={b.Id}";
     }
 
-    // 제출 전 건의 상태: uploaded(업로드만 함 · 제출 대기) · loading(적재 중) · failed(적재 실패) · unknown(확인 필요)
-    static async Task<string> BeforeSubmitStage(Batch b, IFabricGateway fabric, ILogger<Program> log, CancellationToken ct)
+    // 2026-11-23(월) [업로드 · 적재 · 확인 단계를 한 목록에서 구분하려고] 건의 상태: uploading(업로드 중) · uploaded(적재 대기) · loading(적재 중) · failed(적재 실패) · review(적재 확인 대기) · working(확인 뒤 진행 중) · unknown(확인 필요)
+    static async Task<string> StageOf(Batch b, IFabricGateway fabric, ILogger<Program> log, CancellationToken ct)
     {
-        if (b.StartedAt is null) return "uploaded";
+        if (b.StartedAt is null) return b.SubmittedAt is null ? "uploading" : "uploaded";
+        if (b.ReviewedAt is not null) return "working";
         if (b.FabricRunId is null) return "unknown";
         try
         {
             var run = await fabric.GetRunAsync(b.FabricRunId, ct);
-            return run?.Status switch { "running" => "loading", "failed" => "failed", "succeeded" => "uploaded", _ => "unknown" };
+            return run?.Status switch { "running" => "loading", "failed" => "failed", "succeeded" => "review", _ => "unknown" };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            log.LogWarning(ex, "제출 전 건의 Fabric 상태를 읽지 못했어요. batch={BatchId}", b.Id);
+            log.LogWarning(ex, "적재 중인 건의 Fabric 상태를 읽지 못했어요. batch={BatchId}", b.Id);
             return "unknown";
         }
     }

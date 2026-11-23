@@ -122,9 +122,12 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
         Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "a.xlsx", size = 1 } })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "my.csv", size = 1 } })).StatusCode);
 
-        Assert.Equal(HttpStatusCode.Conflict, (await r.PostAsync($"/api/batches/{id}/bronze/submit", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Accepted, (await r.PostAsync($"/api/batches/{id}/start", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await r.PostAsync($"/api/batches/{id}/bronze/submit", null)).StatusCode);
+        // 2026-11-23(월) [회원사는 업로드까지만 하고 적재는 관리자가 시작하게 바뀌어서] 업로드 완료 전에는 시작할 수 없고, 회원사는 시작할 수 없도록 수정
+        Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{id}/start", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await r.PostAsync($"/api/batches/{id}/upload/complete", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await r.PostAsync($"/api/batches/{id}/upload/complete", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await r.PostAsync($"/api/batches/{id}/start", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await As("admin").PostAsync($"/api/batches/{id}/start", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await r.PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Accepted, (await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null)).StatusCode);

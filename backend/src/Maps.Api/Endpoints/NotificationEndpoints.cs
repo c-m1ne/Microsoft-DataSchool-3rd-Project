@@ -18,7 +18,7 @@ public static class NotificationEndpoints
 
     public static void MapNotifications(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/api/notifications/teams", async (TeamsNoticeBody body, MapsDbContext db, BronzeSnapshotService snapshots, ITeamsNotifier teams, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
+        app.MapPost("/api/notifications/teams", async (TeamsNoticeBody body, MapsDbContext db, ITeamsNotifier teams, ClaimsPrincipal u, ILogger<Program> log, CancellationToken ct) =>
         {
             if (body.Target is not ("admin" or "requester")) return Results.BadRequest(new { message = "알림 대상이 올바르지 않아요." });
             if (!teams.IsConfigured(body.Target)) return Results.Json(new { message = "Teams 알림이 아직 설정되지 않았어요." }, statusCode: StatusCodes.Status503ServiceUnavailable);
@@ -27,7 +27,7 @@ public static class NotificationEndpoints
             var (access, mine) = await CompanyAccess.ResolveAsync(u, db, ct);
             if (access is CompanyLookup.NoCompany or CompanyLookup.Inactive) return CompanyAccess.Denied(access);
             if (access == CompanyLookup.Found && mine!.Id != b.CompanyId) return Results.NotFound();
-            if (b.SubmittedAt is null) return Results.Conflict(new { message = "제출한 뒤에 알릴 수 있어요." });
+            if (b.SubmittedAt is null) return Results.Conflict(new { message = "업로드를 마친 뒤에 알릴 수 있어요." });
 
             // 2026-11-18(수) [요청사를 회원사로 통일]하면서 이력 대상 이름을 바꾸되, 이미 "요청사"로 남은 알림 기록도 같은 알림으로 본다
             var who = body.Target == "admin" ? "관리자" : "회원사";
@@ -36,12 +36,12 @@ public static class NotificationEndpoints
 
             try
             {
-                var (_, snap) = await snapshots.GetAsync(b, ct);
-                if (snap is null) return Results.Conflict(new { message = "적재 결과를 아직 읽을 수 없어요. 잠시 뒤 다시 시도해 주세요." });
+                // 2026-11-23(월) [회원사는 업로드까지만 하고 적재 결과가 아직 없어서] 알림 문구를 적재 결과 대신 업로드한 파일 수로 쓰도록 수정
+                var fileCount = await db.BatchFiles.AsNoTracking().CountAsync(x => x.BatchId == b.Id, ct);
                 var company = (await db.Companies.FindAsync([b.CompanyId], ct))?.Name ?? "";
                 var submitted = b.SubmittedAt.Value.AddHours(9).ToString("yyyy-MM-dd HH:mm");
                 var text = body.Target == "admin"
-                    ? $"{company} 회원사가 데이터를 제출했어요. 파일 {snap.FileCount}개 · 원본 {snap.OriginalRows:N0}건 · 오류 {snap.ErrorCount}건 · 제출 {submitted}. 관리자 화면에서 확인해 주세요."
+                    ? $"{company} 회원사가 데이터를 업로드했어요. 파일 {fileCount}개 · 업로드 {submitted}. 관리자 화면에서 확인해 주세요."
                     : $"{company} 회원사가 보내 주신 데이터를 잘 받았어요. 관리자가 확인한 뒤 마이그레이션을 이어서 진행할게요.";
 
                 await teams.SendAsync(body.Target, text, ct);

@@ -46,7 +46,7 @@ export function useBronzeStart({ onStarted }: Options = {}): BronzeStartApi {
     };
   }, [provider, isAdmin, selectedId]);
 
-  const canStart = isAdmin && !!selected && !!provider.startIngest && !!summary && !summary.startedAt && !summary.submittedAt && !summary.finishedAt && !summary.rejectedAt;
+  const canStart = isAdmin && !!selected && !!provider.startIngest && !!summary && !!summary.submittedAt && !summary.startedAt && !summary.finishedAt && !summary.rejectedAt;
 
   const open = useCallback(() => {
     setError('');

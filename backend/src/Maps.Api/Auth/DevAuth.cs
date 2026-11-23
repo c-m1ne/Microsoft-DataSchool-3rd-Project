@@ -18,8 +18,6 @@ public static class Policies
     public const string AdminOnly = "AdminOnly";
     public const string AdminOrViewer = "AdminOrViewer";
     public const string RequesterOnly = "RequesterOnly";
-    // 2026-11-23(월) [브론즈 적재를 관리자가 시작하게 바뀌어서] 회원사와 관리자가 함께 쓰는 권한 추가
-    public const string RequesterOrAdmin = "RequesterOrAdmin";
 }
 
 /// <summary>X-Dev-Role 헤더(requester|admin|viewer)로 로그인한 것으로 본다. X-Dev-Oid(GUID)를 더하면 그 계정으로 연결된 회원사가 정해진다. 개발계 전용이며 운영계에서는 등록하지 않는다.</summary>

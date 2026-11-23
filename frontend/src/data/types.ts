@@ -471,21 +471,34 @@ interface QueueBase {
   canReject: boolean;
 }
 
-/** 제출 완료 탭: review = 확인 대기, working = 진행 중 */
+// 2026-11-23(월) [회원사는 업로드까지만 하고 적재는 관리자가 시작하게 바뀌어서] 한 건의 단계를 하나로 합치고 업로드 완료 · 업로드 중 탭으로 수정
+/** uploading = 업로드 중, uploaded = 적재 대기, loading = 적재 중, failed = 적재 실패, review = 적재 확인 대기, working = 진행 중, unknown = 확인 필요 */
+export type QueueStage = 'uploading' | 'uploaded' | 'loading' | 'failed' | 'review' | 'working' | 'unknown';
+
+/** 업로드 완료 탭 (회원사가 업로드를 마친 건) */
 export interface SubmittedQueueItem extends QueueBase {
   submittedAt: string;
-  stage: 'review' | 'working';
+  stage: QueueStage;
 }
 
-/** 제출 전 탭: uploaded = 제출 대기, loading = 적재 중, failed = 적재 실패, unknown = 확인 필요 */
+/** 업로드 중 탭 (아직 업로드를 마치지 않은 건) */
 export interface PreSubmitQueueItem extends QueueBase {
   uploadedAt: string;
-  stage: 'uploaded' | 'loading' | 'failed' | 'unknown';
+  stage: QueueStage;
 }
 
 export interface BatchQueue {
   submitted: SubmittedQueueItem[];
   notSubmitted: PreSubmitQueueItem[];
+}
+
+// 2026-11-23(월) [업로드 완료 화면에 업로드한 내용을 보여주려고] 업로드 요약 타입 추가
+export interface UploadSummary {
+  runId: string;
+  company: string;
+  fileCount: number;
+  files: string[];
+  submittedAt?: string | null;
 }
 
 export interface BatchSummary {

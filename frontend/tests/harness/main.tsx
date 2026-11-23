@@ -57,7 +57,6 @@ const theme = q.get('theme');
 if (theme === 'light' || theme === 'dark') localStorage.setItem('maps-theme', theme);
 else localStorage.removeItem('maps-theme');
 
-let submittedAt: string | undefined;
 // 2026-11-18(수) [업로드 뒤 관리자가 취소한 경우 회원사 화면 비교]로 업로드 · 취소 흐름 흉내 추가 (?flow=uploaded|cancelled|cancelled-back|cancelled-upload, ?notice=sent)
 let cancelNow = false;
 const provider: DataProvider = {
@@ -71,11 +70,7 @@ const provider: DataProvider = {
       : q.get('data') === 'run'
         ? { ...dqReviewWaiting, stages: dqReviewWaiting.stages.map((st, i) => (i < 2 ? st : i === 2 ? { ...st, state: 'run' as const, caption: '프로파일링 중이에요' } : { ...st, state: 'next' as const })) }
         : null,
-  getBronzeResult: async () => (q.get('bronze') ? { ...bronzeFixture(q.get('bronze') as string), ...(submittedAt ? { submittedAt } : {}) } : null),
-  submitBronzeReview: async () => {
-    submittedAt = '08:07';
-    return { submittedAt };
-  },
+  getBronzeResult: async () => (q.get('bronze') ? bronzeFixture(q.get('bronze') as string) : null),
   confirmBronze: async () => ({ reviewedAt: '08:10' }),
   getProfiling: async () => (q.get('prof') ? profilingFixture(q.get('prof') as string) : null),
   getDqCheck: async () => (q.get('dq') ? dqFixture.result : null),
