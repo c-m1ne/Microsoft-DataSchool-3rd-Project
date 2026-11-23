@@ -40,10 +40,7 @@ function toMappingTable(table: SourceTable, columns: TargetColumn[], links: Mapp
   return {
     id: table.id, name: table.label, bronzeName: table.table, standardName: targetPhysical,
     // 연결된 원본 컬럼을 Target 순서대로 위에 두어 선이 짧고 읽기 쉽게 한다. 나머지는 원래 순서로 아래에.
-    sourceColumns: [...table.columns].sort((a, b) => {
-      const ia = links.findIndex(link => link.source === a.name), ib = links.findIndex(link => link.source === b.name);
-      return (ia < 0 ? 1e4 + a.position : ia) - (ib < 0 ? 1e4 + b.position : ib);
-    }).map(column => ({ name: column.name, sampleValue: column.sourceType })),
+    sourceColumns: [...table.columns].sort((a, b) => a.position - b.position).map(column => ({ name: column.name, sampleValue: column.sourceType })),
     targets: links.map(link => {
       const column = columns.find(item => item.id === link.targetId) as TargetColumn;
       const needsReview = link.source !== null || column.mappingStatus === 'ambiguous' || column.mappingStatus === 'type_review';
@@ -253,7 +250,7 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
                       <div style={{ fontSize: 14, color: 'var(--fA1A1A6)', marginTop: 4 }}>세션 검토 전 연결 {pendingCount}개 · 후보는 자동 승인되지 않습니다.</div>
                     </div>
                     <div style={{ display: 'flex', gap: 8, flex: 'none' }}>
-                      <button type="button" aria-pressed={helperOpen} onClick={() => { setHelperFocus(null); setHelperOpen((v) => !v); }} style={{ font: 'inherit', border: 0, minHeight: 40, padding: '0 14px', borderRadius: 11, background: 'rgba(var(--paper-rgb),.14)', color: 'var(--fFFFFFF)', fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>{helperOpen ? 'AI Agent 닫기' : 'AI Agent'}</button>
+                      <button type="button" aria-pressed={helperOpen} onClick={() => { setHelperFocus(null); setHelperOpen((v) => !v); }} style={{ font: 'inherit', border: 0, minHeight: 40, padding: '0 14px', borderRadius: 11, background: 'rgba(var(--paper-rgb),.14)', color: 'var(--fFFFFFF)', fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>{helperOpen ? 'MAPSgent 닫기' : 'MAPSgent'}</button>
                       <button type="button" className="am-bbtn" disabled={!table || pendingCount === 0}
                         onClick={() => document.getElementById('mapping-columns')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                         style={{ font: 'inherit', border: 0, minHeight: 40, padding: '0 16px', borderRadius: 11,
@@ -266,7 +263,7 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
                   {need.length > 0 && (
                     <div style={{ marginTop: 18, borderTop: '1px solid rgba(255,255,255,.14)' }}>
                       {need.slice(0, showAllNeed ? need.length : 5).map(({ t, g }, i) => (
-                        <button key={g.id} type="button" aria-label={`${g.koName} AI Agent로 확인`} onClick={() => { setTableId(t.id); setHover(g.id); openAgentFor(g.id); }} style={{ font: 'inherit', width: '100%', display: 'grid', gridTemplateColumns: '26px minmax(0, 230px) minmax(0, 1fr) 16px', gap: 12, alignItems: 'center', border: 0, borderBottom: '1px solid rgba(255,255,255,.14)', background: 'none', color: 'var(--fFFFFFF)', textAlign: 'left', padding: '11px 4px', cursor: 'pointer', fontSize: 14 }}>
+                        <button key={g.id} type="button" aria-label={`${g.koName} MAPSgent로 확인`} onClick={() => { setTableId(t.id); setHover(g.id); openAgentFor(g.id); }} style={{ font: 'inherit', width: '100%', display: 'grid', gridTemplateColumns: '26px minmax(0, 230px) minmax(0, 1fr) 16px', gap: 12, alignItems: 'center', border: 0, borderBottom: '1px solid rgba(255,255,255,.14)', background: 'none', color: 'var(--fFFFFFF)', textAlign: 'left', padding: '11px 4px', cursor: 'pointer', fontSize: 14 }}>
                           <span style={{ width: 22, height: 22, borderRadius: 11, border: '1px solid var(--fA1A1A6)', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{i + 1}</span>
                           <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>
                             {g.koName}
@@ -389,6 +386,7 @@ function Stage({ showUnused, onToggleUnused, table, hover, setHover, canDecide, 
   const visibleSources = visibleMappingSources(table.sourceColumns, table.targets.map(target => target.sourceColumn), showUnused);
   const srcIndex = (name: string | null) => visibleSources.findIndex((c) => c.name === name);
   const h = Math.max(visibleSources.length, table.targets.length) * ROW;
+  const [hoverSource, setHoverSource] = useState<string | null>(null);
   const hoverTarget = table.targets.find((g) => g.id === hover);
   const used = new Set(table.targets.map(g => g.sourceColumn).filter(Boolean));
   return (
@@ -396,10 +394,10 @@ function Stage({ showUnused, onToggleUnused, table, hover, setHover, canDecide, 
       <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: 12, color: 'var(--f6E6E73)', height: 18, marginBottom: 8 }}>원본 · {table.bronzeName}</div>
         {visibleSources.map((s, i) => {
-          const on = hoverTarget?.sourceColumn === s.name;
+          const on = hoverTarget?.sourceColumn === s.name || hoverSource === s.name;
           const isUsed = used.has(s.name);
           return (
-            <div key={s.name} style={{ height: 50, marginBottom: 10, boxSizing: 'border-box', borderRadius: 12, border: `1px solid ${on ? 'var(--f1D1D1F)' : 'var(--fE5E5EA)'}`, background: isUsed ? 'var(--bFFFFFF)' : 'var(--bF5F5F7)', display: 'flex', alignItems: 'center', gap: 10, padding: '0 14px', opacity: hoverTarget && !on ? 0.45 : isUsed ? 1 : 0.7 }} data-i={i}>
+            <div key={s.name} onMouseEnter={() => setHoverSource(s.name)} onMouseLeave={() => setHoverSource(null)} style={{ height: 50, marginBottom: 10, boxSizing: 'border-box', borderRadius: 12, border: `1px solid ${on ? 'var(--f1D1D1F)' : 'var(--fE5E5EA)'}`, background: isUsed ? 'var(--bFFFFFF)' : 'var(--bF5F5F7)', display: 'flex', alignItems: 'center', gap: 10, padding: '0 14px', opacity: (hoverTarget || hoverSource) && !on ? 0.45 : isUsed ? 1 : 0.7 }} data-i={i}>
               <b style={{ fontFamily: mono, fontSize: 13, fontWeight: isUsed ? 600 : 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.name}</b>
               <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--f6E6E73)', whiteSpace: 'nowrap' }}>{isUsed ? s.sampleValue : '미사용'}</span>
             </div>
@@ -417,9 +415,9 @@ function Stage({ showUnused, onToggleUnused, table, hover, setHover, canDecide, 
             if (si < 0) return null;
             const y1 = si * ROW + 25;
             const y2 = ti * ROW + 25;
-            const active = hover === g.id;
+            const active = hover === g.id || (hoverSource !== null && g.sourceColumn === hoverSource);
             return (
-              <path key={g.id} d={`M0 ${y1} C${LINE_W / 2} ${y1} ${LINE_W / 2} ${y2} ${LINE_W} ${y2}`} fill="none" strokeWidth={g.decision === 'approved' ? 2.5 : active ? 2 : 1.5} strokeDasharray={g.needsReview && g.decision === 'pending' ? '4 4' : undefined} style={{ stroke: g.decision === 'approved' ? 'var(--f1D1D1F)' : g.decision === 'rejected' ? 'transparent' : active ? 'var(--f1D1D1F)' : 'var(--fAEAEB2)' }} />
+              <path key={g.id} d={`M0 ${y1} C${LINE_W / 2} ${y1} ${LINE_W / 2} ${y2} ${LINE_W} ${y2}`} fill="none" strokeWidth={active ? 3 : g.decision === 'approved' ? 2.5 : 1.5} strokeDasharray={g.needsReview && g.decision === 'pending' ? '4 4' : undefined} style={{ stroke: g.decision === 'rejected' ? 'transparent' : active ? '#E3B341' : g.decision === 'approved' ? 'var(--f1D1D1F)' : 'var(--fAEAEB2)', transition: 'stroke 120ms ease' }} />
             );
           })}
         </svg>
@@ -503,7 +501,7 @@ function EvidenceBody({ target, columns, sources, onClose, onAsk, canDecide, onD
           <button type="button" disabled={!canDecide} onClick={() => onDecide('approve')} style={{ font: 'inherit', flex: 2, minHeight: 44, borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', fontSize: 15, cursor: canDecide ? 'pointer' : 'not-allowed', opacity: canDecide ? 1 : 0.5 }}>검토 완료</button>
         </div>
       )}
-      <button type="button" onClick={onAsk} style={{ font: 'inherit', width: '100%', marginTop: 10, minHeight: 40, borderRadius: 12, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', fontSize: 14, cursor: 'pointer' }}>잘 모르겠으면 AI Agent에게 묻기</button>
+      <button type="button" onClick={onAsk} style={{ font: 'inherit', width: '100%', marginTop: 10, minHeight: 40, borderRadius: 12, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', fontSize: 14, cursor: 'pointer' }}>잘 모르겠으면 MAPSgent에게 묻기</button>
     </>
   );
 }

@@ -156,7 +156,7 @@ function TargetRow({ row, index, viewOnly, selected, onConfirm, onDelete, onAsk,
         {confirmed ? <>
           <StatusChip tone="green">확정</StatusChip>
           <button data-no-row-select className="maps-local-link-button" type="button" disabled={viewOnly} onClick={() => onConfirm(row.id, false)}>되돌리기</button>
-        </> : <button data-no-row-select type="button" className="maps-local-button small dark" disabled={viewOnly || !canReview || !validTargetType(row.type)} onClick={() => onConfirm(row.id, true)}>검토</button>}
+        </> : <button data-no-row-select type="button" className="maps-local-button small dark" disabled={viewOnly || !canReview || !validTargetType(row.type)} onClick={() => onConfirm(row.id, true)}>확정하기</button>}
       </div>
     </div>
   </div>;
@@ -227,7 +227,6 @@ export function TargetDesignPage() {
   }) : null;
   const starters = flow.recommended.slice(0, 8);
   const sourcePicker = useRef<HTMLInputElement>(null);
-  const targetPicker = useRef<HTMLInputElement>(null);
   const metadataPicker = useRef<HTMLInputElement>(null);
   const businessPicker = useRef<HTMLInputElement>(null);
   const [contextError, setContextError] = useState('');
@@ -295,20 +294,14 @@ export function TargetDesignPage() {
 
   return <PageGuard><TargetBranchNav /><main className="maps-local-page maps-dev-target">
     <PageHeading number="SCR-017 · 타겟 설계 분기" title="타겟 테이블 설계"
-      subtitle="오른쪽 AI Agent에게 필요한 업무 용어를 말하면 원본 스키마에서 찾아 컬럼으로 추가합니다. DEV 서버가 CSV를 분석합니다."
-      right={<>
-        <input ref={targetPicker} type="file" accept=".csv,.json" aria-label="선택 Target 메타데이터" hidden onChange={event => {
-          const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) { setPrompt(null); flow.setTargetFile(file); }
-        }} />
-        <button type="button" className="maps-local-button" disabled={viewOnly || flow.busy} title="CSV 헤더: column_name, data_type, standard_term" onClick={() => targetPicker.current?.click()}>Target 메타데이터</button>
-        <button type="button" className="maps-local-button" disabled={viewOnly} onClick={() => { flow.reset(); setPrompt(null); setPendingDelete(null); setNotification(''); setDdlOpen(false); setSelectedIds([]); }}>현재 설계 초기화</button>
-      </>} />
+      subtitle="오른쪽 MAPSgent에게 필요한 업무 용어를 말하면 원본 스키마에서 찾아 컬럼으로 추가합니다. DEV 서버가 CSV를 분석합니다."
+      />
     <section className="maps-local-card maps-local-upload" aria-label="원본 데이터 업로드">
       <div className="maps-local-upload-text">
         <strong>{flow.result && flow.file ? `원본 1개 업로드됨 · 최근 ${flow.file.name.replace(/\.csv$/i, '')} · 컬럼 ${flow.availableColumns}개` : '원본 데이터를 올려 표준화를 시작하세요'}</strong>
         <span role="status">{flow.busy ? 'DEV 서버에서 원본을 분석하고 있어요.' : flow.result
           ? `서버 분석 · 표준 후보가 있는 컬럼 ${flow.result.standardization.filter(column => column.candidates.length).length}개 · 공공표준 판본 ${flow.result.references.public}`
-          : 'CSV(UTF-8, 1 MiB 이하)를 분석하면 AI Agent에서 서버가 제안한 Target 컬럼 후보를 확인할 수 있어요.'}</span>
+          : 'CSV(UTF-8, 1 MiB 이하)를 분석하면 MAPSgent에서 서버가 제안한 Target 컬럼 후보를 확인할 수 있어요.'}</span>
       </div>
       <input ref={sourcePicker} type="file" accept=".csv,text/csv" aria-label="Source CSV" hidden onChange={event => {
           const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) { setPrompt(null); void flow.analyze(file); }
@@ -358,14 +351,14 @@ export function TargetDesignPage() {
         {flow.columns.length === 0 && <div className="maps-local-target-empty">
           <span className="maps-local-target-empty-icon"><AgentIcon name="table" size={26} /></span>
           <strong>아직 컬럼이 없어요</strong>
-          <p>오른쪽 AI Agent에 필요한 업무 용어를 입력하면, CSV 원본 스키마에서 찾아 여기에 컬럼으로 추가돼요.</p>
+          <p>오른쪽 MAPSgent에 필요한 업무 용어를 입력하면, CSV 원본 스키마에서 찾아 여기에 컬럼으로 추가돼요.</p>
           <div className="maps-local-target-empty-chips">{starters.map(entry =>
             <button type="button" key={entry.key} disabled={viewOnly} onClick={() => ask(`${entry.term} 추가해줘`)}>{entry.term}</button>)}</div>
           <button type="button" className="maps-local-button dark" disabled={viewOnly} onClick={() => ask(targetPriorityPrompt)}>Target 컬럼 1개 추천</button>
         </div>}
         <div className="maps-local-actions wrap"><button type="button" className="maps-local-button" disabled title="직접 추가에는 서버 표준 후보 연결이 필요합니다.">+ 직접 추가</button>
           <button type="button" className="maps-local-button dark" disabled={viewOnly || !canConfirmAll || pending.length === 0} onClick={() => confirmAll(false)}>
-            {selectedRows.length ? `선택 ${selectedRows.length}개 검토 표시` : `전체 컬럼 검토 표시 · ${pending.length}개`}</button>
+            {selectedRows.length ? `선택 ${selectedRows.length}개 확정하기` : `전체 컬럼 확정하기 · ${pending.length}개`}</button>
           <button type="button" className="maps-local-button" disabled={!flow.columns.length} onClick={() => navigator.clipboard?.writeText((selectedRows.length ? selectedRows : flow.columns).map(row => `${row.logicalName}\t${row.physicalName}\t${row.type}`).join('\n')).then(() => setNotification(selectedRows.length ? '선택한 행을 복사했습니다.' : '표를 복사했습니다.')).catch(() => setNotification('복사를 허용해 주세요.'))}>{selectedRows.length ? `선택 행 복사 · ${selectedRows.length}개` : '표 복사'}</button>
         </div>
         <section className="maps-local-ddl"><button type="button" className="maps-local-link-button" onClick={() => setDdlOpen(v => !v)}>SQL 미리보기 {ddlOpen ? '접기' : '열기'}</button>
@@ -374,7 +367,7 @@ export function TargetDesignPage() {
     </AgentSplitLayout>
     <NextBar title="Target 초안 검토"
       summary={`Target 컬럼 ${flow.columns.length}개 · 확정 ${confirmedCount}개 · 서버 검증 후 세션 초안으로 표시합니다`}
-      action="Target 초안 검토" disabled={flow.columns.length === 0 || viewOnly || flow.busy}
+      action={`${flow.tableName.trim() || 'Target'} 확정하기`} disabled={flow.columns.length === 0 || viewOnly || flow.busy}
       onAction={async () => {
         if (draftValidation?.issues.length) {
           setReviewBeforeNext(true);
@@ -495,7 +488,7 @@ export function FinalReviewPage() {
           <span>{row.sources?.length ?? 0}</span>
           <span>{row.decision === 'approved-preview' ? '세션 검토' : '확인 전'}</span>
         </div>)}
-        {flow.columns.length === 0 && <p className="maps-local-alert">아직 Target 컬럼이 없습니다. Target 설계에서 AI Agent와 대화해 컬럼을 추가하세요.</p>}
+        {flow.columns.length === 0 && <p className="maps-local-alert">아직 Target 컬럼이 없습니다. Target 설계에서 MAPSgent와 대화해 컬럼을 추가하세요.</p>}
       </div> : <pre className="maps-local-code" aria-label={reportTab === 'sql' ? '전체 Target SQL DDL' : '전체 Target JSON'}>{code}</pre>}
       <p className="maps-local-secondary">전체 컬럼으로 만든 결과입니다. 잘못된 물리명이나 지원하지 않는 자료형은 SQL에서 임시 이름·자료형으로 바뀝니다. 데이터베이스 실행, 저장, 발행은 하지 않습니다.</p>
     </section>

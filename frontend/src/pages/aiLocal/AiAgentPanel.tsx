@@ -139,7 +139,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
       appliedKeys: [...(turn.appliedKeys ?? []), ...appliedKeys],
     });
     onNotice(appliedKeys.length
-      ? `AI Agent 제안 ${appliedKeys.length}개를 Target 표에 추가했어요. 표에서 이름·자료형을 검토하세요.`
+      ? `MAPSgent 제안 ${appliedKeys.length}개를 Target 표에 추가했어요. 표에서 이름·자료형을 검토하세요.`
       : '선택한 후보를 추가하지 못했습니다. 이미 추가됐거나 최신 추천 결과와 다를 수 있습니다.');
   };
   const togglePick = (turnIdValue: string, key: string) =>
@@ -154,10 +154,10 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
   const sourcePrompt = targetExampleQuestion(
     flow.result?.standardization.map(item => item.sourceName) ?? []);
 
-  const panel = <aside className="maps-agent-panel" aria-label="AI Agent 대화 패널">
+  const panel = <aside className="maps-agent-panel" aria-label="MAPSgent 대화 패널">
     <header className="maps-agent-header">
       <span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
-      <div className="maps-agent-header-title"><strong>AI Agent</strong><span>Target 설계 · 서버 근거</span></div>
+      <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>Target 설계 · 서버 근거</span></div>
       {running ? <button type="button" className="maps-agent-tool" onClick={stop}><AgentIcon name="stop" size={16} />중지</button> : <>
         <button type="button" className="maps-agent-tool" aria-expanded={historyOpen} aria-label={`대화 기록 ${history.length}개`} title="대화 기록" onClick={() => setHistoryOpen(open => !open)}>
           <AgentIcon name="history" />{history.length > 0 && <span className="maps-agent-tool-count">{history.length}</span>}<span className="maps-agent-tool-label">기록</span>
@@ -252,7 +252,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
         </span>)}
         {mentionItems.length === 0 && <small>일치하는 용어가 없어요. 그대로 입력하면 초안을 만들어 드려요.</small>}
         <small>↑↓ 이동 · Enter 선택 · Esc 닫기</small></div>}
-      <label htmlFor="maps-agent-message" className="maps-agent-screenreader">AI Agent에게 보낼 메시지</label>
+      <label htmlFor="maps-agent-message" className="maps-agent-screenreader">MAPSgent에게 보낼 메시지</label>
       <textarea ref={textareaRef} id="maps-agent-message" rows={2} value={input} onChange={event => { setInput(event.target.value); setPaletteIndex(0); }} onKeyDown={onKeyDown}
         placeholder={flow.columns.length ? '예: 추천해줘 · 왜 추천했어? · @ 컬럼 선택' : '예: 추천해줘 · 특정 컬럼 추천 · 전체 컬럼 추천'} />
       <div className="maps-agent-composer-footer"><div>
@@ -263,7 +263,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
     </div>
   </aside>;
 
-  return expanded ? <div className="maps-agent-overlay" role="dialog" aria-modal="true" aria-label="AI Agent 확대 모드">
+  return expanded ? <div className="maps-agent-overlay" role="dialog" aria-modal="true" aria-label="MAPSgent 확대 모드">
     <div className="maps-agent-expanded">
       <div className="maps-agent-expanded-table"><div className="maps-agent-expanded-heading"><strong>{flow.tableName}</strong><code>{flow.physicalName}</code><span>서버 근거 · 저장되지 않음</span></div>
         <div className="maps-agent-expanded-grid head"><span>요청 용어</span><span>물리명 · 자료형</span><span>원본 근거</span><span>상태</span></div>
