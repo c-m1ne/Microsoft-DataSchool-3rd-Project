@@ -148,6 +148,7 @@ public class LinkedImportTests : IClassFixture<LinkedImportTests.Factory>
         Assert.Equal(starts, f.Fabric.LinkedStarts);
     }
 
+    // 2026-11-24(화) [실패 상태에서 다시 눌러야 하는데 실행 중으로 바꿔 놓아 409가 났던 시험을 바로잡으려고] 다시 시작할 때까지 상태를 실패로 둔다
     [Fact]
     public async Task 실패한_뒤에는_같은_제출로_다시_시작해요()
     {
@@ -157,7 +158,6 @@ public class LinkedImportTests : IClassFixture<LinkedImportTests.Factory>
         f.Fabric.LinkedStatus = new("failed", null, null, "reason", []);
         Assert.Equal("failed", (await RunStatus(batchId)).GetProperty("status").GetString());
 
-        f.Fabric.LinkedStatus = new("running", null, null, null, []);
         var starts = f.Fabric.LinkedStarts;
         var (status, again) = await Import(id);
         Assert.Equal(HttpStatusCode.Accepted, status);
