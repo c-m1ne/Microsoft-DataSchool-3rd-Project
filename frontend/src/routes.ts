@@ -35,17 +35,12 @@ export interface NavItem {
 /** 주 메뉴 (요청사는 메뉴 없음, 회원사 관리는 관리자만) — 화면설계서 v0.9 p.10 */
 export function navFor(role: Role): NavItem[] {
   if (role === 'requester') return [];
+  // 2026-11-23(월) [주 메뉴를 단순하게 하려고] 프로파일링 리뷰, AI Target 설계, AI 매핑, 골드 테이블 적재를 메뉴에서 제거 (각 단계는 진행 현황에서 들어간다)
   const items: NavItem[] = [
     { label: '진행 현황', path: ROUTES.progress },
-    { label: '프로파일링 리뷰', path: ROUTES.dqReview },
-    { label: 'AI 매핑', path: ROUTES.aiMapping },
-    // 2026-11-23(월) [화면 단계 이름을 맞추려고] Gold를 골드 테이블 적재로 수정
-    { label: '골드 테이블 적재', path: ROUTES.gold },
     { label: '표준사전', path: ROUTES.publicTermSnapshot },
     { label: '결정 이력', path: ROUTES.history },
   ];
-  if (role === 'admin' && (import.meta.env.MODE === 'development' || import.meta.env.VITE_APP_ENV === 'development'))
-    items.splice(2, 0, { label: 'AI Target 설계', path: ROUTES.aiTargetPreview });
   if (role === 'admin') items.push({ label: '회원사 관리', path: ROUTES.members });
   return items;
 }
