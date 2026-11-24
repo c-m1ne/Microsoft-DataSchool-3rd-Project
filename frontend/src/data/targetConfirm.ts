@@ -27,6 +27,12 @@ export class TargetConfirmError extends Error {
   constructor(public readonly code: string, message: string) { super(message); }
 }
 
+// 2026-11-24(화) [서버가 Z 없는 UTC 시각을 보내 화면에 UTC로 보이던 문제로] 확정 시각을 한국 시간으로 표시하는 함수 추가
+export function formatKst(value: string): string {
+  const date = new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false });
+}
+
 export function canConfirmAllDrafts(drafts: ReviewDraft[]): boolean {
   return drafts.length > 0 && drafts.every(draft => !draft.workspace.primaryKeyColumnId && draft.reviewedAll === true &&
     !!draft.preview.targetDraft?.columns.length && !!draft.workspace.physicalName.trim());
