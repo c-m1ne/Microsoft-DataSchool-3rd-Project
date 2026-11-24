@@ -10,6 +10,7 @@ import type { SourceTable } from './schemaMetadata';
 import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggestionQuestion, isSequentialTargetSuggestionQuestion, orderedNextTargetContext, recordTargetSuggestionAttempt, provisionalUnboundPhysicalName, requestedUnboundTargetConcept, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
 import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind, type CustomerContextUpload } from './customerContext';
 import { validateTargetDraft } from './targetDraftValidation';
+import type { BronzeSourceRef } from '../../data/bronzeSource';
 
 type Scope = 'target' | 'mapping';
 export interface ChatTurn {
@@ -20,13 +21,15 @@ export interface ChatTurn {
 type Chat = { id: string; scope: Scope; title: string; createdAt: string; previewId: string; turns: ChatTurn[] };
 const types: Record<string, string> = { string: 'VARCHAR(100)', integer: 'INTEGER', decimal: 'DECIMAL(18,2)', date: 'DATE', datetime: 'DATETIME', boolean: 'BOOLEAN' };
 function sourceFor(result: DirectSourceCsvResult, name: string): SourceTable {
-  return { id: result.revision, table: 'Source CSV', label: name, origin: 'csv',
+  const bronze = result.source?.kind === 'fabric_bronze' ? result.source : undefined;
+  return { id: result.revision, table: bronze ? 'Fabric META' : 'Source CSV', label: bronze?.displayName ?? name,
+    origin: bronze ? 'fabric_bronze' : 'csv',
     columns: result.standardization.map((col, position) => ({ name: col.sourceName, position, sourceType: result.inferredColumns[position].type })) };
 }
 
 function targetFor(draft: ReviewDraft): CompletedTarget {
   const { preview, workspace } = draft;
-  const source = sourceFor(preview, workspace.source.name);
+  const source = sourceFor(preview, workspace.source?.name ?? workspace.bronze?.displayName ?? 'Source');
   const columns: TargetColumn[] = (preview.mapping?.targets ?? []).map(target => {
     const original = preview.targetDraft?.columns.find(col => col.id === target.id);
     const currentSource = typeof original?.sourceId === 'string'
@@ -66,6 +69,7 @@ function useFlowState() {
   const batch = useSelectedBatch();
   const state = useDirectCsvSession();
   const [file, setFile] = useState<File>();
+  const [bronze, setBronze] = useState<BronzeSourceRef>();
   const [targetFile, setTargetFile] = useState<File>();
   const [contextUploads, setContextUploads] = useState<Partial<Record<CustomerContextKind, CustomerContextUpload>>>({});
   const [contextBusy, setContextBusy] = useState(false);
@@ -113,7 +117,7 @@ function useFlowState() {
     scopedAiProposals.current = undefined;
     if (!preserveMappingReviews) { reviewsByPreview.current = {}; suggestedSourceIds.current = {}; }
     contextEpoch.current++; setContextUploads({}); setContextBusy(false);
-    setBusy(false); setFile(undefined); setTargetFile(undefined); setTableName(''); setPhysicalName('');
+    setBusy(false); setFile(undefined); setBronze(undefined); setTargetFile(undefined); setTableName(''); setPhysicalName('');
     setColumns([]); setLastRemoved(null); setDesignError(''); setActiveDesign(''); setHiddenSources([]); setOverrides({});
     state.setPreview(undefined);
   }
@@ -125,7 +129,7 @@ function useFlowState() {
 
   async function analyze(input: File, suppliedTarget: File | null | undefined = targetFile) {
     if (!admin || !provider.directSourceCsv) return;
-    if (input !== file) { contextEpoch.current++; setContextUploads({}); setContextBusy(false);
+    if (input !== file || bronze) { contextEpoch.current++; setContextUploads({}); setContextBusy(false);
       reviewsByPreview.current = {}; state.invalidateE2eTargets(); }
     controller.current?.abort();
     scopedAiProposals.current = undefined;
@@ -134,7 +138,7 @@ function useFlowState() {
     controller.current = request;
     state.setPreview(undefined);
     setOverrides({}); setHiddenSources([]); setActiveDesign('');
-    setFile(input); setTargetFile(suppliedTarget ?? undefined); setColumns([]); setLastRemoved(null); setBusy(true); setDesignError('');
+    setFile(input); setBronze(undefined); setTargetFile(suppliedTarget ?? undefined); setColumns([]); setLastRemoved(null); setBusy(true); setDesignError('');
     try {
       const preview = await provider.directSourceCsv(input, '', request.signal, suppliedTarget ?? undefined);
       if (request.signal.aborted) return;
@@ -146,6 +150,31 @@ function useFlowState() {
       }
     } catch (e) {
       if (!request.signal.aborted) setDesignError(e instanceof Error ? e.message : 'CSV 분석에 실패했습니다.');
+    } finally { if (controller.current === request && !request.signal.aborted) setBusy(false); }
+  }
+
+  async function analyzeBronze(ref: BronzeSourceRef) {
+    if (!admin || !provider.bronzeSources || !batch?.id || ref.batchId !== batch.id) return;
+    if (!bronze || bronze.fileId !== ref.fileId || bronze.batchId !== ref.batchId || bronze.revision !== ref.revision || file) {
+      contextEpoch.current++; setContextUploads({}); setContextBusy(false);
+      reviewsByPreview.current = {}; state.invalidateE2eTargets();
+    }
+    controller.current?.abort();
+    scopedAiProposals.current = undefined;
+    suggestedSourceIds.current = {};
+    const request = new AbortController();
+    controller.current = request;
+    state.setPreview(undefined);
+    setOverrides({}); setHiddenSources([]); setActiveDesign('');
+    setFile(undefined); setBronze(ref); setTargetFile(undefined); setColumns([]); setLastRemoved(null); setBusy(true); setDesignError('');
+    try {
+      const preview = await provider.bronzeSources.analyze(ref, request.signal);
+      if (request.signal.aborted) return;
+      const pinned = { ...ref, revision: preview.revision };
+      setBronze(pinned);
+      state.setPreview(preview, { bronze: pinned, context: '', logicalName: tableName, physicalName, fields: {} });
+    } catch (e) {
+      if (!request.signal.aborted) setDesignError(e instanceof Error ? e.message : 'Fabric Source를 분석하지 못했어요.');
     } finally { if (controller.current === request && !request.signal.aborted) setBusy(false); }
   }
 
@@ -197,7 +226,8 @@ function useFlowState() {
   }
 
   async function saveTargetDesign() {
-    if (!admin || !result || !file || !provider.directSourceCsv || busy) return false;
+    if (!admin || !result || !(file || bronze) || !provider.directSourceCsv || busy) return false;
+    if (bronze && !provider.bronzeSources) return false;
     const checked = targetFile ? null : validateTargetDraft({
       tableName, physicalName, columns, standardization: result.standardization,
     });
@@ -225,11 +255,12 @@ function useFlowState() {
     controller.current = request;
     setBusy(true); setDesignError('');
     try {
-      const preview = targetFile ? result : await provider.directSourceCsv(file, '', request.signal, undefined, 'local', {
-        sourceRevision: result.revision, selections,
-      });
+      const draftRequest = { sourceRevision: result.revision, selections };
+      const preview = targetFile ? result : bronze
+        ? await provider.bronzeSources!.analyze({ ...bronze, revision: result.revision }, request.signal, draftRequest)
+        : await provider.directSourceCsv(file!, '', request.signal, undefined, 'local', draftRequest);
       if (request.signal.aborted) return false;
-      const savedDraft = { preview, workspace: { source: file, suppliedTarget: targetFile, context: '', logicalName: tableName,
+      const savedDraft = { preview, workspace: { source: file, bronze, suppliedTarget: targetFile, context: '', logicalName: tableName,
         physicalName, fields } };
       state.setPreview(preview, savedDraft.workspace);
       setOverrides(reviewsByPreview.current[preview.previewId] ?? {});
@@ -247,7 +278,7 @@ function useFlowState() {
     if (!draft) return;
     state.openDraft(draft);
     contextEpoch.current++; setContextUploads({}); setContextBusy(false);
-    setFile(draft.workspace.source); setTargetFile(draft.workspace.suppliedTarget); setTableName(draft.workspace.logicalName);
+    setFile(draft.workspace.source); setBronze(draft.workspace.bronze); setTargetFile(draft.workspace.suppliedTarget); setTableName(draft.workspace.logicalName);
     setPhysicalName(draft.workspace.physicalName); setColumns(targetFor(draft).columns);
     setActiveDesign(id); setHiddenSources([]);
     setOverrides(reviewsByPreview.current[id] ?? {});
@@ -476,6 +507,7 @@ function useFlowState() {
   }
 
   return { admin, tableName, physicalName, setTableName, setPhysicalName, columns, file, targetFile, busy, designError, result, availableColumns,
+    bronze, analyzeBronze, bronzeSources: admin ? provider.bronzeSources : undefined, batchId: batch?.id,
     contextUploads, contextBusy, uploadContext,
     customerName: batch?.company ?? '선택한 회원사 없음', lastRemoved, recommended, designedTargets: saved, mappingTasks, activeDesignId,
     allMappingReviewsComplete,
@@ -492,7 +524,7 @@ function useFlowState() {
       setOverrides({});
     },
     analyze,
-    setTargetFile: (input?: File) => { if (file) void analyze(file, input ?? null); else setTargetFile(input); },
+    setTargetFile: (input?: File) => { if (bronze) return; if (file) void analyze(file, input ?? null); else setTargetFile(input); },
     reset, startNewTarget: () => reset(true), saveTargetDesign, selectTargetDesign, addManualColumn, addProposals, ask,
     updateColumn: (id: string, changes: Partial<TargetColumn>) => {
       if (admin) { setDesignError(''); setColumns(rows => rows.map(row => {

@@ -2,12 +2,15 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { useSession } from '../../session/SessionContext';
 import { useSelectedBatch } from '../../session/selectedBatch';
 import type { DirectSourceCsvResult } from '../../data/directSourceCsv';
+import type { BronzeSourceRef } from '../../data/bronzeSource';
 import { canMarkDevE2eTarget, canEnterDevE2eMapping, canMarkAllDevE2eTargets, canEnterAllDevE2eMapping } from './devE2eTargetGate';
 
 type Preview = DirectSourceCsvResult | undefined;
 export type TargetDraftFields = Record<string, { candidateId: string; name: string; type: string }>;
+// 2026-11-23(Mon) [a Target draft can come from a Fabric Bronze source instead of an uploaded CSV] made the CSV file optional and added the Bronze source reference
 export type DirectCsvWorkspace = {
-  source: File;
+  source?: File;
+  bronze?: BronzeSourceRef;
   suppliedTarget?: File;
   context: string;
   logicalName: string;
