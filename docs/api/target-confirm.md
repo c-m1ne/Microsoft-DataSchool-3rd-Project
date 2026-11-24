@@ -113,8 +113,24 @@ SQL이 기준이다. ADLS 파일만 있고 `Decision`이 없으면 확정이 아
 |---|---|---|
 | 1 | 이 계약 검토(6장 1 · 2 · 3 · 4번은 답변 반영됨, 5번과 ADLS 계정 · 컨테이너가 남음) | 없음 |
 | 2 | `ITargetStore`(미연결 기본값), `GET /target`, `POST /target/confirm`, `POST /target/revoke`, 형식 검증, 구조 지문, `Decision` 저장, 테스트(가짜 저장소, 유리님 샘플 지문 3개). **`dotnet test backend --configuration Release`: 187개 중 187개 성공, 실패 0(2026-11-23, 사용자 로컬 실행)** | 1단계 |
-| 3 | `ai-mapping-readiness` 표준화 상태와 `IMappingAuthority`를 확정 상태에 연결. **표준화 상태는 연결함**(되돌리지 않은 확정 `Decision`이 있으면 `complete`/`target_confirmed`, 없으면 `incomplete`/`target_not_confirmed`, 2026-11-23, `dotnet test` 223개 통과, 사용자 로컬 실행). **`IMappingAuthority`는 아직 막힘**: 승인이 묶일 AI 추천 결과 판본(`ResultVersion`, `ResultFingerprint`)을 우리 쪽이 받는 경로가 없다. 유리님 답변(2026-11-24): `ResultVersion`은 승인 대상 AI 추천 결과의 버전 식별자(타겟 버전, 매핑 승인 버전과 구분), `ResultFingerprint`는 결과 전체의 SHA-256(현재 AI 코드는 `digest(envelope)`)이다. 흐름은 웹이 AI 추천 결과 조회 API에서 두 값을 받고, 승인 요청 때 두 값을 보내고, 백엔드가 저장된 결과와 일치하는지 검증하며, 불일치면 승인을 거부하고 최신 결과를 다시 조회한다. 역할은 AI가 추천과 지문 계산, 웹이 표시 · 검토 · 승인 요청, 백엔드가 결과 버전 관리 · 승인 이력 · 지문 검증이다. AI 결과를 저장 · 조회해 두 값을 돌려주는 백엔드를 누가 만드는지, 이 레포에 그 API 계약이 있는지는 확인 안 됨 (AI 저장소에는 지문 생성 · 검증 코드가 있다고 함) | 2단계, 6장 7번 |
+| 3 | `ai-mapping-readiness` 표준화 상태와 `IMappingAuthority`를 확정 상태에 연결. **표준화 상태는 연결함**(되돌리지 않은 확정 `Decision`이 있으면 `complete`/`target_confirmed`, 없으면 `incomplete`/`target_not_confirmed`, 2026-11-23, `dotnet test` 223개 통과, 사용자 로컬 실행). **`IMappingAuthority`는 아직 막힘**: 승인이 묶일 AI 추천 결과 판본(`ResultVersion`, `ResultFingerprint`)을 우리 쪽이 받는 경로가 없었다(2026-11-24 이후 8장의 PR로 생김. 승인 연결은 DQ 연동까지 대기). 유리님 답변(2026-11-24): `ResultVersion`은 승인 대상 AI 추천 결과의 버전 식별자(타겟 버전, 매핑 승인 버전과 구분), `ResultFingerprint`는 결과 전체의 SHA-256(현재 AI 코드는 `digest(envelope)`)이다. 흐름은 웹이 AI 추천 결과 조회 API에서 두 값을 받고, 승인 요청 때 두 값을 보내고, 백엔드가 저장된 결과와 일치하는지 검증하며, 불일치면 승인을 거부하고 최신 결과를 다시 조회한다. 역할은 AI가 추천과 지문 계산, 웹이 표시 · 검토 · 승인 요청, 백엔드가 결과 버전 관리 · 승인 이력 · 지문 검증이다. AI 결과를 저장 · 조회해 두 값을 돌려주는 백엔드를 누가 만드는지, 이 레포에 그 API 계약이 있는지는 확인 안 됨 (AI 저장소에는 지문 생성 · 검증 코드가 있다고 함) | 2단계, 6장 7번 |
 | 4 | 프론트 "타겟설계 완료" 버튼 연결(`AiLocalScreens`의 `FinalReviewPage`, #95)과 미검토 확인 창 정리 | 2단계 |
 | 5 | ADLS 실제 저장 구현(`AdlsTargetStore`, 코드와 단위 테스트까지. 클라우드 실행은 안 함)과 클라우드 합성 테스트 | 6장 3 · 4번, 쓰기 승인 |
 
 설정값: `Storage:AccountName`(업로드와 같은 계정), `TargetStore:Container`, `TargetStore:Prefix`, `TargetStore:AllowWrites`(기본 false). 컨테이너와 접두사는 기본값이 없고(코드에 박지 않는다), 셋 중 하나라도 없으면 미연결(503)이다. `AllowWrites`를 켜야 실제로 쓴다. 2026-11-23 결정: 컨테이너는 기존 `data`, 접두사는 업로드 원본 영역 `_landing`과 겹치지 않는 별도 이름 `_targets`로 한다(이름은 임의로 정한 값이며 바꿀 수 있다). 이 값은 App Service 설정이라 사람이 넣는다.
+
+## 8. AI 결과 판본(`ResultVersion` · `ResultFingerprint`) 연결 (2026-11-24)
+> 아래 내용은 유리님 PR 설명에서 옮긴 것이다. 직접 실행해 확인한 것은 개발 DB에 표가 있다는 것뿐이다.
+2026-11-24(화) [유리님이 두 값을 돌려주는 API를 구현해서] 현황과 대기 결정을 기록
+
+| PR | 내용 |
+|---|---|
+| #124 | 표 `MappingResultRecords`(마이그레이션 `20261124120000_AddMappingResultRecords`), `POST /api/batches/{batchId}/mapping/results`(관리자, 결과 등록), `GET /api/batches/{batchId}/mapping`(관리자 · 조회자). 응답에 `resultVersion`(`result-001`…, 배치별 불변 순번), `resultFingerprint`(Python `digest(envelope)`와 같은 SHA-256), `targetVersion`, `targetFingerprint`(확정 Target 문서 전체), `structureFingerprint`(구조만). 확정 Target과 지문이 다르면 409 |
+| #132 | 결과를 읽는 위치를 설정으로 고른다. `MappingResultStore:Backend`(비움 또는 `adls` 기본, `onelake`), OneLake는 `MappingResultStore:OneLake:WorkspaceId`, `LakehouseId`가 필요하다. 설정이 없으면 503 `MAPPING_RESULT_STORE_NOT_CONFIGURED` |
+| #134 | 웹의 AI 추천(`bronze-sources/analysis`, `source-csv/mapping-suggestions`) 처리 안에서 결과를 저장하고 등록한다(`ai/web-results/`). 응답에 `registration.state`(`registered`·`skipped`·`rejected`·`failed`)와 위 필드가 붙는다. 저장 쓰기는 기본 꺼짐이라 병합 직후에는 `skipped` |
+
+- 개발 DB에 `MappingResultRecords` 표가 있고 행은 0건이다(사용자 화면 확인, 2026-11-24 14:16). `__EFMigrationsHistory`에 행이 들어갔는지는 확인 안 됨.
+- DB 표 생성과 App Service 설정은 유리님이 하는 것으로 가정한다(2026-11-24 사용자). 유리님 확인 답변은 받지 못했다(확인 안 됨).
+- 확인 안 됨(PR 설명 기준): OneLake 실제 읽기와 쓰기, 실제 화면 초안과 확정 Target의 대조 일치, Fabric의 `batch_id` 표기 일치, 분석 미리보기의 서버 메모리 30분 · 단일 인스턴스 제약.
+- 프론트 `ApiDataProvider`는 `GET /mapping`을 쓰지 않아 응답 형태 변경의 영향이 없다(코드 검색으로 확인).
+- **`IMappingAuthority`는 계속 막는다(사용자 결정, 2026-11-24 14:22).** 세 PR 모두 승인 권한을 열지 않는다. DQ · Silver 판본 검증을 연동한 뒤에 최신 `MappingResultRecords`를 `MappingBinding`으로 돌려주고, 타겟이 그 뒤 바뀌었는지 다시 검증하는 구현을 붙인다. DQ 연동 책임자와 시기는 6장 7번에서 정한다.
