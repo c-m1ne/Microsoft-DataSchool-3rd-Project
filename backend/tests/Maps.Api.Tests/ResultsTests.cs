@@ -26,12 +26,24 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         public Task<IReadOnlyList<SilverLoadRow>?> GetAsync(Guid batchId, CancellationToken ct) => Task.FromResult(Rows);
     }
 
+    sealed class MemoryTargetObjects(Dictionary<string, byte[]> objects) : IJsonObjectStore
+    {
+        public Task<bool> PutAsync(string key, byte[] content, CancellationToken ct)
+        {
+            if (objects.TryGetValue(key, out var existing))
+                return existing.AsSpan().SequenceEqual(content) ? Task.FromResult(false) : throw new TargetStoreException("Different immutable content");
+            objects[key] = content.ToArray();
+            return Task.FromResult(true);
+        }
+    }
+
     public class Factory : WebApplicationFactory<Program>
     {
         public FabricStartTests.FakeFabric Fabric { get; } = new();
         public BronzeResultTests.FakeBronze Bronze { get; } = new();
         public FakeMeta Meta { get; } = new();
         public FakeSilver Silver { get; } = new();
+        internal MappingResultTests.FakeReader Targets { get; } = new();
         protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder b) =>
             b.ConfigureServices(s =>
             {
@@ -41,6 +53,7 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
                 s.AddSingleton<IBronzeReader>(Bronze);
                 s.AddSingleton<IMetaReader>(Meta);
                 s.AddSingleton<ISilverLoadReader>(Silver);
+                s.AddSingleton<ITargetDocumentReader>(Targets);
             });
     }
 
@@ -171,13 +184,24 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         await As("admin").PostAsJsonAsync($"/api/batches/{batch}/dq-review/decisions", new { fileIds = new[] { A, B }, decision = "silver" });
         f.Silver.Rows = SilverRows(batch, "ok");
         var id = Guid.NewGuid();
+        var structure = new TargetStructure("t-1", [new("ENTITY", "Entity", [new("target-1", "ENTITY_ID", "string", "")])]);
+        var fingerprint = TargetFingerprint.Compute(structure);
+        Guid company;
         using (var scope = f.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
-            db.Decisions.Add(new() { Id = id, BatchId = Guid.Parse(batch), Stage = "타겟 설계", Action = "확정", Target = "t-1", Actor = "admin" });
+            company = (await db.Batches.SingleAsync(b => b.Id == Guid.Parse(batch))).CompanyId;
+            db.Decisions.Add(new() { Id = id, BatchId = Guid.Parse(batch), Stage = "타겟 설계", Action = "확정", Target = "t-1", Actor = "admin", Note = fingerprint });
             await db.SaveChangesAsync();
         }
         var path = $"/api/batches/{batch}/ai-mapping-readiness";
+        var missing = await Get("viewer", path);
+        Assert.Equal("unknown", missing.GetProperty("standardization").GetProperty("state").GetString());
+        Assert.Equal("target_document_unverified", missing.GetProperty("standardization").GetProperty("reason").GetString());
+        Assert.False(missing.GetProperty("canEnter").GetBoolean());
+        var store = new AdlsTargetStore(new MemoryTargetObjects(f.Targets.Objects), true);
+        Assert.True(await store.SaveConfirmedAsync(new(new TargetScope(company.ToString("D"), batch), "t-1",
+            false, structure, fingerprint, id), default));
         var ready = await Get("viewer", path);
         Assert.Equal("complete", ready.GetProperty("standardization").GetProperty("state").GetString());
         Assert.Equal("target_confirmed", ready.GetProperty("standardization").GetProperty("reason").GetString());
