@@ -90,3 +90,31 @@ test('Target confirmation carries only explicit Bronze file and schema reference
   assert.equal(buildTargetConfirmBody([{ ...draft, workspace: { ...draft.workspace, bronze: undefined, source: {} } }], 'req').sourceReferences, undefined);
   assert.throws(() => buildTargetConfirmBody([{ ...draft, workspace: { ...draft.workspace, bronze: { fileId, revision: 'b'.repeat(64) } } }], 'req'), e => e.code === 'TARGET_SOURCE_UNVERIFIED');
 });
+
+
+test('reviewed agent new terms keep their Source binding and can be confirmed without a dictionary ID', () => {
+  const source = { id: 'column-1', candidates: [] };
+  const column = { id: 'target-1', sourceId: source.id, name: 'CUSTOMER_GRADE', type: 'string',
+    logicalName: 'Customer Grade', standardVerified: false };
+  const target = { id: column.id, candidates: [{ sourceId: source.id, evidence: 'reviewed_source_binding' }] };
+  const draft = { reviewedAll: true, preview: { standardization: [source],
+    mapping: { targets: [target] }, targetDraft: { columns: [column] } },
+    workspace: { physicalName: 'CUSTOMER', logicalName: 'Customer', fields: {},
+      physicalColumns: { 'target-1': { dataType: 'VARCHAR(10)', logicalLabel: 'Customer Grade' } } } };
+  const body = buildTargetConfirmBody([draft], 'req', true, true);
+  const value = body.tables[0].columns[0];
+  assert.equal(value.isNew, false);
+  assert.equal(value.candidateId, null);
+  assert.equal(value.reviewedNewTerm, 'Customer Grade');
+  assert.equal(value.physicalDataType, 'VARCHAR(10)');
+  const unreviewed = buildTargetConfirmBody([{ ...draft, reviewedAll: false }], 'req', true, true);
+  assert.equal(unreviewed.tables[0].columns[0].reviewedNewTerm, undefined);
+  const missing = { ...draft, preview: { ...draft.preview, mapping: { targets: [] } } };
+  assert.equal(buildTargetConfirmBody([missing], 'req', true, true).tables[0].columns[0].reviewedNewTerm, undefined);
+  const stale = { ...draft, preview: { ...draft.preview, targetDraft: { columns: [{ ...column, standardVerified: true }] } } };
+  assert.equal(buildTargetConfirmBody([stale], 'req', true, true).tables[0].columns[0].reviewedNewTerm, undefined);
+  const free = { ...draft, preview: { ...draft.preview, targetDraft: { columns: [{ ...column, sourceId: null }] } } };
+  const freeColumn = buildTargetConfirmBody([free], 'req', true, true).tables[0].columns[0];
+  assert.equal(freeColumn.isNew, true);
+  assert.equal(freeColumn.reviewedNewTerm, undefined);
+});

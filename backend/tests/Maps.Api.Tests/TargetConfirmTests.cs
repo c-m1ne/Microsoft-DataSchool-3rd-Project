@@ -227,6 +227,33 @@ public class TargetConfirmTests
             Assert.Contains("\"term_id\":\"\"", TargetFingerprint.Canonical(saved.Structure));
         }
 
+        [Theory]
+        [InlineData("Customer Grade", true, false, null, null, HttpStatusCode.OK)]
+        [InlineData("Customer Grade", false, false, null, null, HttpStatusCode.Conflict)]
+        [InlineData("Customer Grade", true, true, null, null, HttpStatusCode.BadRequest)]
+        [InlineData("Customer Grade", true, false, "public-term-00001", Dict, HttpStatusCode.BadRequest)]
+        [InlineData("Customer Grade", true, false, null, Dict, HttpStatusCode.BadRequest)]
+        [InlineData(" ", true, false, null, null, HttpStatusCode.BadRequest)]
+        [InlineData(null, true, false, null, null, HttpStatusCode.Conflict)]
+        public async Task Reviewed_source_bound_new_term_requires_explicit_valid_review(string? term,
+            bool reviewed, bool isNew, string? candidate, string? edition, HttpStatusCode expected)
+        {
+            var (id, _) = await NewBatchAsync();
+            var body = new
+            {
+                requestId = "synthetic-agent-term", customerProvided = false,
+                tables = new[] { new { tableId = "CUSTOMER", name = "Customer", columns = new[] {
+                    new { columnId = "target-1", name = "CUSTOMER_GRADE", dataType = "string",
+                        candidateId = candidate, dictionaryVersion = edition, reviewed, isNew, reviewedNewTerm = term } } } },
+            };
+            var response = await As("admin").PostAsJsonAsync($"/api/batches/{id}/target/confirm", body);
+            Assert.Equal(expected, response.StatusCode);
+            if (expected == HttpStatusCode.OK)
+                Assert.Equal("", Assert.Single(Assert.Single(f.Store.Saved).Structure.Tables).Columns[0].TermId);
+            else
+                Assert.Empty(f.Store.Saved);
+        }
+
         [Fact] public async Task 새_컬럼에_표준용어_후보를_보내면_400이다()
         {
             var (id, _) = await NewBatchAsync();
