@@ -44,3 +44,22 @@ dotnet test backend --configuration Release
 ```
 
 No Azure calls are needed for these tests. Tests cover interrupted receipt creation, identical retry, resume with a new read-only store, invalid receipt, revocation, and an unchanged fail-closed mapping authority. The separate delivery-store integration test checks that physical Target JSON and receipt are written only to the selected delivery store, leaving logical Target and recommendation storage unchanged. Configuration tests verify the OneLake Files location and fail-closed write gate without calling Azure. Real OneLake authorization, conditional creation and read-back remain unverified until an approved live storage test. Consumer format compatibility and mapping/Gold execution belong to the receiving pipeline.
+
+## Target-only delivery to OneLake
+
+The Target-only handoff is separate from the mapping-review preparation above. When the optional `Stage12TargetDelivery:AllowWrites` switch is true, the existing Target confirmation calls the delivery service after saving the logical confirmation in SQL. A failure does not undo or misreport that confirmation: the additive response field `targetDelivery` reports `stored` or `hold` and a reason code. Identical confirmation retries repeat the delivery; an authorized backend operator can also retry `POST /api/batches/{batchId}/target/publish-model` with no request body. No new user screen or execution endpoint is introduced.
+
+This service uses the explicitly configured OneLake location (the existing `Stage12PhysicalReview:Backend=onelake` and `MappingResultStore:Backend=onelake` location settings). Its write switch is independent of physical mapping-review writes and recommendation writes. Both default to their existing settings; enabling this feature does not enable either of them.
+
+Relative to the configured Lakehouse Files prefix:
+
+```text
+customers/{customerId}/projects/{batchId}/target_model/{targetVersion}/{targetDecisionId}.json
+customers/{customerId}/projects/{batchId}/target_model_receipt/{targetVersion}/{targetDecisionId}.json
+```
+
+The model schema `maps-target-model-delivery-1` contains verified confirmation identity and fingerprints, tables in confirmed design order, physical column names/types, PK, nullability, reviewed label as description, and term IDs. Explicit load order and constant choices are preserved if present. A single table has a unique order; unspecified multi-table load order and missing constants remain null. These are design metadata, not mapping approvals. The document and receipt both set `executionAllowed=false`.
+
+The service verifies the active Target and its stored design selections, conditionally writes immutable JSON, compares the returned bytes, saves a SHA-256 receipt and verifies it, and rechecks the active confirmation. A missing or revoked confirmation cannot be published. Previously delivered objects are retained and must not be treated as current after revocation; the consumer must check current SQL confirmation identity. The receipt is not a release authorization. No mapping authority, source data, mapping rules, pipeline execution request, or Gold operation is used by this Target-only delivery.
+
+The receiving team's JSON schema acceptance and live OneLake permissions/write/read-back are separate checks. The existing engine's executable package contract is not claimed to be compatible with this metadata document.
