@@ -7,11 +7,37 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace Maps.Api.Endpoints;
 
+// One bounded cache per application host, disposed with that host.
+internal sealed class DirectCsvPreviewCache : IDisposable
+{
+    const int Capacity = 64;
+    static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
+    readonly MemoryCache entries = new(new MemoryCacheOptions { SizeLimit = Capacity });
+    readonly object sync = new();
+    internal sealed record Preview(string Owner, JsonElement Result);
+
+    internal bool Put(string id, Preview preview)
+    {
+        lock (sync)
+        {
+            // Reserve a slot before insertion: MemoryCache can reject a new entry
+            // at its size limit and only compact asynchronously afterwards.
+            if (entries.Count >= Capacity) entries.Compact(1d / Capacity);
+            entries.Set(id, preview, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = Lifetime });
+            return entries.TryGetValue<Preview>(id, out _);
+        }
+    }
+
+    internal bool TryGet(string id, out Preview? preview)
+    {
+        lock (sync) return entries.TryGetValue(id, out preview);
+    }
+
+    public void Dispose() => entries.Dispose();
+}
+
 internal static class DirectCsvAssistant
 {
-    static readonly MemoryCache Previews = new(new MemoryCacheOptions { SizeLimit = 64 });
-    static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
-    sealed record Preview(string Owner, JsonElement Result);
     sealed record Question(string? PreviewId, string? SourceId, string? CandidateId, string? Text,
         string? CustomerMetadata = null, string? BusinessDefinition = null,
         ColumnContext[]? ColumnContexts = null,
@@ -23,12 +49,13 @@ internal static class DirectCsvAssistant
     sealed record Evidence(string Detail, string? Version = null);
 
     // 2026-11-24(Tue) [result registration reports its version fields in the same response] added optional extra fields to Publish (default none, response unchanged)
-    internal static IResult Publish(ClaimsPrincipal user, JsonElement result, IReadOnlyDictionary<string, object?>? extra = null)
+    internal static IResult Publish(HttpContext context, JsonElement result, IReadOnlyDictionary<string, object?>? extra = null)
     {
         var previewId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         var ownedResult = result.Clone();
-        Previews.Set(previewId, new Preview(Owner(user), ownedResult),
-            new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = Lifetime });
+        if (!context.RequestServices.GetRequiredService<DirectCsvPreviewCache>().Put(previewId,
+            new DirectCsvPreviewCache.Preview(Owner(context.User), ownedResult)))
+            return Error(503, "PREVIEW_UNAVAILABLE");
         var payload = ownedResult.EnumerateObject().ToDictionary(field => field.Name, field => (object)field.Value);
         payload.Add("previewId", previewId);
         foreach (var (name, value) in extra ?? new Dictionary<string, object?>()) payload[name] = value!;
@@ -61,7 +88,7 @@ internal static class DirectCsvAssistant
             (request.RecentTurns?.Any(item => item is null || item.Role is not ("user" or "assistant") ||
                 item.Text is not { Length: > 0 and <= 240 } || item.Text.Any(char.IsControl)) ?? false))
             return Error(400, "INVALID_QUESTION");
-        if (!Previews.TryGetValue<Preview>(id, out var preview) || preview is null || preview.Owner != Owner(context.User))
+        if (!context.RequestServices.GetRequiredService<DirectCsvPreviewCache>().TryGet(id, out var preview) || preview is null || preview.Owner != Owner(context.User))
             return Error(404, "PREVIEW_UNAVAILABLE");
 
         var result = preview.Result;
@@ -329,7 +356,7 @@ internal static class DirectCsvAssistant
         catch (JsonException) { return Error(400, "INVALID_MAPPING_REQUEST"); }
         if (request?.PreviewId is not { Length: 64 } id || !id.All(Uri.IsHexDigit))
             return Error(400, "INVALID_MAPPING_REQUEST");
-        if (!Previews.TryGetValue<Preview>(id, out var preview) || preview is null ||
+        if (!context.RequestServices.GetRequiredService<DirectCsvPreviewCache>().TryGet(id, out var preview) || preview is null ||
             preview.Owner != Owner(context.User))
             return Error(404, "PREVIEW_UNAVAILABLE");
         var result = preview.Result;

@@ -70,7 +70,7 @@ internal static partial class DirectCsvNative
         {
             var request = await context.Request.ReadFromJsonAsync<Request>(context.RequestAborted);
             if (request is null) return Error("INVALID_CSV");
-            return DirectCsvAssistant.Publish(context.User, Analyze(request, context.RequestAborted));
+            return DirectCsvAssistant.Publish(context, Analyze(request, context.RequestAborted));
         }
         catch (InvalidPreview ex) { return Results.Json(ex.Error, statusCode: ex.Error.Status); }
         catch (JsonException) { return Error("INVALID_CSV"); }
@@ -164,23 +164,23 @@ internal static partial class DirectCsvNative
         return Compose("fabric_bronze", names, columns, review, rowCount, revision, request, ct);
     }
 
-    internal static IResult PublishSchema(System.Security.Claims.ClaimsPrincipal user, IReadOnlyList<SchemaColumn> source,
+    internal static IResult PublishSchema(HttpContext context, IReadOnlyList<SchemaColumn> source,
         long? rowCount, string revision, string? businessContext, Draft? draft, Func<JsonElement, JsonElement> decorate, CancellationToken ct)
     {
-        try { return DirectCsvAssistant.Publish(user, decorate(AnalyzeSchema(source, rowCount, revision, businessContext, draft, ct))); }
+        try { return DirectCsvAssistant.Publish(context, decorate(AnalyzeSchema(source, rowCount, revision, businessContext, draft, ct))); }
         catch (InvalidPreview ex) { return Results.Json(ex.Error, statusCode: ex.Error.Status); }
         catch (InvalidDataException) { return Error("REFERENCE_UNAVAILABLE", 503); }
     }
 
     // 2026-11-24(Tue) [Bronze analysis results must carry ResultVersion and ResultFingerprint] added PublishSchemaAsync, which registers the final result before publishing it; the analysis itself is unchanged
-    internal static async Task<IResult> PublishSchemaAsync(System.Security.Claims.ClaimsPrincipal user, IReadOnlyList<SchemaColumn> source,
+    internal static async Task<IResult> PublishSchemaAsync(HttpContext context, IReadOnlyList<SchemaColumn> source,
         long? rowCount, string revision, string? businessContext, Draft? draft, Func<JsonElement, JsonElement> decorate,
         Func<JsonElement, Task<IReadOnlyDictionary<string, object?>?>> register, CancellationToken ct)
     {
         try
         {
             var result = decorate(AnalyzeSchema(source, rowCount, revision, businessContext, draft, ct));
-            return DirectCsvAssistant.Publish(user, result, await register(result));
+            return DirectCsvAssistant.Publish(context, result, await register(result));
         }
         catch (InvalidPreview ex) { return Results.Json(ex.Error, statusCode: ex.Error.Status); }
         catch (InvalidDataException) { return Error("REFERENCE_UNAVAILABLE", 503); }

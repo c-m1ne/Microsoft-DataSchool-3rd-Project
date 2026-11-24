@@ -58,6 +58,32 @@ public sealed class AiMappingSuggestionTests
         Assert.Equal(1, handler.Count);
     }
 
+    [Fact]
+    public async Task New_preview_is_available_at_capacity_and_is_scoped_to_its_host()
+    {
+        using var app = Build(new StubModelHandler(HttpStatusCode.OK,
+            Reply("""{"recommendations":[]}""")));
+        using var client = Client(app);
+        string? latest = null;
+        for (var i = 0; i < 66; i++)
+            latest = await Preview(client);
+        using var answer = await client.PostAsJsonAsync(Route + "/assistant",
+            new { previewId = latest, sourceId = "column-1", text = "자료형" });
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        using var otherApp = Build(new StubModelHandler(HttpStatusCode.OK,
+            Reply("""{"recommendations":[]}""")));
+        using var other = Client(otherApp);
+        other.DefaultRequestHeaders.Remove("X-Dev-Oid");
+        other.DefaultRequestHeaders.Add("X-Dev-Oid", client.DefaultRequestHeaders.GetValues("X-Dev-Oid").Single());
+        using var denied = await other.PostAsJsonAsync(Route + "/assistant",
+            new { previewId = latest, sourceId = "column-1", text = "자료형" });
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        var independent = await Preview(other);
+        using var independentAnswer = await other.PostAsJsonAsync(Route + "/assistant",
+            new { previewId = independent, sourceId = "column-1", text = "자료형" });
+        Assert.Equal(HttpStatusCode.OK, independentAnswer.StatusCode);
+    }
+
     [Theory]
     [InlineData("""{"recommendations":[{"targetId":"target-2","status":"suggested","sourceId":"column-999","reason":"존재하지 않는 컬럼입니다."}]}""")]
     [InlineData("""{"recommendations":[{"targetId":"target-1","status":"suggested","sourceId":"column-2","reason":"이미 규칙으로 연결됐습니다."}]}""")]
