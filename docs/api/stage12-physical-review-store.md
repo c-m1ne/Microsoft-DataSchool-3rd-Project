@@ -1,6 +1,6 @@
 # Stage 12 physical review storage adapter
 
-This is a backend-only sidecar and generation component for the existing logical Target confirmation. No existing Target document, API, storage configuration, or database schema is changed. No HTTP endpoint, automatic write, DI registration, or execution permission is added. The web integration must agree on the store and retain the receipt as authoritative metadata before calling the adapter.
+This is a backend-only sidecar and generation component for the existing logical Target confirmation. No existing Target document, API, storage configuration, or database schema is changed. No HTTP endpoint, automatic write, DI registration, or execution permission is added. The web integration must agree on the store and supply authenticated design evidence before calling the adapter. The active-target save now retains the receipt in the same trusted Target storage.
 
 ## Storage and integrity
 
@@ -16,9 +16,9 @@ Identical retries are idempotent when the writer implements the existing conditi
 
 ## Connection to the existing mapping adapter
 
-`SaveForActiveTargetAsync` resolves the customer, active decision and confirmed Target from the server database and existing Target reader. It verifies the active decision and document again after conditional creation before returning a receipt. Concurrent revocation may leave an orphan object; it does not create approval or authorize consumption. A retained receipt is still required for downstream reads.
+`SaveForActiveTargetAsync` resolves the customer, active decision and confirmed Target from the server database and existing Target reader. It verifies the active decision and reads the physical document back before conditionally creating a separate immutable receipt at `customers/{customerId}/projects/{batchId}/target_physical_review_receipt/{targetVersion}/{targetDecisionId}.json`. It reads the receipt back and rechecks the active decision and batch before returning. An interrupted receipt write can be retried with the identical snapshot; a document without a receipt cannot be resumed. Concurrent revocation may leave orphan objects but downstream reads require the active confirmation. The receipt is a pin within trusted storage, not a signature or independent SQL audit anchor.
 
-`PrepareMappingInputAsync` reads the active confirmed Target using the existing reader, resolves the pinned sidecar with a server-retained receipt, then calls `Stage12MappingInputBuilder.ReadAsync`. The latter still enforces the existing mapping authority, result and approval bindings. The current unconfigured authority remains fail-closed. No fabricated DQ evidence, ID strategy, or release is supplied. This method does not invoke a Python worker, publish a release, or write Gold.
+`PreparePinnedMappingInputAsync` resolves the current confirmed Target and retrieves the stored receipt without a browser-supplied path or hash, then delegates to `PrepareMappingInputAsync`, which revalidates the physical sidecar and calls `Stage12MappingInputBuilder.ReadAsync`. The latter still enforces the existing mapping authority, result and approval bindings. The current unconfigured authority remains fail-closed. No fabricated DQ evidence, ID strategy, or release is supplied. This method does not invoke a Python worker, publish a release, or write Gold.
 
 ## Backend-only generation
 
@@ -28,7 +28,7 @@ The physical document is an internal Stage 12-to-13 artifact, not a user-visible
 
 ## Remaining web integration
 
-The server caller must authenticate the reviewer, check current preview identity and approval, independently resolve Source inventory and source-free evidence, validate scalar constant semantics and per-file coverage, store the receipt in the authoritative review record, and re-check the active confirmation. The existing PK confirmation guard remains in place until the physical review can be persisted with the agreed confirmation/receipt workflow. The web owner must agree the path and configuration before enabling writes; do not expose the storage adapter directly as a browser request handler.
+The server caller must authenticate the reviewer, check current preview identity and approval, independently resolve Source inventory and source-free evidence, validate scalar constant semantics and per-file coverage, call the active-target save and re-check the active confirmation. If an independent SQL-backed audit anchor is required for release, it remains separate from this storage receipt. The existing PK confirmation guard remains in place until the physical review can be persisted with the agreed confirmation/receipt workflow. The web owner must agree the path and configuration before enabling writes; do not expose the storage adapter directly as a browser request handler.
 
 ## Verification
 
@@ -39,4 +39,4 @@ dotnet test backend --configuration Release --filter "FullyQualifiedName~Stage12
 dotnet test backend --configuration Release
 ```
 
-No Azure calls are needed for these tests. Cloud storage round trip, frontend caller, authoritative receipt persistence and Stage 12–14 execution remain separate integration checks.
+No Azure calls are needed for these tests. Tests cover interrupted receipt creation, identical retry, resume with a new read-only store, invalid receipt, revocation, and an unchanged fail-closed mapping authority. Cloud storage round trip, actual server caller, evidence collection and Stage 12–14 execution remain separate integration checks.

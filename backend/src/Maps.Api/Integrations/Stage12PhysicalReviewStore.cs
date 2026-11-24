@@ -21,6 +21,8 @@ public sealed class Stage12PhysicalReviewStore(IJsonObjectStore writer, IJsonObj
 {
     const string Schema = "maps-stage12-physical-review-1";
     const int MaxBytes = 4 * 1024 * 1024;
+    const string ReceiptSchema = "maps-stage12-physical-review-receipt-1";
+    const int MaxReceiptBytes = 16 * 1024;
     static readonly Regex NamePattern = new(@"\A[A-Za-z_][A-Za-z0-9_]{0,127}\z", RegexOptions.CultureInvariant);
     static readonly Regex HashPattern = new(@"\A[0-9a-f]{64}\z", RegexOptions.CultureInvariant);
     static readonly Regex TypePattern = new(@"\A[A-Za-z][A-Za-z0-9_]*(?:\s*\(\s*(?:[0-9]+|MAX)(?:\s*,\s*[0-9]+)?\s*\))?\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
@@ -55,6 +57,9 @@ public sealed class Stage12PhysicalReviewStore(IJsonObjectStore writer, IJsonObj
         string StructureFingerprint, string TargetFingerprint, Guid TargetDecisionId,
         string SourceInventoryHash, string SourceFreeTargetsHash, StoredColumn[] Columns, string[] TableOrder, Stage12ConstantRule[] Constants);
 
+    sealed record StoredReceipt(string SchemaVersion, Guid CustomerId, Guid BatchId, string TargetVersion,
+        string StructureFingerprint, string TargetFingerprint, Guid TargetDecisionId, string ObjectKey, string Sha256);
+
     static void Require(bool condition, string code)
     {
         if (!condition) throw new InvalidOperationException(code);
@@ -70,6 +75,52 @@ public sealed class Stage12PhysicalReviewStore(IJsonObjectStore writer, IJsonObj
             TargetEndpoints.Id(target.Version) && Hash(target.StructureFingerprint) && Hash(target.DocumentFingerprint),
             "stage12_physical_invalid_scope");
         return $"customers/{customerId:D}/projects/{batchId:D}/target_physical_review/{target.Version}/{decisionId:D}.json";
+    }
+
+    static string ReceiptKey(Guid customerId, Guid batchId, ConfirmedTarget target, Guid decisionId)
+    {
+        _ = ObjectKey(customerId, batchId, target, decisionId);
+        return $"customers/{customerId:D}/projects/{batchId:D}/target_physical_review_receipt/{target.Version}/{decisionId:D}.json";
+    }
+
+    static StoredReceipt ReceiptDocument(Guid customerId, Guid batchId, ConfirmedTarget target,
+        Guid decisionId, Stage12PhysicalReviewReceipt receipt)
+    {
+        Require(receipt.ObjectKey == ObjectKey(customerId, batchId, target, decisionId) &&
+            Hash(receipt.Sha256), "stage12_physical_receipt_mismatch");
+        return new(ReceiptSchema, customerId, batchId, target.Version, target.StructureFingerprint,
+            target.DocumentFingerprint, decisionId, receipt.ObjectKey, receipt.Sha256);
+    }
+
+    // A receipt is a separate immutable object in the trusted Target store.
+    // It is not a signature, an independent SQL audit anchor, or execution authority.
+    async Task PinReceiptAsync(Guid customerId, Guid batchId, ConfirmedTarget target, Guid decisionId,
+        Stage12PhysicalReviewReceipt receipt, CancellationToken ct)
+    {
+        Require(allowWrites, "stage12_physical_writes_disabled");
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(ReceiptDocument(customerId, batchId, target, decisionId, receipt), Json);
+        Require(bytes.Length <= MaxReceiptBytes, "stage12_physical_receipt_too_large");
+        await writer.PutAsync(ReceiptKey(customerId, batchId, target, decisionId), bytes, ct);
+        var stored = await ReadPinnedReceiptAsync(customerId, batchId, target, decisionId, ct);
+        Require(stored == receipt, "stage12_physical_receipt_mismatch");
+    }
+
+    /// <summary>Loads a server-created receipt using the confirmed scope, never a browser-supplied path or hash.</summary>
+    public async Task<Stage12PhysicalReviewReceipt> ReadPinnedReceiptAsync(Guid customerId, Guid batchId,
+        ConfirmedTarget target, Guid decisionId, CancellationToken ct)
+    {
+        var bytes = await reader.GetAsync(ReceiptKey(customerId, batchId, target, decisionId), ct);
+        Require(bytes is not null && bytes.Length > 0 && bytes.Length <= MaxReceiptBytes,
+            "stage12_physical_receipt_unavailable");
+        StoredReceipt? stored;
+        try { stored = JsonSerializer.Deserialize<StoredReceipt>(bytes!, Json); }
+        catch (JsonException) { throw new InvalidOperationException("stage12_physical_receipt_invalid"); }
+        Require(stored is not null, "stage12_physical_receipt_invalid");
+        var receipt = new Stage12PhysicalReviewReceipt(stored!.ObjectKey, stored.Sha256);
+        var expected = ReceiptDocument(customerId, batchId, target, decisionId, receipt);
+        Require(JsonSerializer.SerializeToUtf8Bytes(expected, Json).AsSpan().SequenceEqual(bytes!),
+            "stage12_physical_receipt_mismatch");
+        return receipt;
     }
 
     static bool Compatible(string logical, string physical)
@@ -195,8 +246,9 @@ public sealed class Stage12PhysicalReviewStore(IJsonObjectStore writer, IJsonObj
     }
 
     /// <summary>Resolves the scope and confirmed identity from the current server state.
-    /// The caller still authenticates the reviewer, supplies verified Source evidence and retains the receipt.
-    /// A concurrent revocation can leave an orphan object, but never an authorized receipt.</summary>
+    /// The caller still authenticates the reviewer and supplies verified Source evidence.
+    /// The receipt is pinned only after read-back verification. A concurrent revocation may leave
+    /// orphan objects; downstream callers must resolve the active confirmation again.</summary>
     public async Task<Stage12PhysicalReviewReceipt> SaveForActiveTargetAsync(Guid batchId, MapsDbContext db,
         ITargetDocumentReader targets, Stage12PhysicalSnapshot snapshot, IReadOnlyList<Stage12SourceColumn> sources,
         IReadOnlySet<(string TableId, string ColumnId)> sourceFreeTargets, CancellationToken ct)
@@ -221,6 +273,15 @@ public sealed class Stage12PhysicalReviewStore(IJsonObjectStore writer, IJsonObj
         var verified = await ConfirmedTargetReader.ReadAsync(batch, current!, targets, ct);
         Require(verified is not null && verified.DocumentFingerprint == target.DocumentFingerprint,
             "stage12_physical_confirmation_changed");
+        _ = await ReadAsync(batch.CompanyId, batchId, target, active.Id, receipt, sources, sourceFreeTargets, ct);
+        await PinReceiptAsync(batch.CompanyId, batchId, target, active.Id, receipt, ct);
+        // The same active confirmation must still exist after both objects have been written.
+        var final = await db.Decisions.AsNoTracking().Where(d => d.BatchId == batchId &&
+            d.Stage == TargetEndpoints.StageTarget && d.Action == TargetEndpoints.Confirm && d.RevertedByDecisionId == null)
+            .SingleOrDefaultAsync(ct);
+        Require(final is not null && final.Id == active.Id && final.Target == active.Target && final.Note == active.Note &&
+            await db.Batches.AsNoTracking().AnyAsync(b => b.Id == batchId && b.CompanyId == batch.CompanyId &&
+                b.FinishedAt == null && b.RejectedAt == null, ct), "stage12_physical_confirmation_changed");
         return receipt;
     }
 
@@ -243,6 +304,28 @@ public sealed class Stage12PhysicalReviewStore(IJsonObjectStore writer, IJsonObj
         var validated = Validate(customerId, batchId, target, decisionId, snapshot, sources, sourceFreeTargets);
         Require(JsonSerializer.SerializeToUtf8Bytes(validated, Json).AsSpan().SequenceEqual(bytes!), "stage12_physical_noncanonical_document");
         return snapshot;
+    }
+
+    /// <summary>Server-side resume path: loads the receipt from trusted storage, then uses the existing approval/DQ gate.
+    /// A pinned receipt is not approval and cannot replace result, Source, Silver or DQ validation.</summary>
+    public async Task<Dictionary<string, object?>> PreparePinnedMappingInputAsync(Guid batchId, MapsDbContext db,
+        IMappingAuthority authority, ITargetDocumentReader targets, IMappingResultReader results,
+        ISourceSchemaReader schemaReader, IReadOnlyList<Stage12SourceColumn> sources,
+        IReadOnlySet<(string TableId, string ColumnId)> sourceFreeTargets, IReadOnlyDictionary<string, object?> manifest,
+        int mappingVersion, string? idGenerationStrategy, CancellationToken ct)
+    {
+        var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == batchId &&
+            b.FinishedAt == null && b.RejectedAt == null, ct);
+        Require(batch is not null, "stage12_batch_not_open");
+        var active = await db.Decisions.AsNoTracking().Where(d => d.BatchId == batchId &&
+            d.Stage == TargetEndpoints.StageTarget && d.Action == TargetEndpoints.Confirm && d.RevertedByDecisionId == null)
+            .SingleOrDefaultAsync(ct);
+        Require(active is not null, "stage12_target_not_confirmed");
+        var target = await ConfirmedTargetReader.ReadAsync(batch!, active!, targets, ct);
+        Require(target is not null, "stage12_target_document_unverified");
+        var receipt = await ReadPinnedReceiptAsync(batch!.CompanyId, batchId, target!, active!.Id, ct);
+        return await PrepareMappingInputAsync(batchId, db, authority, targets, results, schemaReader, receipt,
+            sources, sourceFreeTargets, manifest, mappingVersion, idGenerationStrategy, ct);
     }
 
     /// <summary>Read the active Target and pinned physical review, then reuse the existing approval/DQ gate.</summary>

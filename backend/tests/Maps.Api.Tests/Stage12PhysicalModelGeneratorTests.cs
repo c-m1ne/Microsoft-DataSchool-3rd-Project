@@ -118,12 +118,14 @@ public class Stage12PhysicalModelGeneratorTests
         var saved = await Stage12PhysicalModelGenerator.GenerateAndSaveAsync(batch.Id, db, objects, store, evidence, Sources, default);
         Assert.NotNull(saved.Receipt);
         Assert.False(saved.ExecutionAllowed);
-        Assert.Equal(4, objects.Items.Count);
-        var restored = await store.ReadAsync(batch.CompanyId, batch.Id, confirmed, DecisionId, saved.Receipt!, Sources, evidence.SourceFreeTargets, default);
+        Assert.Equal(5, objects.Items.Count);
+        var pinned = await new Stage12PhysicalReviewStore(objects, objects).ReadPinnedReceiptAsync(batch.CompanyId, batch.Id, confirmed, DecisionId, default);
+        Assert.Equal(saved.Receipt, pinned);
+        var restored = await store.ReadAsync(batch.CompanyId, batch.Id, confirmed, DecisionId, pinned, Sources, evidence.SourceFreeTargets, default);
         Assert.Equal("A", restored.Constants.Single().Value!.Value.GetString());
         decision.RevertedByDecisionId = Guid.NewGuid(); await db.SaveChangesAsync();
         var revoked = await Stage12PhysicalModelGenerator.GenerateAndSaveAsync(batch.Id, db, objects, store, evidence, Sources, default);
         Assert.False(revoked.Prepared);
-        Assert.Equal(4, objects.Items.Count);
+        Assert.Equal(5, objects.Items.Count);
     }
 }
