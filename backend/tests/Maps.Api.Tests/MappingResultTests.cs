@@ -376,10 +376,15 @@ public class MappingResultTests
     }
 
     [Fact]
-    public void Mapping_authority_stays_blocked_until_real_checks_exist()
+    public async Task Mapping_authority_denies_registered_python_result_without_current_review_evidence()
     {
-        using var env = Ready();
+        using var env = Ready("request-001");
+        await env.SeedAsync();
+        Assert.Equal(HttpStatusCode.Created, (await env.RegisterAsync("request-001")).StatusCode);
         using var scope = env.Services.CreateScope();
-        Assert.IsType<NotConfiguredMappingAuthority>(scope.ServiceProvider.GetRequiredService<IMappingAuthority>());
+        var authority = Assert.IsType<VerifiedMappingReviewAuthority>(scope.ServiceProvider.GetRequiredService<IMappingAuthority>());
+        var gate = await authority.CheckAsync(env.G.Batch, default);
+        Assert.False(gate.Allowed);
+        Assert.Null(gate.Binding);
     }
 }

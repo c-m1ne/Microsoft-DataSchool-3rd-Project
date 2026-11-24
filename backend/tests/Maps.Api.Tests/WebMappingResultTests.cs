@@ -77,6 +77,18 @@ public class WebMappingResultTests
             Task.FromResult(new MappingAuthorityResult(Binding is not null, Binding));
     }
 
+    sealed class ReviewMeta : IMetaReader
+    {
+        public MetaResults? Value { get; set; }
+        public Task<MetaResults?> GetAsync(Guid batchId, CancellationToken ct) => Task.FromResult(Value);
+    }
+
+    sealed class ReviewSilver : ISilverLoadReader
+    {
+        public IReadOnlyList<SilverLoadRow>? Value { get; set; }
+        public Task<IReadOnlyList<SilverLoadRow>?> GetAsync(Guid batchId, CancellationToken ct) => Task.FromResult(Value);
+    }
+
     sealed class App : WebApplicationFactory<Program>
     {
         public readonly MappingResultTests.FakeReader Store = new();
@@ -94,11 +106,16 @@ public class WebMappingResultTests
         public readonly MappingResultTests.FakeReader Delivery = new();
         public readonly MappingResultTests.FakeReader ModelDelivery = new();
         readonly bool stage12Enabled;
+        readonly bool realReviewAuthority;
+        public readonly FabricStartTests.FakeFabric Fabric = new();
+        public readonly ReviewMeta Meta = new();
+        public readonly ReviewSilver Silver = new();
         public const string Revision = "t-0123456789abcdef01234567";
 
-        public App(bool stage12Enabled = false)
+        public App(bool stage12Enabled = false, bool realReviewAuthority = false)
         {
             this.stage12Enabled = stage12Enabled;
+            this.realReviewAuthority = realReviewAuthority;
             Writer = new FakeWriter(Store);
         }
 
@@ -120,9 +137,15 @@ public class WebMappingResultTests
                  s.AddSingleton<IMappingResultWriter>(Writer);
                  s.AddSingleton<ISourceSchemaReader>(Schema);
                  s.AddSingleton<IBronzeReader>(Bronze);
+                 if (realReviewAuthority)
+                 {
+                     s.AddSingleton<IFabricGateway>(Fabric);
+                     s.AddSingleton<IMetaReader>(Meta);
+                     s.AddSingleton<ISilverLoadReader>(Silver);
+                 }
                  if (stage12Enabled)
                  {
-                     s.AddSingleton<IMappingAuthority>(Gate);
+                     if (!realReviewAuthority) s.AddSingleton<IMappingAuthority>(Gate);
                      s.AddSingleton<ITargetStore>(new AdlsTargetStore(new MemoryObjects(Store.Objects), true));
                      s.AddSingleton(new Stage12PhysicalReviewStore(new MemoryObjects(Delivery.Objects), Delivery, true));
                      s.AddSingleton(new TargetModelDelivery(new MemoryObjects(ModelDelivery.Objects), ModelDelivery));
@@ -680,11 +703,88 @@ public class WebMappingResultTests
     }
 
     [Fact]
+    public async Task Actual_review_authority_requires_registered_current_evidence_and_denies_changed_snapshot()
+    {
+        using var app = new App(stage12Enabled: true, realReviewAuthority: true);
+        await app.SeedBatchAsync();
+        using var admin = app.Admin();
+        var file = app.FileId.ToString("D");
+        var batch = app.BatchId.ToString("D");
+        var physical = "bronze_file_" + app.FileId.ToString("N");
+        app.Bronze.Tables = [new(physical, "synthetic.csv", 10, Names)];
+        var (revision, candidate) = await Probe(app, admin);
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var hash = SourceSchemaEvaluator.SchemaHash(Names.Select((n, i) => (i + 1, n, "string")));
+        app.Fabric.ProfilingRun = new("succeeded", start, start.AddMinutes(5), null, []);
+        app.Meta.Value = new([], [new("dq-1", 1, file, "DQ", "SUCCEEDED", start.AddMinutes(1),
+            start.AddMinutes(4), null, null, "CANDIDATE_PUBLISHED", "schema-a", "rules-1", batch)], []);
+        var silver = new SilverLoadRow(file, batch, 1, "dq-1", "silver_file_synthetic", "SUCCEEDED",
+            start.AddMinutes(7), start.AddMinutes(8), null, null, 10, 10, 2, "snapshot-1", "COMPLETED",
+            "schema-a", hash, "silver-run-1");
+        app.Silver.Value = [silver];
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            var row = await db.Batches.SingleAsync(x => x.Id == app.BatchId);
+            row.ReviewedAt = start;
+            row.ProfilingRunId = "profile-1";
+            db.Decisions.Add(new Decision { BatchId = app.BatchId, Stage = SilverLoad.Stage, Action = SilverLoad.Approve,
+                Target = file, At = start.AddMinutes(6), Actor = "synthetic" });
+            await db.SaveChangesAsync();
+        }
+
+        var confirm = await admin.PostAsJsonAsync($"/api/batches/{batch}/target/confirm", new
+        {
+            requestId = "synthetic-review-confirm", customerProvided = false,
+            sourceReferences = new[] { new { fileId = file, schemaRevision = revision } },
+            tables = new[] { new { tableId = "ENTITY", name = "Entity", primaryKeyColumnId = "target-1",
+                columns = new object[] {
+                    new { columnId = "target-1", name = "CUSTOMER_COUNT", dataType = "integer",
+                        candidateId = candidate.Id, dictionaryVersion = candidate.Version, reviewed = true,
+                        physicalDataType = "INTEGER", logicalLabel = "Count" },
+                    new { columnId = "target-2", name = "NEW_COL", dataType = "string", isNew = true,
+                        reviewed = true, physicalDataType = "VARCHAR(10)", logicalLabel = "Category" },
+                } } },
+        });
+        Assert.Equal(HttpStatusCode.OK, confirm.StatusCode);
+        async Task<MappingAuthorityResult> Check()
+        {
+            using var scope = app.Services.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<IMappingAuthority>().CheckAsync(app.BatchId, default);
+        }
+
+        Assert.False((await Check()).Allowed);
+        var result = await Json(await Analyze(app, admin, revision, candidate));
+        Assert.Equal("registered", result.GetProperty("registration").GetProperty("state").GetString());
+        using var stored = JsonDocument.Parse(app.Store.Objects.Single(kv =>
+            kv.Key.StartsWith(MappingResultRegistrar.KeyPrefix, StringComparison.Ordinal)).Value);
+        Assert.Equal("snapshot-1", stored.RootElement.GetProperty("review_evidence").GetProperty("silverSnapshotId").GetString());
+        var allowed = await Check();
+        Assert.True(allowed.Allowed);
+        Assert.Equal(result.GetProperty("resultVersion").GetString(), allowed.Binding?.ResultVersion);
+        Assert.Equal(result.GetProperty("resultFingerprint").GetString(), allowed.Binding?.ResultFingerprint);
+        var checks = await Json(await admin.GetAsync($"/api/batches/{batch}/mapping/delivery-readiness"));
+        Assert.False(checks.GetProperty("executionAllowed").GetBoolean());
+        app.Silver.Value = [silver with { DeltaVersion = 3 }];
+        var stale = await Check();
+        Assert.False(stale.Allowed);
+        Assert.Null(stale.Binding);
+        app.Silver.Value = [silver];
+        Assert.True((await Check()).Allowed);
+        app.Meta.Value = new([], [app.Meta.Value!.Runs[0] with { PublishStatus = "NOT_PUBLISHED" }], []);
+        Assert.False((await Check()).Allowed);
+        Assert.Equal(2, app.ModelDelivery.Objects.Count);
+    }
+
+    [Fact]
     public async Task Approval_stays_blocked_and_the_python_result_contract_is_still_registered()
     {
         using var app = await Ready();
         using var scope = app.Services.CreateScope();
-        Assert.IsType<NotConfiguredMappingAuthority>(scope.ServiceProvider.GetRequiredService<IMappingAuthority>());
+        var authority = Assert.IsType<VerifiedMappingReviewAuthority>(scope.ServiceProvider.GetRequiredService<IMappingAuthority>());
+        var gate = await authority.CheckAsync(app.BatchId, default);
+        Assert.False(gate.Allowed);
+        Assert.Null(gate.Binding);
         // The Python envelope registration route still exists and rejects an empty body instead of disappearing.
         var response = await app.Admin().PostAsJsonAsync($"/api/batches/{app.BatchId}/mapping/results", new { pipelineBatchId = "", requestId = "" });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
