@@ -78,3 +78,15 @@ test('PK session drafts cannot silently lose key metadata on server confirmation
   assert.equal(canConfirmAllDrafts([stale], true), false);
   assert.throws(() => buildTargetConfirmBody([stale], 'req', true), error => error.code === 'INVALID_TARGET');
 });
+
+test('Target confirmation carries only explicit Bronze file and schema references', () => {
+  const fileId = '11111111-1111-4111-8111-111111111111';
+  const revision = 'a'.repeat(64);
+  const draft = { reviewedAll: true,
+    preview: { revision, targetDraft: { columns: [{ id: 'target-1', name: 'ID', type: 'string', sourceId: null }] } },
+    workspace: { physicalName: 'ENTITY', logicalName: 'Entity', fields: {}, bronze: { fileId, revision } } };
+  const body = buildTargetConfirmBody([draft, { ...draft, workspace: { ...draft.workspace, physicalName: 'OTHER' } }], 'req');
+  assert.deepEqual(body.sourceReferences, [{ fileId, schemaRevision: revision }]);
+  assert.equal(buildTargetConfirmBody([{ ...draft, workspace: { ...draft.workspace, bronze: undefined, source: {} } }], 'req').sourceReferences, undefined);
+  assert.throws(() => buildTargetConfirmBody([{ ...draft, workspace: { ...draft.workspace, bronze: { fileId, revision: 'b'.repeat(64) } } }], 'req'), e => e.code === 'TARGET_SOURCE_UNVERIFIED');
+});

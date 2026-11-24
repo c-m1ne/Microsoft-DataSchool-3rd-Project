@@ -82,6 +82,7 @@ public class WebMappingResultTests
         public readonly MappingResultTests.FakeReader Store = new();
         public readonly FakeWriter Writer;
         public readonly BronzeSourceTests.FakeSchemaReader Schema = new();
+        public readonly BronzeResultTests.FakeBronze Bronze = new();
         public readonly Model Model = new("""{"recommendations":[{"targetId":"target-2","status":"suggested","sourceId":"column-2","reason":"synthetic reason"}]}""");
         readonly string dbName = "web-result-" + Guid.NewGuid();
         public Guid BatchId = Guid.NewGuid();
@@ -118,6 +119,7 @@ public class WebMappingResultTests
                  s.AddSingleton<ITargetDocumentReader>(Store);
                  s.AddSingleton<IMappingResultWriter>(Writer);
                  s.AddSingleton<ISourceSchemaReader>(Schema);
+                 s.AddSingleton<IBronzeReader>(Bronze);
                  if (stage12Enabled)
                  {
                      s.AddSingleton<IMappingAuthority>(Gate);
@@ -231,6 +233,69 @@ public class WebMappingResultTests
         var app = new App();
         await app.SeedBatchAsync();
         return app;
+    }
+
+    [Fact]
+    public async Task Confirmation_binds_only_verified_batch_source_and_reports_delivery_readiness()
+    {
+        using var app = new App(stage12Enabled: true);
+        await app.SeedBatchAsync();
+        using var admin = app.Admin();
+        var (revision, candidate) = await Probe(app, admin);
+        var route = $"/api/batches/{app.BatchId}/target/confirm";
+        var readiness = $"/api/batches/{app.BatchId}/mapping/delivery-readiness";
+        var physical = "bronze_file_" + app.FileId.ToString("N");
+        app.Bronze.Tables = [new(physical, "synthetic.csv", 10, Names)];
+        object Body(Guid fileId, string schemaRevision) => new
+        {
+            requestId = "synthetic-source-binding", customerProvided = false,
+            sourceReferences = new[] { new { fileId = fileId.ToString("D"), schemaRevision } },
+            tables = new[] { new { tableId = "ENTITY", name = "Entity", primaryKeyColumnId = "target-1",
+                columns = new object[] {
+                    new { columnId = "target-1", name = "CUSTOMER_COUNT", dataType = "integer",
+                        candidateId = candidate.Id, dictionaryVersion = candidate.Version, reviewed = true,
+                        physicalDataType = "INTEGER", logicalLabel = "Count" },
+                    new { columnId = "target-2", name = "NEW_COL", dataType = "string", isNew = true,
+                        reviewed = true, physicalDataType = "VARCHAR(10)", logicalLabel = "Category" },
+                } } },
+        };
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(route, Body(Guid.NewGuid(), revision))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(route, Body(app.FileId, new string('0', 64)))).StatusCode);
+        Assert.Empty(app.ModelDelivery.Objects);
+        app.Bronze.Tables = [new(physical, "synthetic.csv", 10, ["WRONG"])];
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(route, Body(app.FileId, revision))).StatusCode);
+        app.Bronze.Tables = [new(physical, "synthetic.csv", 10, Names)];
+        var response = await admin.PostAsJsonAsync(route, Body(app.FileId, revision));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var first = await Json(response);
+        var retry = await Json(await admin.PostAsJsonAsync(route, Body(app.FileId, revision)));
+        Assert.Equal(first.GetProperty("decisionId").GetGuid(), retry.GetProperty("decisionId").GetGuid());
+        using var design = JsonDocument.Parse(app.Store.Objects.Single(kv =>
+            kv.Key.Contains("/target_design_selection/")).Value);
+        var source = design.RootElement.GetProperty("stage12Policy").GetProperty("sources")[0];
+        Assert.Equal(app.FileId.ToString("D"), source.GetProperty("fileId").GetString());
+        Assert.Equal(revision, source.GetProperty("schemaRevision").GetString());
+        Assert.Equal(physical, source.GetProperty("sourceTable").GetString());
+        Assert.Equal("FABRIC_BRONZE", source.GetProperty("sourceSystem").GetString());
+        Assert.Equal("registered_web_result_required", (await Json(await admin.GetAsync(readiness)))
+            .GetProperty("result").GetProperty("reason").GetString());
+        var result = await Json(await Analyze(app, admin, revision, candidate));
+        Assert.Equal("registered", result.GetProperty("registration").GetProperty("state").GetString());
+        var checks = await Json(await admin.GetAsync(readiness));
+        Assert.Equal("complete", checks.GetProperty("target").GetProperty("state").GetString());
+        Assert.Equal("complete", checks.GetProperty("source").GetProperty("state").GetString());
+        Assert.Equal("complete", checks.GetProperty("result").GetProperty("state").GetString());
+        Assert.Equal("dq_not_started", checks.GetProperty("dq").GetProperty("reason").GetString());
+        Assert.Equal("operational_approval_not_connected", checks.GetProperty("approval").GetProperty("reason").GetString());
+        Assert.False(checks.GetProperty("executionAllowed").GetBoolean());
+        using var viewer = app.CreateClient();
+        viewer.DefaultRequestHeaders.Add("X-Dev-Role", "viewer");
+        viewer.DefaultRequestHeaders.Add("X-Dev-Oid", Guid.NewGuid().ToString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync(readiness)).StatusCode);
+        app.RegisterSchema("schema-b", ["CHANGED", "CUST_SE_NM", "started_at"]);
+        var stale = await Json(await admin.GetAsync(readiness));
+        Assert.Equal("target_source_binding_unverified", stale.GetProperty("source").GetProperty("reason").GetString());
+        Assert.Equal(2, app.ModelDelivery.Objects.Count);
     }
 
     [Fact]
