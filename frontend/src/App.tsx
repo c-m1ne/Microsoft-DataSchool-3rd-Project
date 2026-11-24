@@ -1,7 +1,7 @@
 // 2026-11-23(월) [프로파일링, 프로파일링 리뷰, 실버 테이블 적재를 한 화면 틀로 합쳐서] 세 경로를 데이터 준비 화면으로 묶음
 // 2026-11-22(일) [실버 적재를 단계로 나눠서] 실버 적재 화면 경로 추가
 // 2026-11-04(수) [화면 이동과 공통 제공자 구성 필요]로 앱 라우팅 · 제공자 묶음 추가
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { FinalReviewPage, TargetDesignPage } from './pages/aiLocal/AiLocalScreens';
 import { DevAiFlowProvider } from './pages/aiLocal/DevAiFlow';
 import { DirectCsvSessionProvider } from './pages/ai/DirectCsvSession';
@@ -32,7 +32,14 @@ import { DataPrepLayout } from './pages/dataprep/DataPrepLayout';
 import { DqCheckPage } from './pages/dq/DqCheckPage';
 import { MaskingProvider } from './masking/MaskingContext';
 import { ProgressPage } from './pages/progress/ProgressPage';
-import { LandingPage } from './pages/landing/LandingPage';
+// 2026-11-24(화) [랜딩 리뉴얼 목업 확정]으로 랜딩 7화면 가져오기 추가
+import { LandingLayout } from './pages/landing/LandingLayout';
+import { LandingHome } from './pages/landing/LandingHome';
+import { LandingIntro } from './pages/landing/LandingIntro';
+import { LandingTypes } from './pages/landing/LandingTypes';
+import { LandingFeatures } from './pages/landing/LandingFeatures';
+import { LandingInquiry } from './pages/landing/LandingInquiry';
+import { LandingDirections } from './pages/landing/LandingDirections';
 import { LoginPage } from './pages/login/LoginPage';
 import { ROUTES } from './routes';
 import { SessionProvider, useSession } from './session/SessionContext';
@@ -68,7 +75,17 @@ export function App() {
         <MaskingProvider>
         <BrowserRouter>
           <Routes>
-            <Route path={ROUTES.landing} element={<LandingPage />} />
+            {/* 2026-11-24(화) [랜딩 리뉴얼 목업 확정]으로 랜딩을 공통 메뉴가 있는 7화면으로 나눔 */}
+            <Route element={<LandingLayout />}>
+              <Route path={ROUTES.landing} element={<LandingHome />} />
+              <Route path={ROUTES.landingIntro} element={<LandingIntro />} />
+              <Route path={ROUTES.landingTypes} element={<LandingTypes />} />
+              <Route path={ROUTES.landingFeatures} element={<LandingFeatures />} />
+              <Route path={ROUTES.landingInquiry} element={<Navigate to={ROUTES.landingJoin} replace />} />
+              <Route path={ROUTES.landingJoin} element={<LandingInquiry kind="join" />} />
+              <Route path={ROUTES.landingAsk} element={<LandingInquiry kind="ask" />} />
+              <Route path={ROUTES.landingDirections} element={<LandingDirections />} />
+            </Route>
             <Route path={ROUTES.login} element={<LoginPage />} />
             <Route element={<AppShell />}>
               <Route path={ROUTES.dataRegistration} element={<RegistrationPage />} />
