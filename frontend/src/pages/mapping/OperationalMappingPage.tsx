@@ -14,6 +14,7 @@ import { useSelectedBatch } from '../../session/selectedBatch';
 import { MappingReadinessPanel } from './MappingReadinessPanel';
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { useDevAiFlow } from '../aiLocal/DevAiFlow';
+import { initialMappingTargetId } from './initialMappingTarget';
 
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 const ROW = 60; // 카드 높이 50 + 간격 10 (연결선 좌표 계산에 쓴다)
@@ -30,7 +31,7 @@ export function OperationalMappingPage() {
   const provider = useDataProvider();
   const { session } = useSession();
   const batchId = useSelectedBatch()?.id;
-  const { preview, e2eTargetReady } = useDirectCsvSession();
+  const { preview, e2eTargetReady, drafts } = useDirectCsvSession();
   const flow = useDevAiFlow();
   const [enteredBatch, setEnteredBatch] = useState<string>();
   const [previewEntered, setPreviewEntered] = useState(false);
@@ -52,6 +53,13 @@ export function OperationalMappingPage() {
     !!preview?.mapping &&
     flow.result?.previewId === preview.previewId &&
     flow.mappingTasks.some(task => task.id === preview.previewId && task.columns.length > 0);
+  function enterDevPreview() {
+    if (!devPreviewReady) return;
+    const initialId = initialMappingTargetId(drafts, flow.mappingTasks, batchId,
+      import.meta.env.VITE_ENABLE_DEMO === 'true');
+    if (initialId && initialId !== flow.activeDesignId) flow.selectTargetDesign(initialId);
+    setPreviewEntered(true);
+  }
   if (batchId && enteredBatch === batchId) return <MappingReview key={batchId} />;
   const uncheckedSteps = stageSteps(0).map((step, index) => ({
     title: step.title, state: index === 5 ? 'now' as const : 'next' as const,
@@ -75,7 +83,7 @@ export function OperationalMappingPage() {
             type="button"
             className="maps-local-button dark"
             disabled={!devPreviewReady}
-            onClick={() => { if (devPreviewReady) setPreviewEntered(true); }}
+            onClick={enterDevPreview}
           >
             DEV 매핑 화면 미리보기
           </button>
