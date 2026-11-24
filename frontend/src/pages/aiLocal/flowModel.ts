@@ -113,6 +113,23 @@ export function toggleTargetPrimaryKey(rows: TargetColumn[], id: string): Target
   });
 }
 
+/** Export only the explicit user selection; this is not a persisted key policy. */
+export function targetPrimaryKeyPreview(column: Pick<TargetColumn, 'primaryKey'>) {
+  return column.primaryKey === true
+    ? { keyRole: 'PK' as const, nullable: false as const, physicalPolicy: 'GENERATE_ID' as const, keyPolicyPersisted: false as const }
+    : {};
+}
+
+/** Do not emit a PK constraint for an invalid or ambiguous selection. */
+export function selectedPrimaryKeyDdlColumn(rows: readonly TargetColumn[]): TargetColumn | undefined {
+  const selected = rows.filter(row => row.primaryKey === true);
+  if (selected.length !== 1) return undefined;
+  const key = selected[0];
+  const name = physicalSqlIdentifier(key.physicalName);
+  return name && !key.needsPhysicalNameReview && rows.filter(row => physicalSqlIdentifier(row.physicalName) === name).length === 1
+    ? key : undefined;
+}
+
 /** Build a complete, unexecuted Target DDL preview, including held columns. */
 export function syntheticFullTargetDdl(table: string, rows: TargetColumn[]): string {
   const tableName = physicalSqlIdentifier(table);
@@ -120,6 +137,8 @@ export function syntheticFullTargetDdl(table: string, rows: TargetColumn[]): str
   if (!rows.length) return '-- Add Target columns to generate SQL.';
   const seen = new Set<string>();
   let requiresReview = false;
+  const primaryKey = selectedPrimaryKeyDdlColumn(rows);
+  let emittedKey = false;
   const declarations = rows.map((row, index) => {
     const validIdentifier = physicalSqlIdentifier(row.physicalName);
     let identifier = validIdentifier ?? `PENDING_COLUMN_${index + 1}`;
@@ -133,7 +152,11 @@ export function syntheticFullTargetDdl(table: string, rows: TargetColumn[]): str
     const type = row.type.trim().toUpperCase();
     const allowed = /^(?:VAR)?CHAR\([1-9]\d{0,4}\)$|^(?:NUMBER|NUMERIC|DECIMAL)\([1-9]\d{0,2}(?:,\d{1,2})?\)$|^(?:DATE|DATETIME|INTEGER|BIGINT|BOOLEAN)$/.test(type);
     if (!allowed) requiresReview = true;
-    return `    ${identifier} ${allowed ? type : 'VARCHAR(100)'}`;
+    const key = primaryKey === row && allowed && identifier === validIdentifier;
+    if (key) emittedKey = true;
+    return `    ${identifier} ${allowed ? type : 'VARCHAR(100)'}${key ? ' NOT NULL PRIMARY KEY' : ''}`;
   });
-  return `${requiresReview ? '-- Review PENDING_COLUMN names and substituted types before use.\n' : ''}-- DEV Target DDL preview. Not executed or published.\nCREATE TABLE ${tableName} (\n${declarations.join(',\n')}\n);`;
+  const policy = emittedKey ? '-- PK policy: GENERATE_ID (preview only; engine not connected).\n'
+    : rows.some(row => row.primaryKey === true) ? '-- Review invalid PK selection before use; no PK constraint emitted.\n' : '';
+  return `${requiresReview ? '-- Review PENDING_COLUMN names and substituted types before use.\n' : ''}-- DEV Target DDL preview. Not executed or published.\n${policy}CREATE TABLE ${tableName} (\n${declarations.join(',\n')}\n);`;
 }

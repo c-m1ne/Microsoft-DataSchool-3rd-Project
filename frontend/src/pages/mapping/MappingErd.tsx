@@ -105,7 +105,7 @@ export function MappingErd({ customerName, tasks }: { customerName: string; task
     </div>
     <div className="am-erd-card">
       <div className="am-erd-card-head"><div><strong>ERD · 원본 → 다중 Target</strong><span>왼쪽 원본에 마우스를 올리면 그 원본의 연결만 진해집니다. 검토용 Target만 표시됩니다.</span></div>
-        <span className="am-erd-legend"><i className="dashed" />연결 후보</span>
+        <span className="am-erd-legend"><span><i className="dashed" />연결 후보</span><span><b className="am-erd-pk-badge">PK</b>사용자 지정</span></span>
       </div>
       <div className="am-erd-scroll"><div className="am-erd-canvas" ref={wrapRef}>
         <svg className="am-erd-lines" width={size.w} height={size.h} aria-hidden="true">
@@ -128,10 +128,10 @@ export function MappingErd({ customerName, tasks }: { customerName: string; task
           </div>;
         })}</div>
         <div className="am-erd-target">{tasks.map((task, index) => <div key={task.id} className={`am-erd-entity target am-erd-target-${index % 2 === 0 ? 'blue' : 'green'}`}>
-          <div className="am-erd-entity-head"><strong>{task.targetPhysical}</strong><span>{task.targetLogical} · Target · 매핑 후보</span></div>
+          <div className="am-erd-entity-head"><strong>{task.targetPhysical}</strong><span>{task.targetLogical} · Target · 매핑 후보 · {task.columns.some(column => column.primaryKey === true) ? 'PK 지정' : 'PK 미지정'}</span></div>
           {task.columns.map(column => <div key={column.id} ref={setRef(`tgt:${task.id}:${column.id}`)}
             className={`am-erd-row${usedTargetColumns.has(`${task.id}:${column.id}`) ? '' : ' muted'}`} onMouseEnter={() => setHoverRow({ target: `${task.id}:${column.id}` })} onMouseLeave={() => setHoverRow(null)}>
-            <span style={{ fontFamily: mono }}>{column.domain === 'ID' && <i className="am-erd-key" aria-label="식별자" />}{column.physicalName}</span>
+            <span className="am-erd-target-column" style={{ fontFamily: mono }}>{column.primaryKey === true && <b className="am-erd-pk-badge" title="사용자 지정 기본키 · GENERATE_ID (세션 설계, 엔진 미연동)" aria-label="사용자 지정 PK">PK</b>}{column.physicalName}</span>
             <em>{column.type.toLowerCase()}</em>
           </div>)}
         </div>)}</div>
@@ -139,7 +139,7 @@ export function MappingErd({ customerName, tasks }: { customerName: string; task
     </div>
     <div className="am-erd-card">
       <div className="am-erd-card-head"><div><strong>검토용 Target 모델 출력</strong>
-        <span>서버 후보가 있는 테이블만 포함 · Excel은 Target별 파랑/초록으로 구분 · Gold 파일명은 테이블 물리명 그대로 사용 예정(미연동)</span></div>
+        <span>서버 후보가 있는 테이블만 포함 · Excel은 Target별 파랑/초록으로 구분 · 사용자 지정 PK 및 생성 정책 포함(세션 미리보기) · Gold 파일명은 테이블 물리명 그대로 사용 예정(미연동)</span></div>
         <button type="button" className="maps-local-button dark" onClick={() => downloadTargetModelWorkbook(tasks)}>Target 모델 Excel 다운로드</button>
       </div>
       <div className="am-erd-tabs" role="tablist" aria-label="매핑 결과 출력">

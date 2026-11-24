@@ -1,4 +1,4 @@
-import type { TargetColumn } from './flowModel';
+import { targetPrimaryKeyPreview, type TargetColumn } from './flowModel';
 import type { LinkOverrides } from './targetAgentModel';
 import type { SourceTable } from './schemaMetadata';
 export interface CompletedTarget {
@@ -23,7 +23,7 @@ export function completedTargetsJson(customerName: string, tasks: CompletedTarge
       physicalName: task.targetPhysical,
       goldBaseName: task.targetPhysical,
       sourceIds: task.sourceIds,
-      columns: task.columns.map(column => ({ logicalName: column.logicalName, physicalName: column.physicalName, dataType: column.type })),
+      columns: task.columns.map(column => ({ logicalName: column.logicalName, physicalName: column.physicalName, dataType: column.type, ...targetPrimaryKeyPreview(column) })),
     })),
   };
 }

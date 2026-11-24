@@ -74,6 +74,9 @@
 .am-erd-legend i.solid{width:22px;height:2px;background:var(--f8E8E93);display:inline-block;}
 .am-erd-legend i.key,.am-erd-key{width:8px;height:8px;border-radius:2px;background:#dfad51;display:inline-block;}
 .am-erd-key{margin-right:6px;vertical-align:1px;}
+.am-erd-target-column{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere;}
+.am-erd-pk-badge{display:inline-flex;align-items:center;justify-content:center;flex:none;padding:2px 5px;border:1px solid #d7b66d;border-radius:5px;background:#fff3d9;color:#825810;font:600 10px/1.2 system-ui,sans-serif;letter-spacing:.02em;}
+.am-erd-legend{flex-wrap:wrap;}
 .am-erd-scroll{overflow-x:auto;background:var(--bF5F5F7);border-radius:14px;padding:22px;}
 .am-erd-canvas{position:relative;display:grid;grid-template-columns:minmax(260px,1fr) minmax(180px,.7fr) minmax(280px,1fr);min-width:820px;align-items:center;}
 .am-erd-lines{position:absolute;inset:0;pointer-events:none;overflow:visible;}

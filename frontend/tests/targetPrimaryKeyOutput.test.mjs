@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import ts from 'typescript';
+
+const root = '../src/pages/aiLocal/';
+function load(path, imports = {}) {
+  const compiled = ts.transpileModule(readFileSync(new URL(root + path, import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    reportDiagnostics: true,
+  });
+  assert.equal(compiled.diagnostics.filter(d => d.category === ts.DiagnosticCategory.Error).length, 0);
+  const module = { exports: {} };
+  new Function('exports', 'require', 'module', compiled.outputText)(module.exports, name => {
+    assert.ok(name in imports, name);
+    return imports[name];
+  }, module);
+  return module.exports;
+}
+const flow = load('flowModel.ts');
+const model = load('targetAgentModel.ts', { './flowModel': flow, './targetOutputNames': { targetOutputNames: () => ({}) } });
+const completed = load('completedTargetModel.ts', { './flowModel': flow });
+const workbook = load('targetModelWorkbook.ts', { './flowModel': flow, './targetAgentModel': model });
+const column = (id, physicalName, primaryKey = false, domain = 'ID') => ({
+  id, logicalName: physicalName, physicalName, primaryKey, domain, type: 'VARCHAR(100)', sources: [],
+});
+const task = (id, targetPhysical, columns) => ({ id, targetPhysical, targetLogical: targetPhysical, columns, sourceIds: [], sources: [], overrides: {} });
+const first = task('a', 'FIRST', [column('a1', 'CUSTOMER_NO', true, 'other'), column('a2', 'OTHER_ID')]);
+const second = task('b', 'SECOND', [column('b1', 'ACCOUNT_ID', true), column('b2', 'VALUE_TXT')]);
+const input = task => ({ customerName: 'Synthetic', ...task, tables: task.sources });
+const pkFields = { keyRole: 'PK', nullable: false, physicalPolicy: 'GENERATE_ID', keyPolicyPersisted: false };
+
+test('explicit selection is the only PK evidence, regardless of suffix or domain', () => {
+  assert.deepEqual(flow.targetPrimaryKeyPreview(first.columns[0]), pkFields);
+  assert.deepEqual(flow.targetPrimaryKeyPreview(first.columns[1]), {});
+  assert.deepEqual(flow.targetPrimaryKeyPreview(column('x', 'NAME')), {});
+});
+
+test('aggregate and single Target JSON preserve independent PK choices without claiming persistence', () => {
+  const all = completed.completedTargetsJson('Synthetic', [first, second]);
+  assert.equal(all.persisted, false);
+  assert.equal(all.targets[0].columns[0].keyRole, 'PK');
+  assert.equal(all.targets[0].columns[1].keyRole, undefined);
+  assert.equal(all.targets[1].columns[0].physicalPolicy, 'GENERATE_ID');
+  const single = model.mappingSpec(input(first));
+  assert.equal(single.persisted, false);
+  assert.deepEqual(single.target.columns[0], { logicalName: 'CUSTOMER_NO', physicalName: 'CUSTOMER_NO', dataType: 'VARCHAR(100)', confirmed: false, ...pkFields });
+  assert.equal(single.target.columns[1].keyRole, undefined);
+});
+
+test('both DDL previews emit one explicit NOT NULL PRIMARY KEY and a non-execution notice', () => {
+  for (const ddl of [flow.syntheticFullTargetDdl(first.targetPhysical, first.columns), model.mappingDdl(input(first))]) {
+    assert.match(ddl, /CUSTOMER_NO VARCHAR\(100\) NOT NULL PRIMARY KEY/);
+    assert.doesNotMatch(ddl, /OTHER_ID VARCHAR\(100\) NOT NULL PRIMARY KEY/);
+    assert.equal((ddl.match(/NOT NULL PRIMARY KEY/g) ?? []).length, 1);
+    assert.match(ddl, /GENERATE_ID \(preview only; engine not connected\)/);
+  }
+});
+
+test('invalid or duplicate PK selection is not silently emitted as an executable constraint', () => {
+  for (const columns of [[column('x', 'INVALID NAME', true)], [column('x', 'DUP_ID', true), column('y', 'DUP_ID')], [column('x', 'ONE_ID', true), column('y', 'TWO_ID', true)], [{ ...column('x', 'GOOD_ID', true), type: 'invalid' }]]) {
+    for (const ddl of [flow.syntheticFullTargetDdl('FIRST', columns), model.mappingDdl(input(task('a', 'FIRST', columns)))]) {
+      assert.doesNotMatch(ddl, /NOT NULL PRIMARY KEY/);
+      assert.match(ddl, /Review invalid PK selection/);
+    }
+  }
+});
+
+function zipEntry(bytes, wanted) {
+  const buf = Buffer.from(bytes);
+  for (let pos = 0; pos + 30 <= buf.length && buf.readUInt32LE(pos) === 0x04034b50;) {
+    const size = buf.readUInt32LE(pos + 18);
+    const nameLength = buf.readUInt16LE(pos + 26);
+    const extra = buf.readUInt16LE(pos + 28);
+    const start = pos + 30 + nameLength + extra;
+    if (buf.toString('utf8', pos + 30, pos + 30 + nameLength) === wanted) return buf.toString('utf8', start, start + size);
+    pos = start + size;
+  }
+  throw Error('Missing workbook entry: ' + wanted);
+}
+
+test('Excel target sheet exports KEY, NULLABLE and PHYSICAL_POLICY without guessing other columns', () => {
+  const sheet = zipEntry(workbook.targetModelWorkbook([first, second]), 'xl/worksheets/sheet2.xml');
+  assert.match(sheet, /<t>KEY<\/t>/);
+  assert.match(sheet, /<t>NULLABLE<\/t>/);
+  assert.match(sheet, /<t>PHYSICAL_POLICY<\/t>/);
+  assert.match(sheet, /<c r="I2" t="inlineStr" s="2"><is><t>PK<\/t>/);
+  assert.match(sheet, /<c r="J2" t="inlineStr" s="2"><is><t>N<\/t>/);
+  assert.match(sheet, /<c r="K2" t="inlineStr" s="2"><is><t>GENERATE_ID<\/t>/);
+  assert.match(sheet, /<c r="I3" t="inlineStr" s="2"><is><t><\/t>/);
+  assert.match(sheet, /<c r="J3" t="inlineStr" s="2"><is><t><\/t>/);
+  assert.match(sheet, /<c r="I4" t="inlineStr" s="3"><is><t>PK<\/t>/);
+});
+
+test('ERD uses the explicit PK selection rather than a domain guess', () => {
+  const erd = readFileSync(new URL('../src/pages/mapping/MappingErd.tsx', import.meta.url), 'utf8');
+  assert.match(erd, /column\.primaryKey === true && <b className="am-erd-pk-badge"/);
+  assert.doesNotMatch(erd, /column\.domain === 'ID'/);
+});

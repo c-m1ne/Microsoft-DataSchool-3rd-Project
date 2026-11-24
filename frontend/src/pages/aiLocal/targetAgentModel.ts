@@ -1,4 +1,4 @@
-import { physicalSqlIdentifier, type TargetColumn } from './flowModel';
+import { physicalSqlIdentifier, targetPrimaryKeyPreview, selectedPrimaryKeyDdlColumn, type TargetColumn } from './flowModel';
 import { targetOutputNames } from './targetOutputNames';
 import type { SourceRef, SourceTable, SourceTableId } from './schemaMetadata';
 
@@ -250,7 +250,7 @@ export function mappingSpec({ customerName, targetLogical, targetPhysical, colum
     goldIntegration: 'not_connected',
     target: {
       logicalName: targetLogical, physicalName: targetPhysical,
-      columns: columns.map(column => ({ logicalName: column.logicalName, physicalName: column.physicalName, dataType: column.type, confirmed: false })),
+      columns: columns.map(column => ({ logicalName: column.logicalName, physicalName: column.physicalName, dataType: column.type, confirmed: false, ...targetPrimaryKeyPreview(column) })),
     },
     sources: tables.map(table => ({
       id: table.id, label: table.label, table: table.table, sourceRevision: table.id, origin: table.origin,
@@ -277,13 +277,17 @@ export function mappingDdl({ targetPhysical, columns, tables, overrides }: Mappi
   for (const table of tables) for (const link of buildLinks(table, columns, overrides))
     if (link.source) lineage.set(link.targetId, [...(lineage.get(link.targetId) ?? []), `${table.table}.${link.source.replace(/[\r\n]/g, ' ')}`]);
   const seen = new Set<string>();
+  const primaryKey = selectedPrimaryKeyDdlColumn(columns);
+  let emittedKey = false;
   const lines = columns.map((column, index) => {
     let name = physicalSqlIdentifier(column.physicalName) ?? `PENDING_COLUMN_${index + 1}`;
     if (seen.has(name)) name = `PENDING_COLUMN_${index + 1}`;
     seen.add(name);
     const type = column.type.trim().toUpperCase();
     const from = lineage.get(column.id);
-    return `    ${name} ${SAFE_TYPE.test(type) ? type : 'VARCHAR(100)'}${index < columns.length - 1 ? ',' : ''}${from?.length ? `  -- ${from.join(', ')}` : '  -- 원본 없음'}`;
+    const key = primaryKey === column && SAFE_TYPE.test(type) && name === physicalSqlIdentifier(column.physicalName);
+    if (key) emittedKey = true;
+    return `    ${name} ${SAFE_TYPE.test(type) ? type : 'VARCHAR(100)'}${key ? ' NOT NULL PRIMARY KEY' : ''}${index < columns.length - 1 ? ',' : ''}${from?.length ? `  -- ${from.join(', ')}` : '  -- 원본 없음'}`;
   });
   const unused = tables.flatMap(table => sourceColumnInventory(table, columns, overrides)
     .filter(column => column.status !== 'mapped')
@@ -292,7 +296,9 @@ export function mappingDdl({ targetPhysical, columns, tables, overrides }: Mappi
         column.status === 'rejected' ? 'Rejected Source' : 'Unmapped Source';
       return `-- ${label}: ${table.table}.${column.name.replace(/[\r\n]/g, ' ')} (${column.dataType}) [${column.status}]`;
     }));
-  return `${unused.join('\n')}\n-- MAPS DEV 미리보기 · 실행·배포하지 않음\n-- 원본 ${tables.length}개 → Target 1개\nCREATE TABLE ${tableName} (\n${lines.join('\n')}\n);`;
+  const policy = emittedKey ? '-- PK policy: GENERATE_ID (preview only; engine not connected).\n'
+    : columns.some(column => column.primaryKey === true) ? '-- Review invalid PK selection before use; no PK constraint emitted.\n' : '';
+  return `${unused.join('\n')}\n-- MAPS DEV 미리보기 · 실행·배포하지 않음\n-- 원본 ${tables.length}개 → Target 1개\n${policy}CREATE TABLE ${tableName} (\n${lines.join('\n')}\n);`;
 }
 
 
