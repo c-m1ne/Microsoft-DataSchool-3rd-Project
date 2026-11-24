@@ -1,0 +1,559 @@
+[
+  {
+    "mode": "direct_csv",
+    "revision": "2933be1c5e4055e217f43f19fc6156ce6c4826f712caff666badbf2ce1ab40f9",
+    "rowCount": 2,
+    "azureSearchUsed": false,
+    "modelUsed": false,
+    "referenceProvider": "local",
+    "searchedColumns": [
+      "CUST_CNT",
+      "CUST_SE_NM",
+      "consultation_type",
+      "ended_at",
+      "score"
+    ],
+    "approvalEligible": false,
+    "executionAllowed": false,
+    "inferredColumns": [
+      {
+        "id": "column-1",
+        "type": "integer",
+        "status": "inferred",
+        "nullable": false
+      },
+      {
+        "id": "column-2",
+        "type": "string",
+        "status": "inferred",
+        "nullable": true
+      },
+      {
+        "id": "column-3",
+        "type": "string",
+        "status": "inferred",
+        "nullable": false
+      },
+      {
+        "id": "column-4",
+        "type": "datetime",
+        "status": "inferred",
+        "nullable": false
+      },
+      {
+        "id": "column-5",
+        "type": "decimal",
+        "status": "inferred",
+        "nullable": false
+      }
+    ],
+    "standardization": [
+      {
+        "id": "column-1",
+        "tableId": "Source CSV",
+        "sourceName": "CUST_CNT",
+        "state": "held",
+        "selectedCandidateId": null,
+        "candidates": [
+          {
+            "id": "public-term-01125",
+            "basis": "public",
+            "logicalName": "\uACE0\uAC1D\uC218",
+            "version": "maps-conversion-2026-11-11",
+            "matchEvidence": [
+              "source_name_alias_match"
+            ],
+            "evidence": [
+              "business_meaning_not_validated",
+              "domain_type_unresolved",
+              "numeric_precision_not_verified"
+            ],
+            "confidence": {
+              "publicStandard": {
+                "value": null,
+                "status": "not_measured",
+                "validated": false
+              },
+              "businessConcept": {
+                "value": null,
+                "status": "not_measured",
+                "validated": false
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "column-2",
+        "tableId": "Source CSV",
+        "sourceName": "CUST_SE_NM",
+        "state": "held",
+        "selectedCandidateId": null,
+        "candidates": [
+          {
+            "id": "public-term-01116",
+            "basis": "public",
+            "logicalName": "\uACE0\uAC1D\uAD6C\uBD84\uBA85",
+            "version": "maps-conversion-2026-11-11",
+            "matchEvidence": [
+              "source_name_alias_match"
+            ],
+            "evidence": [
+              "business_meaning_not_validated",
+              "domain_type_unresolved"
+            ],
+            "confidence": {
+              "publicStandard": {
+                "value": null,
+                "status": "not_measured",
+                "validated": false
+              },
+              "businessConcept": {
+                "value": null,
+                "status": "not_measured",
+                "validated": false
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "column-3",
+        "tableId": "Source CSV",
+        "sourceName": "consultation_type",
+        "state": "held",
+        "selectedCandidateId": null,
+        "candidates": []
+      },
+      {
+        "id": "column-4",
+        "tableId": "Source CSV",
+        "sourceName": "ended_at",
+        "state": "held",
+        "selectedCandidateId": null,
+        "candidates": []
+      },
+      {
+        "id": "column-5",
+        "tableId": "Source CSV",
+        "sourceName": "score",
+        "state": "held",
+        "selectedCandidateId": null,
+        "candidates": []
+      }
+    ],
+    "references": {
+      "public": "maps-conversion-2026-11-11",
+      "project": null
+    },
+    "newStandardColumnIds": [
+      "column-3",
+      "column-4",
+      "column-5"
+    ],
+    "targetDraft": null,
+    "mapping": null
+  },
+  {
+    "mode": "direct_csv",
+    "revision": "2933be1c5e4055e217f43f19fc6156ce6c4826f712caff666badbf2ce1ab40f9",
+    "rowCount": 2,
+    "azureSearchUsed": false,
+    "modelUsed": false,
+    "referenceProvider": "local",
+    "searchedColumns": [
+      "CUST_CNT",
+      "CUST_SE_NM",
+      "consultation_type",
+      "ended_at",
+      "score"
+    ],
+    "approvalEligible": false,
+    "executionAllowed": false,
+    "inferredColumns": [
+      {
+        "id": "column-1",
+        "type": "integer",
+        "status": "inferred",
+        "nullable": false
+      },
+      {
+        "id": "column-2",
+        "type": "string",
+        "status": "inferred",
+        "nullable": true
+      },
+      {
+        "id": "column-3",
+        "type": "string",
+        "status": "inferred",
+        "nullable": false
+      },
+      {
+        "id": "column-4",
+        "type": "datetime",
+        "status": "inferred",
+        "nullable": false
+      },
+      {
+        "id": "column-5",
+        "type": "decimal",
+        "status": "inferred",
+        "nullable": false
+      }
+    ],
+    "standardization": [
+      {
+        "id": "column-1",
+        "tableId": "Source CSV",
+        "sourceName": "CUST_CNT",
+        "state": "held",
+        "selectedCandidateId": null,
+        "candidates": [
+          {
+            "id": "public-term-01125",
+            "basis": "public",
+            "logicalName": "\uACE0\uAC1D\uC218",
+            "version": "maps-conversion-2026-11-11",
+            "matchEvidence": [
+              "source_name_alias_match"
+            ],
+            "evidence": [
+              "business_meaning_not_validated",
+              "domain_type_unresolved",
+              "numeric_precision_not_verified",
+              "business_context_missing"
+            ],
+            "confidence": {
+              "publicStandard": {
+                "value": null,
+                "status": "not_measured",
+                "validated": false
+              },
+              "businessConcept": {
+                "value": null,
+                "status": "not_measured",
+                "validated": false
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "column-2",
+        "tableId": "Source CSV",
+        "sourceName": "CUST_SE_NM",
+        "state": "held",
+        "selectedCandidateId": null,
+        "candidates": [
+          {
+            "id": "public-term-01116",
+            "basis": "public",
+            "logicalName": "\uACE0\uAC1D\uAD6C\uBD84\uBA85",
+            "version": "maps-conversion-2026-11-11",
+            "matchEvidence": [
+              "source_name_alias_match"
+            ],
+            "evidence": [
+              "business_meaning_not_validated",
+              "domain_type_unresolved",
+              "business_context_missing"
+            ],
+            "confidence": {
+              "publicStandard": {
+                "value": null,
+                "status": "not_measured",
+                "validated": false
+              },
+              "businessConcept": {
+                "value": null,
+                "status": "not_measured",
+                "validated": false
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "column-3",
+        "tableId": "Source CSV",
+        "sourceName": "consultation_type",
+        "state": "held",
+        "selectedCandidateId": null,
+        "candidates": []
+      },
+      {
+        "id": "column-4",
+        "tableId": "Source CSV",
+        "sourceName": "ended_at",
+        "state": "held",
+        "selectedCandidateId": null,
+        "candidates": []
+      },
+      {
+        "id": "column-5",
+        "tableId": "Source CSV",
+        "sourceName": "score",
+        "state": "held",
+        "selectedCandidateId": null,
+        "candidates": []
+      }
+    ],
+    "references": {
+      "public": "maps-conversion-2026-11-11",
+      "project": null
+    },
+    "newStandardColumnIds": [
+      "column-3",
+      "column-4",
+      "column-5"
+    ],
+    "targetDraft": {
+      "columns": [
+        {
+          "id": "target-1",
+          "sourceId": "column-1",
+          "name": "CUSTOMER_COUNT",
+          "type": "decimal",
+          "logicalName": "\uACE0\uAC1D\uC218",
+          "standardCandidateId": "public-term-01125",
+          "standardVerified": true
+        },
+        {
+          "id": "target-2",
+          "sourceId": "column-3",
+          "name": "CONSULTATION_TYPE",
+          "type": "string",
+          "logicalName": "\uC0C1\uB2F4 \uC720\uD615",
+          "standardCandidateId": null,
+          "standardVerified": false
+        }
+      ],
+      "confirmed": false
+    },
+    "mapping": {
+      "targets": [
+        {
+          "id": "target-1",
+          "name": "CUSTOMER_COUNT",
+          "type": "decimal",
+          "status": "candidate",
+          "candidates": [
+            {
+              "sourceId": "column-1",
+              "evidence": "dictionary_term",
+              "termVersion": "maps-conversion-2026-11-11",
+              "transform": "integer_to_decimal"
+            }
+          ]
+        },
+        {
+          "id": "target-2",
+          "name": "CONSULTATION_TYPE",
+          "type": "string",
+          "status": "candidate",
+          "candidates": [
+            {
+              "sourceId": "column-3",
+              "evidence": "reviewed_source_binding",
+              "termVersion": null,
+              "transform": "identity"
+            }
+          ]
+        }
+      ],
+      "unmappedSourceIds": [
+        "column-2",
+        "column-4",
+        "column-5"
+      ]
+    }
+  },
+  {
+    "mode": "direct_csv",
+    "revision": "2933be1c5e4055e217f43f19fc6156ce6c4826f712caff666badbf2ce1ab40f9",
+    "rowCount": 2,
+    "azureSearchUsed": false,
+    "modelUsed": false,
+    "referenceProvider": "local",
+    "searchedColumns": [
+      "CUST_CNT",
+      "CUST_SE_NM",
+      "consultation_type",
+      "ended_at",
+      "score"
+    ],
+    "approvalEligible": false,
+    "executionAllowed": false,
+    "inferredColumns": [
+      {
+        "id": "column-1",
+        "type": "integer",
+        "status": "inferred",
+        "nullable": false
+      },
+      {
+        "id": "column-2",
+        "type": "string",
+        "status": "inferred",
+        "nullable": true
+      },
+      {
+        "id": "column-3",
+        "type": "string",
+        "status": "inferred",
+        "nullable": false
+      },
+      {
+        "id": "column-4",
+        "type": "datetime",
+        "status": "inferred",
+        "nullable": false
+      },
+      {
+        "id": "column-5",
+        "type": "decimal",
+        "status": "inferred",
+        "nullable": false
+      }
+    ],
+    "standardization": [
+      {
+        "id": "column-1",
+        "tableId": "Source CSV",
+        "sourceName": "CUST_CNT",
+        "state": "held",
+        "selectedCandidateId": null,
+        "candidates": [
+          {
+            "id": "public-term-01125",
+            "basis": "public",
+            "logicalName": "\uACE0\uAC1D\uC218",
+            "version": "maps-conversion-2026-11-11",
+            "matchEvidence": [
+              "source_name_alias_match"
+            ],
+            "evidence": [
+              "business_meaning_not_validated",
+              "domain_type_unresolved",
+              "numeric_precision_not_verified",
+              "business_context_missing"
+            ],
+            "confidence": {
+              "publicStandard": {
+                "value": null,
+                "status": "not_measured",
+                "validated": false
+              },
+              "businessConcept": {
+                "value": null,
+                "status": "not_measured",
+                "validated": false
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "column-2",
+        "tableId": "Source CSV",
+        "sourceName": "CUST_SE_NM",
+        "state": "held",
+        "selectedCandidateId": null,
+        "candidates": [
+          {
+            "id": "public-term-01116",
+            "basis": "public",
+            "logicalName": "\uACE0\uAC1D\uAD6C\uBD84\uBA85",
+            "version": "maps-conversion-2026-11-11",
+            "matchEvidence": [
+              "source_name_alias_match"
+            ],
+            "evidence": [
+              "business_meaning_not_validated",
+              "domain_type_unresolved",
+              "business_context_missing"
+            ],
+            "confidence": {
+              "publicStandard": {
+                "value": null,
+                "status": "not_measured",
+                "validated": false
+              },
+              "businessConcept": {
+                "value": null,
+                "status": "not_measured",
+                "validated": false
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "column-3",
+        "tableId": "Source CSV",
+        "sourceName": "consultation_type",
+        "state": "held",
+        "selectedCandidateId": null,
+        "candidates": []
+      },
+      {
+        "id": "column-4",
+        "tableId": "Source CSV",
+        "sourceName": "ended_at",
+        "state": "held",
+        "selectedCandidateId": null,
+        "candidates": []
+      },
+      {
+        "id": "column-5",
+        "tableId": "Source CSV",
+        "sourceName": "score",
+        "state": "held",
+        "selectedCandidateId": null,
+        "candidates": []
+      }
+    ],
+    "references": {
+      "public": "maps-conversion-2026-11-11",
+      "project": null
+    },
+    "newStandardColumnIds": [
+      "column-3",
+      "column-4",
+      "column-5"
+    ],
+    "targetDraft": null,
+    "mapping": {
+      "targets": [
+        {
+          "id": "target-1",
+          "name": "CUST_CNT",
+          "type": "integer",
+          "status": "candidate",
+          "candidates": [
+            {
+              "sourceId": "column-1",
+              "evidence": "exact_column_name",
+              "termVersion": null,
+              "transform": "identity"
+            }
+          ]
+        },
+        {
+          "id": "target-2",
+          "name": "TYPE",
+          "type": "string",
+          "status": "unmapped",
+          "candidates": []
+        }
+      ],
+      "unmappedSourceIds": [
+        "column-2",
+        "column-3",
+        "column-4",
+        "column-5"
+      ]
+    }
+  }
+]

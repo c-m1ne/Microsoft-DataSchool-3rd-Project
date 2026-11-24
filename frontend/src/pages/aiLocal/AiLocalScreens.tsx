@@ -11,6 +11,7 @@ import { canMarkDevE2eTarget, canMarkAllDevE2eTargets } from '../ai/devE2eTarget
 import { useDataProvider } from '../../data/DataProviderContext';
 import { buildTargetConfirmBody, canConfirmAllDrafts, TargetConfirmError, type TargetConfirmState } from '../../data/targetConfirm';
 import { useDevAiFlow } from './DevAiFlow';
+import { BronzeSourcePicker } from './BronzeSourcePicker';
 import { validateTargetDraft } from './targetDraftValidation';
 import { targetPriorityPrompt } from './targetAgentModel';
 import { physicalSqlIdentifier, syntheticFullTargetDdl, type TargetColumn } from './flowModel';
@@ -298,11 +299,12 @@ export function TargetDesignPage() {
 
   return <PageGuard><TargetBranchNav /><main className="maps-local-page maps-dev-target">
     <PageHeading number="SCR-017 · 타겟 설계 분기" title="타겟 테이블 설계"
-      subtitle="오른쪽 MAPSgent에게 필요한 업무 용어를 말하면 원본 스키마에서 찾아 컬럼으로 추가합니다. DEV 서버가 CSV를 분석합니다."
+      subtitle="오른쪽 MAPSgent에게 필요한 업무 용어를 말하면 원본 스키마에서 찾아 컬럼으로 추가합니다. 선택한 배치의 META 스키마 또는 직접 업로드한 CSV를 사용합니다."
       />
     <section className="maps-local-card maps-local-upload" aria-label="원본 데이터 업로드">
       <div className="maps-local-upload-text">
-        <strong>{flow.result && flow.file ? `원본 1개 업로드됨 · 최근 ${flow.file.name.replace(/\.csv$/i, '')} · 컬럼 ${flow.availableColumns}개` : '원본 데이터를 올려 표준화를 시작하세요'}</strong>
+        <strong>{flow.result && flow.file ? `원본 1개 업로드됨 · 최근 ${flow.file.name.replace(/\.csv$/i, '')} · 컬럼 ${flow.availableColumns}개`
+          : flow.result?.source ? `Fabric META Source · ${flow.result.source.displayName} · 컬럼 ${flow.availableColumns}개` : '원본 데이터를 올려 표준화를 시작하세요'}</strong>
         <span role="status">{flow.busy ? 'DEV 서버에서 원본을 분석하고 있어요.' : flow.result
           ? `서버 분석 · 표준 후보가 있는 컬럼 ${flow.result.standardization.filter(column => column.candidates.length).length}개 · 공공표준 판본 ${flow.result.references.public}`
           : 'CSV(UTF-8, 1 MiB 이하)를 분석하면 MAPSgent에서 서버가 제안한 Target 컬럼 후보를 확인할 수 있어요.'}</span>
@@ -334,6 +336,7 @@ export function TargetDesignPage() {
         {contextError && <span className="maps-local-context-error" role="alert">{contextError}</span>}
       </div>
     </section>
+    <BronzeSourcePicker disabled={viewOnly} />
     {flow.targetFile && <p>선택 Target: {flow.targetFile.name} <button type="button" className="maps-local-link-button" disabled={flow.busy} onClick={() => flow.setTargetFile()}>Target 파일 제외</button></p>}
     <CustomerTargetSummary />
     {flow.designedTargets.length > 0 && <div className="maps-local-completed-note" role="status">

@@ -97,7 +97,6 @@ internal static partial class DirectCsvNative
 
         var columns = new Inferred[names.Length];
         var review = new Review[names.Length];
-        var score = new { value = (double?)null, status = "not_measured", validated = false };
         for (var index = 0; index < names.Length; index++)
         {
             ct.ThrowIfCancellationRequested();
@@ -113,18 +112,69 @@ internal static partial class DirectCsvNative
             };
             var status = kinds.Count == 0 ? "empty" : kinds.Count > 1 && kind == "string" ? "mixed" : "inferred";
             columns[index] = new Inferred(id, kind, status, values.Any(value => value.Length == 0));
-            var matches = Terms.Value[names[index]].Take(11).ToArray();
-            review[index] = new Review(id, "Source CSV", names[index], "held", null, matches.Take(10).Select(term =>
-            {
-                var evidence = new List<string> { "business_meaning_not_validated", "domain_type_unresolved" };
-                if (matches.Length > 1) evidence.Add("ambiguous_public_term");
-                if (kind is "integer" or "decimal") evidence.Add("numeric_precision_not_verified");
-                if (string.IsNullOrWhiteSpace(request.BusinessContext)) evidence.Add("business_context_missing");
-                return new Candidate("public-" + term.Id, "public", term.Label, Edition,
-                    ["source_name_alias_match"], [.. evidence], new { publicStandard = score, businessConcept = score });
-            }).ToArray());
+            review[index] = ReviewFor(id, "Source CSV", names[index], kind, request.BusinessContext);
         }
         var revision = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        return Compose("direct_csv", names, columns, review, rows.Length, revision, request, ct);
+    }
+
+    // 2026-11-23(Mon) [Fabric Bronze sources must reuse the same public-term candidate rules as direct CSV] extracted per-column candidate building
+    static Review ReviewFor(string id, string tableId, string name, string kind, string? businessContext)
+    {
+        var score = new { value = (double?)null, status = "not_measured", validated = false };
+        var matches = Terms.Value[name].Take(11).ToArray();
+        return new Review(id, tableId, name, "held", null, matches.Take(10).Select(term =>
+        {
+            var evidence = new List<string> { "business_meaning_not_validated", "domain_type_unresolved" };
+            if (matches.Length > 1) evidence.Add("ambiguous_public_term");
+            if (kind is "integer" or "decimal") evidence.Add("numeric_precision_not_verified");
+            if (string.IsNullOrWhiteSpace(businessContext)) evidence.Add("business_context_missing");
+            return new Candidate("public-" + term.Id, "public", term.Label, Edition,
+                ["source_name_alias_match"], [.. evidence], new { publicStandard = score, businessConcept = score });
+        }).ToArray());
+    }
+
+    // 2026-11-23(Mon) [Fabric Bronze sources have no CSV rows, only verified schema metadata] added a schema-only entry point that shares candidate, draft and mapping rules
+    internal sealed record SchemaColumn(string Name, string Type, string Status, bool Nullable);
+
+    internal static JsonElement AnalyzeSchema(IReadOnlyList<SchemaColumn> source, long? rowCount, string revision,
+        string? businessContext, Draft? draft, CancellationToken ct)
+    {
+        if (businessContext is { Length: > 512 } || businessContext?.Contains('\0') is true)
+            throw new InvalidPreview("INVALID_CONTEXT");
+        if (source.Count is 0 or > 64 || !SchemaRevision().IsMatch(revision) || rowCount is < 0)
+            throw new InvalidPreview("INVALID_SOURCE");
+        var names = source.Select(column => Normalize(column.Name)).ToArray();
+        if (names.Any(name => !ValidHeader(name))) throw new InvalidPreview("INVALID_HEADER");
+        if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length)
+            throw new InvalidPreview("DUPLICATE_HEADER");
+        var columns = new Inferred[names.Length];
+        var review = new Review[names.Length];
+        for (var index = 0; index < names.Length; index++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var id = $"column-{index + 1}";
+            var column = source[index];
+            var inferred = column.Status == "inferred" && Types.Contains(column.Type);
+            var kind = inferred ? column.Type : "unknown";
+            columns[index] = new Inferred(id, kind, inferred ? "inferred" : column.Status == "inferred" ? "unresolved" : column.Status, column.Nullable);
+            review[index] = ReviewFor(id, "Fabric Bronze", names[index], kind, businessContext);
+        }
+        var request = new Request("", businessContext, "local", null, null, draft);
+        return Compose("fabric_bronze", names, columns, review, rowCount, revision, request, ct);
+    }
+
+    internal static IResult PublishSchema(System.Security.Claims.ClaimsPrincipal user, IReadOnlyList<SchemaColumn> source,
+        long? rowCount, string revision, string? businessContext, Draft? draft, Func<JsonElement, JsonElement> decorate, CancellationToken ct)
+    {
+        try { return DirectCsvAssistant.Publish(user, decorate(AnalyzeSchema(source, rowCount, revision, businessContext, draft, ct))); }
+        catch (InvalidPreview ex) { return Results.Json(ex.Error, statusCode: ex.Error.Status); }
+        catch (InvalidDataException) { return Error("REFERENCE_UNAVAILABLE", 503); }
+    }
+
+    static JsonElement Compose(string mode, string[] names, Inferred[] columns, Review[] review, long? rowCount,
+        string revision, Request request, CancellationToken ct)
+    {
         Target[]? targets = request.Draft is not null ? DraftTargets(request.Draft, revision, columns, review)
             : request.Target is not null ? ParseTargets(request.Target, request.TargetFormat, ct) : null;
         var mapped = targets is null ? null : Map(targets, columns, review);
@@ -138,7 +188,7 @@ internal static partial class DirectCsvNative
         var linked = mapped?.SelectMany(row => row.Candidates).Select(row => row.SourceId).ToHashSet();
         return JsonSerializer.SerializeToElement(new
         {
-            mode = "direct_csv", revision, rowCount = rows.Length, azureSearchUsed = false, modelUsed = false,
+            mode, revision, rowCount, azureSearchUsed = false, modelUsed = false,
             referenceProvider = "local", searchedColumns = names, approvalEligible = false, executionAllowed = false,
             inferredColumns = columns, standardization = review, references = new { @public = Edition, project = (string?)null },
             newStandardColumnIds = review.Where(row => row.Candidates.Length == 0).Select(row => row.Id),
@@ -347,6 +397,7 @@ internal static partial class DirectCsvNative
 
     static IResult Error(string code, int status = 400) => Results.Json(new { code }, statusCode: status);
     [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9_]{0,127}\z")] private static partial Regex Identifier();
+    [GeneratedRegex(@"\A[0-9a-f]{64}\z")] private static partial Regex SchemaRevision();
     [GeneratedRegex(@"\A[+-]?(?:0|[1-9][0-9]{0,17})\z")] private static partial Regex Integer();
     [GeneratedRegex(@"\A[+-]?(?:0|[1-9][0-9]{0,17})\.[0-9]{1,18}\z")] private static partial Regex Decimal();
     [GeneratedRegex(@"\A[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[+-][0-9]{2}:[0-9]{2})?\z")] private static partial Regex Timestamp();

@@ -15,6 +15,8 @@ export interface DataProvider {
   getMappingReadiness?: (batchId: string, signal: AbortSignal) => Promise<import('../pages/mapping/MappingReadinessPanel').MappingReadiness>;
   directCsvAssistant?: ReturnType<typeof import('./directSourceCsv').createDirectCsvAssistantApi>;
   directSourceCsv?: ReturnType<typeof import('./directSourceCsv').createDirectSourceCsvApi>;
+  // 2026-11-23(Mon) [AI Target design accepts Fabric Bronze sources] added the optional Bronze source client
+  bronzeSources?: ReturnType<typeof import('./bronzeSource').createBronzeSourceApi>;
   getAiMappingSuggestions?: ReturnType<typeof import('./directSourceCsv').createAiMappingSuggestionsApi>;
   // 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 타겟 확정 · 조회 · 취소 호출 자리 추가. 관리자만 쓴다
   targetConfirm?: ReturnType<typeof import('./targetConfirm').createTargetConfirmApi>;

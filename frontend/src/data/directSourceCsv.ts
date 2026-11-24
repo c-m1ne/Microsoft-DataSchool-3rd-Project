@@ -22,7 +22,7 @@ export type DirectTargetDraftRequest = { sourceRevision: string; selections: Dir
 export interface DirectSourceCsvResult {
   previewId: string;
   revision: string;
-  rowCount: number;
+  rowCount: number | null;
   referenceProvider: CsvReferenceProvider;
   azureSearchUsed: boolean;
   searchedColumns: string[];
@@ -33,6 +33,21 @@ export interface DirectSourceCsvResult {
     logicalName?: string | null; standardVerified?: boolean }>; confirmed: false } | null;
   standardization: AiPreviewColumn[];
   inferredColumns: Array<{ id: string; type: string; status: string; nullable: boolean }>;
+  // 2026-11-23(Mon) [previews built from Fabric Bronze metadata must keep their source identity] added the optional Bronze source identity
+  source?: FabricBronzeSourceIdentity;
+}
+
+export interface FabricBronzeSourceIdentity {
+  kind: 'fabric_bronze';
+  batchId: string;
+  fileId: string;
+  tableName: string | null;
+  displayName: string;
+  fabricRunId: string | null;
+  state: 'ready' | 'type_pending';
+  schemaId: string;
+  schemaHash: string;
+  revisionKind: 'schema_hash';
 }
 
 const errors: Record<string, string> = {
@@ -80,18 +95,36 @@ export function createDirectSourceCsvApi(base: string, auth: () => Promise<Recor
     const value = await response.json().catch(() => null);
     if (!response.ok) throw new Error(Object.prototype.hasOwnProperty.call(errors, value?.code)
       ? errors[value.code] : 'CSV 검증을 완료하지 못했어요.');
-    if (value?.mode !== 'direct_csv' || value.approvalEligible !== false || value.executionAllowed !== false ||
+    return validateSourceAnalysis(value, { mode: 'direct_csv', referenceProvider, hasTarget: !!target, draft });
+  };
+}
+
+// 2026-11-23(Mon) [Fabric Bronze previews share the direct CSV result contract] extracted response validation so both sources use the same checks
+export type SourceAnalysisCheck = {
+  mode: 'direct_csv' | 'fabric_bronze'; referenceProvider: CsvReferenceProvider; hasTarget: boolean; draft?: DirectTargetDraftRequest;
+};
+
+const analysisLimits = {
+  direct_csv: { minRows: 1, maxRows: 2000, statuses: ['empty', 'mixed', 'inferred'] },
+  fabric_bronze: { minRows: 0, maxRows: Number.MAX_SAFE_INTEGER, statuses: ['empty', 'inferred', 'unresolved', 'type_pending'] },
+} as const;
+
+export function validateSourceAnalysis(value: any, check: SourceAnalysisCheck): DirectSourceCsvResult {
+    const { referenceProvider, draft } = check;
+    const target = check.hasTarget;
+    const limits = analysisLimits[check.mode];
+    if (value?.mode !== check.mode || value.approvalEligible !== false || value.executionAllowed !== false ||
         typeof value.previewId !== 'string' || !/^[a-f0-9]{64}$/.test(value.previewId) ||
         value.referenceProvider !== referenceProvider || typeof value.azureSearchUsed !== 'boolean' ||
         (referenceProvider === 'local' && value.azureSearchUsed) || value.modelUsed !== false || typeof value.revision !== 'string' ||
-        !/^[a-f0-9]{64}$/.test(value.revision) || !Number.isInteger(value.rowCount) || value.rowCount < 1 ||
-        value.rowCount > 2000 || !Array.isArray(value.inferredColumns) || value.inferredColumns.length > 64)
+        !/^[a-f0-9]{64}$/.test(value.revision) || !(check.mode === 'fabric_bronze' && value.rowCount === null) &&
+        (!Number.isInteger(value.rowCount) || value.rowCount < limits.minRows || value.rowCount > limits.maxRows) || !Array.isArray(value.inferredColumns) || value.inferredColumns.length > 64)
       throw new Error('CSV 검증 결과를 확인하지 못했어요.');
     const standardization = parseAiReviewColumns(value.standardization);
     const inferredColumns = value.inferredColumns as DirectSourceCsvResult['inferredColumns'];
     if (!standardization.length || standardization.length !== inferredColumns.length ||
         inferredColumns.some((item, index) => !item || item.id !== standardization[index].id ||
-          !['empty', 'mixed', 'inferred'].includes(item.status) ||
+          !(limits.statuses as readonly string[]).includes(item.status) ||
           !['integer', 'decimal', 'string', 'boolean', 'date', 'datetime', 'unknown'].includes(item.type) ||
           typeof item.nullable !== 'boolean'))
       throw new Error('CSV 컬럼 검증 결과를 확인하지 못했어요.');
@@ -120,7 +153,6 @@ export function createDirectSourceCsvApi(base: string, auth: () => Promise<Recor
     return { previewId: value.previewId, revision: value.revision, rowCount: value.rowCount, standardization, inferredColumns,
       references, referenceProvider, azureSearchUsed: value.azureSearchUsed, searchedColumns: value.searchedColumns,
       newStandardColumnIds: value.newStandardColumnIds, mapping, targetDraft };
-  };
 }
 
 
