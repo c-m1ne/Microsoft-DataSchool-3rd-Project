@@ -91,6 +91,7 @@ public class WebMappingResultTests
         public readonly Authority Gate = new();
         // Separate delivery storage from the logical Target and registered recommendation store.
         public readonly MappingResultTests.FakeReader Delivery = new();
+        public readonly MappingResultTests.FakeReader ModelDelivery = new();
         readonly bool stage12Enabled;
         public const string Revision = "t-0123456789abcdef01234567";
 
@@ -106,6 +107,7 @@ public class WebMappingResultTests
              {
                  ["DirectSourceCsv:Enabled"] = "true", ["DirectSourceCsv:AllowDevelopmentAuth"] = "true",
                  ["Stage12PhysicalReview:AllowWrites"] = stage12Enabled ? "true" : "false",
+                 ["Stage12TargetDelivery:AllowWrites"] = stage12Enabled ? "true" : "false",
                  ["Ai:OpenAiEnabled"] = "true", ["Ai:OpenAiEndpoint"] = "https://synthetic-openai.openai.azure.com", ["Ai:OpenAiDeployment"] = "synthetic",
              }))
              .ConfigureServices(s =>
@@ -121,6 +123,7 @@ public class WebMappingResultTests
                      s.AddSingleton<IMappingAuthority>(Gate);
                      s.AddSingleton<ITargetStore>(new AdlsTargetStore(new MemoryObjects(Store.Objects), true));
                      s.AddSingleton(new Stage12PhysicalReviewStore(new MemoryObjects(Delivery.Objects), Delivery, true));
+                     s.AddSingleton(new TargetModelDelivery(new MemoryObjects(ModelDelivery.Objects), ModelDelivery));
                  }
              })
              .ConfigureTestServices(s =>
@@ -267,12 +270,18 @@ public class WebMappingResultTests
             result.GetProperty("targetVersion").GetString()!, result.GetProperty("targetFingerprint").GetString()!);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(route, null)).StatusCode);
         Assert.Empty(app.Delivery.Objects);
+        var mappedRoute = $"/api/batches/{app.BatchId}/target/publish-model-with-mapping";
+        Assert.Equal(2, app.ModelDelivery.Objects.Count);
+        var original = app.ModelDelivery.Objects.Single(kv => kv.Key.Contains("/target_model/"));
+        var originalBytes = original.Value.ToArray();
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(mappedRoute, null)).StatusCode);
+        Assert.Equal(2, app.ModelDelivery.Objects.Count);
 
         using (var serviceScope = app.Services.CreateScope())
         {
             var db = serviceScope.ServiceProvider.GetRequiredService<MapsDbContext>();
             var ledger = new MappingLedger(db);
-            for (var i = 1; i <= Names.Length; i++)
+            for (var i = 1; i < Names.Length; i++)
             {
                 var decision = new MappingDecisionBody("approve", $"synthetic-{i}", new("sys", "src", $"column-{i}"),
                     i == 1 ? "ENTITY" : null, i == 1 ? "DIRECT" : "EXCLUDE", i == 1 ? "COPY" : "NONE",
@@ -280,6 +289,30 @@ public class WebMappingResultTests
                 Assert.Equal(LedgerOutcome.Saved, (await ledger.DecideAsync(app.BatchId, "target-1", decision, app.Gate.Binding, "synthetic", default)).Outcome);
             }
         }
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(mappedRoute, null)).StatusCode);
+        var finalDecision = new MappingDecisionBody("approve", "synthetic-final", new("sys", "src", $"column-{Names.Length}"),
+            null, "EXCLUDE", "NONE", ResultVersion: app.Gate.Binding.ResultVersion, TargetVersion: app.Gate.Binding.TargetVersion);
+        var approved = await admin.PostAsJsonAsync($"/api/batches/{app.BatchId}/mapping/target-1/decision", finalDecision);
+        Assert.Equal(HttpStatusCode.NoContent, approved.StatusCode);
+        Assert.Equal("target_delivery_mapping_verified", approved.Headers.GetValues("X-Maps-Target-Delivery").Single());
+        Assert.Equal(4, app.ModelDelivery.Objects.Count);
+        Assert.True(originalBytes.AsSpan().SequenceEqual(app.ModelDelivery.Objects[original.Key]));
+        var integrated = app.ModelDelivery.Objects.Single(kv => kv.Key.Contains("/target_model/") && kv.Key.Contains("/mapping-"));
+        using var integratedDoc = JsonDocument.Parse(integrated.Value);
+        var combined = integratedDoc.RootElement;
+        Assert.Equal("maps-target-model-delivery-2", combined.GetProperty("schemaVersion").GetString());
+        Assert.False(combined.GetProperty("executionAllowed").GetBoolean());
+        Assert.Equal("VARCHAR(10)", combined.GetProperty("tables")[0].GetProperty("columns")[1].GetProperty("dataType").GetString());
+        var mappingRows = combined.GetProperty("mappingRules").EnumerateArray().ToArray();
+        Assert.Equal(Names.Length, mappingRows.Length);
+        Assert.Equal("DIRECT", mappingRows[0].GetProperty("mappingType").GetString());
+        Assert.Equal("COPY", mappingRows[0].GetProperty("processType").GetString());
+        Assert.Equal("CUSTOMER_COUNT", mappingRows[0].GetProperty("targetColumn").GetString());
+        Assert.Equal("EXCLUDE", mappingRows[1].GetProperty("mappingType").GetString());
+        Assert.Equal("NONE", mappingRows[1].GetProperty("processType").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(mappedRoute, null)).StatusCode);
+        Assert.Equal(4, app.ModelDelivery.Objects.Count);
+
         var prepared = await admin.PostAsync(route, null);
         Assert.Equal(HttpStatusCode.NoContent, prepared.StatusCode);
         Assert.Equal("", await prepared.Content.ReadAsStringAsync());
@@ -296,6 +329,15 @@ public class WebMappingResultTests
         Assert.DoesNotContain(app.Delivery.Objects.Keys, k => k.Contains("/target_confirmed/") || k.Contains("/mapping_result/"));
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(route, null)).StatusCode);
         Assert.Equal(2, app.Delivery.Objects.Count);
+        using (var serviceScope = app.Services.CreateScope())
+        {
+            var db = serviceScope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            var id = await db.MappingApprovals.Where(a => a.BatchId == app.BatchId &&
+                a.SourceColumnId == "column-1").Select(a => a.DecisionId).SingleAsync();
+            Assert.Equal(LedgerOutcome.Saved, (await new MappingLedger(db).UndoAsync(app.BatchId, id, "synthetic", default)).Outcome);
+        }
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(mappedRoute, null)).StatusCode);
+        Assert.Equal(4, app.ModelDelivery.Objects.Count);
         app.Gate.Binding = null;
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(route, null)).StatusCode);
     }
