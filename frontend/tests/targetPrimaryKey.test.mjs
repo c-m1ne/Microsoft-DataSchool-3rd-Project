@@ -12,22 +12,27 @@ function load(path) {
   new Function('exports', 'module', compiled)(module.exports, module);
   return module.exports;
 }
-const { isPrimaryKeyCandidate, toggleTargetPrimaryKey, removePreviewColumn, restorePreviewColumn } =
+const { canSelectTargetPrimaryKey, isPrimaryKeyCandidate, toggleTargetPrimaryKey, removePreviewColumn, restorePreviewColumn } =
   load('../src/pages/aiLocal/flowModel.ts');
 const { canConfirmAllDrafts, buildTargetConfirmBody } = load('../src/data/targetConfirm.ts');
 const row = (id, physicalName) => ({ id, physicalName, decision: 'approved-preview' });
 
-test('ID suffix only marks eligibility, never assigns a key', () => {
+test('ID suffix is a hint and any valid column can be manually selected', () => {
   const rows = [row('a', 'CUSTOMER_ID'), row('b', 'name'), row('c', 'order_id')];
   assert.deepEqual(rows.map(isPrimaryKeyCandidate), [true, false, true]);
   assert.equal(rows.some(r => r.primaryKey), false);
   assert.equal(isPrimaryKeyCandidate({ physicalName: 'PENDING_ID', needsPhysicalNameReview: true }), false);
   assert.equal(isPrimaryKeyCandidate({ physicalName: 'INVALID ID' }), false);
-  assert.equal(toggleTargetPrimaryKey(rows, 'b'), rows);
+  assert.deepEqual(rows.map(canSelectTargetPrimaryKey), [true, true, true]);
+  assert.equal(toggleTargetPrimaryKey(rows, 'b')[1].primaryKey, true);
+  assert.equal(rows[1].primaryKey, undefined);
+  const invalid = [row('bad', 'INVALID ID')];
+  assert.equal(canSelectTargetPrimaryKey(invalid[0]), false);
+  assert.equal(toggleTargetPrimaryKey(invalid, 'bad'), invalid);
 });
 
 test('explicit click selects one key and switching clears and reopens review', () => {
-  const rows = [row('a', 'CUSTOMER_ID'), row('b', 'ORDER_ID')];
+  const rows = [row('a', 'CUSTOMER_ID'), row('b', 'ORDER_NO')];
   const first = toggleTargetPrimaryKey(rows, 'a');
   assert.equal(first[0].primaryKey, true);
   assert.equal(first[0].decision, 'pending');

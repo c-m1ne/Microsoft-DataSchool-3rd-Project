@@ -13,7 +13,7 @@ import { buildTargetConfirmBody, canConfirmAllDrafts, TargetConfirmError, type T
 import { useDevAiFlow } from './DevAiFlow';
 import { validateTargetDraft } from './targetDraftValidation';
 import { targetPriorityPrompt } from './targetAgentModel';
-import { physicalSqlIdentifier, isPrimaryKeyCandidate, syntheticFullTargetDdl, type TargetColumn } from './flowModel';
+import { physicalSqlIdentifier, canSelectTargetPrimaryKey, isPrimaryKeyCandidate, syntheticFullTargetDdl, type TargetColumn } from './flowModel';
 import { downloadPreviewText, targetOutputNames } from './targetOutputNames';
 import { sourceRefLabel } from './schemaMetadata';
 import './aiLocal.css';
@@ -161,17 +161,17 @@ function TargetRow({ row, index, viewOnly, selected, onConfirm, onDelete, onAsk,
           <StatusChip tone="green">확정</StatusChip>
           <button data-no-row-select className="maps-local-link-button" type="button" disabled={viewOnly} onClick={() => onConfirm(row.id, false)}>되돌리기</button>
         </> : <button data-no-row-select type="button" className="maps-local-button small dark" disabled={viewOnly || !canReview || !validTargetType(row.type)} onClick={() => onConfirm(row.id, true)}>확정하기</button>}
-        {(row.primaryKey || isPrimaryKeyCandidate(row)) && <div className="maps-target-pk-control" data-no-row-select>
+        <div className="maps-target-pk-control" data-no-row-select>
           <button type="button" className={`maps-target-pk-button${row.primaryKey ? ' selected' : ''}`}
             aria-pressed={!!row.primaryKey} aria-label={`${row.physicalName} PK ${row.primaryKey ? '지정 해제' : '지정'}`}
-            disabled={viewOnly || busy} onClick={() => togglePrimaryKey(row.id)}>
+            disabled={viewOnly || busy || (!row.primaryKey && !canSelectTargetPrimaryKey(row))} onClick={() => togglePrimaryKey(row.id)}>
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="4.5"/><path d="m11.2 11.2 8 8 2-2-2-2 1.5-1.5-2-2-1.5 1.5-4-4"/></svg>
             <span>{row.primaryKey ? 'PK 지정됨' : 'PK 지정'}</span>
             {row.primaryKey && <AgentIcon name="check" size={12} />}
           </button>
-          <span className="maps-target-pk-hint">{row.primaryKey ? 'GENERATE_ID · 세션 설계' : '_ID · PK 후보'}</span>
+          <span className="maps-target-pk-hint">{row.primaryKey ? 'GENERATE_ID · 세션 설계' : !canSelectTargetPrimaryKey(row) ? '물리명 확인 필요' : isPrimaryKeyCandidate(row) ? '_ID · PK 후보' : '사용자 직접 지정'}</span>
           {row.primaryKey && <span className="maps-target-pk-hint">NOT NULL · 서버 적재 미연결</span>}
-        </div>}
+        </div>
       </div>
     </div>
   </div>;

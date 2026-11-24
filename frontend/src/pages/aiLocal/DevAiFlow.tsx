@@ -4,7 +4,7 @@ import type { DirectSourceCsvResult, DirectTargetSelection, DirectCsvRecommendat
 import { useSession } from '../../session/SessionContext';
 import { useSelectedBatch } from '../../session/selectedBatch';
 import { useDirectCsvSession, type ReviewDraft } from '../ai/DirectCsvSession';
-import { physicalSqlIdentifier, isPrimaryKeyCandidate, toggleTargetPrimaryKey, removePreviewColumn, restorePreviewColumn, type RemovedTargetColumn, type TargetColumn } from './flowModel';
+import { physicalSqlIdentifier, canSelectTargetPrimaryKey, toggleTargetPrimaryKey, removePreviewColumn, restorePreviewColumn, type RemovedTargetColumn, type TargetColumn } from './flowModel';
 import type { CompletedTarget } from './completedTargetModel';
 import type { SourceTable } from './schemaMetadata';
 import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggestionQuestion, isSequentialTargetSuggestionQuestion, orderedNextTargetContext, recordTargetSuggestionAttempt, provisionalUnboundPhysicalName, requestedUnboundTargetConcept, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
@@ -43,7 +43,7 @@ function targetFor(draft: ReviewDraft): CompletedTarget {
       const col = preview.standardization.find(item => item.id === hit.sourceId);
       return col ? [{ tableId: source.id, column: col.sourceName, mapping: hit.evidence }] : [];
     }) : [];
-    return { id: target.id, sourceId, sourceUnbound, primaryKey: !!original && workspace.primaryKeyColumnId === original.id && isPrimaryKeyCandidate({ physicalName: original.name }), candidateId: chosen?.id, logicalName: chosen?.logicalName || original?.logicalName || target.name,
+    return { id: target.id, sourceId, sourceUnbound, primaryKey: !!original && workspace.primaryKeyColumnId === original.id && canSelectTargetPrimaryKey({ physicalName: original.name }), candidateId: chosen?.id, logicalName: chosen?.logicalName || original?.logicalName || target.name,
       physicalName: target.name,
       type: types[target.type] ?? target.type, domain: '—', score: null, dictionary: chosen?.basis ?? 'unregistered', words: [],
       definition: target.candidates.map(hit => {
@@ -230,7 +230,7 @@ function useFlowState() {
       });
       if (request.signal.aborted) return false;
       const selectedKeys = columns.filter(row => row.primaryKey);
-      const primaryKeyColumnId = selectedKeys.length === 1 && isPrimaryKeyCandidate(selectedKeys[0])
+      const primaryKeyColumnId = selectedKeys.length === 1 && canSelectTargetPrimaryKey(selectedKeys[0])
         ? preview.targetDraft?.columns.find(row => row.name === physicalSqlIdentifier(selectedKeys[0].physicalName))?.id
         : undefined;
       if (selectedKeys.length > 0 && (!primaryKeyColumnId || selectedKeys.length !== 1)) {
@@ -519,7 +519,7 @@ function useFlowState() {
         if (row.id !== id) return row;
         // Only the dedicated key action may select a PK.
         const updated = { ...row, ...changes, primaryKey: row.primaryKey };
-        if (updated.primaryKey && !isPrimaryKeyCandidate(updated)) {
+        if (updated.primaryKey && !canSelectTargetPrimaryKey(updated)) {
           updated.primaryKey = false; updated.decision = 'pending';
         }
         if (typeof changes.physicalName === 'string' && changes.physicalName !== row.physicalName &&

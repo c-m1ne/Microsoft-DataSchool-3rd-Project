@@ -90,16 +90,21 @@ export function physicalSqlIdentifier(raw: string): string | null {
   return /^[A-Z][A-Z0-9_]{0,59}$/.test(normalized) &&
     !UNQUOTED_SQL_RESERVED.has(normalized) ? normalized : null;
 }
-/** An ID suffix offers a manual choice; it is not a key assignment. */
+/** Every valid, reviewed physical name can be selected manually. */
+export function canSelectTargetPrimaryKey(row: Pick<TargetColumn, 'physicalName' | 'needsPhysicalNameReview'>): boolean {
+  return !!physicalSqlIdentifier(row.physicalName) && !row.needsPhysicalNameReview;
+}
+
+/** An ID suffix is a visual hint only; it never assigns a key. */
 export function isPrimaryKeyCandidate(row: Pick<TargetColumn, 'physicalName' | 'needsPhysicalNameReview'>): boolean {
   const name = physicalSqlIdentifier(row.physicalName);
-  return !!name && name.endsWith('_ID') && !row.needsPhysicalNameReview;
+  return canSelectTargetPrimaryKey(row) && !!name && name.endsWith('_ID');
 }
 
 /** One explicit click selects or clears a single PK within the current table. */
 export function toggleTargetPrimaryKey(rows: TargetColumn[], id: string): TargetColumn[] {
   const chosen = rows.find(row => row.id === id);
-  if (!chosen || (!chosen.primaryKey && !isPrimaryKeyCandidate(chosen))) return rows;
+  if (!chosen || (!chosen.primaryKey && !canSelectTargetPrimaryKey(chosen))) return rows;
   const selecting = !chosen.primaryKey;
   return rows.map(row => {
     const next = selecting && row.id === id;
