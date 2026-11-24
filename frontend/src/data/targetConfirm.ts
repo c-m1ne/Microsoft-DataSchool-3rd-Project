@@ -4,7 +4,7 @@ import type { ReviewDraft } from '../pages/ai/DirectCsvSession';
 export interface TargetConfirmColumn {
   columnId: string; name: string; dataType: string;
   candidateId: string | null; dictionaryVersion: string | null; reviewed: boolean; isNew: boolean;
-  physicalDataType?: string; logicalLabel?: string;
+  physicalDataType?: string; logicalLabel?: string; reviewedNewTerm?: string;
 }
 export interface TargetConfirmBody {
   requestId: string; customerProvided: boolean;
@@ -20,7 +20,7 @@ const messages: Record<string, string> = {
   TARGET_SOURCE_UNVERIFIED: '현재 배치의 Bronze Source와 스키마 판본을 다시 확인해 주세요.',
   TARGET_SOURCE_LOOKUP_FAILED: 'Source 판본을 조회하지 못했어요.',
   TARGET_UNREVIEWED_COLUMNS: '검토하지 않은 컬럼이 있어요.',
-  TARGET_UNREGISTERED_TERM: '소스에서 가져온 컬럼 중 표준용어에 연결되지 않은 컬럼이 있어요. 새로 만든 컬럼이 아니면 표준용어에 연결해 주세요.',
+  TARGET_UNREGISTERED_TERM: '표준용어 또는 검토한 신규 용어가 연결되지 않은 컬럼이 있어요. 타겟 초안을 다시 검토해 주세요.',
   TARGET_ALREADY_CONFIRMED: '이미 확정한 타겟이 있어요. 확정을 취소한 뒤 다시 확정해 주세요.',
   TARGET_REQUEST_CONFLICT: '같은 요청에 다른 내용이 들어갔어요. 화면을 새로 고친 뒤 다시 시도해 주세요.',
   TARGET_KEY_CONTRACT_NOT_READY: 'PK 저장 기능이 아직 연결되지 않았어요.',
@@ -88,9 +88,20 @@ export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string,
         const candidateId = (column.sourceId ? workspace.fields[column.sourceId]?.candidateId : undefined) || null;
         const version = candidateId === null ? null : preview.standardization.find(item => item.id === column.sourceId)
           ?.candidates.find(item => item.id === candidateId)?.version ?? null;
+        // The native draft explicitly distinguishes a reviewed, Source-bound new term
+        // from a dictionary candidate and a genuinely Source-free Target column.
+        const reviewedNewTerm = reviewedAll === true && typeof column.sourceId === 'string' &&
+          candidateId === null && column.standardVerified === false &&
+          typeof column.logicalName === 'string' && column.logicalName.trim().length >= 2 &&
+          preview.standardization.some(item => item.id === column.sourceId) &&
+          preview.mapping?.targets.some(target => target.id === column.id &&
+            target.candidates.length === 1 && target.candidates[0].sourceId === column.sourceId &&
+            target.candidates[0].evidence === 'reviewed_source_binding')
+          ? column.logicalName.trim() : undefined;
         const physical = workspace.physicalColumns?.[column.id];
         return { columnId: column.id, name: column.name, dataType: column.type,
           candidateId, dictionaryVersion: version, reviewed: reviewedAll === true, isNew: !column.sourceId,
+          ...(reviewedNewTerm ? { reviewedNewTerm } : {}),
           ...(physical ? { physicalDataType: physical.dataType, logicalLabel: physical.logicalLabel } : {}) };
       }),
     })),

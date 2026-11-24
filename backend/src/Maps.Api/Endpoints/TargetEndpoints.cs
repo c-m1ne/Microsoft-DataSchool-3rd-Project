@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Maps.Api.Endpoints;
 
-public record TargetColumnBody(string? ColumnId, string? Name, string? DataType, string? CandidateId, string? DictionaryVersion, bool Reviewed = false, bool IsNew = false, string? PhysicalDataType = null, string? LogicalLabel = null);
+public record TargetColumnBody(string? ColumnId, string? Name, string? DataType, string? CandidateId, string? DictionaryVersion, bool Reviewed = false, bool IsNew = false, string? PhysicalDataType = null, string? LogicalLabel = null, string? ReviewedNewTerm = null);
 public record TargetTableBody(string? TableId, string? Name, List<TargetColumnBody>? Columns, string? PrimaryKeyColumnId = null);
 public record TargetConfirmBody(string? RequestId, bool CustomerProvided, List<TargetTableBody>? Tables, Stage12TargetPolicy? Stage12Policy = null, List<TargetSourceReference>? SourceReferences = null);
 
@@ -88,11 +88,26 @@ public static partial class TargetEndpoints
                 // 2026-11-24(화) [IT 부서가 소스에도 표준사전에도 없는 컬럼을 새로 만들 수 있다는 유리님 답변으로] 새 컬럼(IsNew)은 term_id를 빈 값으로 확정하도록 수정
                 if (column.IsNew)
                 {
-                    if (column.CandidateId is not null) return (Bad("새 컬럼에는 표준용어 후보를 보낼 수 없어요."), null);
+                    if (column.CandidateId is not null || column.ReviewedNewTerm is not null)
+                        return (Bad("새 컬럼에는 표준용어 후보 또는 Source 연결 신규 용어를 보낼 수 없어요."), null);
                     columns.Add(new(column.ColumnId!, column.Name!, column.DataType, ""));
                     continue;
                 }
-                // 소스에서 온 컬럼이 표준용어에 연결되지 않았으면 확정할 수 없다(프로젝트 표준, 미등록 용어).
+                // A reviewed Source-bound new term is not a registered standard or a
+                // Source-free column. The logical Target contract uses an empty term_id
+                // for unregistered terms; the reviewed mapping preview retains Source identity.
+                if (column.ReviewedNewTerm is not null)
+                {
+                    var term = column.ReviewedNewTerm;
+                    if (column.CandidateId is not null || column.DictionaryVersion is not null ||
+                        term != term.Trim() || term.Length is < 2 or > 40 || !term.Any(char.IsLetter) ||
+                        term.Any(ch => !(char.IsLetterOrDigit(ch) || ch is ' ' or '-' or '_' or '(' or ')' or '·')) ||
+                        (column.LogicalLabel is not null && column.LogicalLabel != term))
+                        return (Bad("검토한 신규 용어를 확인해 주세요."), null);
+                    columns.Add(new(column.ColumnId!, column.Name!, column.DataType, ""));
+                    continue;
+                }
+                // Unregistered terms without explicit review evidence are still rejected.
                 if (column.CandidateId is null) return (Conflict("TARGET_UNREGISTERED_TERM", "표준용어에 연결되지 않은 컬럼이 있어요."), null);
                 var termId = DirectCsvNative.ResolvePublicTermId(column.CandidateId, column.DictionaryVersion);
                 if (termId is null) return (Bad("표준용어 후보를 확인해 주세요."), null);
