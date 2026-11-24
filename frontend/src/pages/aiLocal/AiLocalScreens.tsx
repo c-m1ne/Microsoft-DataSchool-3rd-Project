@@ -11,7 +11,7 @@ import { canMarkDevE2eTarget, canMarkAllDevE2eTargets } from '../ai/devE2eTarget
 import { useDataProvider } from '../../data/DataProviderContext';
 import { buildTargetConfirmBody, canConfirmAllDrafts, TargetConfirmError, type TargetConfirmState } from '../../data/targetConfirm';
 import { useDevAiFlow } from './DevAiFlow';
-import { BronzeSourcePicker } from './BronzeSourcePicker';
+import { BronzeSourcePicker, isMetaDesignReady } from './BronzeSourcePicker';
 import { validateTargetDraft } from './targetDraftValidation';
 import { targetPriorityPrompt } from './targetAgentModel';
 import { physicalSqlIdentifier, canSelectTargetPrimaryKey, isPrimaryKeyCandidate, syntheticFullTargetDdl, type TargetColumn } from './flowModel';
@@ -56,7 +56,7 @@ export function TargetBranchNav() {
       <NavLink end to={paths.target} className={({ isActive }) => `maps-local-nav-link${isActive ? ' active' : ''}`}>① Target 설계</NavLink>
       <NavLink to={paths.final} className={({ isActive }) => `maps-local-nav-link${isActive ? ' active' : ''}`}>② 최종 검토 · 확정</NavLink>
     </nav>
-    <span className="maps-local-nav-note">직접 CSV 검증 · 세션 Target {flow.designedTargets.length}개 · {(flow.activeDesignId !== '') ? '현재 초안 미저장' : '현재 설계 중'}</span>
+    <span className="maps-local-nav-note">META 기반 설계 · 세션 Target {flow.designedTargets.length}개 · {(flow.activeDesignId !== '') ? '현재 초안 미저장' : '현재 설계 중'}</span>
   </div>;
 }
 
@@ -224,6 +224,7 @@ export function TargetDesignPage() {
   const flow = useDevAiFlow();
   const { session } = useSession();
   const viewOnly = session?.role !== 'admin' || !flow.admin;
+  const metaReady = isMetaDesignReady(flow.result, flow.batchId);
   const [ddlOpen, setDdlOpen] = useState(false);
   const [notification, setNotification] = useState('');
   const [pendingDelete, setPendingDelete] = useState<TargetColumn | null>(null);
@@ -242,7 +243,6 @@ export function TargetDesignPage() {
     columns: flow.columns, standardization: flow.result.standardization,
   }) : null;
   const starters = flow.recommended.slice(0, 8);
-  const sourcePicker = useRef<HTMLInputElement>(null);
   const metadataPicker = useRef<HTMLInputElement>(null);
   const businessPicker = useRef<HTMLInputElement>(null);
   const [contextError, setContextError] = useState('');
@@ -310,36 +310,30 @@ export function TargetDesignPage() {
 
   return <PageGuard><TargetBranchNav /><main className="maps-local-page maps-dev-target">
     <PageHeading number="SCR-017 · 타겟 설계 분기" title="타겟 테이블 설계"
-      subtitle="오른쪽 MAPSgent에게 필요한 업무 용어를 말하면 원본 스키마에서 찾아 컬럼으로 추가합니다. 선택한 배치의 META 스키마 또는 직접 업로드한 CSV를 사용합니다."
+      subtitle="선택한 배치의 META 스키마를 확인한 뒤 MAPSgent와 타겟 테이블을 설계합니다."
       />
-    <section className="maps-local-card maps-local-upload" aria-label="원본 데이터 업로드">
-      <div className="maps-local-upload-text">
-        <strong>{flow.result && flow.file ? `원본 1개 업로드됨 · 최근 ${flow.file.name.replace(/\.csv$/i, '')} · 컬럼 ${flow.availableColumns}개`
-          : flow.result?.source ? `Fabric META Source · ${flow.result.source.displayName} · 컬럼 ${flow.availableColumns}개` : '원본 데이터를 올려 표준화를 시작하세요'}</strong>
-        <span role="status">{flow.busy ? 'DEV 서버에서 원본을 분석하고 있어요.' : flow.result
-          ? `서버 분석 · 표준 후보가 있는 컬럼 ${flow.result.standardization.filter(column => column.candidates.length).length}개 · 공공표준 판본 ${flow.result.references.public}`
-          : 'CSV(UTF-8, 1 MiB 이하)를 분석하면 MAPSgent에서 서버가 제안한 Target 컬럼 후보를 확인할 수 있어요.'}</span>
-      </div>
-      <input ref={sourcePicker} type="file" accept=".csv,text/csv" aria-label="Source CSV" hidden onChange={event => {
-          const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) { setPrompt(null); void flow.analyze(file); }
-        }} />
-      <button type="button" className="maps-local-upload-button" disabled={viewOnly || flow.busy} onClick={() => sourcePicker.current?.click()}>
-        {flow.busy ? '분석 중…' : flow.result && flow.file ? '원본 데이터 다시 업로드' : '원본 데이터 업로드'}
-      </button>
-      {!viewOnly && <>
+    <BronzeSourcePicker disabled={viewOnly} />
+    <section className="maps-local-card maps-meta-context" aria-label="설계 참고 자료">
+      <div className="maps-meta-context-heading">
+        <div className="maps-local-upload-text">
+          <strong>설계 참고 자료 (선택)</strong>
+          <span>{metaReady ? 'Source 컬럼과 연결할 고객 메타데이터와 업무개념데이터를 추가할 수 있어요.' : 'META Source 연결이 완료되면 참고 자료를 추가할 수 있어요.'}</span>
+        </div>
+      {!viewOnly && <div className="maps-meta-context-actions">
         <input ref={metadataPicker} type="file" accept=".csv,.json" aria-label="고객 메타데이터 파일" hidden
           onChange={event => { const selected = event.currentTarget.files?.[0]; event.currentTarget.value = '';
             if (selected) { setContextError(''); void flow.uploadContext('customer_metadata', selected)
               .catch(error => setContextError(error instanceof Error ? error.message : '파일을 확인하지 못했습니다.')); } }} />
-        <button type="button" className="maps-local-upload-button" disabled={!flow.result || flow.busy || flow.contextBusy}
+        <button type="button" className="maps-local-button dark" disabled={!metaReady || flow.busy || flow.contextBusy}
           onClick={() => metadataPicker.current?.click()}>고객 메타데이터 업로드</button>
         <input ref={businessPicker} type="file" accept=".csv,.json" aria-label="업무개념데이터 파일" hidden
           onChange={event => { const selected = event.currentTarget.files?.[0]; event.currentTarget.value = '';
             if (selected) { setContextError(''); void flow.uploadContext('business_concept', selected)
               .catch(error => setContextError(error instanceof Error ? error.message : '파일을 확인하지 못했습니다.')); } }} />
-        <button type="button" className="maps-local-upload-button" disabled={!flow.result || flow.busy || flow.contextBusy}
+        <button type="button" className="maps-local-button dark" disabled={!metaReady || flow.busy || flow.contextBusy}
           onClick={() => businessPicker.current?.click()}>업무개념데이터 업로드</button>
-      </>}
+      </div>}
+      </div>
       <div className="maps-local-context-status" role="status">
         <span>참조 자료는 현재 화면 세션에서만 유지됩니다. CSV/JSON, 최대 256 KiB. AI 질문 시 일치한 컬럼의 설명만 모델에 전달됩니다.</span>
         {flow.contextUploads.customer_metadata && <span>고객 메타데이터: 연결 {flow.contextUploads.customer_metadata.linked}개 · 미연결 {flow.contextUploads.customer_metadata.unmatched}개 · 중복 {flow.contextUploads.customer_metadata.ambiguous}개</span>}
@@ -347,7 +341,8 @@ export function TargetDesignPage() {
         {contextError && <span className="maps-local-context-error" role="alert">{contextError}</span>}
       </div>
     </section>
-    <BronzeSourcePicker disabled={viewOnly} />
+    {!metaReady && <section className="maps-local-card" aria-label="설계 준비 상태"><strong>Source 스키마 확인 후 설계를 시작할 수 있어요.</strong><p className="maps-local-secondary">위 Source 목록에서 준비 상태를 확인해 주세요. 메타데이터가 없다면 기존 데이터 준비 단계에서 Schema Registry와 자료형 추론이 완료된 뒤 다시 확인하세요.</p><Link to={ROUTES.progress} className="maps-local-button small">진행 현황으로</Link>{flow.designError && <p className="maps-local-alert" role="alert">{flow.designError}</p>}</section>}
+    {metaReady && <>
     {flow.targetFile && <p>선택 Target: {flow.targetFile.name} <button type="button" className="maps-local-link-button" disabled={flow.busy} onClick={() => flow.setTargetFile()}>Target 파일 제외</button></p>}
     <CustomerTargetSummary />
     {flow.designedTargets.length > 0 && <div className="maps-local-completed-note" role="status">
@@ -369,7 +364,7 @@ export function TargetDesignPage() {
         {flow.columns.length === 0 && <div className="maps-local-target-empty">
           <span className="maps-local-target-empty-icon"><AgentIcon name="table" size={26} /></span>
           <strong>아직 컬럼이 없어요</strong>
-          <p>오른쪽 MAPSgent에 필요한 업무 용어를 입력하면, CSV 원본 스키마에서 찾아 여기에 컬럼으로 추가돼요.</p>
+          <p>오른쪽 MAPSgent에 필요한 업무 용어를 입력하면, 연결된 META 스키마에서 찾아 여기에 컬럼으로 추가돼요.</p>
           <div className="maps-local-target-empty-chips">{starters.map(entry =>
             <button type="button" key={entry.key} disabled={viewOnly} onClick={() => ask(`${entry.term} 추가해줘`)}>{entry.term}</button>)}</div>
           <button type="button" className="maps-local-button dark" disabled={viewOnly} onClick={() => ask(targetPriorityPrompt)}>Target 컬럼 1개 추천</button>
@@ -378,7 +373,7 @@ export function TargetDesignPage() {
           disabled={viewOnly || !flow.result || flow.busy || flow.columns.length >= 64}
           onClick={() => setNotification(flow.addManualColumn()
             ? 'Source 미연결 Target 컬럼을 추가했습니다. 이름·물리명·자료형을 입력하고 확정하세요.'
-            : '직접 추가할 수 없습니다. CSV 분석과 컬럼 수를 확인하세요.')}>+ 직접 추가</button>
+            : '직접 추가할 수 없습니다. Source 연결과 컬럼 수를 확인하세요.')}>+ 직접 추가</button>
           <button type="button" className="maps-local-button dark" disabled={viewOnly || !canConfirmAll || pending.length === 0} onClick={() => confirmAll(false)}>
             {selectedRows.length ? `선택 ${selectedRows.length}개 확정하기` : `전체 컬럼 확정하기 · ${pending.length}개`}</button>
           <button type="button" className="maps-local-button" disabled={!flow.columns.length} onClick={() => navigator.clipboard?.writeText((selectedRows.length ? selectedRows : flow.columns).map(row => `${row.logicalName}\t${row.physicalName}\t${row.type}`).join('\n')).then(() => setNotification(selectedRows.length ? '선택한 행을 복사했습니다.' : '표를 복사했습니다.')).catch(() => setNotification('복사를 허용해 주세요.'))}>{selectedRows.length ? `선택 행 복사 · ${selectedRows.length}개` : '표 복사'}</button>
@@ -414,6 +409,7 @@ export function TargetDesignPage() {
       </section>
     </div>}
     {pendingDelete && <DeleteConfirmation row={pendingDelete} onCancel={() => setPendingDelete(null)} onConfirm={confirmDelete} />}
+    </>}
   </main></PageGuard>;
 }
 
