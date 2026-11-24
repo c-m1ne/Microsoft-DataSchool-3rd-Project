@@ -178,9 +178,12 @@ public static class MappingResultRegistrar
 
         var customerId = batch.CompanyId.ToString("D");
         var projectId = batch.Id.ToString("D");
-        var content = Wrapper(input, customerId, projectId, target, bindings, requestId: null);
+        // A result without a verified review pin remains a preview, not approval authority.
+        var evidence = await services.GetRequiredService<MappingReviewEvidenceReader>()
+            .ReadAsync(batch, input.FileId, input.CurrentSource, ct);
+        var content = Wrapper(input, customerId, projectId, target, bindings, requestId: null, evidence: evidence);
         var requestId = input.RequestId ?? "auto-" + Convert.ToHexStringLower(SHA256.HashData(CanonicalJson.Bytes(content)))[..32];
-        var document = Wrapper(input, customerId, projectId, target, bindings, requestId);
+        var document = Wrapper(input, customerId, projectId, target, bindings, requestId, evidence);
         var bytes = CanonicalJson.Bytes(document);
         var fingerprint = Convert.ToHexStringLower(SHA256.HashData(bytes));
         var key = ObjectKey(customerId, projectId, requestId);
@@ -217,7 +220,7 @@ public static class MappingResultRegistrar
     }
 
     static Dictionary<string, object?> Wrapper(WebResultInput input, string customerId, string projectId, ConfirmedTarget target,
-        IReadOnlyList<TargetBinding> bindings, string? requestId)
+        IReadOnlyList<TargetBinding> bindings, string? requestId, MappingReviewEvidence? evidence)
     {
         var document = new Dictionary<string, object?>
         {
@@ -238,6 +241,7 @@ public static class MappingResultRegistrar
             ["rule_mapping"] = input.RuleMapping is { } mapping ? ResultDigest.ToTree(mapping) : null,
             ["response"] = ResultDigest.ToTree(input.Response),
         };
+        if (evidence is not null) document["review_evidence"] = ResultDigest.ToTree(evidence.ToJson());
         if (requestId is not null) document["request_id"] = requestId;
         return document;
     }

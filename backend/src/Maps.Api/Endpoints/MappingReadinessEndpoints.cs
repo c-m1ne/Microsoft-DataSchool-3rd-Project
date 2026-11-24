@@ -184,10 +184,10 @@ public static class MappingReadinessEndpoints
                 .OrderByDescending(row => row.StartedAt).ThenByDescending(row => row.AttemptNo).FirstOrDefault();
             if (latest is null || latest.StartedAt is null || latest.StartedAt < run.StartedAt || latest.StartedAt > run.EndedAt)
                 return new(Unknown, "dq_run_revision_unverified");
-            if (latest.RunStatus is "failed" or "cancelled" || !string.IsNullOrEmpty(latest.ErrorCode) ||
+            if (latest.RunStatus?.ToLowerInvariant() is "failed" or "cancelled" || !string.IsNullOrEmpty(latest.ErrorCode) ||
                 !string.IsNullOrEmpty(latest.FailedStage) || latest.CompletedAt is null)
                 return new(Incomplete, "dq_not_completed");
-            if (latest.RunStatus != "succeeded" || latest.CompletedAt < latest.StartedAt || latest.CompletedAt > run.EndedAt)
+            if (!string.Equals(latest.RunStatus, "SUCCEEDED", StringComparison.OrdinalIgnoreCase) || latest.CompletedAt < latest.StartedAt || latest.CompletedAt > run.EndedAt)
                 return new(Unknown, "dq_run_revision_unverified");
             // 2026-11-23(월) [승인과 반영을 나눈 뒤에는 "Silver 반영" 결정이 새로 생기지 않아서] 승인(이전 방식 포함) 또는 반려 중 가장 최근 결정으로 판단하도록 수정
             var decision = decisions.Where(row => row.Target == id && row.At >= latest.CompletedAt &&

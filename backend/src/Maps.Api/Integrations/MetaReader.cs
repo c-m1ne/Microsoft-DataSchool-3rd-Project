@@ -5,7 +5,7 @@ namespace Maps.Api.Integrations;
 
 public record ProfileColumnRow(string FileId, int Position, string Name, string? InferredType, long TotalCount, long NullCount, long EmptyCount, long DistinctCount, int? MinLength, int? MaxLength, string? MinValue, string? MaxValue);
 
-public record DqRunRow(string DqRunId, int AttemptNo, string FileId, string? RunKind, string? RunStatus, DateTime? StartedAt, DateTime? CompletedAt, string? FailedStage, string? ErrorCode, string? PublishStatus);
+public record DqRunRow(string DqRunId, int AttemptNo, string FileId, string? RunKind, string? RunStatus, DateTime? StartedAt, DateTime? CompletedAt, string? FailedStage, string? ErrorCode, string? PublishStatus, string? SchemaId = null, string? RuleSetVersion = null, string? SourceBatchId = null);
 
 public record DqRuleRow(string DqRunId, int AttemptNo, string FileId, string? RuleSetVersion, string RuleId, long AffectedRowCount, long EvaluatedRowCount, double? WarningRate);
 
@@ -37,7 +37,7 @@ public class FabricMetaReader(string connectionString) : IMetaReader
         ) x WHERE rn = 1 ORDER BY file_id, column_position
         """;
     const string RunsSql = """
-        SELECT dq_run_id, attempt_no, file_id, run_kind, run_status, started_at, completed_at, failed_stage, error_code, publish_status
+        SELECT dq_run_id, attempt_no, file_id, run_kind, run_status, started_at, completed_at, failed_stage, error_code, publish_status, schema_id, rule_set_version, source_batch_id
         FROM dbo.dq_run_history WHERE source_batch_id = @b
         """;
     const string RulesSql = """
@@ -56,7 +56,7 @@ public class FabricMetaReader(string connectionString) : IMetaReader
         var columns = await Read(conn, ColumnsSql, b, r =>
             new ProfileColumnRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Long(r, 4), Long(r, 5), Long(r, 6), Long(r, 7), IntOrNull(r, 8), IntOrNull(r, 9), Str(r, 10), Str(r, 11)), ct);
         var runs = await Read(conn, RunsSql, b, r =>
-            new DqRunRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Str(r, 4), Time(r, 5), Time(r, 6), Str(r, 7), Str(r, 8), Str(r, 9)), ct);
+            new DqRunRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Str(r, 4), Time(r, 5), Time(r, 6), Str(r, 7), Str(r, 8), Str(r, 9), Str(r, 10), Str(r, 11), Str(r, 12)), ct);
         var rules = await Read(conn, RulesSql, b, r =>
             new DqRuleRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), r.GetString(4), Long(r, 5), Long(r, 6), r.IsDBNull(7) ? null : Convert.ToDouble(r.GetValue(7))), ct);
         return new MetaResults(columns, runs, rules);

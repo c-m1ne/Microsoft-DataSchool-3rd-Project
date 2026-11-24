@@ -5,7 +5,7 @@ namespace Maps.Api.Integrations;
 
 public record SilverLoadRow(string FileId, string? SourceBatchId, int AttemptNo, string? DqRunId, string? SilverTable, string? RunStatus,
     DateTime? StartedAt, DateTime? CompletedAt, string? FailedStage, string? ErrorCode,
-    long? LoadedRowCount, long? CandidateRowCount, long? DeltaVersion, string? SnapshotId, string? CopyStatus);
+    long? LoadedRowCount, long? CandidateRowCount, long? DeltaVersion, string? SnapshotId, string? CopyStatus, string? SchemaId = null, string? SchemaHash = null, string? SilverLoadRunId = null);
 
 public interface ISilverLoadReader
 {
@@ -44,7 +44,7 @@ public class FabricSilverLoadReader(string connectionString) : ISilverLoadReader
             if (string.IsNullOrWhiteSpace(fileId)) continue;
             list.Add(new SilverLoadRow(fileId, Str("source_batch_id"), (int)(Long("attempt_no") ?? 0), Str("dq_run_id"), Str("silver_table"), Str("run_status"),
                 Time("started_at"), Time("completed_at"), Str("failed_stage"), Str("error_code"),
-                Long("loaded_row_count"), Long("candidate_row_count"), Long("silver_delta_version"), Str("silver_snapshot_id"), Str("copy_status")));
+                Long("loaded_row_count"), Long("candidate_row_count"), Long("silver_delta_version"), Str("silver_snapshot_id"), Str("copy_status"), Str("schema_id"), Str("schema_hash"), Str("silver_load_run_id")));
         }
         return list;
     }
