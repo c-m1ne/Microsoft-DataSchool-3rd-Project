@@ -1,7 +1,7 @@
 // 2026-11-24(화) [서버가 동의 여부를 확인하도록] 접수에 동의 값 전달 추가
 // 2026-11-24(화) [랜딩 리뉴얼 목업 확정]으로 서비스 문의(회원사 가입 신청 · 문의하기) 화면 추가
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { ROUTES } from '../../routes';
 import { sendInquiry, type InquiryPayload } from './inquiryApi';
 import { Banner } from './LandingLayout';
@@ -247,6 +247,10 @@ export function LandingInquiry({ kind }: { kind: 'join' | 'ask' }) {
                       </div>
                     ))}
                   </div>
+                  {/* 2026-11-24(화) [개인정보 처리방침 게시]로 동의 문구에 처리방침 전체 보기 링크 추가 */}
+                  <Link className="lp-consent-more" to={ROUTES.landingPrivacy} target="_blank" rel="noopener">
+                    개인정보 처리방침 전체 보기
+                  </Link>
                   <label className="lp-check">
                     <input id={`${p}-consent`} type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} aria-invalid={!!errors.consent} />
                     위 내용에 동의합니다(필수)

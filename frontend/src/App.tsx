@@ -40,6 +40,8 @@ import { LandingTypes } from './pages/landing/LandingTypes';
 import { LandingFeatures } from './pages/landing/LandingFeatures';
 import { LandingInquiry } from './pages/landing/LandingInquiry';
 import { LandingDirections } from './pages/landing/LandingDirections';
+// 2026-11-24(화) [개인정보 처리방침 게시]로 처리방침 화면 연결
+import { LandingPrivacy } from './pages/landing/LandingPrivacy';
 import { LoginPage } from './pages/login/LoginPage';
 import { ROUTES } from './routes';
 import { SessionProvider, useSession } from './session/SessionContext';
@@ -85,6 +87,7 @@ export function App() {
               <Route path={ROUTES.landingJoin} element={<LandingInquiry kind="join" />} />
               <Route path={ROUTES.landingAsk} element={<LandingInquiry kind="ask" />} />
               <Route path={ROUTES.landingDirections} element={<LandingDirections />} />
+              <Route path={ROUTES.landingPrivacy} element={<LandingPrivacy />} />
             </Route>
             <Route path={ROUTES.login} element={<LoginPage />} />
             <Route element={<AppShell />}>
