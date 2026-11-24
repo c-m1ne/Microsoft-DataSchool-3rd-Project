@@ -86,8 +86,8 @@ public class Stage12MappingInputBuilderTests
         var a = Approval();
         a.MappingType = "EXCLUDE";
         a.ProcessType = "NONE";
-        a.TargetColumnId = null;
         a.TargetTableId = null;
+        a.TargetColumnId = null;
         var row = Build(new[] { new Stage12LedgerRow(a, MappingLedger.Approve) }).GetProperty("reviewed_mapping_rows")[0];
         Assert.Equal("EXCLUDE", row.GetProperty("migration_action").GetString());
         Assert.Equal(JsonValueKind.Null, row.GetProperty("target_column").ValueKind);
@@ -124,10 +124,10 @@ public class Stage12MappingInputBuilderTests
     }
 
     [Fact]
-    public void ParentReferenceAndOrderAreValidated()
+    public void RelationshipMetadataIsOmittedAndUserOrderIsPreserved()
     {
         var physical = Physical();
-        var model = physical.Columns.Concat(new[]
+        var model = physical.Columns.Select(c => c.ColumnId == "id" ? c with { Key = "PK,FK" } : c).Concat(new[]
         {
             new Stage12PhysicalColumn("table-b", "child-id", "DETAIL", "DETAIL_ID", "VARCHAR(50)", "PK", "N", "Identifier"),
             new Stage12PhysicalColumn("table-b", "parent-id", "DETAIL", "ENTITY_ID", "VARCHAR(50)", "FK", "N", "Reference", "table-a", "id"),
@@ -137,12 +137,20 @@ public class Stage12MappingInputBuilderTests
             new ConfirmedTargetColumn("table-b", "child-id", "Child", "string", ""),
             new ConfirmedTargetColumn("table-b", "parent-id", "Parent", "string", ""),
         }).ToArray() };
-        var snapshot = physical with { Columns = model, TableOrder = new[] { "table-a", "table-b" } };
+        var snapshot = physical with { Columns = model, TableOrder = new[] { "table-b", "table-a" } };
         Dictionary<string, object?> Project(Stage12PhysicalSnapshot s) =>
             Stage12MappingInputBuilder.Build(Batch, TargetDecision, target, Binding, Sources, s,
                 Array.Empty<Stage12LedgerRow>(), new Dictionary<string, object?>(), 1, null);
         var result = JsonSerializer.SerializeToElement(Project(snapshot));
-        Assert.Equal("ENTITY", result.GetProperty("physical_target_rows")[4].GetProperty("REFERENCED_TABLE").GetString());
-        Assert.Throws<InvalidOperationException>(() => Project(snapshot with { TableOrder = new[] { "table-b", "table-a" } }));
+        var rows = result.GetProperty("physical_target_rows");
+        Assert.Equal(5, rows.GetArrayLength());
+        Assert.Equal("PK", rows[0].GetProperty("KEY").GetString());
+        Assert.Equal("", rows[4].GetProperty("KEY").GetString());
+        Assert.False(rows[4].TryGetProperty("REFERENCED_TABLE", out _));
+        Assert.False(rows[4].TryGetProperty("REFERENCED_COLUMN", out _));
+        Assert.Equal("DETAIL", result.GetProperty("execution_order")[0].GetString());
+        Assert.Equal("ENTITY", result.GetProperty("execution_order")[1].GetString());
+        Assert.Equal("PK,FK", snapshot.Columns[0].Key);
+        Assert.Throws<InvalidOperationException>(() => Project(snapshot with { TableOrder = new[] { "table-a", "table-a" } }));
     }
 }
