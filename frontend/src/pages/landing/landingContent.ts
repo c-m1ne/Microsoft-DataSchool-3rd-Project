@@ -1,3 +1,4 @@
+// 2026-11-24(화) [로그인 흐름 카드를 박스형으로 바꿔서] 쓰지 않는 FLOW와 TileState 제거
 // 2026-11-22(일) [프로파일링과 DQ 검사를 한 단계로 합치고 실버 적재 단계를 나눠서] 소개 화면의 단계 이름과 아이콘 수정
 // 2026-11-04(수) [랜딩 · 로그인 소개용 예시 내용을 한 곳에 모을 필요]로 소개 내용 추가
 /**
@@ -29,8 +30,6 @@ export const STEPS: ReadonlyArray<{ key: IconKey; title: string; kind: '수동' 
   { key: 'ai', title: 'AI 매핑', kind: '수동' },
   { key: 'gold', title: '골드 테이블 적재', kind: '수동' },
 ];
-
-export type TileState = 'done' | 'now' | 'next';
 
 /** 제품 화면 미리보기 타일 (소개용 예시 숫자) */
 export const TILES: ReadonlyArray<{ step: number; n: string; unit: string }> = [
@@ -102,15 +101,4 @@ export const FEATURE_ROWS: FeatureRow[] = [
     caption: '검증 결과',
     gold: true,
   },
-];
-
-/** 로그인 왼쪽 "오늘의 흐름" 예시 */
-export const FLOW: ReadonlyArray<{ title: string; value: string; state: TileState }> = [
-  { title: '데이터 등록', value: '7,667건', state: 'done' },
-  { title: '브론즈 테이블 적재', value: '완료', state: 'done' },
-  { title: '프로파일링', value: '격리 711건', state: 'done' },
-  { title: '프로파일링 리뷰', value: '파일 5개 대기', state: 'now' },
-  { title: '실버 테이블 적재', value: '대기', state: 'next' },
-  { title: 'AI 매핑', value: '대기', state: 'next' },
-  { title: '골드 테이블 적재', value: '대기', state: 'next' },
 ];
