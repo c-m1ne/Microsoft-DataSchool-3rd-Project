@@ -2,7 +2,7 @@
 namespace Maps.Api.Integrations;
 
 public record MappingBinding(string ResultVersion, string ResultFingerprint, string TargetVersion, string TargetFingerprint);
-public record MappingAuthorityResult(bool Allowed, MappingBinding? Binding);
+public record MappingAuthorityResult(bool Allowed, MappingBinding? Binding, MappingReviewScope? Scope = null);
 
 public interface IMappingAuthority
 {

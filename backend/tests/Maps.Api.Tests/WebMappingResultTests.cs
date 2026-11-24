@@ -754,6 +754,8 @@ public class WebMappingResultTests
         }
 
         Assert.False((await Check()).Allowed);
+        var reviewRoute = $"/api/batches/{batch}/mapping/review";
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.GetAsync(reviewRoute)).StatusCode);
         var result = await Json(await Analyze(app, admin, revision, candidate));
         Assert.Equal("registered", result.GetProperty("registration").GetProperty("state").GetString());
         using var stored = JsonDocument.Parse(app.Store.Objects.Single(kv =>
@@ -763,17 +765,75 @@ public class WebMappingResultTests
         Assert.True(allowed.Allowed);
         Assert.Equal(result.GetProperty("resultVersion").GetString(), allowed.Binding?.ResultVersion);
         Assert.Equal(result.GetProperty("resultFingerprint").GetString(), allowed.Binding?.ResultFingerprint);
+        var review = await Json(await admin.GetAsync(reviewRoute));
+        Assert.False(review.GetProperty("executionAllowed").GetBoolean());
+        Assert.Equal(Names.Length, review.GetProperty("scope").GetProperty("sources").GetArrayLength());
+        Assert.Equal(2, review.GetProperty("scope").GetProperty("targets").GetArrayLength());
+        Assert.Empty(review.GetProperty("decisions").EnumerateArray());
+        var decisionRoute = $"/api/batches/{batch}/mapping/target-1/decision";
+        var body = new MappingDecisionBody("approve", "review-1",
+            new(TargetSourceBinding.SystemId, file, "column-1"), "ENTITY", "RENAME", "COPY",
+            SelectionKind: "reviewer_override", OverrideReason: "Synthetic review",
+            ResultVersion: allowed.Binding!.ResultVersion, TargetVersion: allowed.Binding.TargetVersion);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(decisionRoute,
+            body with { Source = new("wrong", file, "column-1") })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(decisionRoute,
+            body with { TargetTableId = "WRONG" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(decisionRoute,
+            body with { OverrideReason = null })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(decisionRoute,
+            body with { ResultVersion = "old" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(decisionRoute, body)).StatusCode);
+        var saved = Assert.Single((await Json(await admin.GetAsync(reviewRoute))).GetProperty("decisions").EnumerateArray());
+        Assert.Equal("approved", saved.GetProperty("status").GetString());
+        Assert.Equal("column-1", saved.GetProperty("sourceColumnId").GetString());
+        Assert.False(saved.GetProperty("stale").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(decisionRoute,
+            body with { RequestId = "review-2", Source = new(TargetSourceBinding.SystemId, file, "column-2") })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(
+            $"/api/batches/{batch}/decisions/{saved.GetProperty("decisionId").GetGuid()}/undo", null)).StatusCode);
+        Assert.Empty((await Json(await admin.GetAsync(reviewRoute))).GetProperty("decisions").EnumerateArray());
+        using var viewer = app.CreateClient();
+        viewer.DefaultRequestHeaders.Add("X-Dev-Role", "viewer");
+        viewer.DefaultRequestHeaders.Add("X-Dev-Oid", Guid.NewGuid().ToString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync(reviewRoute)).StatusCode);
         var checks = await Json(await admin.GetAsync($"/api/batches/{batch}/mapping/delivery-readiness"));
         Assert.False(checks.GetProperty("executionAllowed").GetBoolean());
         app.Silver.Value = [silver with { DeltaVersion = 3 }];
         var stale = await Check();
         Assert.False(stale.Allowed);
         Assert.Null(stale.Binding);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.GetAsync(reviewRoute)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(decisionRoute,
+            body with { RequestId = "stale-review" })).StatusCode);
         app.Silver.Value = [silver];
         Assert.True((await Check()).Allowed);
-        app.Meta.Value = new([], [app.Meta.Value!.Runs[0] with { PublishStatus = "NOT_PUBLISHED" }], []);
+        var publishedDq = app.Meta.Value!;
+        app.Meta.Value = new([], [publishedDq.Runs[0] with { PublishStatus = "NOT_PUBLISHED" }], []);
         Assert.False((await Check()).Allowed);
         Assert.Equal(2, app.ModelDelivery.Objects.Count);
+        app.Meta.Value = publishedDq;
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(decisionRoute,
+            body with { RequestId = "final-copy" })).StatusCode);
+        var excluded = body with { RequestId = "final-exclude", Source = new(TargetSourceBinding.SystemId, file, "column-2"),
+            TargetTableId = null, MappingType = "EXCLUDE", ProcessType = "NONE" };
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(
+            $"/api/batches/{batch}/mapping/column-2/decision", excluded)).StatusCode);
+        Assert.Equal(2, app.ModelDelivery.Objects.Count);
+        var rejected = body with { Decision = "reject", RequestId = "final-reject",
+            Source = new(TargetSourceBinding.SystemId, file, "column-3"), TargetTableId = null, MappingType = null, ProcessType = null };
+        var final = await admin.PostAsJsonAsync($"/api/batches/{batch}/mapping/column-3/decision", rejected);
+        Assert.Equal(HttpStatusCode.NoContent, final.StatusCode);
+        Assert.Equal("target_delivery_mapping_verified", final.Headers.GetValues("X-Maps-Target-Delivery").Single());
+        Assert.Equal(6, app.ModelDelivery.Objects.Count);
+        var activeDecisions = (await Json(await admin.GetAsync(reviewRoute))).GetProperty("decisions").EnumerateArray().ToArray();
+        Assert.Equal(3, activeDecisions.Length);
+        var rejectedDecision = Assert.Single(activeDecisions.Where(d => d.GetProperty("status").GetString() == "rejected"));
+        Assert.Equal(JsonValueKind.Null, rejectedDecision.GetProperty("targetTableId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, rejectedDecision.GetProperty("targetColumnId").ValueKind);
+        using var delivery = JsonDocument.Parse(app.ModelDelivery.Objects.Single(kv => kv.Key.Contains("/column_mapping/")).Value);
+        Assert.False(delivery.RootElement.GetProperty("executionAllowed").GetBoolean());
+        Assert.Single(delivery.RootElement.GetProperty("mappings").EnumerateArray());
     }
 
     [Fact]
