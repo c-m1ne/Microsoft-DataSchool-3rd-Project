@@ -123,7 +123,7 @@ public sealed class Stage12PhysicalReviewStore(IJsonObjectStore writer, IJsonObj
         return receipt;
     }
 
-    static bool Compatible(string logical, string physical)
+    internal static bool Compatible(string logical, string physical)
     {
         if (physical.Length > 128 || !TypePattern.IsMatch(physical)) return false;
         var type = string.Concat(physical.Where(c => !char.IsWhiteSpace(c))).ToUpperInvariant();

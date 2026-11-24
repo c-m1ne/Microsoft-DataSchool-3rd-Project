@@ -63,6 +63,17 @@ test('PK session drafts cannot silently lose key metadata on server confirmation
   const body = buildTargetConfirmBody([supported], 'req', true);
   assert.equal(body.tables[0].primaryKeyColumnId, 'target-1');
   assert.equal(body.tables[0].columns[0].dataType, 'string');
+  const metadata = { ...supported, workspace: { ...supported.workspace,
+    physicalColumns: { 'target-1': { dataType: 'VARCHAR(10)', logicalLabel: 'Identifier' } } } };
+  assert.equal(canConfirmAllDrafts([metadata], true, false), false);
+  assert.throws(() => buildTargetConfirmBody([metadata], 'req', true, false), error => error.code === 'TARGET_DESIGN_METADATA_NOT_READY');
+  assert.equal(canConfirmAllDrafts([metadata], true, true), true);
+  const physical = buildTargetConfirmBody([metadata], 'req', true, true).tables[0].columns[0];
+  assert.equal(physical.dataType, 'string');
+  assert.equal(physical.physicalDataType, 'VARCHAR(10)');
+  assert.equal(physical.logicalLabel, 'Identifier');
+  const incomplete = { ...metadata, workspace: { ...metadata.workspace, physicalColumns: {} } };
+  assert.equal(canConfirmAllDrafts([incomplete], true, true), false);
   const stale = { ...supported, workspace: { ...supported.workspace, primaryKeyColumnId: 'missing' } };
   assert.equal(canConfirmAllDrafts([stale], true), false);
   assert.throws(() => buildTargetConfirmBody([stale], 'req', true), error => error.code === 'INVALID_TARGET');

@@ -481,20 +481,21 @@ export function FinalReviewPage() {
     import.meta.env.MODE === 'development' && !!provider.directCsvAssistant &&
     canMarkAllDevE2eTargets(e2eSession.drafts, flow.result, batchId);
   const supportsDesignSelection = serverTarget?.supportsDesignSelection === true;
+  const supportsDesignMetadata = serverTarget?.supportsDesignMetadata === true;
   const selectedPk = flow.columns.find(row => row.primaryKey);
   const currentDraft = e2eSession.drafts.find(draft => draft.preview.previewId === flow.result?.previewId);
   const savedPk = currentDraft?.preview.targetDraft?.columns.find(column => column.id === currentDraft.workspace.primaryKeyColumnId);
   const unsavedPk = (!!selectedPk || !!savedPk) &&
     (selectedPk ? physicalSqlIdentifier(selectedPk.physicalName) : undefined) !== savedPk?.name;
   const pendingKeyContract = !supportsDesignSelection && (e2eSession.drafts.some(draft => !!draft.workspace.primaryKeyColumnId) || !!selectedPk);
-  const allReviewed = !unsavedPk && canConfirmAllDrafts(e2eSession.drafts, supportsDesignSelection);
+  const allReviewed = !unsavedPk && canConfirmAllDrafts(e2eSession.drafts, supportsDesignSelection, supportsDesignMetadata);
   async function confirmAll() {
     if (!targetApi || !batchId || serverBusy || pendingKeyContract || !allReviewed) return;
-    const draftKey = JSON.stringify(buildTargetConfirmBody(e2eSession.drafts, '', supportsDesignSelection));
+    const draftKey = JSON.stringify(buildTargetConfirmBody(e2eSession.drafts, '', supportsDesignSelection, supportsDesignMetadata));
     if (pendingRequest.current?.key !== draftKey) pendingRequest.current = { key: draftKey, id: crypto.randomUUID() };
     setServerBusy(true); setServerError('');
     try {
-      await targetApi.confirm(batchId, buildTargetConfirmBody(e2eSession.drafts, pendingRequest.current.id, supportsDesignSelection));
+      await targetApi.confirm(batchId, buildTargetConfirmBody(e2eSession.drafts, pendingRequest.current.id, supportsDesignSelection, supportsDesignMetadata));
       setServerTarget(await targetApi.get(batchId));
       pendingRequest.current = undefined;
       setSaveNotice('타겟 설계를 서버에 확정했어요.');
@@ -508,7 +509,7 @@ export function FinalReviewPage() {
     setServerBusy(true); setServerError('');
     try {
       await targetApi.revoke(batchId);
-      setServerTarget(previous => ({ state: 'none', supportsDesignSelection: previous?.supportsDesignSelection })); setAskRevoke(false);
+      setServerTarget(previous => ({ state: 'none', supportsDesignSelection: previous?.supportsDesignSelection, supportsDesignMetadata: previous?.supportsDesignMetadata })); setAskRevoke(false);
       setSaveNotice('타겟 확정을 취소했어요.');
     } catch (error) { setServerError(error instanceof Error ? error.message : '확정을 취소하지 못했어요.'); }
     finally { setServerBusy(false); }

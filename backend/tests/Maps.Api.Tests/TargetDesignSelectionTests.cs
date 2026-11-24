@@ -64,13 +64,13 @@ public class TargetDesignSelectionTests
         public string Route => $"/api/batches/{BatchId}/target";
     }
 
-    static object Body(string? key) => new
+    static object Body(string? key, string? type = null, string? otherType = null) => new
     {
         requestId = "synthetic-request", customerProvided = false,
         tables = new[] { new { tableId = "ENTITY", name = "Entity", primaryKeyColumnId = key,
             columns = new object[] {
-                new { columnId = "c1", name = "ENTITY_ID", dataType = "string", reviewed = true, isNew = true },
-                new { columnId = "c2", name = "ALT_ID", dataType = "string", reviewed = true, isNew = true },
+                new { columnId = "c1", name = "ENTITY_ID", dataType = "string", reviewed = true, isNew = true, physicalDataType = type, logicalLabel = type is null ? null : "Identifier" },
+                new { columnId = "c2", name = "ALT_ID", dataType = "string", reviewed = true, isNew = true, physicalDataType = otherType, logicalLabel = otherType is null ? null : "Alternate" },
             } } },
     };
 
@@ -138,6 +138,60 @@ public class TargetDesignSelectionTests
         app.Objects.Items[stored.Key] = System.Text.Encoding.UTF8.GetBytes("{}");
         await Assert.ThrowsAsync<TargetStoreException>(() => TargetDesignSelectionStore.ReadAsync(batch, decision, target, app.Objects, default));
     }
+
+    [Fact]
+    public async Task PhysicalDesignMetadataIsBoundToConfirmationAndUsedByGenerator()
+    {
+        using var app = new App();
+        using var client = await app.StartAsync();
+        Assert.True((await ReadJson(await client.GetAsync(app.Route))).GetProperty("supportsDesignMetadata").GetBoolean());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1", "VARCHAR(10)"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1", "INTEGER", "VARCHAR(10)"))).StatusCode);
+        Assert.Empty(app.Objects.Items);
+        var response = await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1", "varchar(50)", "VARCHAR(10)"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1", "VARCHAR(100)", "VARCHAR(10)"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1"))).StatusCode);
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+        var batch = await db.Batches.SingleAsync(b => b.Id == app.BatchId);
+        var decision = await db.Decisions.SingleAsync(d => d.BatchId == app.BatchId);
+        var target = await ConfirmedTargetReader.ReadAsync(batch, decision, app.Objects, default);
+        Assert.NotNull(target);
+        var selection = await TargetDesignSelectionStore.ReadAsync(batch, decision, target!, app.Objects, default);
+        Assert.Equal("VARCHAR(10)", Assert.Single(selection!).Columns![1].DataType);
+        Assert.All(target!.Columns, c => Assert.Equal("string", c.DataType));
+        var evidence = new Stage12PhysicalEvidence(target.Version, target.DocumentFingerprint, decision.Id,
+            [new("ENTITY", "c1", null, null, null, null), new("ENTITY", "c2", null, null, "Y", null)],
+            ["ENTITY"], [new("sys", "src", "ENTITY", "c2", JsonSerializer.SerializeToElement("A"))],
+            new HashSet<(string, string)> { ("ENTITY", "c1"), ("ENTITY", "c2") });
+        var sources = new Stage12SourceColumn[] { new("sys", "src", "x", "SYS", "SRC", "X", "STRING") };
+        var store = new Stage12PhysicalReviewStore(app.Objects, app.Objects, true);
+        var incomplete = evidence with { Columns = [evidence.Columns[0], evidence.Columns[1] with { Nullable = null }] };
+        var blocked = await Stage12PhysicalModelGenerator.GenerateAndSaveAsync(app.BatchId, db, app.Objects, store, incomplete, sources, default);
+        Assert.False(blocked.Prepared);
+        Assert.Contains(blocked.Blockers, b => b.Code == "stage12_physical_nullability_missing_or_invalid");
+        Assert.Equal(4, app.Objects.Items.Count);
+        var result = await Stage12PhysicalModelGenerator.GenerateAndSaveAsync(app.BatchId, db, app.Objects, store, evidence, sources, default);
+        Assert.True(result.Prepared);
+        var column = result.Snapshot!.Columns.Single(c => c.ColumnId == "c2");
+        Assert.Equal("VARCHAR(10)", column.DataType);
+        Assert.Equal("Alternate", column.Description);
+        Assert.NotNull(result.Receipt);
+        var conflict = evidence with { Columns = [evidence.Columns[0], evidence.Columns[1] with { DataType = "VARCHAR(100)" }] };
+        Assert.Contains((await Stage12PhysicalModelGenerator.GenerateAndSaveAsync(app.BatchId, db, app.Objects, store, conflict, sources, default)).Blockers,
+            b => b.Code == "stage12_physical_type_selection_conflict");
+    }
+
+    [Theory]
+    [InlineData("string", "VARCHAR(10)", "VARCHAR(10)")]
+    [InlineData("decimal", "NUMBER(18,2)", "DECIMAL(18,2)")]
+    [InlineData("decimal", "NUMERIC(12)", "DECIMAL(12,0)")]
+    [InlineData("decimal", "DECIMAL(2,5)", null)]
+    [InlineData("string", "VARCHAR(99999)", null)]
+    [InlineData("integer", "VARCHAR(10)", null)]
+    public void PhysicalTypeMustMatchLogicalContract(string logical, string physical, string? expected) =>
+        Assert.Equal(expected, TargetDesignSelectionStore.NormalizePhysicalType(logical, physical));
 
     [Fact]
     public async Task InvalidSelectionIsRejectedWithoutWriting()

@@ -46,9 +46,9 @@ function targetFor(draft: ReviewDraft): CompletedTarget {
       const col = preview.standardization.find(item => item.id === hit.sourceId);
       return col ? [{ tableId: source.id, column: col.sourceName, mapping: hit.evidence }] : [];
     }) : [];
-    return { id: target.id, sourceId, sourceUnbound, primaryKey: !!original && workspace.primaryKeyColumnId === original.id && canSelectTargetPrimaryKey({ physicalName: original.name }), candidateId: chosen?.id, logicalName: chosen?.logicalName || original?.logicalName || target.name,
+    return { id: target.id, sourceId, sourceUnbound, primaryKey: !!original && workspace.primaryKeyColumnId === original.id && canSelectTargetPrimaryKey({ physicalName: original.name }), candidateId: chosen?.id, logicalName: workspace.physicalColumns?.[target.id]?.logicalLabel ?? (chosen?.logicalName || original?.logicalName || target.name),
       physicalName: target.name,
-      type: types[target.type] ?? target.type, domain: '—', score: null, dictionary: chosen?.basis ?? 'unregistered', words: [],
+      type: workspace.physicalColumns?.[target.id]?.dataType ?? (types[target.type] ?? target.type), domain: '—', score: null, dictionary: chosen?.basis ?? 'unregistered', words: [],
       definition: target.candidates.map(hit => {
         const col = preview.standardization.find(item => item.id === hit.sourceId);
         return [col?.sourceName, hit.evidence === 'dictionary_term' ? '표준 용어 일치'
@@ -268,8 +268,21 @@ function useFlowState() {
         setDesignError('PK 지정과 서버 초안 컬럼이 일치하지 않습니다. 다시 확인해 주세요.');
         return false;
       }
+      const physicalColumns: NonNullable<ReviewDraft['workspace']['physicalColumns']> = {};
+      for (const column of preview.targetDraft?.columns ?? []) {
+        const matching = columns.filter(row => physicalSqlIdentifier(row.physicalName) === column.name);
+        const row = matching.length === 1 ? matching[0] : undefined;
+        if (!row || row.decision !== 'approved-preview' || !row.logicalName.trim()) continue;
+        physicalColumns[column.id] = { dataType: row.type.trim().toUpperCase(), logicalLabel: row.logicalName.trim() };
+      }
+      const completePhysical = !!preview.targetDraft?.columns.length &&
+        Object.keys(physicalColumns).length === preview.targetDraft.columns.length;
+      if (preview.targetDraft?.columns.length && !completePhysical && columns.every(row => row.decision === 'approved-preview')) {
+        setDesignError('검토한 타겟 컬럼의 자료형과 논리명을 다시 확인해 주세요.');
+        return false;
+      }
       const savedDraft = { preview, workspace: { source: file, bronze, suppliedTarget: targetFile, context: '', logicalName: tableName,
-        physicalName, fields, primaryKeyColumnId } };
+        physicalName, fields, primaryKeyColumnId, physicalColumns: completePhysical ? physicalColumns : undefined } };
       state.setPreview(preview, savedDraft.workspace);
       setOverrides(reviewsByPreview.current[preview.previewId] ?? {});
       state.rememberDraft({ ...savedDraft, reviewedAll: columns.length > 0 &&
@@ -544,7 +557,8 @@ function useFlowState() {
     updateColumn: (id: string, changes: Partial<TargetColumn>) => {
       if (admin) {
         const existing = columns.find(row => row.id === id);
-        if (existing?.primaryKey && typeof changes.physicalName === 'string' && changes.physicalName !== existing.physicalName) {
+        if (existing && (['physicalName', 'logicalName', 'type', 'sourceId', 'candidateId', 'dictionary', 'decision'] as const)
+          .some(key => key in changes && changes[key] !== existing[key])) {
           state.invalidateDraftReview(activeDesignId); setActiveDesign('');
         }
         setDesignError(''); setColumns(rows => rows.map(row => {
@@ -562,7 +576,7 @@ function useFlowState() {
     removeColumn: (id: string) => {
       if (!admin) return false;
       const next = removePreviewColumn(columns, id);
-      if (next.removed?.column.primaryKey) {
+      if (next.removed) {
         state.invalidateDraftReview(activeDesignId); setActiveDesign('');
       }
       setColumns(next.columns); setLastRemoved(next.removed);
@@ -570,11 +584,12 @@ function useFlowState() {
     },
     undoRemove: () => {
       if (!admin || !lastRemoved) return false;
+      state.invalidateDraftReview(activeDesignId); setActiveDesign('');
       setColumns(restorePreviewColumn(columns, lastRemoved)); setLastRemoved(null);
       return true;
     },
     confirmColumns: (ids: string[], checked: boolean) => {
-      if (admin) { setDesignError(''); setColumns(rows => rows.map(row => ids.includes(row.id)
+      if (admin) { state.invalidateDraftReview(activeDesignId); setActiveDesign(''); setDesignError(''); setColumns(rows => rows.map(row => ids.includes(row.id)
         ? { ...row, decision: checked ? 'approved-preview' : 'pending' } : row)); }
     },
     chats: chats.filter(chat => chat.previewId === result?.previewId), activeChat, appendTurn,

@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Maps.Api.Endpoints;
 
-public record TargetColumnBody(string? ColumnId, string? Name, string? DataType, string? CandidateId, string? DictionaryVersion, bool Reviewed = false, bool IsNew = false);
+public record TargetColumnBody(string? ColumnId, string? Name, string? DataType, string? CandidateId, string? DictionaryVersion, bool Reviewed = false, bool IsNew = false, string? PhysicalDataType = null, string? LogicalLabel = null);
 public record TargetTableBody(string? TableId, string? Name, List<TargetColumnBody>? Columns, string? PrimaryKeyColumnId = null);
 public record TargetConfirmBody(string? RequestId, bool CustomerProvided, List<TargetTableBody>? Tables);
 
@@ -96,6 +96,10 @@ public static partial class TargetEndpoints
                 if (termId is null) return (Bad("표준용어 후보를 확인해 주세요."), null);
                 columns.Add(new(column.ColumnId!, column.Name!, column.DataType, termId));
             }
+            if (table.Columns.Any(c => c.PhysicalDataType is not null || c.LogicalLabel is not null) &&
+                table.Columns.Any(c => TargetDesignSelectionStore.NormalizePhysicalType(c.DataType!, c.PhysicalDataType) is null ||
+                    !TargetDesignSelectionStore.ValidLabel(c.LogicalLabel)))
+                return (Bad("타겟 컬럼의 물리 자료형과 논리명을 확인해 주세요."), null);
             if (table.PrimaryKeyColumnId is not null && !columnIds.Contains(table.PrimaryKeyColumnId))
                 return (Bad("지정한 PK 컬럼을 확인해 주세요."), null);
             tables.Add(new(table.TableId!, table.Name!, columns));
@@ -109,8 +113,8 @@ public static partial class TargetEndpoints
         if (await OpenBatchAsync(db, batchId, ct) is null) return Results.NotFound();
         var active = await ActiveAsync(db, batchId, ct);
         return Results.Ok(active is null
-            ? (object)new { state = "none", supportsDesignSelection = store.SupportsDesignSelection }
-            : new { state = "confirmed", revision = active.Target, structureFingerprint = active.Note, confirmedAt = active.At, confirmedBy = active.Actor, supportsDesignSelection = store.SupportsDesignSelection });
+            ? (object)new { state = "none", supportsDesignSelection = store.SupportsDesignSelection, supportsDesignMetadata = store.SupportsDesignSelection }
+            : new { state = "confirmed", revision = active.Target, structureFingerprint = active.Note, confirmedAt = active.At, confirmedBy = active.Actor, supportsDesignSelection = store.SupportsDesignSelection, supportsDesignMetadata = store.SupportsDesignSelection });
     }
 
     static async Task<IResult> ConfirmAsync(Guid batchId, TargetConfirmBody b, MapsDbContext db, ITargetStore store,
@@ -126,13 +130,22 @@ public static partial class TargetEndpoints
         if (failure is not null) return failure;
         var fingerprint = TargetFingerprint.Compute(structure!);
         var scope = new TargetScope(batch.CompanyId.ToString("D"), batch.Id.ToString("D"));
-        var selections = b.Tables!.Any(t => t.PrimaryKeyColumnId is not null)
-            ? b.Tables!.Select(t => new TargetKeySelection(t.TableId!, t.PrimaryKeyColumnId)).ToArray() : null;
+        var selections = b.Tables!.Any(t => t.PrimaryKeyColumnId is not null ||
+            t.Columns!.Any(c => c.PhysicalDataType is not null))
+            ? b.Tables!.Select(t => new TargetKeySelection(t.TableId!, t.PrimaryKeyColumnId,
+                t.Columns!.Any(c => c.PhysicalDataType is not null)
+                    ? t.Columns!.Select(c => new TargetDesignColumnSelection(c.ColumnId!,
+                        TargetDesignSelectionStore.NormalizePhysicalType(c.DataType!, c.PhysicalDataType)!, c.LogicalLabel!)).ToArray()
+                    : null)).ToArray() : null;
         if (selections is not null && !store.SupportsDesignSelection)
             return Results.Json(new { code = "TARGET_KEY_CONTRACT_NOT_READY", message = "PK 저장 기능이 아직 연결되지 않았어요." }, statusCode: 503);
         var save = new TargetSaveRequest(scope, revision, b.CustomerProvided, structure!, fingerprint, Guid.NewGuid(), selections);
-        if (selections is not null)
-            save = save with { DecisionId = TargetDesignSelectionStore.DecisionId(save) };
+        try
+        {
+            if (selections is not null)
+                save = save with { DecisionId = TargetDesignSelectionStore.DecisionId(save) };
+        }
+        catch (TargetStoreException) { return Bad("타겟 설계 정보를 확인해 주세요."); }
 
         var prior = await db.Decisions.AsNoTracking()
             .FirstOrDefaultAsync(d => d.BatchId == batchId && d.Stage == StageTarget && d.Action == Confirm && d.Target == revision, ct);
