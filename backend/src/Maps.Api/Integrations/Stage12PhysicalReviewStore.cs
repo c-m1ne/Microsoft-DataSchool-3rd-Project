@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -87,7 +88,7 @@ public sealed class Stage12PhysicalReviewStore(IJsonObjectStore writer, IJsonObj
     sealed record StoredReceipt(string SchemaVersion, Guid CustomerId, Guid BatchId, string TargetVersion,
         string StructureFingerprint, string TargetFingerprint, Guid TargetDecisionId, string ObjectKey, string Sha256);
 
-    static void Require(bool condition, string code)
+    static void Require([DoesNotReturnIf(false)] bool condition, string code)
     {
         if (!condition) throw new InvalidOperationException(code);
     }
@@ -324,7 +325,7 @@ public sealed class Stage12PhysicalReviewStore(IJsonObjectStore writer, IJsonObj
         var doc = JsonSerializer.Deserialize<Document>(bytes!, Json);
         Require(doc is not null && doc.SchemaVersion == Schema && doc.CustomerId == customerId && doc.BatchId == batchId &&
             doc.StructureFingerprint == target.StructureFingerprint && doc.Columns is not null && doc.TableOrder is not null &&
-            doc.Constants is not null, "stage12_physical_document_mismatch");
+            doc.Constants is not null && doc.Columns.All(c => c is not null), "stage12_physical_document_mismatch");
         var snapshot = new Stage12PhysicalSnapshot(doc!.TargetVersion, doc.TargetFingerprint, doc.TargetDecisionId,
             doc.Columns.Select(c => new Stage12PhysicalColumn(c.TableId, c.ColumnId, c.TableName, c.ColumnName,
                 c.DataType, c.Key, c.Nullable, c.Description)).ToArray(), doc.TableOrder, doc.Constants);
