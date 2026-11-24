@@ -79,7 +79,8 @@ export function OperationalMappingPage() {
   // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
   return <div className="maps-mapping-gate">
     <StageFrame steps={uncheckedSteps} current={5} kicker="4단계 · 수동" chip="진입 전" title="AI 매핑">
-      {devPreviewVisible ? (
+      <MappingReadinessPanel onEnter={setEnteredBatch} />
+      {devPreviewVisible && (
         <section className="maps-local-card" aria-label="DEV read-only mapping preview">
           <h3>DEV 전용 AI 매핑 화면</h3>
           <p>
@@ -94,11 +95,6 @@ export function OperationalMappingPage() {
           >
             DEV 매핑 화면 미리보기
           </button>
-          {batchId && provider.operationalMappingReview && (
-            <button type="button" className="maps-local-button" onClick={() => setEnteredBatch(batchId)}>
-              서버 매핑 검토
-            </button>
-          )}
           {!devPreviewReady && (
             <p role="status">
               회원사 배치를 선택하고 AI Target 설계에서 Source CSV를 분석한 뒤,
@@ -106,8 +102,6 @@ export function OperationalMappingPage() {
             </p>
           )}
         </section>
-      ) : (
-        <MappingReadinessPanel onEnter={setEnteredBatch} />
       )}
     </StageFrame>
   </div>;

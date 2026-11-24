@@ -21,7 +21,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
     if (!api) return;
     setBusy(true);
     locked.current = true;
-    void api.read(batchId, controller.signal).then(value => {
+    void api.start(batchId, controller.signal).then(() => api.read(batchId, controller.signal)).then(value => {
       if (!controller.signal.aborted) setSnapshot(value);
     }).catch(e => {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '조회하지 못했어요.');
@@ -31,7 +31,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
     return () => controller.abort();
   }, [api, batchId]);
 
-  async function perform(write?: () => Promise<void>) {
+  async function perform(write?: () => Promise<void>, prepare = false) {
     if (!api || locked.current) return;
     locked.current = true;
     setBusy(true);
@@ -39,10 +39,12 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
     setMessage('');
     let saved = false;
     try {
+      if (prepare) await api.start(batchId);
       if (write) { await write(); saved = true; }
       const latest = await api.read(batchId);
       setSnapshot(latest);
       if (saved) setMessage('서버 승인 장부를 다시 확인했어요. Gold 실행은 수행하지 않았어요.');
+      else if (prepare) setMessage('현재 Source·Target의 매핑 후보와 검토 판본을 준비했어요.');
     } catch (e) {
       setSnapshot(undefined);
       setError(saved ? '서버 결정 응답은 성공했지만 재조회하지 못했어요. 새로고침으로 확인해 주세요.'
@@ -61,9 +63,12 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
         <button type="button" className="maps-local-button" onClick={() => void perform()} disabled={busy}>새로고침</button>
       </div>
     </div>
-    <p>검증된 추천 판본과 Source·Target을 기준으로 직접 결정합니다. 승인한 규칙은 장부에 저장되며 모든 원본 검토가 끝나면 전달 조건을 검사합니다. Gold 실행과 일괄 승인은 수행하지 않습니다.</p>
+    <p>서버에서 DQ·Silver와 확정 Target을 확인한 뒤 기존 유효한 추천 판본을 열거나 규칙 기반 후보를 준비합니다. 후보는 자동 승인이 아니며, 신규 용어 등 근거가 부족한 컬럼은 직접 검토합니다. Gold 실행과 일괄 승인은 수행하지 않습니다.</p>
     {message && <p role="status">{message}</p>}
-    {error && <p role="alert">{error}</p>}
+    {error && <div role="alert"><p>{error}</p>
+      {!snapshot && <button type="button" className="maps-local-button dark" disabled={busy}
+        onClick={() => void perform(undefined, true)}>매핑 후보 다시 준비</button>}
+    </div>}
     {busy && <p role="status">서버 근거 확인 중…</p>}
     {snapshot && api && <>
       <p><strong>{snapshot.scope.sourceTable}</strong> · 결과 {snapshot.binding.resultVersion} · Target {snapshot.binding.targetVersion}</p>

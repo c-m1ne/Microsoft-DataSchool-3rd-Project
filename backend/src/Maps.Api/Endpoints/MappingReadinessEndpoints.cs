@@ -23,19 +23,31 @@ public static class MappingReadinessEndpoints
             .RequireAuthorization(Policies.AdminOrViewer);
         app.MapGet("/api/batches/{batchId:guid}/mapping/delivery-readiness", ReadDeliveryAsync)
             .RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
+        app.MapPost("/api/batches/{batchId:guid}/mapping/start", MappingStartEndpoints.StartAsync)
+            .RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
     }
 
     static async Task<IResult> ReadAsync(Guid batchId, MapsDbContext db, IFabricGateway fabric,
-        IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, HttpResponse response, CancellationToken ct)
+        IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, ITargetDocumentReader targets,
+        HttpResponse response, CancellationToken ct)
     {
         response.Headers.CacheControl = "no-store";
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(x => x.Id == batchId, ct);
         if (batch is null || batch.RejectedAt is not null || batch.FinishedAt is not null) return Results.NotFound();
 
-        // 2026-11-23(월) [타겟 확정이 표준화 검토 완료를 함께 뜻해서(유리님 Q3, docs/api/target-confirm.md 3장)] 되돌리지 않은 확정 기록이 있으면 표준화를 완료로 판단하도록 수정
-        var targetConfirmed = await db.Decisions.AsNoTracking().AnyAsync(row => row.BatchId == batchId &&
-            row.Stage == TargetEndpoints.StageTarget && row.Action == TargetEndpoints.Confirm && row.RevertedByDecisionId == null, ct);
-        var standardization = targetConfirmed ? new Check(Complete, "target_confirmed") : new Check(Incomplete, "target_not_confirmed");
+        // The existing standardization field represents the confirmed Target for API compatibility.
+        var standardization = new Check(Incomplete, "target_not_confirmed");
+        try
+        {
+            var active = await TargetEndpoints.ActiveAsync(db, batchId, ct);
+            if (active is not null)
+                standardization = await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct) is not null
+                    ? new(Complete, "target_confirmed") : new(Unknown, "target_document_unverified");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            standardization = new(Unknown, "target_document_unverified");
+        }
         return Results.Ok(new Readiness(batchId, standardization,
             await CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct)));
     }
@@ -52,9 +64,9 @@ public static class MappingReadinessEndpoints
         {
             var run = await fabric.GetProfilingRunAsync(batch.ProfilingRunId, ct);
             if (run is null) return new(Unknown, "dq_run_unavailable");
-            if (run.Status is "running" or "queued" or "failed" or "cancelled")
+            if (run.Status?.ToLowerInvariant() is "running" or "queued" or "failed" or "cancelled")
                 return new(Incomplete, "dq_not_completed");
-            if (run.Status != "succeeded" || run.StartedAt is null || run.EndedAt is null)
+            if (!string.Equals(run.Status, "succeeded", StringComparison.OrdinalIgnoreCase) || run.StartedAt is null || run.EndedAt is null)
                 return new(Unknown, "dq_run_unavailable");
 
             // Read the sources directly. The Results view can refresh SQL metadata and caches by batch.
