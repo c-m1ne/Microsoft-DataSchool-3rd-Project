@@ -1,3 +1,4 @@
+// 2026-11-24(화) [로그인 화면에도 같은 배경을 쓰려고] 가운데 하이라이트를 끄는 glow 옵션 추가
 // 2026-11-24(화) [움직임이 툭툭 끊겨서] 흐름선 움직임을 SVG 애니메이션에서 캔버스 시간 기준 그리기로 수정
 // 2026-11-24(화) [랜딩 리뉴얼 목업 확정]으로 회색 흐름선 배경 추가
 import { useEffect, useId, useMemo, useRef } from 'react';
@@ -64,7 +65,7 @@ function usePrefersReducedMotion() {
 }
 
 /** 여러 갈래의 선이 하나로 모이는 그림. 움직임을 줄이는 설정이면 선만 보인다. */
-export function HeroBackground({ w, h, seed }: { w: number; h: number; seed: number }) {
+export function HeroBackground({ w, h, seed, glow = true }: { w: number; h: number; seed: number; glow?: boolean }) {
   const uid = useId().replace(/:/g, '');
   const reduce = usePrefersReducedMotion();
   const lanes = useMemo<Lane[]>(() => {
@@ -189,6 +190,7 @@ export function HeroBackground({ w, h, seed }: { w: number; h: number; seed: num
         ))}
       </svg>
       <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
+      {glow && (
       <div
         style={{
           position: 'absolute',
@@ -197,6 +199,7 @@ export function HeroBackground({ w, h, seed }: { w: number; h: number; seed: num
             'radial-gradient(ellipse 42% 42% at 50% 42%, rgba(255,255,255,.92) 0%, rgba(255,255,255,.55) 65%, rgba(255,255,255,0) 100%)',
         }}
       />
+      )}
     </div>
   );
 }
