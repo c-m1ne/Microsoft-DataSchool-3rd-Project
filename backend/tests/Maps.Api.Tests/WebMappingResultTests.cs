@@ -89,6 +89,8 @@ public class WebMappingResultTests
         public Guid FileId = Guid.NewGuid();
         public readonly Guid DecisionId = Guid.NewGuid();
         public readonly Authority Gate = new();
+        // Separate delivery storage from the logical Target and registered recommendation store.
+        public readonly MappingResultTests.FakeReader Delivery = new();
         readonly bool stage12Enabled;
         public const string Revision = "t-0123456789abcdef01234567";
 
@@ -118,7 +120,7 @@ public class WebMappingResultTests
                  {
                      s.AddSingleton<IMappingAuthority>(Gate);
                      s.AddSingleton<ITargetStore>(new AdlsTargetStore(new MemoryObjects(Store.Objects), true));
-                     s.AddSingleton(new Stage12PhysicalReviewStore(new MemoryObjects(Store.Objects), Store, true));
+                     s.AddSingleton(new Stage12PhysicalReviewStore(new MemoryObjects(Delivery.Objects), Delivery, true));
                  }
              })
              .ConfigureTestServices(s =>
@@ -264,7 +266,7 @@ public class WebMappingResultTests
         app.Gate.Binding = new(result.GetProperty("resultVersion").GetString()!, result.GetProperty("resultFingerprint").GetString()!,
             result.GetProperty("targetVersion").GetString()!, result.GetProperty("targetFingerprint").GetString()!);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(route, null)).StatusCode);
-        Assert.DoesNotContain(app.Store.Objects.Keys, k => k.Contains("/target_physical_review/"));
+        Assert.Empty(app.Delivery.Objects);
 
         using (var serviceScope = app.Services.CreateScope())
         {
@@ -281,15 +283,19 @@ public class WebMappingResultTests
         var prepared = await admin.PostAsync(route, null);
         Assert.Equal(HttpStatusCode.NoContent, prepared.StatusCode);
         Assert.Equal("", await prepared.Content.ReadAsStringAsync());
-        var physical = app.Store.Objects.Single(kv => kv.Key.Contains("/target_physical_review/"));
+        Assert.DoesNotContain(app.Store.Objects.Keys, k => k.Contains("/target_physical_review"));
+        var physical = app.Delivery.Objects.Single(kv => kv.Key.Contains("/target_physical_review/"));
         using var doc = JsonDocument.Parse(physical.Value);
         var rows = doc.RootElement.GetProperty("columns").EnumerateArray().ToArray();
         Assert.Equal("N", rows.Single(c => c.GetProperty("columnId").GetString() == "target-1").GetProperty("nullable").GetString());
         Assert.Equal("Y", rows.Single(c => c.GetProperty("columnId").GetString() == "target-2").GetProperty("nullable").GetString());
         Assert.Equal("A", doc.RootElement.GetProperty("constants")[0].GetProperty("value").GetString());
         Assert.Equal("ENTITY", doc.RootElement.GetProperty("tableOrder")[0].GetString());
-        Assert.Single(app.Store.Objects.Keys.Where(k => k.Contains("/target_physical_review_receipt/")));
+        Assert.Single(app.Delivery.Objects.Keys.Where(k => k.Contains("/target_physical_review_receipt/")));
+        Assert.Equal(2, app.Delivery.Objects.Count);
+        Assert.DoesNotContain(app.Delivery.Objects.Keys, k => k.Contains("/target_confirmed/") || k.Contains("/mapping_result/"));
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(route, null)).StatusCode);
+        Assert.Equal(2, app.Delivery.Objects.Count);
         app.Gate.Binding = null;
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(route, null)).StatusCode);
     }
