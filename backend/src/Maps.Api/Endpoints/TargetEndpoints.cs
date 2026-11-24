@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Maps.Api.Endpoints;
 
 public record TargetColumnBody(string? ColumnId, string? Name, string? DataType, string? CandidateId, string? DictionaryVersion, bool Reviewed = false, bool IsNew = false);
-public record TargetTableBody(string? TableId, string? Name, List<TargetColumnBody>? Columns);
+public record TargetTableBody(string? TableId, string? Name, List<TargetColumnBody>? Columns, string? PrimaryKeyColumnId = null);
 public record TargetConfirmBody(string? RequestId, bool CustomerProvided, List<TargetTableBody>? Tables);
 
 public static partial class TargetEndpoints
@@ -96,19 +96,21 @@ public static partial class TargetEndpoints
                 if (termId is null) return (Bad("표준용어 후보를 확인해 주세요."), null);
                 columns.Add(new(column.ColumnId!, column.Name!, column.DataType, termId));
             }
+            if (table.PrimaryKeyColumnId is not null && !columnIds.Contains(table.PrimaryKeyColumnId))
+                return (Bad("지정한 PK 컬럼을 확인해 주세요."), null);
             tables.Add(new(table.TableId!, table.Name!, columns));
         }
         return (null, new TargetStructure(revision, tables));
     }
 
-    static async Task<IResult> ReadAsync(Guid batchId, MapsDbContext db, HttpResponse response, CancellationToken ct)
+    static async Task<IResult> ReadAsync(Guid batchId, MapsDbContext db, ITargetStore store, HttpResponse response, CancellationToken ct)
     {
         response.Headers.CacheControl = "no-store";
         if (await OpenBatchAsync(db, batchId, ct) is null) return Results.NotFound();
         var active = await ActiveAsync(db, batchId, ct);
         return Results.Ok(active is null
-            ? (object)new { state = "none" }
-            : new { state = "confirmed", revision = active.Target, structureFingerprint = active.Note, confirmedAt = active.At, confirmedBy = active.Actor });
+            ? (object)new { state = "none", supportsDesignSelection = store.SupportsDesignSelection }
+            : new { state = "confirmed", revision = active.Target, structureFingerprint = active.Note, confirmedAt = active.At, confirmedBy = active.Actor, supportsDesignSelection = store.SupportsDesignSelection });
     }
 
     static async Task<IResult> ConfirmAsync(Guid batchId, TargetConfirmBody b, MapsDbContext db, ITargetStore store,
@@ -123,22 +125,30 @@ public static partial class TargetEndpoints
         var (failure, structure) = Build(b, revision);
         if (failure is not null) return failure;
         var fingerprint = TargetFingerprint.Compute(structure!);
+        var scope = new TargetScope(batch.CompanyId.ToString("D"), batch.Id.ToString("D"));
+        var selections = b.Tables!.Any(t => t.PrimaryKeyColumnId is not null)
+            ? b.Tables!.Select(t => new TargetKeySelection(t.TableId!, t.PrimaryKeyColumnId)).ToArray() : null;
+        if (selections is not null && !store.SupportsDesignSelection)
+            return Results.Json(new { code = "TARGET_KEY_CONTRACT_NOT_READY", message = "PK 저장 기능이 아직 연결되지 않았어요." }, statusCode: 503);
+        var save = new TargetSaveRequest(scope, revision, b.CustomerProvided, structure!, fingerprint, Guid.NewGuid(), selections);
+        if (selections is not null)
+            save = save with { DecisionId = TargetDesignSelectionStore.DecisionId(save) };
 
         var prior = await db.Decisions.AsNoTracking()
             .FirstOrDefaultAsync(d => d.BatchId == batchId && d.Stage == StageTarget && d.Action == Confirm && d.Target == revision, ct);
         if (prior is not null)
-            return prior.Note == fingerprint && prior.RevertedByDecisionId is null
+            return prior.Note == fingerprint && prior.RevertedByDecisionId is null &&
+                (selections is null ? !TargetDesignSelectionStore.IsSelectionDecision(prior.Id) : prior.Id == save.DecisionId)
                 ? Results.Ok(new { revision, structureFingerprint = fingerprint, decisionId = prior.Id })
                 : Conflict("TARGET_REQUEST_CONFLICT", "같은 requestId로 다른 내용을 보냈거나 이미 되돌린 요청이에요.");
         if (await ActiveAsync(db, batchId, ct) is not null)
             return Conflict("TARGET_ALREADY_CONFIRMED", "이미 확정한 타겟이 있어요. 확정을 취소한 뒤 다시 확정해 주세요.");
 
-        var decisionId = Guid.NewGuid();
-        var scope = new TargetScope(batch.CompanyId.ToString("D"), batch.Id.ToString("D"));
+        var decisionId = save.DecisionId;
         // 2026-11-23(월) [ADLS 저장이 실패해도 이력을 만들지 않고 안내하려고] 저장소 예외를 503 TARGET_STORE_FAILED로 바꾸도록 수정
         try
         {
-            if (!await store.SaveConfirmedAsync(new(scope, revision, b.CustomerProvided, structure!, fingerprint, decisionId), ct))
+            if (!await store.SaveConfirmedAsync(save, ct))
                 return Results.Json(new { code = "TARGET_STORE_NOT_CONFIGURED", message = "타겟 저장소가 아직 연결되지 않았어요." },
                     statusCode: StatusCodes.Status503ServiceUnavailable);
         }
