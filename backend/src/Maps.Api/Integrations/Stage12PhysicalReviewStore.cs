@@ -32,10 +32,37 @@ public sealed class Stage12PhysicalReviewStore(IJsonObjectStore writer, IJsonObj
         MaxDepth = 16,
     };
 
-    /// <summary>Uses the existing Target storage location with a separate opt-in write gate.
-    /// No network operation occurs when this factory constructs the client.</summary>
+    /// <summary>Resolve the existing OneLake result location for physical Target delivery.
+    /// ADLS is never accepted as a fallback when OneLake delivery is explicitly selected.</summary>
+    public static MappingResultLocation? ResolveOneLakeLocation(IConfiguration settings)
+    {
+        if (!string.Equals(settings["Stage12PhysicalReview:Backend"]?.Trim(), "onelake", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(settings["MappingResultStore:Backend"]?.Trim(), "onelake", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var location = MappingResultLocations.Resolve(settings);
+        if (location is null || !location.Prefix.Split('/').All(part =>
+            Regex.IsMatch(part, @"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\z")))
+            return null;
+        return location;
+    }
+
+    /// <summary>Creates only a physical Target store. Logical Target confirmation stays in ADLS.
+    /// The OneLake option reuses the configured Fabric workspace, lakehouse and Files prefix;
+    /// it has its own write gate, independent of mapping-result publication.
+    /// Constructing the client does not contact storage or trigger a pipeline.</summary>
     public static Stage12PhysicalReviewStore? Create(IConfiguration settings)
     {
+        var backend = settings["Stage12PhysicalReview:Backend"]?.Trim();
+        if (string.Equals(backend, "onelake", StringComparison.OrdinalIgnoreCase))
+        {
+            var location = ResolveOneLakeLocation(settings);
+            if (location is null) return null;
+            var oneLake = new BlobServiceClient(location.ServiceUri, new DefaultAzureCredential())
+                .GetBlobContainerClient(location.Container);
+            return new(new BlobJsonObjectStore(oneLake, location.Prefix), new BlobJsonObjectReader(oneLake, location.Prefix),
+                settings.GetValue<bool>("Stage12PhysicalReview:AllowWrites"));
+        }
+        if (!string.IsNullOrEmpty(backend) && !backend.Equals("adls", StringComparison.OrdinalIgnoreCase)) return null;
         var account = settings["Storage:AccountName"];
         var container = settings["TargetStore:Container"];
         var prefix = settings["TargetStore:Prefix"];

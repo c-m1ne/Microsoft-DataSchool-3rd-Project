@@ -127,6 +127,46 @@ public class Stage12PhysicalReviewStoreTests
     }
 
     [Fact]
+    public async Task Onelake_factory_uses_existing_files_location_and_an_independent_write_gate()
+    {
+        var workspace = Guid.NewGuid().ToString("D");
+        var lakehouse = Guid.NewGuid().ToString("D");
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Stage12PhysicalReview:Backend"] = "onelake",
+            ["MappingResultStore:Backend"] = "onelake",
+            ["MappingResultStore:OneLake:WorkspaceId"] = workspace,
+            ["MappingResultStore:OneLake:LakehouseId"] = lakehouse,
+            ["MappingResultStore:Prefix"] = "meta-root",
+            ["MappingResultStore:AllowWrites"] = "false",
+            ["TargetStore:AllowWrites"] = "false",
+        }).Build();
+        var location = Stage12PhysicalReviewStore.ResolveOneLakeLocation(settings);
+        Assert.NotNull(location);
+        Assert.Equal(workspace, location!.Container);
+        Assert.Equal(lakehouse + "/Files/meta-root", location.Prefix);
+        Assert.Equal("onelake.blob.fabric.microsoft.com", location.ServiceUri.Host);
+        var store = Stage12PhysicalReviewStore.Create(settings);
+        Assert.NotNull(store);
+        var blocked = await Assert.ThrowsAsync<InvalidOperationException>(() => Save(store!));
+        Assert.Equal("stage12_physical_writes_disabled", blocked.Message);
+        // Selecting OneLake must never fall back to the ADLS Target location.
+        settings["MappingResultStore:Backend"] = "adls";
+        settings["Storage:AccountName"] = "exampleaccount";
+        settings["TargetStore:Container"] = "data";
+        settings["TargetStore:Prefix"] = "_targets";
+        Assert.Null(Stage12PhysicalReviewStore.Create(settings));
+        settings["MappingResultStore:Backend"] = "onelake";
+        settings["MappingResultStore:OneLake:BlobEndpoint"] = "https://example.com";
+        Assert.Null(Stage12PhysicalReviewStore.Create(settings));
+        settings["MappingResultStore:OneLake:BlobEndpoint"] = null;
+        settings["MappingResultStore:Prefix"] = "../other";
+        Assert.Null(Stage12PhysicalReviewStore.Create(settings));
+        settings["Stage12PhysicalReview:Backend"] = "unknown";
+        Assert.Null(Stage12PhysicalReviewStore.Create(settings));
+    }
+
+    [Fact]
     public async Task WritesDisabledByDefault()
     {
         var objects = new MemoryObjects();
