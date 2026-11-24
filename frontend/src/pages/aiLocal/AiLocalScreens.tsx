@@ -14,7 +14,7 @@ import { useDevAiFlow } from './DevAiFlow';
 import { BronzeSourcePicker, isMetaDesignReady } from './BronzeSourcePicker';
 import { validateTargetDraft } from './targetDraftValidation';
 import { targetPriorityPrompt } from './targetAgentModel';
-import { physicalSqlIdentifier, canSelectTargetPrimaryKey, isPrimaryKeyCandidate, syntheticFullTargetDdl, type TargetColumn } from './flowModel';
+import { physicalSqlIdentifier, canSelectTargetPrimaryKey, isPrimaryKeyCandidate, syntheticFullTargetDdl, targetPrimaryKeyPreview, type TargetColumn } from './flowModel';
 import { downloadPreviewText, targetOutputNames } from './targetOutputNames';
 import { sourceRefLabel } from './schemaMetadata';
 import './aiLocal.css';
@@ -432,7 +432,7 @@ function targetSpec(customer: string, table: string, physical: string, rows: Tar
     summary: { total: rows.length, confirmed: rows.filter(r => r.decision === 'approved-preview').length, withSource: rows.filter(r => r.sources?.length).length },
     columns: rows.map(r => ({
       logicalName: r.logicalName, physicalName: r.physicalName, dataType: r.type, domain: r.domain, definition: r.definition,
-      ...(r.primaryKey ? { keyRole: 'PK', nullable: false, physicalPolicy: 'GENERATE_ID', keyPolicyPersisted: false } : {}),
+      ...targetPrimaryKeyPreview(r),
       confirmed: false, sources: (r.sources ?? []).map(ref => ({ table: ref.tableId, column: ref.column })),
     })),
   };

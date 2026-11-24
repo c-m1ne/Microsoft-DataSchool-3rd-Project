@@ -1,5 +1,6 @@
 import type { CompletedTarget } from './completedTargetModel';
 import { buildLinks, sourceColumnInventory } from './targetAgentModel';
+import { targetPrimaryKeyPreview } from './flowModel';
 
 /** Dependency-free OOXML workbook with only mapped/confirmed Target tables. */
 const xmlEscape = (value: unknown) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
@@ -54,7 +55,7 @@ function zipXml(files: Array<{ name: string; content: string }>): Uint8Array {
 
 export function targetModelWorkbook(tasks: CompletedTarget[]): Uint8Array {
   const targetRows: Array<{ values: Array<string | number>; style?: number }> = [
-    { values: ['Target Logical', 'Target Physical', 'Column Logical', 'Column Physical', 'Data Type', 'Mapped Sources', 'Gold Base Name', 'Status'], style: 1 },
+    { values: ['Target Logical', 'Target Physical', 'Column Logical', 'Column Physical', 'Data Type', 'Mapped Sources', 'Gold Base Name', 'Status', 'KEY', 'NULLABLE', 'PHYSICAL_POLICY'], style: 1 },
   ];
   const linkRows: Array<{ values: Array<string | number>; style?: number }> = [
     { values: ['Source Table', 'Source Column', 'Target Table', 'Target Column', 'Decision'], style: 1 },
@@ -62,6 +63,7 @@ export function targetModelWorkbook(tasks: CompletedTarget[]): Uint8Array {
   const summaryRows: Array<{ values: Array<string | number>; style?: number }> = [
     { values: ['MAPS Target Model Preview', 'In-memory demo only; Gold export not connected'], style: 1 },
     { values: ['Preview Target Count', tasks.length] },
+    { values: ['Key Policy', 'User-selected preview only; GENERATE_ID execution not connected. Blank nullability is unspecified.'] },
     { values: ['Target Physical', 'Gold Base Name'], style: 1 },
   ];
   const sourceRows: Array<{ values: Array<string | number>; style?: number }> = [{ values: ['Source Table', 'Source Column', 'Source Type', 'Target Table', 'Target Columns', 'Status'], style: 1 }];
@@ -72,7 +74,8 @@ export function targetModelWorkbook(tasks: CompletedTarget[]): Uint8Array {
       .map(link => ({ table, link })));
     for (const column of task.columns) {
       const count = links.filter(({ link }) => link.targetId === column.id).length;
-      targetRows.push({ values: [task.targetLogical, task.targetPhysical, column.logicalName, column.physicalName, column.type, count, task.targetPhysical, count ? 'Mapped' : 'Unmapped'], style: tablePalette(index) });
+      const pk = targetPrimaryKeyPreview(column);
+      targetRows.push({ values: [task.targetLogical, task.targetPhysical, column.logicalName, column.physicalName, column.type, count, task.targetPhysical, count ? 'Mapped' : 'Unmapped', pk.keyRole ?? '', pk.nullable === false ? 'N' : '', pk.physicalPolicy ?? ''], style: tablePalette(index) });
     }
     for (const { table, link } of links) {
       const target = task.columns.find(column => column.id === link.targetId);
@@ -95,7 +98,7 @@ export function targetModelWorkbook(tasks: CompletedTarget[]): Uint8Array {
     { name: 'xl/_rels/workbook.xml.rels', content: rels },
     { name: 'xl/styles.xml', content: styles },
     { name: 'xl/worksheets/sheet1.xml', content: sheetXml(summaryRows, [30, 64]) },
-    { name: 'xl/worksheets/sheet2.xml', content: sheetXml(targetRows, [24, 28, 24, 28, 20, 18, 28, 22]) },
+    { name: 'xl/worksheets/sheet2.xml', content: sheetXml(targetRows, [24, 28, 24, 28, 20, 18, 28, 22, 12, 14, 22]) },
     { name: 'xl/worksheets/sheet3.xml', content: sheetXml(linkRows, [28, 30, 28, 30, 18]) },
     { name: 'xl/worksheets/sheet4.xml', content: sheetXml(sourceRows, [28, 30, 18, 28, 40, 18]) },
   ]);
