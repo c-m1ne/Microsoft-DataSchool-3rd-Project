@@ -84,7 +84,7 @@ test('analysis rejects a CSV-mode result, another file, or a changed revision', 
 test('Fabric errors are reported as errors, not as an empty or CSV result', async t => {
   const api = createBronzeSourceApi('https://api.example.test', headers);
   t.mock.method(globalThis, 'fetch', async () => Response.json({ code: 'FABRIC_NOT_CONFIGURED' }, { status: 503 }));
-  await assert.rejects(api.list(batchId, signal), /Fabric 조회 설정이 없어요/);
+  await assert.rejects(api.list(batchId, signal), /Fabric META 조회 설정이 없어요/);
   t.mock.method(globalThis, 'fetch', async () => Response.json({ code: 'SCHEMA_REVISION_MISMATCH', reason: 'schema_hash_mismatch' }, { status: 409 }));
   await assert.rejects(api.analyze(ref, signal), /판본이 서로 맞지 않아/);
   t.mock.method(globalThis, 'fetch', async () => Response.json({ code: 'SCHEMA_NOT_READY', reason: 'schema_metadata_missing' }, { status: 409 }));
