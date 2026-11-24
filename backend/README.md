@@ -111,3 +111,33 @@ dotnet user-secrets set "Fabric:PipelineId" "<파이프라인 ID>"
   COMMIT;
   ```
   쿼리 편집기는 `GO`로 나누지 않고 한 묶음으로 실행하므로, 컬럼을 만든 같은 묶음에서 그 컬럼을 쓰는 인덱스는 `EXEC`로 감싸야 한다(안 감싸면 `Invalid column name`). 이 스크립트는 다시 실행해도 안전하다(2026-11-18(수) [처음 스크립트가 같은 묶음 안에서 새 컬럼을 참조해 실패해서] 수정). 개발 DB에서 실행해 확인하지는 못했다(확인 안 됨).
+- 2026-11-24(Tue) [AI 추천 결과 등록·조회 API 추가]로 마이그레이션 `AddMappingResultRecords`(표 `MappingResultRecords`)가 생겼다. 배포 워크플로는 마이그레이션을 적용하지 않는다. 이 표는 새 엔드포인트(`GET /api/batches/{id}/mapping`, `POST /api/batches/{id}/mapping/results`)만 쓰므로 반영 전에는 이 두 엔드포인트만 실패하고 나머지는 영향이 없다. 개발 DB에는 쿼리 편집기에서 다음 T-SQL로 반영한다(마이그레이션 코드를 보고 손으로 옮긴 것이며 `dotnet ef`로 만들지 않았고, 개발 DB에서 실행해 확인하지 못했다(확인 안 됨)).
+  ```sql
+  BEGIN TRANSACTION;
+  IF OBJECT_ID(N'[MappingResultRecords]') IS NULL
+  BEGIN
+      CREATE TABLE [MappingResultRecords] (
+          [Id] uniqueidentifier NOT NULL,
+          [BatchId] uniqueidentifier NOT NULL,
+          [Sequence] int NOT NULL,
+          [ResultVersion] varchar(64) NOT NULL,
+          [ResultFingerprint] varchar(64) NOT NULL,
+          [RequestId] varchar(64) NOT NULL,
+          [PipelineBatchId] varchar(64) NOT NULL,
+          [ObjectKey] varchar(512) NOT NULL,
+          [TargetVersion] varchar(64) NOT NULL,
+          [TargetFingerprint] varchar(64) NOT NULL,
+          [StructureFingerprint] varchar(64) NOT NULL,
+          [RegisteredBy] nvarchar(256) NOT NULL,
+          [RegisteredAt] datetime2 NOT NULL,
+          CONSTRAINT [PK_MappingResultRecords] PRIMARY KEY ([Id])
+      );
+      CREATE UNIQUE INDEX [IX_MappingResultRecords_BatchId_Sequence] ON [MappingResultRecords] ([BatchId], [Sequence]);
+      CREATE UNIQUE INDEX [IX_MappingResultRecords_BatchId_ResultVersion] ON [MappingResultRecords] ([BatchId], [ResultVersion]);
+      CREATE UNIQUE INDEX [IX_MappingResultRecords_BatchId_RequestId] ON [MappingResultRecords] ([BatchId], [RequestId]);
+  END;
+  IF NOT EXISTS (SELECT 1 FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261124120000_AddMappingResultRecords')
+      INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES (N'20261124120000_AddMappingResultRecords', N'8.0.11');
+  COMMIT;
+  ```
+  설정은 `MappingResultStore:Container` · `MappingResultStore:Prefix`(선택)이고 `Storage:AccountName` · `TargetStore:*`를 함께 쓴다. 설정이 없으면 두 엔드포인트는 503을 돌려준다. 실제 OneLake(META) 읽기는 확인하지 못했다(확인 안 됨).

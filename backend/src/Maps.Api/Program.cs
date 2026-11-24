@@ -146,6 +146,21 @@ else
                 .GetBlobContainerClient(targetContainer),
             targetPrefix),
         builder.Configuration.GetValue<bool>("TargetStore:AllowWrites")));
+// 2026-11-24(Tue) [the AI result API reads pipeline results and confirmed targets] registered read-only readers: MappingResultStore:Container/Prefix and the existing TargetStore settings (default: not configured, reads fail closed)
+var resultContainer = builder.Configuration["MappingResultStore:Container"];
+var resultPrefix = builder.Configuration["MappingResultStore:Prefix"] ?? "";
+if (string.IsNullOrWhiteSpace(storageAccount) || string.IsNullOrWhiteSpace(resultContainer))
+    builder.Services.AddSingleton<IMappingResultReader, NotConfiguredJsonObjectReader>();
+else
+    builder.Services.AddSingleton<IMappingResultReader>(_ => new BlobMappingResultReader(
+        new Azure.Storage.Blobs.BlobServiceClient(new Uri($"https://{storageAccount}.blob.core.windows.net"), new Azure.Identity.DefaultAzureCredential())
+            .GetBlobContainerClient(resultContainer), resultPrefix));
+if (string.IsNullOrWhiteSpace(storageAccount) || string.IsNullOrWhiteSpace(targetContainer) || string.IsNullOrWhiteSpace(targetPrefix))
+    builder.Services.AddSingleton<ITargetDocumentReader, NotConfiguredJsonObjectReader>();
+else
+    builder.Services.AddSingleton<ITargetDocumentReader>(_ => new BlobTargetDocumentReader(
+        new Azure.Storage.Blobs.BlobServiceClient(new Uri($"https://{storageAccount}.blob.core.windows.net"), new Azure.Identity.DefaultAzureCredential())
+            .GetBlobContainerClient(targetContainer), targetPrefix));
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])
     .AllowAnyHeader().AllowAnyMethod()));
@@ -172,6 +187,8 @@ app.MapMappingReadiness();
 // 2026-11-23(월) [관리자가 타겟 설계를 확정하려고] 타겟 확정 API 연결
 app.MapTarget();
 app.MapMappingWebPreview();
+// 2026-11-24(Tue) [the AI mapping screen needs stored recommendation results] connected the result API
+app.MapMappingResults();
 app.MapRagWebReview();
 // 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]을 보내려고 알림 엔드포인트 연결
 app.MapNotifications();

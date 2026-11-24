@@ -1,4 +1,5 @@
 # 2026-11-10(화) [SCR-009 AI 연계 계약 협의]로 AI 전용 OpenAPI 초안 추가
+# 2026-11-24(Tue) [stored AI recommendation results with versions and fingerprints were implemented] updated GET /api/batches/{batchId}/mapping and added POST /api/batches/{batchId}/mapping/results
 openapi: 3.0.3
 info:
   title: MAPS AI Mapping API contract proposal
@@ -16,12 +17,19 @@ paths:
     get:
       operationId: getAiMapping
       summary: 기준별 매핑 추천 조회
+      description: |
+        Returns the current stored recommendation result of the batch after server-side verification
+        (digest contract, customer/project/batch/request scope, confirmed target version, fragments).
+        Rows are returned exactly as the AI pipeline stored them (snake_case); nothing is converted or scored.
+        The UI-shaped MappingResult schema below cannot be produced from the stored envelope without
+        fabricating fields, so the 200 body is StoredMappingResult. Only basis=public is stored; basis=project returns 422.
+        Storage connection is NOT verified against a real Azure store; see backend README/handoff notes.
       tags:
       - AI Mapping
       x-roles:
       - admin
       - viewer
-      x-implementation-status: planned-extension
+      x-implementation-status: implemented-local-tests-only
       parameters:
       - name: batchId
         in: path
@@ -49,7 +57,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MappingResult'
+                $ref: '#/components/schemas/StoredMappingResult'
         '400':
           description: 요청 형식 오류
           content:
@@ -112,6 +120,64 @@ paths:
                 $ref: '#/components/schemas/Error'
         '204':
           description: 아직 추천 결과가 없음. 빈 상태를 표시하며 작업 완료로 취급하지 않음.
+  /api/batches/{batchId}/mapping/results:
+    post:
+      operationId: registerAiMappingResult
+      summary: Register a completed recommendation result
+      description: |
+        Verifies the stored completion object written by the AI pipeline for the given pipeline batch id and
+        request id, then pins it to the batch with a new immutable resultVersion (result-001, result-002, ...).
+        Re-registering the same request with the same content returns 200 with the same version.
+        Requires a confirmed target. Does not run any model and never writes to the AI store.
+      tags:
+      - AI Mapping
+      x-roles:
+      - admin
+      x-implementation-status: implemented-local-tests-only
+      parameters:
+      - name: batchId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                pipelineBatchId:
+                  type: string
+                requestId:
+                  type: string
+              required:
+              - pipelineBatchId
+              - requestId
+      responses:
+        '201':
+          description: Registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MappingResultBinding'
+        '200':
+          description: Already registered with identical content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MappingResultBinding'
+        '400':
+          description: Invalid identifiers
+        '404':
+          description: Batch not found or closed
+        '409':
+          description: Target not confirmed, scope or target mismatch, fingerprint mismatch, or request conflict
+        '502':
+          description: Stored result missing or invalid
+        '503':
+          description: Result store not configured or unreadable
   /api/batches/{batchId}/mapping/{targetId}/evidence:
     get:
       operationId: getAiMappingEvidence
@@ -768,6 +834,56 @@ components:
       - standardName
       - sourceColumns
       - targets
+    MappingResultBinding:
+      type: object
+      properties:
+        resultVersion:
+          type: string
+          example: result-001
+        resultFingerprint:
+          type: string
+          description: Python digest(envelope), SHA-256 hex
+        targetVersion:
+          type: string
+        targetFingerprint:
+          type: string
+          description: Digest of the whole confirmed target document
+        structureFingerprint:
+          type: string
+          description: Digest of the target structure only
+        requestId:
+          type: string
+      required:
+      - resultVersion
+      - resultFingerprint
+      - targetVersion
+      - targetFingerprint
+      - structureFingerprint
+    StoredMappingResult:
+      allOf:
+      - $ref: '#/components/schemas/MappingResultBinding'
+      - type: object
+        properties:
+          basis:
+            type: string
+            enum:
+            - public
+          registeredAt:
+            type: string
+            format: date-time
+          provenance:
+            type: object
+            additionalProperties: true
+          columns:
+            type: array
+            description: Rows as stored by the AI pipeline. All scores are null; approval_eligible and execution_eligible are false.
+            items:
+              type: object
+              additionalProperties: true
+        required:
+        - basis
+        - provenance
+        - columns
     MappingResult:
       type: object
       properties:
