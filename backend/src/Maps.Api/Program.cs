@@ -203,6 +203,7 @@ app.MapTarget();
 app.MapMappingWebPreview();
 // 2026-11-24(Tue) [the AI mapping screen needs stored recommendation results] connected the result API
 app.MapMappingResults();
+app.MapStage12PhysicalPreparation();
 app.MapRagWebReview();
 // 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]을 보내려고 알림 엔드포인트 연결
 app.MapNotifications();

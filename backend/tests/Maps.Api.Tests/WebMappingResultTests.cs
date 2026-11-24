@@ -46,7 +46,9 @@ public class WebMappingResultTests
     {
         public Task<bool> PutAsync(string key, byte[] content, CancellationToken ct)
         {
-            objects[key] = content;
+            if (objects.TryGetValue(key, out var existing))
+                return existing.AsSpan().SequenceEqual(content) ? Task.FromResult(false) : throw new TargetStoreException("Different immutable content");
+            objects[key] = content.ToArray();
             return Task.FromResult(true);
         }
     }
@@ -68,6 +70,13 @@ public class WebMappingResultTests
         public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext context, CancellationToken ct) => ValueTask.FromResult(GetToken(context, ct));
     }
 
+    sealed class Authority : IMappingAuthority
+    {
+        public MappingBinding? Binding { get; set; }
+        public Task<MappingAuthorityResult> CheckAsync(Guid batchId, CancellationToken ct) =>
+            Task.FromResult(new MappingAuthorityResult(Binding is not null, Binding));
+    }
+
     sealed class App : WebApplicationFactory<Program>
     {
         public readonly MappingResultTests.FakeReader Store = new();
@@ -79,15 +88,22 @@ public class WebMappingResultTests
         public Guid CompanyId = Guid.NewGuid();
         public Guid FileId = Guid.NewGuid();
         public readonly Guid DecisionId = Guid.NewGuid();
+        public readonly Authority Gate = new();
+        readonly bool stage12Enabled;
         public const string Revision = "t-0123456789abcdef01234567";
 
-        public App() => Writer = new FakeWriter(Store);
+        public App(bool stage12Enabled = false)
+        {
+            this.stage12Enabled = stage12Enabled;
+            Writer = new FakeWriter(Store);
+        }
 
         protected override void ConfigureWebHost(IWebHostBuilder b) =>
             b.UseEnvironment("Development")
              .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
              {
                  ["DirectSourceCsv:Enabled"] = "true", ["DirectSourceCsv:AllowDevelopmentAuth"] = "true",
+                 ["Stage12PhysicalReview:AllowWrites"] = stage12Enabled ? "true" : "false",
                  ["Ai:OpenAiEnabled"] = "true", ["Ai:OpenAiEndpoint"] = "https://synthetic-openai.openai.azure.com", ["Ai:OpenAiDeployment"] = "synthetic",
              }))
              .ConfigureServices(s =>
@@ -98,6 +114,12 @@ public class WebMappingResultTests
                  s.AddSingleton<ITargetDocumentReader>(Store);
                  s.AddSingleton<IMappingResultWriter>(Writer);
                  s.AddSingleton<ISourceSchemaReader>(Schema);
+                 if (stage12Enabled)
+                 {
+                     s.AddSingleton<IMappingAuthority>(Gate);
+                     s.AddSingleton<ITargetStore>(new AdlsTargetStore(new MemoryObjects(Store.Objects), true));
+                     s.AddSingleton(new Stage12PhysicalReviewStore(new MemoryObjects(Store.Objects), Store, true));
+                 }
              })
              .ConfigureTestServices(s =>
              {
@@ -204,6 +226,72 @@ public class WebMappingResultTests
         var app = new App();
         await app.SeedBatchAsync();
         return app;
+    }
+
+    [Fact]
+    public async Task Backend_physical_preparation_uses_confirmed_policy_and_current_ledger_without_returning_document()
+    {
+        using var app = new App(stage12Enabled: true);
+        await app.SeedBatchAsync();
+        using var admin = app.Admin();
+        var (revision, candidate) = await Probe(app, admin);
+        var route = $"/api/batches/{app.BatchId}/mapping/stage12/prepare-physical";
+        var confirm = $"/api/batches/{app.BatchId}/target/confirm";
+        object Confirmation(string value, string[] order) => new
+        {
+            requestId = "synthetic-stage12-confirm", customerProvided = false,
+            tables = new[] { new { tableId = "ENTITY", name = "Entity", primaryKeyColumnId = "target-1",
+                columns = new object[] {
+                    new { columnId = "target-1", name = "CUSTOMER_COUNT", dataType = "integer", candidateId = candidate.Id,
+                        dictionaryVersion = candidate.Version, reviewed = true, physicalDataType = "INTEGER", logicalLabel = "Count" },
+                    new { columnId = "target-2", name = "NEW_COL", dataType = "string", isNew = true, reviewed = true,
+                        physicalDataType = "VARCHAR(10)", logicalLabel = "Category" },
+                } } },
+            stage12Policy = new {
+                tableOrder = order,
+                sources = new[] { new { systemId = "sys", tableId = "src", fileId = app.FileId.ToString("D"),
+                    schemaRevision = revision, sourceSystem = "SYS", sourceTable = "SRC" } },
+                constants = new[] { new { systemId = "sys", tableId = "src", targetTableId = "ENTITY",
+                    targetColumnId = "target-2", value } },
+            },
+        };
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(route, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(confirm, Confirmation("A", ["UNKNOWN"]))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync(confirm, Confirmation("A", ["ENTITY"]))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(confirm, Confirmation("B", ["ENTITY"]))).StatusCode);
+        var result = await Json(await Analyze(app, admin, revision, candidate));
+        Assert.Equal("registered", result.GetProperty("registration").GetProperty("state").GetString());
+        app.Gate.Binding = new(result.GetProperty("resultVersion").GetString()!, result.GetProperty("resultFingerprint").GetString()!,
+            result.GetProperty("targetVersion").GetString()!, result.GetProperty("targetFingerprint").GetString()!);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(route, null)).StatusCode);
+        Assert.DoesNotContain(app.Store.Objects.Keys, k => k.Contains("/target_physical_review/"));
+
+        using (var serviceScope = app.Services.CreateScope())
+        {
+            var db = serviceScope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            var ledger = new MappingLedger(db);
+            for (var i = 1; i <= Names.Length; i++)
+            {
+                var decision = new MappingDecisionBody("approve", $"synthetic-{i}", new("sys", "src", $"column-{i}"),
+                    i == 1 ? "ENTITY" : null, i == 1 ? "DIRECT" : "EXCLUDE", i == 1 ? "COPY" : "NONE",
+                    ResultVersion: app.Gate.Binding.ResultVersion, TargetVersion: app.Gate.Binding.TargetVersion);
+                Assert.Equal(LedgerOutcome.Saved, (await ledger.DecideAsync(app.BatchId, "target-1", decision, app.Gate.Binding, "synthetic", default)).Outcome);
+            }
+        }
+        var prepared = await admin.PostAsync(route, null);
+        Assert.Equal(HttpStatusCode.NoContent, prepared.StatusCode);
+        Assert.Equal("", await prepared.Content.ReadAsStringAsync());
+        var physical = app.Store.Objects.Single(kv => kv.Key.Contains("/target_physical_review/"));
+        using var doc = JsonDocument.Parse(physical.Value);
+        var rows = doc.RootElement.GetProperty("columns").EnumerateArray().ToArray();
+        Assert.Equal("N", rows.Single(c => c.GetProperty("columnId").GetString() == "target-1").GetProperty("nullable").GetString());
+        Assert.Equal("Y", rows.Single(c => c.GetProperty("columnId").GetString() == "target-2").GetProperty("nullable").GetString());
+        Assert.Equal("A", doc.RootElement.GetProperty("constants")[0].GetProperty("value").GetString());
+        Assert.Equal("ENTITY", doc.RootElement.GetProperty("tableOrder")[0].GetString());
+        Assert.Single(app.Store.Objects.Keys.Where(k => k.Contains("/target_physical_review_receipt/")));
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(route, null)).StatusCode);
+        app.Gate.Binding = null;
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(route, null)).StatusCode);
     }
 
     [Fact]

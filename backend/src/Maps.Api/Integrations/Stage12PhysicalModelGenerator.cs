@@ -98,7 +98,7 @@ public static class Stage12PhysicalModelGenerator
     /// The trusted orchestrator must retain the receipt and never accept it from a browser.</summary>
     public static async Task<Stage12PhysicalGeneration> GenerateAndSaveAsync(Guid batchId, MapsDbContext db,
         ITargetDocumentReader targets, Stage12PhysicalReviewStore store, Stage12PhysicalEvidence evidence,
-        IReadOnlyList<Stage12SourceColumn> sources, CancellationToken ct)
+        IReadOnlyList<Stage12SourceColumn> sources, CancellationToken ct, bool defaultNullableNonKey = false)
     {
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == batchId &&
             b.FinishedAt == null && b.RejectedAt == null, ct);
@@ -134,6 +134,11 @@ public static class Stage12PhysicalModelGenerator
                 return next;
             }).ToArray() };
         }
+        // The backend preparation profile allows nulls unless the reviewed Target
+        // explicitly requires otherwise. A missing PK selection remains a blocker.
+        if (defaultNullableNonKey)
+            evidence = evidence with { Columns = evidence.Columns.Select(c =>
+                c.PrimaryKey == false && c.Nullable is null ? c with { Nullable = "Y" } : c).ToArray() };
         var generated = Build(target, active.Id, evidence);
         if (!generated.Prepared) return generated;
         var receipt = await store.SaveForActiveTargetAsync(batchId, db, targets, generated.Snapshot!,

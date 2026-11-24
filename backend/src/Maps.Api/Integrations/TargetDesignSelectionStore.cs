@@ -25,7 +25,8 @@ public static class TargetDesignSelectionStore
     };
 
     sealed record Document(string SchemaVersion, string CustomerId, string ProjectId, string TargetVersion,
-        string StructureFingerprint, TargetKeySelection[] Tables);
+        string StructureFingerprint, TargetKeySelection[] Tables,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Stage12TargetPolicy? Stage12Policy = null);
 
     public static string ObjectKey(TargetScope scope, string revision)
     {
@@ -50,12 +51,13 @@ public static class TargetDesignSelectionStore
         label.Length <= 256 && label == label.Trim() && !label.Any(char.IsControl);
 
     static byte[] Encode(TargetScope scope, string revision, string fingerprint,
-        IReadOnlyList<(string TableId, string ColumnId, string DataType)> columns, IReadOnlyList<TargetKeySelection> tables)
+        IReadOnlyList<(string TableId, string ColumnId, string DataType, string TermId)> columns, IReadOnlyList<TargetKeySelection> tables,
+        Stage12TargetPolicy? policy)
     {
         _ = ObjectKey(scope, revision);
         var expected = columns.GroupBy(c => c.TableId).ToArray();
         if (expected.Length == 0 || tables.Count != expected.Length ||
-            !tables.Any(t => t is not null && (t.PrimaryKeyColumnId is not null || t.Columns is not null)))
+            (policy is null && !tables.Any(t => t is not null && (t.PrimaryKeyColumnId is not null || t.Columns is not null))))
             throw new TargetStoreException("Invalid Target design selection coverage.");
         var canonical = new List<TargetKeySelection>();
         for (var i = 0; i < expected.Length; i++)
@@ -85,8 +87,11 @@ public static class TargetDesignSelectionStore
             }
             canonical.Add(new(group.Key, selection.PrimaryKeyColumnId, physical));
         }
+        if (policy is not null && !Stage12TargetPolicyValidator.Valid(policy,
+            columns.Select(c => (c.TableId, c.ColumnId, c.TermId)).ToArray(), canonical))
+            throw new TargetStoreException("Invalid Stage 12 policy.");
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Schema, scope.CustomerId, scope.ProjectId,
-            revision, fingerprint, canonical.ToArray()), Json);
+            revision, fingerprint, canonical.ToArray(), policy), Json);
         if (bytes.Length > MaxBytes) throw new TargetStoreException("Target design selection is too large.");
         return bytes;
     }
@@ -111,8 +116,8 @@ public static class TargetDesignSelectionStore
     {
         if (request.DesignSelections is null) throw new TargetStoreException("Target design selection is missing.");
         return Encode(request.Scope, request.Revision, request.StructureFingerprint,
-            request.Structure.Tables.SelectMany(t => t.Columns.Select(c => (t.TableId, c.ColumnId, c.DataType))).ToArray(),
-            request.DesignSelections);
+            request.Structure.Tables.SelectMany(t => t.Columns.Select(c => (t.TableId, c.ColumnId, c.DataType, c.TermId))).ToArray(),
+            request.DesignSelections, request.Stage12Policy);
     }
 
     // The decision ID is a deterministic binding to the selection bytes and confirmed logical fingerprint.
@@ -130,6 +135,12 @@ public static class TargetDesignSelectionStore
     /// Null means a legacy confirmation without a sidecar. Invalid bytes fail closed.
     /// Table order here is only design order, not a reviewed load order.</summary>
     public static async Task<IReadOnlyList<TargetKeySelection>?> ReadAsync(Batch batch, Decision active,
+        ConfirmedTarget target, ITargetDocumentReader objects, CancellationToken ct) =>
+        (await ReadDesignAsync(batch, active, target, objects, ct))?.Tables;
+
+    public sealed record StoredDesign(IReadOnlyList<TargetKeySelection> Tables, Stage12TargetPolicy? Policy);
+
+    public static async Task<StoredDesign?> ReadDesignAsync(Batch batch, Decision active,
         ConfirmedTarget target, ITargetDocumentReader objects, CancellationToken ct)
     {
         if (active.BatchId != batch.Id || active.RevertedByDecisionId is not null ||
@@ -150,9 +161,9 @@ public static class TargetDesignSelectionStore
         catch (JsonException) { throw new TargetStoreException("Invalid Target design selection document."); }
         if (doc?.Tables is null) throw new TargetStoreException("Invalid Target design selection document.");
         var expected = Encode(scope, target.Version, target.StructureFingerprint,
-            target.Columns.Select(c => (c.TableId, c.ColumnId, c.DataType)).ToArray(), doc.Tables);
+            target.Columns.Select(c => (c.TableId, c.ColumnId, c.DataType, c.TermId)).ToArray(), doc.Tables, doc.Stage12Policy);
         if (!expected.AsSpan().SequenceEqual(bytes))
             throw new TargetStoreException("Target design selection scope or content mismatch.");
-        return doc.Tables;
+        return new StoredDesign(doc.Tables, doc.Stage12Policy);
     }
 }

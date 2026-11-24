@@ -9,7 +9,7 @@ public record TargetTableDoc(string TableId, string Name, IReadOnlyList<TargetCo
 public record TargetStructure(string Version, IReadOnlyList<TargetTableDoc> Tables);
 public record TargetScope(string CustomerId, string ProjectId);
 public record TargetSaveRequest(TargetScope Scope, string Revision, bool CustomerProvided, TargetStructure Structure,
-    string StructureFingerprint, Guid DecisionId, IReadOnlyList<TargetKeySelection>? DesignSelections = null);
+    string StructureFingerprint, Guid DecisionId, IReadOnlyList<TargetKeySelection>? DesignSelections = null, Stage12TargetPolicy? Stage12Policy = null);
 
 public interface ITargetStore
 {
