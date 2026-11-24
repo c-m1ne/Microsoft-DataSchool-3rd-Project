@@ -109,12 +109,38 @@ public static class BronzeSourceEndpoints
             kind = "fabric_bronze", batchId = body.BatchId, fileId = file!.Id.ToString("D"), tableName = (string?)null, displayName = file.Name,
             fabricRunId = batch!.FabricRunId, view.State, view.SchemaId, view.SchemaHash, revisionKind = "schema_hash",
         }, JsonOptions);
-        return DirectCsvNative.PublishSchema(context.User, columns, null, view.Revision, body.BusinessContext, body.Draft, result =>
+        return await DirectCsvNative.PublishSchemaAsync(context.User, columns, null, view.Revision, body.BusinessContext, body.Draft, result =>
         {
             var node = JsonNode.Parse(result.GetRawText())!.AsObject();
             node["source"] = source;
             return JsonSerializer.SerializeToElement(node);
+        }, async result =>
+        {
+            // 2026-11-24(Tue) [ResultVersion and ResultFingerprint for the real recommendation] register the final result (including the decorated source) after the analysis; failure never changes the analysis response
+            var response = result;
+            var targetDraft = response.TryGetProperty("targetDraft", out var draft) ? draft : default;
+            var outcome = await MappingResultRegistrar.RegisterAsync(context.RequestServices, new WebResultInput(MappingResultRegistrar.RuleKind, body.BatchId,
+                null, file.Id.ToString("D"), view, targetDraft, PublicEdition(response), response, null, context.User.Identity?.Name ?? ""), ct);
+            return outcome.Fields();
         }, ct);
+    }
+
+    internal static string? PublicEdition(JsonElement result) =>
+        result.TryGetProperty("references", out var references) && references.TryGetProperty("public", out var edition) && edition.ValueKind == JsonValueKind.String
+            ? edition.GetString() : null;
+
+    /// <summary>The Source schema view as the server sees it now, or null when it is not ready or cannot be read.</summary>
+    internal static async Task<SourceSchemaView?> CurrentViewAsync(Guid batchId, string fileId, ISourceSchemaReader reader, CancellationToken ct)
+    {
+        try
+        {
+            var registry = await reader.GetRegistryAsync(batchId, fileId, ct);
+            return registry is null ? null : SourceSchemaEvaluator.Evaluate(batchId, fileId, registry).View;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
     }
 
     static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);

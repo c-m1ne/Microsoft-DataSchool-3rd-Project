@@ -1,0 +1,569 @@
+// 2026-11-24(Tue) [the web's real recommendation API now registers its final result with ResultVersion and ResultFingerprint] added tests for registration, strict Target binding, retry safety and read-back verification (synthetic data only, stub model)
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Azure.Core;
+using Maps.Api.Data;
+using Maps.Api.Domain;
+using Maps.Api.Endpoints;
+using Maps.Api.Integrations;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Maps.Api.Tests;
+
+public class WebMappingResultTests
+{
+    const string Analysis = "/api/ai-validation/bronze-sources/analysis";
+    const string Suggestions = "/api/ai-validation/source-csv/mapping-suggestions";
+    static readonly string[] Names = ["CUST_CNT", "CUST_SE_NM", "started_at"];
+    static readonly string[] Added = ["resultVersion", "resultFingerprint", "targetVersion", "targetFingerprint", "structureFingerprint", "resultRequestId", "registration", "previewId"];
+
+    sealed class FakeWriter(MappingResultTests.FakeReader store) : IMappingResultWriter
+    {
+        public bool Writable { get; set; } = true;
+        public bool Fails;
+        public int Puts;
+        public Task<bool> PutAsync(string key, byte[] content, CancellationToken ct)
+        {
+            if (Fails) throw new ResultStoreException("store failed");
+            Puts++;
+            if (store.Objects.TryGetValue(key, out var existing))
+                return existing.AsSpan().SequenceEqual(content) ? Task.FromResult(false) : throw new TargetStoreException("different content");
+            store.Objects[key] = content;
+            return Task.FromResult(true);
+        }
+    }
+
+    sealed class MemoryObjects(Dictionary<string, byte[]> objects) : IJsonObjectStore
+    {
+        public Task<bool> PutAsync(string key, byte[] content, CancellationToken ct)
+        {
+            objects[key] = content;
+            return Task.FromResult(true);
+        }
+    }
+
+    sealed class Model(string answer) : HttpMessageHandler
+    {
+        public int Count;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Count++;
+            var body = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = answer } } } });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
+    }
+
+    sealed class Credential : TokenCredential
+    {
+        public override AccessToken GetToken(TokenRequestContext context, CancellationToken ct) => new("synthetic", DateTimeOffset.UtcNow.AddHours(1));
+        public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext context, CancellationToken ct) => ValueTask.FromResult(GetToken(context, ct));
+    }
+
+    sealed class App : WebApplicationFactory<Program>
+    {
+        public readonly MappingResultTests.FakeReader Store = new();
+        public readonly FakeWriter Writer;
+        public readonly BronzeSourceTests.FakeSchemaReader Schema = new();
+        public readonly Model Model = new("""{"recommendations":[{"targetId":"target-2","status":"suggested","sourceId":"column-2","reason":"synthetic reason"}]}""");
+        readonly string dbName = "web-result-" + Guid.NewGuid();
+        public Guid BatchId = Guid.NewGuid();
+        public Guid CompanyId = Guid.NewGuid();
+        public Guid FileId = Guid.NewGuid();
+        public readonly Guid DecisionId = Guid.NewGuid();
+        public const string Revision = "t-0123456789abcdef01234567";
+
+        public App() => Writer = new FakeWriter(Store);
+
+        protected override void ConfigureWebHost(IWebHostBuilder b) =>
+            b.UseEnvironment("Development")
+             .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+             {
+                 ["DirectSourceCsv:Enabled"] = "true", ["DirectSourceCsv:AllowDevelopmentAuth"] = "true",
+                 ["Ai:OpenAiEnabled"] = "true", ["Ai:OpenAiEndpoint"] = "https://synthetic-openai.openai.azure.com", ["Ai:OpenAiDeployment"] = "synthetic",
+             }))
+             .ConfigureServices(s =>
+             {
+                 foreach (var x in s.Where(x => x.ServiceType.FullName!.Contains("DbContextOptions")).ToList()) s.Remove(x);
+                 s.AddDbContext<MapsDbContext>(o => o.UseInMemoryDatabase(dbName));
+                 s.AddSingleton<IMappingResultReader>(Store);
+                 s.AddSingleton<ITargetDocumentReader>(Store);
+                 s.AddSingleton<IMappingResultWriter>(Writer);
+                 s.AddSingleton<ISourceSchemaReader>(Schema);
+             })
+             .ConfigureTestServices(s =>
+             {
+                 s.AddSingleton<TokenCredential>(new Credential());
+                 s.AddHttpClient("maps-openai").ConfigurePrimaryHttpMessageHandler(() => Model);
+             });
+
+        public HttpClient Admin()
+        {
+            var c = CreateClient();
+            c.DefaultRequestHeaders.Add("X-Dev-Role", "admin");
+            c.DefaultRequestHeaders.Add("X-Dev-Oid", Guid.NewGuid().ToString());
+            return c;
+        }
+
+        public async Task SeedBatchAsync()
+        {
+            using var scope = Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            db.Batches.Add(new Batch { Id = BatchId, RunId = "T" + Guid.NewGuid().ToString("N")[..20], CompanyId = CompanyId, CreatedBy = "t", StartedAt = DateTime.UtcNow });
+            db.BatchFiles.Add(new BatchFile { Id = FileId, BatchId = BatchId, Name = "calls.csv", OriginalName = "calls.csv", Format = "CSV" });
+            await db.SaveChangesAsync();
+            RegisterSchema("schema-a");
+        }
+
+        public void RegisterSchema(string schemaId, string[]? names = null)
+        {
+            names ??= Names;
+            var hash = SourceSchemaEvaluator.SchemaHash(names.Select((n, i) => (i + 1, n, "string")));
+            var definition = names.Select((n, i) => new SchemaDefinitionRow(schemaId, hash, names.Length, i + 1, n, "string", true)).ToList();
+            var types = new[] { "INTEGER", "STRING", "TIMESTAMP" };
+            var inference = names.Select((n, i) => new TypeInferenceRow(BatchId.ToString("D"), FileId.ToString("D"), schemaId, i + 1, n, "string", types[i % 3], "SUCCESS")).ToList();
+            Schema.Registry[FileId.ToString("D")] = new([new(FileId.ToString("D"), schemaId, hash)], definition, inference);
+        }
+
+        // Confirms a Target with the real ADLS target store code into the same in-memory objects the readers use.
+        public Task ConfirmTargetAsync(string revision, params TargetColumnDoc[] columns) =>
+            ConfirmTablesAsync(revision, new TargetTableDoc("tbl-1", "customers", columns));
+
+        public async Task ConfirmTablesAsync(string revision, params TargetTableDoc[] tables)
+        {
+            var structure = new TargetStructure(revision, tables);
+            var scope = new TargetScope(CompanyId.ToString("D"), BatchId.ToString("D"));
+            var store = new AdlsTargetStore(new MemoryObjects(Store.Objects), true);
+            Assert.True(await store.SaveConfirmedAsync(new(scope, revision, false, structure, TargetFingerprint.Compute(structure), DecisionId), default));
+            using var db = Services.CreateScope();
+            var context = db.ServiceProvider.GetRequiredService<MapsDbContext>();
+            context.Decisions.Add(new Decision { Id = DecisionId, BatchId = BatchId, Stage = "타겟 설계", Action = "확정", Target = revision, Actor = "t", Note = TargetFingerprint.Compute(structure) });
+            await context.SaveChangesAsync();
+        }
+
+        public async Task<int> RecordCountAsync()
+        {
+            using var scope = Services.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<MapsDbContext>().MappingResultRecords.CountAsync();
+        }
+    }
+
+    sealed record Candidate(string Id, string Version, string TermId);
+
+    static async Task<JsonElement> Json(HttpResponseMessage r) => JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.Clone();
+
+    static async Task<(string Revision, Candidate Candidate)> Probe(App app, HttpClient admin)
+    {
+        var first = await Json(await admin.PostAsJsonAsync(Analysis, new { batchId = app.BatchId, fileId = app.FileId.ToString("D") }));
+        var candidate = first.GetProperty("standardization")[0].GetProperty("candidates")[0];
+        var id = candidate.GetProperty("id").GetString()!;
+        return (first.GetProperty("revision").GetString()!, new(id, candidate.GetProperty("version").GetString()!, id["public-".Length..]));
+    }
+
+    static object Draft(string revision, Candidate candidate, string name = "CUSTOMER_COUNT", string type = "integer") => new
+    {
+        sourceRevision = revision,
+        selections = new object[]
+        {
+            new { sourceId = "column-1", candidateId = candidate.Id, name, type, version = candidate.Version },
+            new { name = "NEW_COL", type = "string", aiTerm = "신규항목", reviewAcknowledged = true },
+        },
+    };
+
+    static TargetColumnDoc[] Columns(Candidate c) =>
+        [new("target-1", "CUSTOMER_COUNT", "integer", c.TermId), new("target-2", "NEW_COL", "string", "")];
+
+    static Task<HttpResponseMessage> Analyze(App app, HttpClient admin, string revision, Candidate c, string name = "CUSTOMER_COUNT", string type = "integer") =>
+        admin.PostAsJsonAsync(Analysis, new { batchId = app.BatchId, fileId = app.FileId.ToString("D"), draft = Draft(revision, c, name, type) });
+
+    // Digest of a response with the registration-only fields removed; equal digests mean the stored result is exactly what the web received.
+    static string Core(JsonElement payload)
+    {
+        var node = JsonNode.Parse(payload.GetRawText())!.AsObject();
+        foreach (var name in Added) node.Remove(name);
+        return ResultDigest.Compute(JsonDocument.Parse(node.ToJsonString()).RootElement);
+    }
+
+    static string StoredResponseDigest(App app)
+    {
+        var key = app.Store.Objects.Keys.Single(k => k.StartsWith(MappingResultRegistrar.KeyPrefix, StringComparison.Ordinal));
+        using var wrapper = JsonDocument.Parse(app.Store.Objects[key]);
+        return ResultDigest.Compute(wrapper.RootElement.GetProperty("response"));
+    }
+
+    static async Task<App> Ready()
+    {
+        var app = new App();
+        await app.SeedBatchAsync();
+        return app;
+    }
+
+    [Fact]
+    public async Task Rule_result_is_registered_with_version_and_the_stored_result_equals_the_returned_one()
+    {
+        using var app = await Ready();
+        var admin = app.Admin();
+        var (revision, candidate) = await Probe(app, admin);
+        await app.ConfirmTargetAsync(App.Revision, Columns(candidate));
+
+        var response = await Analyze(app, admin, revision, candidate);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await Json(response);
+        Assert.Equal("registered", body.GetProperty("registration").GetProperty("state").GetString());
+        Assert.Equal("result-001", body.GetProperty("resultVersion").GetString());
+        Assert.Equal(App.Revision, body.GetProperty("targetVersion").GetString());
+        Assert.Equal(64, body.GetProperty("resultFingerprint").GetString()!.Length);
+        Assert.NotEqual(body.GetProperty("targetFingerprint").GetString(), body.GetProperty("structureFingerprint").GetString());
+        // Existing contract is kept: the analysis fields are still there.
+        Assert.Equal("fabric_bronze", body.GetProperty("mode").GetString());
+        Assert.False(body.GetProperty("approvalEligible").GetBoolean());
+        Assert.Equal(StoredResponseDigest(app), Core(body));
+
+        var read = await app.Admin().GetAsync($"/api/batches/{app.BatchId}/mapping");
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        var stored = await Json(read);
+        Assert.Equal(body.GetProperty("resultFingerprint").GetString(), stored.GetProperty("resultFingerprint").GetString());
+        Assert.Equal("rule_preview", stored.GetProperty("kind").GetString());
+        Assert.Equal(2, stored.GetProperty("targetBinding").GetArrayLength());
+        Assert.Equal("target-1", stored.GetProperty("targetBinding")[0].GetProperty("column_id").GetString());
+        Assert.Equal("tbl-1", stored.GetProperty("targetBinding")[0].GetProperty("table_id").GetString());
+        Assert.Equal(Core(body), ResultDigest.Compute(JsonDocument.Parse(JsonNode.Parse(stored.GetProperty("response").GetRawText())!.ToJsonString()).RootElement));
+    }
+
+    [Fact]
+    public async Task Retrying_the_same_analysis_does_not_create_a_second_version()
+    {
+        using var app = await Ready();
+        var admin = app.Admin();
+        var (revision, candidate) = await Probe(app, admin);
+        await app.ConfirmTargetAsync(App.Revision, Columns(candidate));
+        var first = await Json(await Analyze(app, admin, revision, candidate));
+        var second = await Json(await Analyze(app, admin, revision, candidate));
+        Assert.Equal("result-001", second.GetProperty("resultVersion").GetString());
+        Assert.Equal(first.GetProperty("resultFingerprint").GetString(), second.GetProperty("resultFingerprint").GetString());
+        Assert.Equal(1, await app.RecordCountAsync());
+    }
+
+    [Theory]
+    [InlineData("OTHER_NAME", "integer")]
+    [InlineData("CUSTOMER_COUNT", "decimal")]
+    public async Task Draft_that_differs_from_the_confirmed_target_is_not_registered(string name, string type)
+    {
+        using var app = await Ready();
+        var admin = app.Admin();
+        var (revision, candidate) = await Probe(app, admin);
+        await app.ConfirmTargetAsync(App.Revision, Columns(candidate));
+        var response = await Analyze(app, admin, revision, candidate, name, type);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await Json(response);
+        Assert.Equal("rejected", body.GetProperty("registration").GetProperty("state").GetString());
+        Assert.Equal("target_draft_mismatch", body.GetProperty("registration").GetProperty("reason").GetString());
+        Assert.False(body.TryGetProperty("resultVersion", out _));
+        Assert.Equal(0, await app.RecordCountAsync());
+        Assert.Empty(app.Store.Objects.Keys.Where(k => k.StartsWith(MappingResultRegistrar.KeyPrefix, StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Term_that_differs_from_the_confirmed_target_is_not_registered()
+    {
+        using var app = await Ready();
+        var admin = app.Admin();
+        var (revision, candidate) = await Probe(app, admin);
+        await app.ConfirmTargetAsync(App.Revision, new TargetColumnDoc("target-1", "CUSTOMER_COUNT", "integer", "some-other-term"), new("target-2", "NEW_COL", "string", ""));
+        var body = await Json(await Analyze(app, admin, revision, candidate));
+        Assert.Equal("target_draft_mismatch", body.GetProperty("registration").GetProperty("reason").GetString());
+        Assert.False(body.TryGetProperty("resultVersion", out _));
+    }
+
+    [Fact]
+    public async Task Without_a_confirmed_target_or_with_writes_off_the_response_is_unchanged_and_unversioned()
+    {
+        using var app = await Ready();
+        var admin = app.Admin();
+        var (revision, candidate) = await Probe(app, admin);
+        var noTarget = await Json(await Analyze(app, admin, revision, candidate));
+        Assert.Equal("target_not_confirmed", noTarget.GetProperty("registration").GetProperty("reason").GetString());
+        Assert.False(noTarget.TryGetProperty("resultVersion", out _));
+
+        await app.ConfirmTargetAsync(App.Revision, Columns(candidate));
+        app.Writer.Writable = false;
+        var writesOff = await Json(await Analyze(app, admin, revision, candidate));
+        Assert.Equal("store_not_configured", writesOff.GetProperty("registration").GetProperty("reason").GetString());
+        Assert.False(writesOff.TryGetProperty("resultVersion", out _));
+        Assert.Equal(0, await app.RecordCountAsync());
+    }
+
+    [Fact]
+    public async Task Store_failure_never_returns_a_version_and_leaves_no_record()
+    {
+        using var app = await Ready();
+        var admin = app.Admin();
+        var (revision, candidate) = await Probe(app, admin);
+        await app.ConfirmTargetAsync(App.Revision, Columns(candidate));
+        app.Writer.Fails = true;
+        var response = await Analyze(app, admin, revision, candidate);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await Json(response);
+        Assert.Equal("failed", body.GetProperty("registration").GetProperty("state").GetString());
+        Assert.False(body.TryGetProperty("resultVersion", out _));
+        Assert.False(body.TryGetProperty("resultFingerprint", out _));
+        Assert.Equal("fabric_bronze", body.GetProperty("mode").GetString());
+        Assert.Equal(0, await app.RecordCountAsync());
+        Assert.Equal(HttpStatusCode.NoContent, (await app.Admin().GetAsync($"/api/batches/{app.BatchId}/mapping")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Tampered_or_stale_stored_results_are_blocked_on_read()
+    {
+        using var app = await Ready();
+        var admin = app.Admin();
+        var (revision, candidate) = await Probe(app, admin);
+        await app.ConfirmTargetAsync(App.Revision, Columns(candidate));
+        await Analyze(app, admin, revision, candidate);
+        var key = app.Store.Objects.Keys.Single(k => k.StartsWith(MappingResultRegistrar.KeyPrefix, StringComparison.Ordinal));
+        var original = app.Store.Objects[key];
+
+        // Content changed after registration.
+        app.Store.Mutate(key, node => node["response"]!["mode"] = "tampered");
+        var tampered = await app.Admin().GetAsync($"/api/batches/{app.BatchId}/mapping");
+        Assert.Equal(HttpStatusCode.Conflict, tampered.StatusCode);
+        Assert.Equal("MAPPING_RESULT_FINGERPRINT_MISMATCH", (await Json(tampered)).GetProperty("code").GetString());
+        app.Store.Objects[key] = original;
+        Assert.Equal(HttpStatusCode.OK, (await app.Admin().GetAsync($"/api/batches/{app.BatchId}/mapping")).StatusCode);
+
+        // Source schema changed on the server side.
+        app.RegisterSchema("schema-b", ["CUST_CNT", "CUST_SE_NM", "ended_at"]);
+        var staleSource = await app.Admin().GetAsync($"/api/batches/{app.BatchId}/mapping");
+        Assert.Equal(HttpStatusCode.Conflict, staleSource.StatusCode);
+        Assert.Equal("MAPPING_RESULT_STALE_SOURCE", (await Json(staleSource)).GetProperty("code").GetString());
+        app.RegisterSchema("schema-a");
+
+        // Confirmed Target replaced by another one.
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            var active = await db.Decisions.SingleAsync();
+            var undo = new Decision { BatchId = app.BatchId, Stage = "타겟 설계", Action = "되돌림", Target = active.Target, Actor = "t" };
+            db.Decisions.Add(undo);
+            active.RevertedByDecisionId = undo.Id;
+            db.Decisions.Add(new Decision { BatchId = app.BatchId, Stage = "타겟 설계", Action = "확정", Target = "t-other", Actor = "t", Note = new string('a', 64) });
+            await db.SaveChangesAsync();
+        }
+        var staleTarget = await app.Admin().GetAsync($"/api/batches/{app.BatchId}/mapping");
+        Assert.Equal("MAPPING_RESULT_STALE_TARGET", (await Json(staleTarget)).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task Another_batch_cannot_read_the_result_and_source_filter_works()
+    {
+        using var app = await Ready();
+        var admin = app.Admin();
+        var (revision, candidate) = await Probe(app, admin);
+        await app.ConfirmTargetAsync(App.Revision, Columns(candidate));
+        await Analyze(app, admin, revision, candidate);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await app.Admin().GetAsync($"/api/batches/{Guid.NewGuid()}/mapping")).StatusCode);
+        var filtered = await Json(await app.Admin().GetAsync($"/api/batches/{app.BatchId}/mapping?sourceColumnId=column-1"));
+        Assert.Equal(1, filtered.GetProperty("response").GetProperty("standardization").GetArrayLength());
+        Assert.Equal(HttpStatusCode.NotFound, (await app.Admin().GetAsync($"/api/batches/{app.BatchId}/mapping?sourceColumnId=column-99")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await app.Admin().GetAsync($"/api/batches/{app.BatchId}/mapping?basis=project")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Azure_openai_suggestions_are_registered_and_a_retry_with_the_same_request_id_reuses_the_stored_result()
+    {
+        using var app = await Ready();
+        var admin = app.Admin();
+        var (revision, candidate) = await Probe(app, admin);
+        await app.ConfirmTargetAsync(App.Revision, Columns(candidate));
+        var preview = await Json(await Analyze(app, admin, revision, candidate));
+        var previewId = preview.GetProperty("previewId").GetString();
+
+        var response = await admin.PostAsJsonAsync(Suggestions, new { previewId, requestId = "suggest-001" });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await Json(response);
+        Assert.Equal("mapping_ai_suggestions", body.GetProperty("mode").GetString());
+        Assert.True(body.GetProperty("modelUsed").GetBoolean());
+        Assert.False(body.GetProperty("approvalEligible").GetBoolean());
+        Assert.Equal("registered", body.GetProperty("registration").GetProperty("state").GetString());
+        Assert.Equal("result-002", body.GetProperty("resultVersion").GetString());
+        Assert.Equal(1, app.Model.Count);
+        var key = app.Store.Objects.Keys.Single(k => k.Contains("suggest-001", StringComparison.Ordinal));
+        using (var wrapper = JsonDocument.Parse(app.Store.Objects[key]))
+        {
+            Assert.Equal("ai_mapping_suggestions", wrapper.RootElement.GetProperty("kind").GetString());
+            Assert.Equal(Core(body), ResultDigest.Compute(wrapper.RootElement.GetProperty("response")));
+            Assert.Equal(JsonValueKind.Object, wrapper.RootElement.GetProperty("rule_mapping").ValueKind);
+        }
+
+        var retry = await Json(await admin.PostAsJsonAsync(Suggestions, new { previewId, requestId = "suggest-001" }));
+        Assert.Equal("result-002", retry.GetProperty("resultVersion").GetString());
+        Assert.Equal(body.GetProperty("resultFingerprint").GetString(), retry.GetProperty("resultFingerprint").GetString());
+        Assert.Equal(1, app.Model.Count);
+        Assert.Equal(2, await app.RecordCountAsync());
+
+        var latest = await Json(await app.Admin().GetAsync($"/api/batches/{app.BatchId}/mapping"));
+        Assert.Equal("result-002", latest.GetProperty("resultVersion").GetString());
+        Assert.Equal("ai_mapping_suggestions", latest.GetProperty("kind").GetString());
+    }
+
+    [Fact]
+    public async Task Direct_csv_previews_are_not_registered_and_keep_the_old_response()
+    {
+        using var app = await Ready();
+        var admin = app.Admin();
+        var csv = Convert.ToBase64String(Encoding.UTF8.GetBytes("CUST_ID,JOINED_AT,ORDER_TOTAL\nrow,2026-11-20,100\n"));
+        var target = Convert.ToBase64String(Encoding.UTF8.GetBytes("column_name,data_type,standard_term\nCUST_ID,string,\nJOIN_DATE,date,\nORDER_AMT,integer,\n"));
+        var preview = await Json(await admin.PostAsJsonAsync("/api/ai-validation/source-csv", new { csv, target, targetFormat = "csv" }));
+        var body = await Json(await admin.PostAsJsonAsync(Suggestions, new { previewId = preview.GetProperty("previewId").GetString(), requestId = "ignored-1" }));
+        Assert.Equal("mapping_ai_suggestions", body.GetProperty("mode").GetString());
+        Assert.False(body.TryGetProperty("registration", out _));
+        Assert.False(body.TryGetProperty("resultVersion", out _));
+        Assert.Equal(0, await app.RecordCountAsync());
+    }
+
+    [Fact]
+    public async Task Approval_stays_blocked_and_the_python_result_contract_is_still_registered()
+    {
+        using var app = await Ready();
+        using var scope = app.Services.CreateScope();
+        Assert.IsType<NotConfiguredMappingAuthority>(scope.ServiceProvider.GetRequiredService<IMappingAuthority>());
+        // The Python envelope registration route still exists and rejects an empty body instead of disappearing.
+        var response = await app.Admin().PostAsJsonAsync($"/api/batches/{app.BatchId}/mapping/results", new { pipelineBatchId = "", requestId = "" });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_matching_confirmed_table_is_chosen_among_several_and_the_binding_names_it()
+    {
+        using var app = await Ready();
+        var admin = app.Admin();
+        var (revision, candidate) = await Probe(app, admin);
+        await app.ConfirmTablesAsync(App.Revision,
+            new TargetTableDoc("tbl-0", "other", [new("target-1", "OTHER_COL", "string", "")]),
+            new TargetTableDoc("tbl-1", "customers", Columns(candidate)));
+        var body = await Json(await Analyze(app, admin, revision, candidate));
+        Assert.Equal("registered", body.GetProperty("registration").GetProperty("state").GetString());
+        var stored = await Json(await app.Admin().GetAsync($"/api/batches/{app.BatchId}/mapping"));
+        Assert.All(stored.GetProperty("targetBinding").EnumerateArray(), row => Assert.Equal("tbl-1", row.GetProperty("table_id").GetString()));
+    }
+
+    [Fact]
+    public async Task Ambiguous_extra_or_misnumbered_confirmed_tables_are_not_registered()
+    {
+        foreach (var scenario in new[] { "duplicate", "extra-column", "wrong-id" })
+        {
+            using var app = await Ready();
+            var admin = app.Admin();
+            var (revision, candidate) = await Probe(app, admin);
+            var columns = Columns(candidate);
+            switch (scenario)
+            {
+                case "duplicate":
+                    await app.ConfirmTablesAsync(App.Revision, new TargetTableDoc("tbl-1", "a", columns), new TargetTableDoc("tbl-2", "b", columns));
+                    break;
+                case "extra-column":
+                    await app.ConfirmTargetAsync(App.Revision, [.. columns, new TargetColumnDoc("target-3", "EXTRA", "string", "")]);
+                    break;
+                default:
+                    await app.ConfirmTargetAsync(App.Revision, new TargetColumnDoc("col-1", "CUSTOMER_COUNT", "integer", candidate.TermId), new("target-2", "NEW_COL", "string", ""));
+                    break;
+            }
+            var body = await Json(await Analyze(app, admin, revision, candidate));
+            Assert.Equal("target_draft_mismatch", body.GetProperty("registration").GetProperty("reason").GetString());
+            Assert.False(body.TryGetProperty("resultVersion", out _));
+            Assert.Equal(0, await app.RecordCountAsync());
+        }
+    }
+
+    [Fact]
+    public async Task A_retry_with_the_same_request_id_but_different_input_is_a_conflict_and_never_returns_the_old_result()
+    {
+        using var app = await Ready();
+        var admin = app.Admin();
+        var (revision, candidate) = await Probe(app, admin);
+        await app.ConfirmTargetAsync(App.Revision, Columns(candidate));
+        var first = await Json(await Analyze(app, admin, revision, candidate));
+        var ok = await Json(await admin.PostAsJsonAsync(Suggestions, new { previewId = first.GetProperty("previewId").GetString(), requestId = "suggest-001" }));
+        Assert.Equal("result-002", ok.GetProperty("resultVersion").GetString());
+
+        // A second preview with a different draft (different rule mapping) reuses the same requestId.
+        var other = await Json(await Analyze(app, admin, revision, candidate, name: "OTHER_NAME"));
+        var response = await admin.PostAsJsonAsync(Suggestions, new { previewId = other.GetProperty("previewId").GetString(), requestId = "suggest-001" });
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var error = await Json(response);
+        Assert.Equal("MAPPING_RESULT_REQUEST_CONFLICT", error.GetProperty("code").GetString());
+        Assert.False(error.TryGetProperty("resultVersion", out _));
+        Assert.Equal(1, app.Model.Count);
+        Assert.Equal(2, await app.RecordCountAsync());
+
+        // An invalid request id is rejected before anything runs.
+        var invalid = await admin.PostAsJsonAsync(Suggestions, new { previewId = first.GetProperty("previewId").GetString(), requestId = "bad id!" });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_retry_is_re_verified_against_the_current_target_document_and_source_revision()
+    {
+        using var app = await Ready();
+        var admin = app.Admin();
+        var (revision, candidate) = await Probe(app, admin);
+        await app.ConfirmTargetAsync(App.Revision, Columns(candidate));
+        var preview = await Json(await Analyze(app, admin, revision, candidate));
+        var previewId = preview.GetProperty("previewId").GetString();
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync(Suggestions, new { previewId, requestId = "suggest-001" })).StatusCode);
+        Assert.Equal(1, app.Model.Count);
+
+        // Source schema changed on the server: the stored result is not replayed.
+        app.RegisterSchema("schema-b", ["CUST_CNT", "CUST_SE_NM", "ended_at"]);
+        var staleSource = await admin.PostAsJsonAsync(Suggestions, new { previewId, requestId = "suggest-001" });
+        Assert.Equal(HttpStatusCode.Conflict, staleSource.StatusCode);
+        Assert.Equal("MAPPING_RESULT_STALE_SOURCE", (await Json(staleSource)).GetProperty("code").GetString());
+        app.RegisterSchema("schema-a");
+
+        // The confirmed Target document in the store was altered although the confirmation record is unchanged.
+        var targetKey = app.Store.Objects.Keys.Single(k => k.Contains("/target_confirmed/", StringComparison.Ordinal));
+        var original = app.Store.Objects[targetKey];
+        app.Store.Mutate(targetKey, node => node["customer_provided"] = true);
+        var tampered = await admin.PostAsJsonAsync(Suggestions, new { previewId, requestId = "suggest-001" });
+        Assert.Equal(HttpStatusCode.Conflict, tampered.StatusCode);
+        Assert.Equal("MAPPING_RESULT_TARGET_MISMATCH", (await Json(tampered)).GetProperty("code").GetString());
+        app.Store.Objects[targetKey] = original;
+
+        // Everything restored: the retry is served from the stored result without calling the model.
+        var replay = await Json(await admin.PostAsJsonAsync(Suggestions, new { previewId, requestId = "suggest-001" }));
+        Assert.Equal("result-002", replay.GetProperty("resultVersion").GetString());
+        Assert.Equal(1, app.Model.Count);
+    }
+
+    [Fact]
+    public async Task Approval_is_blocked_with_or_without_a_registered_version()
+    {
+        using var app = await Ready();
+        var admin = app.Admin();
+        var (revision, candidate) = await Probe(app, admin);
+        await app.ConfirmTargetAsync(App.Revision, Columns(candidate));
+        var decision = new { decision = "approve", requestId = "d-1", source = new { systemId = "s", tableId = "t", columnId = "column-1" }, targetTableId = "tbl-1",
+            mappingType = "DIRECT", processType = "COPY", resultVersion = "result-001", targetVersion = App.Revision };
+
+        app.Writer.Fails = true;
+        var failed = await Json(await Analyze(app, admin, revision, candidate));
+        Assert.False(failed.TryGetProperty("resultVersion", out _));
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/batches/{app.BatchId}/mapping/target-1/decision", decision)).StatusCode);
+
+        app.Writer.Fails = false;
+        var registered = await Json(await Analyze(app, admin, revision, candidate));
+        Assert.Equal("result-001", registered.GetProperty("resultVersion").GetString());
+        Assert.False(registered.GetProperty("approvalEligible").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/batches/{app.BatchId}/mapping/target-1/decision", decision)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/batches/{app.BatchId}/mapping/approve-sure", new { scope = "all" })).StatusCode);
+    }
+}

@@ -1,4 +1,5 @@
 # 2026-11-10(화) [SCR-009 AI 연계 계약 협의]로 AI 전용 OpenAPI 초안 추가
+# 2026-11-24(Tue) [the web's real recommendation (rule-based preview and Azure OpenAI suggestions) now registers its final result] documented StoredWebMappingResult, the registration fields added to the analysis and mapping-suggestions responses
 # 2026-11-24(Tue) [stored AI recommendation results with versions and fingerprints were implemented] updated GET /api/batches/{batchId}/mapping and added POST /api/batches/{batchId}/mapping/results
 openapi: 3.0.3
 info:
@@ -23,6 +24,9 @@ paths:
         Rows are returned exactly as the AI pipeline stored them (snake_case); nothing is converted or scored.
         The UI-shaped MappingResult schema below cannot be produced from the stored envelope without
         fabricating fields, so the 200 body is StoredMappingResult. Only basis=public is stored; basis=project returns 422.
+        Two stored formats are served from the same record table: results registered by the web's own recommendation
+        API (StoredWebMappingResult, key prefix ai/web-results/) and Python StoredResultStore envelopes (StoredMappingResult).
+        Web results are re-verified on every read: digest, scope, confirmed Target pins and the current Source revision (409 MAPPING_RESULT_STALE_SOURCE, 503 MAPPING_SOURCE_UNAVAILABLE).
         Storage connection is NOT verified against a real Azure store; see backend README/handoff notes.
       tags:
       - AI Mapping
@@ -57,7 +61,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/StoredMappingResult'
+                oneOf:
+                - $ref: '#/components/schemas/StoredWebMappingResult'
+                - $ref: '#/components/schemas/StoredMappingResult'
         '400':
           description: 요청 형식 오류
           content:
@@ -834,6 +840,90 @@ components:
       - standardName
       - sourceColumns
       - targets
+    MappingResultRegistration:
+      type: object
+      description: |
+        Added to the responses of POST /api/ai-validation/bronze-sources/analysis and POST /api/ai-validation/source-csv/mapping-suggestions
+        when the result belongs to a batch. The existing response fields are unchanged. A version is returned only when the result was durably
+        registered; direct CSV previews carry no registration fields. Registration failure never fails the recommendation itself.
+        Optional request body field requestId (mapping-suggestions only, 1-64 chars [A-Za-z0-9_-]). Retry rule: a retry with the same requestId and the same input
+        (same Source file and rule mapping) returns the stored result, after re-verifying the confirmed Target document fingerprint and the current Source revision,
+        without calling the model again. Different input with the same requestId returns 409 MAPPING_RESULT_REQUEST_CONFLICT. A changed Target returns
+        409 MAPPING_RESULT_TARGET_MISMATCH, a changed Source 409 MAPPING_RESULT_STALE_SOURCE, an unreadable Source 503 MAPPING_SOURCE_UNAVAILABLE, an invalid requestId 400.
+        Use a new requestId to force a new model run. Without a requestId every successful run registers a new version (identical rule-only content reuses its version).
+        The rule-based analysis response never takes a requestId; identical content maps to the same version.
+      properties:
+        registration:
+          type: object
+          properties:
+            state:
+              type: string
+              enum:
+              - registered
+              - skipped
+              - rejected
+              - failed
+            reason:
+              type: string
+              nullable: true
+              description: skipped store_not_configured, batch_not_open, target_not_confirmed, no_target_draft, source_unverified; rejected target_draft_mismatch, source_revision_changed, request_conflict, request_id_invalid; failed MAPPING_RESULT_STORE_FAILED, MAPPING_RESULT_REGISTRATION_FAILED, target_document_unverified
+        resultVersion:
+          type: string
+        resultFingerprint:
+          type: string
+        targetVersion:
+          type: string
+        targetFingerprint:
+          type: string
+        structureFingerprint:
+          type: string
+        resultRequestId:
+          type: string
+    StoredWebMappingResult:
+      allOf:
+      - $ref: '#/components/schemas/MappingResultBinding'
+      - type: object
+        properties:
+          basis:
+            type: string
+            enum:
+            - public
+          registeredAt:
+            type: string
+            format: date-time
+          kind:
+            type: string
+            enum:
+            - rule_preview
+            - ai_mapping_suggestions
+          source:
+            type: object
+            description: Server-verified Source identity (file_id, revision, schema_id, schema_hash) at registration time.
+            additionalProperties: true
+          targetBinding:
+            type: array
+            description: Server-computed link from each draft target id to the confirmed Target table and column.
+            items:
+              type: object
+              properties:
+                target_id:
+                  type: string
+                table_id:
+                  type: string
+                column_id:
+                  type: string
+          ruleMapping:
+            type: object
+            nullable: true
+            additionalProperties: true
+          response:
+            type: object
+            description: The final recommendation response exactly as returned to the web, without previewId and the registration fields.
+            additionalProperties: true
+        required:
+        - basis
+        - kind
+        - response
     MappingResultBinding:
       type: object
       properties:

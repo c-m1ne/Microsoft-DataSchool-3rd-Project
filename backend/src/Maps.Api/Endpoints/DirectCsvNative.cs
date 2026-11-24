@@ -172,6 +172,20 @@ internal static partial class DirectCsvNative
         catch (InvalidDataException) { return Error("REFERENCE_UNAVAILABLE", 503); }
     }
 
+    // 2026-11-24(Tue) [Bronze analysis results must carry ResultVersion and ResultFingerprint] added PublishSchemaAsync, which registers the final result before publishing it; the analysis itself is unchanged
+    internal static async Task<IResult> PublishSchemaAsync(System.Security.Claims.ClaimsPrincipal user, IReadOnlyList<SchemaColumn> source,
+        long? rowCount, string revision, string? businessContext, Draft? draft, Func<JsonElement, JsonElement> decorate,
+        Func<JsonElement, Task<IReadOnlyDictionary<string, object?>?>> register, CancellationToken ct)
+    {
+        try
+        {
+            var result = decorate(AnalyzeSchema(source, rowCount, revision, businessContext, draft, ct));
+            return DirectCsvAssistant.Publish(user, result, await register(result));
+        }
+        catch (InvalidPreview ex) { return Results.Json(ex.Error, statusCode: ex.Error.Status); }
+        catch (InvalidDataException) { return Error("REFERENCE_UNAVAILABLE", 503); }
+    }
+
     static JsonElement Compose(string mode, string[] names, Inferred[] columns, Review[] review, long? rowCount,
         string revision, Request request, CancellationToken ct)
     {

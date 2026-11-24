@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Azure;
+using Maps.Api.Endpoints;
 using Azure.Storage.Blobs;
 
 namespace Maps.Api.Integrations;
@@ -104,6 +105,16 @@ public static class MappingResultLocations
         // Lakehouse files live under <lakehouse GUID>/Files in the workspace container.
         return new MappingResultLocation(service, workspace.ToString("D"),
             trimmed.Length == 0 ? $"{lakehouse:D}/Files" : $"{lakehouse:D}/Files/{trimmed}");
+    }
+
+    /// <summary>Same location as the reader. A writer exists only when the location resolves and the prefix is non-empty (the object store requires one).</summary>
+    public static IMappingResultWriter CreateWriter(IConfiguration settings)
+    {
+        var location = Resolve(settings);
+        if (location is null || location.Prefix.Trim('/').Length == 0) return new NotConfiguredMappingResultWriter();
+        var container = new Azure.Storage.Blobs.BlobServiceClient(location.ServiceUri, new Azure.Identity.DefaultAzureCredential())
+            .GetBlobContainerClient(location.Container);
+        return new MappingResultWriter(new BlobJsonObjectStore(container, location.Prefix), settings.GetValue<bool>("MappingResultStore:AllowWrites"));
     }
 
     public static IMappingResultReader CreateReader(IConfiguration settings)
