@@ -1,3 +1,4 @@
+// 2026-11-24(화) [로그인을 가운데 한 장으로 단순하게 하려고] 제목과 흐름 박스를 없애고 가운데 로그인 카드로 수정, Microsoft 로고 추가, 소개로 돌아가기를 메인화면으로 돌아가기로 변경, 역할 버튼 설명 문구 제거, 배경 선 배치를 메인 화면과 같게 수정
 // 2026-11-24(화) [화면에 보이는 멘트를 없애려고] 오늘의 흐름 제목 줄 제거
 // 2026-11-24(화) [로그인 안내를 Microsoft 계정 기준으로 줄이려고] 안내 문구 수정, Entra ID 권한 안내 제거
 // 2026-11-24(화) [소개 문구를 로그인 안내 한 줄로 줄이려고] 제목 수정, 설명 문구와 예시 화면 표시 제거
@@ -12,7 +13,6 @@ import { ROLE_LABEL, type Role } from '../../session/types';
 import { HeroBackground } from '../landing/HeroBackground';
 import { Logo } from '../landing/LandingLayout';
 import { ICON } from '../landing/landingContent';
-import { LoginFlow } from './LoginFlow';
 
 const FONT =
   "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
@@ -20,10 +20,10 @@ const FONT =
 // 2026-11-11(수) [개발계에서 Entra ID 로그인 사용]으로 역할 없는 계정 안내 단계(denied) 추가
 type Stage = 'select' | 'redirect' | 'done' | 'denied';
 
-const CHOICES: ReadonlyArray<{ role: Extract<Role, 'requester' | 'admin'>; title: string; desc: string; icon: string }> = [
+const CHOICES: ReadonlyArray<{ role: Extract<Role, 'requester' | 'admin'>; title: string; icon: string }> = [
   // 2026-11-18(수) [용어를 회원사로 통일하고 업로드 · 제출 용어로 맞추려고] 회원사 로그인 문구 수정
-  { role: 'requester', title: '회원사 로그인', desc: '회원사 담당자 · 데이터를 업로드해요', icon: ICON.reg },
-  { role: 'admin', title: '관리자 로그인', desc: '적재 확인부터 마이그레이션 끝까지 진행', icon: ICON.dqr },
+  { role: 'requester', title: '회원사 로그인', icon: ICON.reg },
+  { role: 'admin', title: '관리자 로그인', icon: ICON.dqr },
 ];
 
 export function LoginPage() {
@@ -78,24 +78,32 @@ export function LoginPage() {
   return (
     <div className="l6-root" style={{ fontFamily: FONT, fontVariantNumeric: 'tabular-nums', WebkitFontSmoothing: 'antialiased', color: 'var(--f1D1D1F)', background: 'var(--bF5F5F7)', minHeight: '100vh', position: 'relative', overflow: 'hidden' }}>
       <div className="l6-bgwrap">
-        <HeroBackground w={1440} h={900} seed={83} glow={false} />
+        <HeroBackground w={1440} h={700} seed={11} />
       </div>
-      <div style={{ position: 'relative', zIndex: 1, minHeight: '100vh', padding: '40px 72px 28px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
-        <button
-          type="button"
-          onClick={back}
-          style={{ font: 'inherit', alignSelf: 'flex-start', border: 0, background: 'none', padding: 0, cursor: 'pointer', color: 'var(--f1D1D1F)', display: 'flex', alignItems: 'center', minHeight: 44 }}
-        >
-          <Logo size={26} />
-        </button>
-        <div className="l6-main">
-          <section aria-label="소개" className="l6-in" style={{ flex: '1.15 1 0', minWidth: 0 }}>
-            <h1 style={{ margin: 0, fontSize: 52, fontWeight: 600, letterSpacing: -1.3, lineHeight: 1.12 }}>
-              로그인하여<br />마이그레이션 현황을<br />한눈에 확인하세요
-            </h1>
-          </section>
-          <section aria-label="로그인" style={{ flex: '1 1 0', minWidth: 0, display: 'flex', justifyContent: 'center' }}>
-            <div className="l6-in l6-d2 l6-card">
+      <div style={{ position: 'relative', zIndex: 1, minHeight: '100vh', padding: '36px 72px 28px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+          <button
+            type="button"
+            onClick={back}
+            aria-label="MAPS 메인으로"
+            style={{ font: 'inherit', border: 0, background: 'none', padding: 0, cursor: 'pointer', color: 'var(--f1D1D1F)', display: 'flex', alignItems: 'center', minHeight: 44 }}
+          >
+            <Logo size={26} />
+          </button>
+          <button
+            type="button"
+            onClick={back}
+            style={{ font: 'inherit', fontSize: 14, border: 0, background: 'none', padding: 0, minHeight: 44, color: 'var(--f6E6E73)', cursor: 'pointer' }}
+          >
+            메인화면으로 돌아가기
+          </button>
+        </div>
+        <section aria-label="로그인" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px 0' }}>
+          <div className="l6-in l6-d2 l6-card">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, marginBottom: 22 }}>
+              <img src={`${import.meta.env.BASE_URL}ms-mark.png`} alt="" width={28} height={28} style={{ display: 'block' }} />
+              <span style={{ fontSize: 21, fontWeight: 600, letterSpacing: -0.3, color: 'var(--f424245)' }}>Microsoft</span>
+            </div>
               {stage === 'select' && (
                 <>
                   <h2 style={{ margin: '0 0 8px', fontSize: 32, fontWeight: 600, letterSpacing: -0.4 }}>로그인</h2>
@@ -115,7 +123,7 @@ export function LoginPage() {
                           gridTemplateColumns: '40px minmax(0, 1fr) 18px',
                           gap: 14,
                           alignItems: 'center',
-                          minHeight: 76,
+                          minHeight: 64,
                           padding: '12px 16px',
                           borderRadius: 14,
                           border: '1px solid var(--fC7C7CC)',
@@ -132,7 +140,6 @@ export function LoginPage() {
                         </span>
                         <span style={{ minWidth: 0 }}>
                           <span style={{ display: 'block', fontSize: 16, fontWeight: 600 }}>{c.title}</span>
-                          <span style={{ display: 'block', fontSize: 13, color: 'var(--f6E6E73)', marginTop: 2 }}>{c.desc}</span>
                         </span>
                         <svg style={{ stroke: 'var(--fAEAEB2)' }} width="18" height="18" viewBox="0 0 24 24" fill="none" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <path d="m9 18 6-6-6-6" />
@@ -199,18 +206,11 @@ export function LoginPage() {
                   </button>
                 </>
               )}
-            </div>
-          </section>
-        </div>
-        <section aria-label="마이그레이션 진행 흐름 예시" className="l6-in l6-d1">
-          <LoginFlow />
+          </div>
         </section>
-        <div style={{ marginTop: 24, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 20, flexWrap: 'wrap', fontSize: 13, color: 'var(--f6E6E73)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 20, flexWrap: 'wrap', fontSize: 13, color: 'var(--f6E6E73)' }}>
           <span style={{ fontSize: 12 }}>MAPS · Mapping Alignment Pathfinding Standardization</span>
           <div style={{ display: 'flex', gap: 20 }}>
-            <button type="button" onClick={back} style={{ font: 'inherit', fontSize: 13, border: 0, background: 'none', padding: 0, color: 'inherit', cursor: 'pointer' }}>
-              소개로 돌아가기
-            </button>
             <a href="#" style={{ textDecoration: 'none' }}>도움말</a>
             <Link to={ROUTES.landingPrivacy} target="_blank" rel="noopener" style={{ textDecoration: 'none' }}>개인정보 처리방침</Link>
           </div>

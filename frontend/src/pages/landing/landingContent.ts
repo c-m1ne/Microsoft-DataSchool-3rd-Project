@@ -1,3 +1,4 @@
+// 2026-11-24(화) [로그인을 가운데 한 장으로 단순하게 하려고] 쓰지 않는 STEPS와 TILES 제거
 // 2026-11-24(화) [로그인 흐름 카드를 박스형으로 바꿔서] 쓰지 않는 FLOW와 TileState 제거
 // 2026-11-22(일) [프로파일링과 DQ 검사를 한 단계로 합치고 실버 적재 단계를 나눠서] 소개 화면의 단계 이름과 아이콘 수정
 // 2026-11-04(수) [랜딩 · 로그인 소개용 예시 내용을 한 곳에 모을 필요]로 소개 내용 추가
@@ -19,28 +20,6 @@ export const ICON = {
 } as const;
 
 type IconKey = keyof typeof ICON;
-
-export const STEPS: ReadonlyArray<{ key: IconKey; title: string; kind: '수동' | '자동' }> = [
-  { key: 'reg', title: '데이터 등록', kind: '수동' },
-  { key: 'bronze', title: '브론즈 테이블 적재', kind: '자동' },
-  { key: 'prof', title: '프로파일링', kind: '자동' },
-  { key: 'dqr', title: '프로파일링 리뷰', kind: '수동' },
-  // 2026-11-23(월) [화면 단계 이름을 맞추려고] 실버 적재를 실버 테이블 적재로, Gold를 골드 테이블 적재로 수정
-  { key: 'silver', title: '실버 테이블 적재', kind: '자동' },
-  { key: 'ai', title: 'AI 매핑', kind: '수동' },
-  { key: 'gold', title: '골드 테이블 적재', kind: '수동' },
-];
-
-/** 제품 화면 미리보기 타일 (소개용 예시 숫자) */
-export const TILES: ReadonlyArray<{ step: number; n: string; unit: string }> = [
-  { step: 0, n: '7,667', unit: '건' },
-  { step: 1, n: '7,667', unit: '건' },
-  { step: 2, n: '142', unit: '컬럼' },
-  { step: 3, n: '5', unit: '파일' },
-  { step: 4, n: '6,956', unit: '건' },
-  { step: 5, n: '37', unit: '컬럼' },
-  { step: 6, n: '18', unit: '규칙' },
-];
 
 // 2026-11-23(월) [화면 단계 이름을 맞추려고] Gold를 골드 테이블 적재로 수정
 export const SHOT_NAV = ['진행 현황', '데이터 등록', '프로파일링 리뷰', 'AI 매핑', '골드 테이블 적재', '결정 이력'] as const;
