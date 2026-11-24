@@ -259,9 +259,9 @@ div.maps-local-agent-candidate {flex-direction:column;cursor:default;}
 /* Explicit primary-key selection below the row review action. */
 .maps-target-pk-control{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin-top:8px;max-width:100%;}
 .maps-target-pk-button{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid #d8d9de;background:var(--bFFFFFF);color:#51515b;border-radius:8px;padding:6px 9px;min-height:30px;font:inherit;font-size:11px;font-weight:650;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s,color .15s;}
-.maps-target-pk-button:hover:not(:disabled){border-color:#8aabd2;background:#eff6ff;color:#31598a;}
-.maps-target-pk-button.selected{background:#e6efff;border-color:#91acd3;color:#31598a;}
-.maps-target-pk-button:focus-visible{outline:2px solid #4778b3;outline-offset:2px;}
+.maps-target-pk-button:hover:not(:disabled){border-color:#026ef6;background:#eff6ff;color:#004ff8;}
+.maps-target-pk-button.selected{background:linear-gradient(180deg,#026ef6 0%,#004ff8 50%,#0242f5 100%);border-color:#024af6;color:#fff;}
+.maps-target-pk-button:focus-visible{outline:2px solid #026ef6;outline-offset:2px;}
 .maps-target-pk-button:disabled{cursor:not-allowed;opacity:.65;}
 .maps-target-pk-hint{font-size:10px;color:var(--f6E6E73);line-height:1.35;overflow-wrap:anywhere;}
 .maps-target-pk-review{display:inline-flex;width:fit-content;border-radius:5px;background:#fff3d9;color:#825810;padding:3px 6px;font-size:10px;font-weight:650;}
