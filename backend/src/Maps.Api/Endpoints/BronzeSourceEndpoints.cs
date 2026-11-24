@@ -109,7 +109,7 @@ public static class BronzeSourceEndpoints
             kind = "fabric_bronze", batchId = body.BatchId, fileId = file!.Id.ToString("D"), tableName = (string?)null, displayName = file.Name,
             fabricRunId = batch!.FabricRunId, view.State, view.SchemaId, view.SchemaHash, revisionKind = "schema_hash",
         }, JsonOptions);
-        return await DirectCsvNative.PublishSchemaAsync(context.User, columns, null, view.Revision, body.BusinessContext, body.Draft, result =>
+        return await DirectCsvNative.PublishSchemaAsync(context, columns, null, view.Revision, body.BusinessContext, body.Draft, result =>
         {
             var node = JsonNode.Parse(result.GetRawText())!.AsObject();
             node["source"] = source;
