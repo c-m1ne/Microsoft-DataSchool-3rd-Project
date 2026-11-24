@@ -1,3 +1,4 @@
+// 2026-11-24(화) [서버가 동의 여부를 확인하도록] 접수에 동의 값 전달 추가
 // 2026-11-24(화) [랜딩 리뉴얼 목업 확정]으로 서비스 문의(회원사 가입 신청 · 문의하기) 화면 추가
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
@@ -126,6 +127,7 @@ export function LandingInquiry({ kind }: { kind: 'join' | 'ask' }) {
       email: v.email.trim(),
       serviceType: join ? (serviceType as 'general' | 'linked') : undefined,
       body: v.body.trim(),
+      consent,
       website: v.website,
     };
     try {

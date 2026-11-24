@@ -3,7 +3,9 @@ using Maps.Api.Auth;
 using Maps.Api.Data;
 using Maps.Api.Endpoints;
 using Maps.Api.Integrations;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -162,6 +164,17 @@ else
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])
     .AllowAnyHeader().AllowAnyMethod()));
+// 2026-11-24(화) [로그인 없이 받는 서비스 문의가 스팸에 쓰이지 않게] 접속 주소별 요청 횟수 제한 추가 (Inquiry:RateLimit:Permit, WindowMinutes 설정, 기본 10분에 5번)
+// App Service 앞단을 거치면 접속 주소가 전달 주소로 보이는지 확인 안 됨 (모두 같은 주소로 보이면 전체가 한 묶음으로 제한된다)
+builder.Services.AddRateLimiter(o => o.RejectionStatusCode = StatusCodes.Status429TooManyRequests);
+builder.Services.AddOptions<RateLimiterOptions>().Configure<IConfiguration>((o, cfg) =>
+{
+    var permit = cfg.GetValue("Inquiry:RateLimit:Permit", 5);
+    var minutes = cfg.GetValue("Inquiry:RateLimit:WindowMinutes", 10);
+    o.AddPolicy(InquiryEndpoints.RateLimitPolicy, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = permit, Window = TimeSpan.FromMinutes(minutes), QueueLimit = 0 }));
+});
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -169,6 +182,7 @@ var app = builder.Build();
 
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
 app.UseCors();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -192,6 +206,8 @@ app.MapMappingResults();
 app.MapRagWebReview();
 // 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]을 보내려고 알림 엔드포인트 연결
 app.MapNotifications();
+// 2026-11-24(화) [랜딩의 서비스 문의 · 회원사 가입 신청 접수]를 위해 로그인 없는 접수 엔드포인트 연결
+app.MapInquiries();
 // 2026-11-04(수) [화면이 로그인 역할을 확인할 필요]로 현재 사용자 조회 추가
 // 2026-11-11(수) [Entra ID 토큰은 roles 클레임으로 역할이 오므로] 두 형식 모두 읽도록 수정
 app.MapGet("/api/me", (System.Security.Claims.ClaimsPrincipal u) =>

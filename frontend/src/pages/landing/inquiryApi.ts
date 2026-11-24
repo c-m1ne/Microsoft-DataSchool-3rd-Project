@@ -1,3 +1,4 @@
+// 2026-11-24(화) [서버가 동의 여부를 확인하도록] 접수 내용에 동의 값 추가
 // 2026-11-24(화) [서비스 문의 · 회원사 가입 신청 접수]를 위해 로그인 전 접수 요청 추가
 import { env } from '../../config/env';
 
@@ -10,6 +11,7 @@ export interface InquiryPayload {
   email: string;
   serviceType?: 'general' | 'linked';
   body: string;
+  consent: boolean;
   /** 사람이 채우지 않는 숨김 칸. 값이 있으면 서버가 접수하지 않는다 */
   website: string;
 }
