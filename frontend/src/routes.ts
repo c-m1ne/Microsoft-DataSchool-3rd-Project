@@ -1,3 +1,4 @@
+// 2026-11-24(화) [랜딩 리뉴얼 목업 확정]으로 랜딩 하위 화면 경로 추가
 // 2026-11-22(일) [프로파일링과 DQ 검사를 한 단계로 합치고 실버 적재 단계를 나눠서] 실버 적재 경로 추가, 단계 경로와 메뉴 이름 수정
 // 2026-11-04(수) [화면 경로와 역할별 주 메뉴를 한 곳에서 관리할 필요]로 경로 정의 추가
 import type { Role } from './session/types';
@@ -5,6 +6,13 @@ import type { Role } from './session/types';
 export const ROUTES = {
   landing: '/',
   login: '/login',
+  landingIntro: '/intro',
+  landingTypes: '/types',
+  landingFeatures: '/features',
+  landingInquiry: '/inquiry',
+  landingJoin: '/inquiry/join',
+  landingAsk: '/inquiry/ask',
+  landingDirections: '/directions',
   dataRegistration: '/data-registration',
   // 2026-11-23(월) [한 계정이 여러 회원사에 속할 때 먼저 고르게] 회원사 선택 경로 추가
   selectCompany: '/select-company',

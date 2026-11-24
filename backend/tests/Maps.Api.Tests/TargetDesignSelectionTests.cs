@@ -1,0 +1,216 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Maps.Api.Data;
+using Maps.Api.Domain;
+using Maps.Api.Endpoints;
+using Maps.Api.Integrations;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Maps.Api.Tests;
+
+public class TargetDesignSelectionTests
+{
+    sealed class MemoryObjects : IJsonObjectStore, ITargetDocumentReader
+    {
+        public Dictionary<string, byte[]> Items { get; } = new();
+        public bool FailConfirmed { get; set; }
+        public Task<bool> PutAsync(string key, byte[] bytes, CancellationToken ct)
+        {
+            if (FailConfirmed && key.Contains("/target_confirmed/", StringComparison.Ordinal))
+                throw new TargetStoreException("Synthetic interruption");
+            if (Items.TryGetValue(key, out var old))
+                return old.AsSpan().SequenceEqual(bytes) ? Task.FromResult(false) : throw new TargetStoreException("Different content");
+            Items.Add(key, bytes.ToArray());
+            return Task.FromResult(true);
+        }
+        public Task<byte[]?> GetAsync(string key, CancellationToken ct) =>
+            Task.FromResult(Items.TryGetValue(key, out var bytes) ? bytes.ToArray() : null);
+    }
+
+    sealed class App(bool enabled = true) : WebApplicationFactory<Program>
+    {
+        public Guid BatchId { get; } = Guid.NewGuid();
+        public Guid CompanyId { get; } = Guid.NewGuid();
+        public MemoryObjects Objects { get; } = new();
+        readonly string dbName = "selection-" + Guid.NewGuid();
+
+        protected override void ConfigureWebHost(IWebHostBuilder b) =>
+            b.UseEnvironment("Development").ConfigureServices(s =>
+            {
+                foreach (var x in s.Where(x => x.ServiceType.FullName!.Contains("DbContextOptions")).ToList()) s.Remove(x);
+                s.AddDbContext<MapsDbContext>(o => o.UseInMemoryDatabase(dbName));
+                s.AddSingleton<ITargetStore>(new AdlsTargetStore(Objects, enabled));
+                s.AddSingleton<ITargetDocumentReader>(Objects);
+            });
+
+        public async Task<HttpClient> StartAsync()
+        {
+            var c = CreateClient();
+            c.DefaultRequestHeaders.Add("X-Dev-Role", "admin");
+            c.DefaultRequestHeaders.Add("X-Dev-Oid", Guid.NewGuid().ToString());
+            using var scope = Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            db.Batches.Add(new Batch { Id = BatchId, CompanyId = CompanyId, RunId = "T" + Guid.NewGuid().ToString("N")[..20],
+                CreatedBy = "synthetic", StartedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+            return c;
+        }
+
+        public string Route => $"/api/batches/{BatchId}/target";
+    }
+
+    static object Body(string? key, string? type = null, string? otherType = null) => new
+    {
+        requestId = "synthetic-request", customerProvided = false,
+        tables = new[] { new { tableId = "ENTITY", name = "Entity", primaryKeyColumnId = key,
+            columns = new object[] {
+                new { columnId = "c1", name = "ENTITY_ID", dataType = "string", reviewed = true, isNew = true, physicalDataType = type, logicalLabel = type is null ? null : "Identifier" },
+                new { columnId = "c2", name = "ALT_ID", dataType = "string", reviewed = true, isNew = true, physicalDataType = otherType, logicalLabel = otherType is null ? null : "Alternate" },
+            } } },
+    };
+
+    static async Task<JsonElement> ReadJson(HttpResponseMessage response) =>
+        JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
+
+    [Fact]
+    public async Task ConfirmPersistsSelectedPkSeparatelyAndRetriesAfterInterruptedWrite()
+    {
+        using var app = new App();
+        using var client = await app.StartAsync();
+        Assert.True((await ReadJson(await client.GetAsync(app.Route))).GetProperty("supportsDesignSelection").GetBoolean());
+        app.Objects.FailConfirmed = true;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,
+            (await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1"))).StatusCode);
+        Assert.Equal("none", (await ReadJson(await client.GetAsync(app.Route))).GetProperty("state").GetString());
+        Assert.Equal(3, app.Objects.Items.Count);
+        app.Objects.FailConfirmed = false;
+        var ok = await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1"));
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var response = await ReadJson(ok);
+        Assert.False(response.TryGetProperty("primaryKeyColumnId", out _));
+        var decisionId = response.GetProperty("decisionId").GetGuid();
+        var repeated = await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1"));
+        Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
+        Assert.Equal(decisionId, (await ReadJson(repeated)).GetProperty("decisionId").GetGuid());
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(app.Route + "/confirm", Body("c2"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(app.Route + "/confirm", Body(null))).StatusCode);
+        Assert.True(TargetDesignSelectionStore.IsSelectionDecision(decisionId));
+        Assert.Equal(4, app.Objects.Items.Count);
+
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+        var batch = await db.Batches.SingleAsync(b => b.Id == app.BatchId);
+        var decision = await db.Decisions.SingleAsync(d => d.BatchId == app.BatchId);
+        var target = await ConfirmedTargetReader.ReadAsync(batch, decision, app.Objects, default);
+        Assert.NotNull(target);
+        Assert.Equal(response.GetProperty("structureFingerprint").GetString(), target!.StructureFingerprint);
+        var selection = await TargetDesignSelectionStore.ReadAsync(batch, decision, target, app.Objects, default);
+        Assert.Equal("c1", Assert.Single(selection!).PrimaryKeyColumnId);
+        var confirmedBytes = app.Objects.Items.Single(kv => kv.Key.Contains("/target_confirmed/")).Value;
+        using var doc = JsonDocument.Parse(confirmedBytes);
+        Assert.False(doc.RootElement.GetProperty("structure").GetProperty("tables")[0].TryGetProperty("primaryKeyColumnId", out _));
+
+        // The physical generator consumes the persisted key without a second review.
+        var evidence = new Stage12PhysicalEvidence(target.Version, target.DocumentFingerprint, decisionId,
+            [new("ENTITY", "c1", "VARCHAR(50)", null, null, "Identifier"),
+             new("ENTITY", "c2", "VARCHAR(50)", null, "Y", "Alternate")],
+            ["ENTITY"], [new("sys", "src", "ENTITY", "c2", JsonSerializer.SerializeToElement("A"))],
+            new HashSet<(string, string)> { ("ENTITY", "c1"), ("ENTITY", "c2") });
+        var sources = new Stage12SourceColumn[] { new("sys", "src", "x", "SYS", "SRC", "X", "STRING") };
+        var generated = await Stage12PhysicalModelGenerator.GenerateAndSaveAsync(app.BatchId, db, app.Objects,
+            new Stage12PhysicalReviewStore(app.Objects, app.Objects, true), evidence, sources, default);
+        Assert.True(generated.Prepared);
+        Assert.Equal("c1", generated.Snapshot!.Columns.Single(c => c.Key == "PK").ColumnId);
+        Assert.NotNull(generated.Receipt);
+        var conflicting = evidence with { Columns = [evidence.Columns[0] with { PrimaryKey = false }, evidence.Columns[1]] };
+        var blocked = await Stage12PhysicalModelGenerator.GenerateAndSaveAsync(app.BatchId, db, app.Objects,
+            new Stage12PhysicalReviewStore(app.Objects, app.Objects, true), conflicting, sources, default);
+        Assert.Contains(blocked.Blockers, b => b.Code == "stage12_physical_key_selection_conflict");
+
+        var stored = app.Objects.Items.Single(kv => kv.Key.Contains("/target_design_selection/"));
+        app.Objects.Items.Remove(stored.Key);
+        await Assert.ThrowsAsync<TargetStoreException>(() => TargetDesignSelectionStore.ReadAsync(batch, decision, target, app.Objects, default));
+        app.Objects.Items[stored.Key] = System.Text.Encoding.UTF8.GetBytes("{}");
+        await Assert.ThrowsAsync<TargetStoreException>(() => TargetDesignSelectionStore.ReadAsync(batch, decision, target, app.Objects, default));
+    }
+
+    [Fact]
+    public async Task PhysicalDesignMetadataIsBoundToConfirmationAndUsedByGenerator()
+    {
+        using var app = new App();
+        using var client = await app.StartAsync();
+        Assert.True((await ReadJson(await client.GetAsync(app.Route))).GetProperty("supportsDesignMetadata").GetBoolean());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1", "VARCHAR(10)"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1", "INTEGER", "VARCHAR(10)"))).StatusCode);
+        Assert.Empty(app.Objects.Items);
+        var response = await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1", "varchar(50)", "VARCHAR(10)"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1", "VARCHAR(100)", "VARCHAR(10)"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1"))).StatusCode);
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+        var batch = await db.Batches.SingleAsync(b => b.Id == app.BatchId);
+        var decision = await db.Decisions.SingleAsync(d => d.BatchId == app.BatchId);
+        var target = await ConfirmedTargetReader.ReadAsync(batch, decision, app.Objects, default);
+        Assert.NotNull(target);
+        var selection = await TargetDesignSelectionStore.ReadAsync(batch, decision, target!, app.Objects, default);
+        Assert.Equal("VARCHAR(10)", Assert.Single(selection!).Columns![1].DataType);
+        Assert.All(target!.Columns, c => Assert.Equal("string", c.DataType));
+        var evidence = new Stage12PhysicalEvidence(target.Version, target.DocumentFingerprint, decision.Id,
+            [new("ENTITY", "c1", null, null, null, null), new("ENTITY", "c2", null, null, "Y", null)],
+            ["ENTITY"], [new("sys", "src", "ENTITY", "c2", JsonSerializer.SerializeToElement("A"))],
+            new HashSet<(string, string)> { ("ENTITY", "c1"), ("ENTITY", "c2") });
+        var sources = new Stage12SourceColumn[] { new("sys", "src", "x", "SYS", "SRC", "X", "STRING") };
+        var store = new Stage12PhysicalReviewStore(app.Objects, app.Objects, true);
+        var incomplete = evidence with { Columns = [evidence.Columns[0], evidence.Columns[1] with { Nullable = null }] };
+        var blocked = await Stage12PhysicalModelGenerator.GenerateAndSaveAsync(app.BatchId, db, app.Objects, store, incomplete, sources, default);
+        Assert.False(blocked.Prepared);
+        Assert.Contains(blocked.Blockers, b => b.Code == "stage12_physical_nullability_missing_or_invalid");
+        Assert.Equal(4, app.Objects.Items.Count);
+        var result = await Stage12PhysicalModelGenerator.GenerateAndSaveAsync(app.BatchId, db, app.Objects, store, evidence, sources, default);
+        Assert.True(result.Prepared);
+        var column = result.Snapshot!.Columns.Single(c => c.ColumnId == "c2");
+        Assert.Equal("VARCHAR(10)", column.DataType);
+        Assert.Equal("Alternate", column.Description);
+        Assert.NotNull(result.Receipt);
+        var conflict = evidence with { Columns = [evidence.Columns[0], evidence.Columns[1] with { DataType = "VARCHAR(100)" }] };
+        Assert.Contains((await Stage12PhysicalModelGenerator.GenerateAndSaveAsync(app.BatchId, db, app.Objects, store, conflict, sources, default)).Blockers,
+            b => b.Code == "stage12_physical_type_selection_conflict");
+    }
+
+    [Theory]
+    [InlineData("string", "VARCHAR(10)", "VARCHAR(10)")]
+    [InlineData("decimal", "NUMBER(18,2)", "DECIMAL(18,2)")]
+    [InlineData("decimal", "NUMERIC(12)", "DECIMAL(12,0)")]
+    [InlineData("decimal", "DECIMAL(2,5)", null)]
+    [InlineData("string", "VARCHAR(99999)", null)]
+    [InlineData("integer", "VARCHAR(10)", null)]
+    public void PhysicalTypeMustMatchLogicalContract(string logical, string physical, string? expected) =>
+        Assert.Equal(expected, TargetDesignSelectionStore.NormalizePhysicalType(logical, physical));
+
+    [Fact]
+    public async Task InvalidSelectionIsRejectedWithoutWriting()
+    {
+        using var app = new App();
+        using var client = await app.StartAsync();
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(app.Route + "/confirm", Body("missing"))).StatusCode);
+        Assert.Empty(app.Objects.Items);
+    }
+
+    [Fact]
+    public async Task UnconfiguredWritesDoNotAdvertiseSupportOrSilentlyLoseSelection()
+    {
+        using var app = new App(false);
+        using var client = await app.StartAsync();
+        Assert.False((await ReadJson(await client.GetAsync(app.Route))).GetProperty("supportsDesignSelection").GetBoolean());
+        var response = await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1"));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal("TARGET_KEY_CONTRACT_NOT_READY", (await ReadJson(response)).GetProperty("code").GetString());
+        Assert.Empty(app.Objects.Items);
+    }
+}

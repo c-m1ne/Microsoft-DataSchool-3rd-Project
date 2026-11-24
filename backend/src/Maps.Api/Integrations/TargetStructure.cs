@@ -9,10 +9,11 @@ public record TargetTableDoc(string TableId, string Name, IReadOnlyList<TargetCo
 public record TargetStructure(string Version, IReadOnlyList<TargetTableDoc> Tables);
 public record TargetScope(string CustomerId, string ProjectId);
 public record TargetSaveRequest(TargetScope Scope, string Revision, bool CustomerProvided, TargetStructure Structure,
-    string StructureFingerprint, Guid DecisionId);
+    string StructureFingerprint, Guid DecisionId, IReadOnlyList<TargetKeySelection>? DesignSelections = null);
 
 public interface ITargetStore
 {
+    bool SupportsDesignSelection => false;
     /// <summary>draft, review, confirmed 판본을 차례로 저장한다. confirmed에는 DecisionId를 넣는다. 설정이 없으면 false.</summary>
     Task<bool> SaveConfirmedAsync(TargetSaveRequest request, CancellationToken ct);
 }

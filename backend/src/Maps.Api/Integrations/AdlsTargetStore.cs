@@ -88,6 +88,7 @@ public static class CanonicalJson
 public partial class AdlsTargetStore(IJsonObjectStore objects, bool allowWrites) : ITargetStore
 {
     const int MaxBytes = 4 * 1024 * 1024;
+    public bool SupportsDesignSelection => allowWrites;
 
     [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\z")] private static partial Regex IdentifierRx();
 
@@ -103,6 +104,9 @@ public partial class AdlsTargetStore(IJsonObjectStore objects, bool allowWrites)
             TargetFingerprint.Compute(request.Structure) != request.StructureFingerprint)
             throw new TargetStoreException("타겟 저장 요청이 올바르지 않아요.");
 
+        // Persist the selected key before confirmation, so an incomplete write cannot authorize a Target.
+        if (request.DesignSelections is not null)
+            await TargetDesignSelectionStore.SaveAsync(objects, request, ct);
         var draft = await PutAsync(request, "draft", draftVersion, null, null, ct);
         var review = await PutAsync(request, "review", reviewVersion, draft, null, ct);
         await PutAsync(request, "confirmed", request.Revision, review, request.DecisionId.ToString("D"), ct);
