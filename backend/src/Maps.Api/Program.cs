@@ -96,6 +96,8 @@ builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient("maps-openai", client => client.Timeout = TimeSpan.FromSeconds(25));
 builder.Services.AddScoped<BronzeSnapshotService>();
 builder.Services.AddScoped<ProfilingResultService>();
+// 2026-11-23(Mon) [AI Target design reads Bronze source schema metadata] registered the read-only Schema Registry reader
+builder.Services.AddBronzeSourceSchema(builder.Configuration);
 var teamsAdminUrl = builder.Configuration["Teams:AdminWebhookUrl"];
 var teamsRequesterUrl = builder.Configuration["Teams:RequesterWebhookUrl"];
 if (string.IsNullOrWhiteSpace(teamsAdminUrl) && string.IsNullOrWhiteSpace(teamsRequesterUrl))
@@ -180,6 +182,8 @@ app.MapMembers();
 app.MapBatches();
 app.MapDecisions();
 app.MapDirectSourceCsv();
+// 2026-11-23(Mon) [AI Target design accepts Fabric Bronze sources next to direct CSV] mapped Bronze source routes
+app.MapBronzeSource();
 app.MapPublicTermSnapshot();
 // 2026-11-19(목) [프로파일링 · DQ 결과 조회]를 위해 결과 엔드포인트 등록 추가
 app.MapResults();

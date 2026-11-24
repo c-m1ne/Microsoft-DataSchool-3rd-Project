@@ -183,10 +183,14 @@ internal static class DirectCsvAssistant
                     break;
                 case "type":
                     answer = $"{name}의 추정 자료형은 {type}입니다.";
+                    // 2026-11-23(Mon) [Fabric Bronze previews carry Fabric Type Inference results, not values observed by MAPS] added Bronze-specific type evidence
                     evidence.Add(new Evidence(Read(inferred, "status") switch
                     {
                         "mixed" => "혼합 자료형이 관찰되어 문자열로 처리합니다.",
                         "empty" => "값이 비어 있어 자료형 근거가 부족합니다.",
+                        "type_pending" => "Fabric Schema Registry에는 등록됐지만 자료형 추론(Type Inference) 결과가 아직 없어 자료형을 확정하지 않았습니다.",
+                        "unresolved" => "Fabric 자료형 추론이 확정되지 않아 자료형을 확정하지 않았습니다.",
+                        _ when Read(result, "mode") == "fabric_bronze" => "Fabric Type Inference 결과를 기준으로 했습니다.",
                         _ => "Source CSV에서 관찰한 값의 형태를 기준으로 추정했습니다."
                     }));
                     break;

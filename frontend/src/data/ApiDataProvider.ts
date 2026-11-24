@@ -2,6 +2,7 @@
 import { createPublicTermSnapshotApi } from './publicTermSnapshot';
 import { emptyProvider, type DataProvider } from './DataProvider';
 import { createAiMappingSuggestionsApi, createDirectCsvAssistantApi, createDirectSourceCsvApi } from './directSourceCsv';
+import { createBronzeSourceApi } from './bronzeSource';
 import { createTargetConfirmApi } from './targetConfirm';
 import { createMappingWebPreviewApi } from './mappingWebPreview';
 import { createRagWebReviewApi } from './ragWebReview';
@@ -147,6 +148,7 @@ export function createApiProvider(
     },
     directCsvAssistant: allowDirectCsv ? createDirectCsvAssistantApi(baseUrl, authHeaders) : undefined,
     directSourceCsv: allowDirectCsv ? createDirectSourceCsvApi(baseUrl, authHeaders) : undefined,
+    bronzeSources: allowDirectCsv ? createBronzeSourceApi(baseUrl, authHeaders) : undefined,
     getAiMappingSuggestions: allowDirectCsv ? createAiMappingSuggestionsApi(baseUrl, authHeaders) : undefined,
     // 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 타겟 확정 · 조회 · 취소 연결 추가
     targetConfirm: role === 'admin' ? createTargetConfirmApi(baseUrl, authHeaders) : undefined,
