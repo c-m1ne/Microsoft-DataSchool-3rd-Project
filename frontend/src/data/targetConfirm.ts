@@ -3,7 +3,7 @@ import type { ReviewDraft } from '../pages/ai/DirectCsvSession';
 
 export interface TargetConfirmColumn {
   columnId: string; name: string; dataType: string;
-  candidateId: string | null; dictionaryVersion: string | null; reviewed: boolean;
+  candidateId: string | null; dictionaryVersion: string | null; reviewed: boolean; isNew: boolean;
 }
 export interface TargetConfirmBody {
   requestId: string; customerProvided: boolean;
@@ -16,7 +16,7 @@ export type TargetConfirmState =
 const messages: Record<string, string> = {
   INVALID_TARGET: '타겟 이름이나 자료형을 확인해 주세요.',
   TARGET_UNREVIEWED_COLUMNS: '검토하지 않은 컬럼이 있어요.',
-  TARGET_UNREGISTERED_TERM: '표준용어에 연결되지 않은 컬럼이 있어요. 지금은 표준용어에 연결된 컬럼만 확정할 수 있어요.',
+  TARGET_UNREGISTERED_TERM: '소스에서 가져온 컬럼 중 표준용어에 연결되지 않은 컬럼이 있어요. 새로 만든 컬럼이 아니면 표준용어에 연결해 주세요.',
   TARGET_ALREADY_CONFIRMED: '이미 확정한 타겟이 있어요. 확정을 취소한 뒤 다시 확정해 주세요.',
   TARGET_REQUEST_CONFLICT: '같은 요청에 다른 내용이 들어갔어요. 화면을 새로 고친 뒤 다시 시도해 주세요.',
   TARGET_STORE_NOT_CONFIGURED: '서버의 타겟 저장소가 아직 연결되지 않았어요.',
@@ -39,12 +39,13 @@ export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string)
       tableId: workspace.physicalName.trim(),
       name: workspace.logicalName.trim() || workspace.physicalName.trim(),
       columns: (preview.targetDraft?.columns ?? []).map(column => {
+        // 2026-11-24(화) [소스에도 표준사전에도 없는 새 컬럼도 확정할 수 있어서] Source 없는 컬럼은 isNew로 보내도록 수정
         // 2026-11-23(월) [Source 없는 컬럼은 sourceId가 null이라 타입 검사가 실패해서] null이거나 빈 후보는 후보 없음으로 보내도록 수정
         const candidateId = (column.sourceId ? workspace.fields[column.sourceId]?.candidateId : undefined) || null;
         const version = candidateId === null ? null : preview.standardization.find(item => item.id === column.sourceId)
           ?.candidates.find(item => item.id === candidateId)?.version ?? null;
         return { columnId: column.id, name: column.name, dataType: column.type,
-          candidateId, dictionaryVersion: version, reviewed: reviewedAll === true };
+          candidateId, dictionaryVersion: version, reviewed: reviewedAll === true, isNew: !column.sourceId };
       }),
     })),
   };
