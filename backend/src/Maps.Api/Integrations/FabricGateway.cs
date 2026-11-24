@@ -23,7 +23,7 @@ public class FabricGateway(HttpClient http, TokenCredential credential, string w
     public Task<string?> StartSilverLoadAsync(string batchId, IReadOnlyList<string> fileIds, CancellationToken ct) =>
         string.IsNullOrWhiteSpace(silverPipelineId)
             ? Task.FromResult<string?>(null)
-            : RunAsync(silverPipelineId, new Dictionary<string, string> { ["batch_id"] = batchId, ["file_ids"] = JsonSerializer.Serialize(fileIds) }, ct);
+            : RunAsync(silverPipelineId, new Dictionary<string, object> { ["batch_id"] = batchId, ["file_ids"] = JsonSerializer.Serialize(fileIds) }, ct);
 
     public Task<FabricRunInfo?> GetSilverRunAsync(string runId, CancellationToken ct) =>
         string.IsNullOrWhiteSpace(silverPipelineId) ? Task.FromResult<FabricRunInfo?>(null) : ReadRunAsync(silverPipelineId, runId, ct);
@@ -31,22 +31,22 @@ public class FabricGateway(HttpClient http, TokenCredential credential, string w
     Task<string?> StartAsync(string targetPipelineId, PipelineStartRequest request, IReadOnlyList<string>? fileIds, CancellationToken ct)
     {
         // 매개 변수 전달 형식(executionData.parameters)은 문서로 확인하지 못해 호출 시험으로 확인한다
-        var parameters = new Dictionary<string, string>
+        var parameters = new Dictionary<string, object>
         {
             ["ingest_date"] = request.IngestDate,
             ["batch_id"] = request.BatchId,
             ["customer_id"] = request.CustomerId,
             ["customer_name"] = request.CustomerName,
         };
-        // 파이프라인의 file_ids는 문자열 매개 변수라 JSON 배열 문자열로 넘긴다 (ForEach가 @json(...)으로 읽는다)
-        if (fileIds is not null) parameters["file_ids"] = JsonSerializer.Serialize(fileIds);
+        // 2026-11-24(화) [프로파일링 파이프라인의 입력이 file_ids(문자열)에서 files(배열)로 바뀌어서] file_ids 대신 files에 파일 ID 배열 그대로 넘기도록 수정
+        if (fileIds is not null) parameters["files"] = fileIds;
         // 2026-11-20(금) [Bronze가 웹이 발급한 file_id를 그대로 저장하게 되어] 적재 파이프라인에는 files(JSON 배열 문자열)를 함께 넘긴다
         if (fileIds is null && request.Files is { Count: > 0 }) parameters["files"] = JsonSerializer.Serialize(request.Files);
         return RunAsync(targetPipelineId, parameters, ct);
     }
 
     // 2026-11-24(화) [시스템 연동 파이프라인은 기본 매개 변수로 실행해서] parameters가 null이면 본문 없이 실행하도록 수정
-    async Task<string?> RunAsync(string targetPipelineId, Dictionary<string, string>? parameters, CancellationToken ct)
+    async Task<string?> RunAsync(string targetPipelineId, Dictionary<string, object>? parameters, CancellationToken ct)
     {
         object? body = parameters is null ? null : new { executionData = new { parameters } };
         using var res = await SendAsync(HttpMethod.Post, $"v1/workspaces/{workspaceId}/items/{targetPipelineId}/jobs/instances?jobType=Pipeline", body, ct);
@@ -66,7 +66,7 @@ public class FabricGateway(HttpClient http, TokenCredential credential, string w
     {
         var id = await FindPipelineIdAsync(pipelineName, ct);
         // 2026-11-24(화) [연동 파이프라인이 웹의 배치 폴더에 쓰게 되어] 폴더 경로를 이루는 값 4개를 p_ 접두어 매개 변수로 넘기도록 수정 (그 외 매개 변수는 파이프라인 기본값)
-        var runId = await RunAsync(id, new Dictionary<string, string>
+        var runId = await RunAsync(id, new Dictionary<string, object>
         {
             ["p_ingest_date"] = request.IngestDate,
             ["p_batch_id"] = request.BatchId,
