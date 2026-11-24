@@ -1,3 +1,4 @@
+// 2026-11-24(화) [시스템 연동 회원사도 위쪽 처리할 회원사 표시에 보이게] 제출 없이 고른 연동 회원사 이름도 표시하도록 수정
 // 2026-11-04(수) [화면설계서 CMN-006 구현]로 보안 · 에이전트 · 연결 상태 줄 추가
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 // 2026-11-04(수) [개인정보 가림 해제 버튼을 모든 화면에 둘 필요]로 가림 설정 연결 추가
@@ -5,6 +6,7 @@ import { useMasking } from '../masking/MaskingContext';
 import { useBatchPicker } from '../components/BatchPicker';
 import { useDataProvider } from '../data/DataProviderContext';
 import { useSelectedBatch } from '../session/selectedBatch';
+import { useSelectedLinked } from '../session/selectedLinked';
 import { useSession } from '../session/SessionContext';
 import { BotIcon, ChevronDownIcon, LockIcon, WifiOffIcon } from './icons';
 
@@ -46,7 +48,9 @@ export function StatusBar({ info }: { info: StatusInfo }) {
   const { session } = useSession();
   const { maskPii, setMaskPii } = useMasking();
   const picker = useBatchPicker();
-  const selected = useSelectedBatch();
+  const selectedBatch = useSelectedBatch();
+  const selectedLinked = useSelectedLinked();
+  const selected = selectedBatch ?? selectedLinked;
   const [secOpen, setSecOpen] = useState(false);
   const provider = useDataProvider();
   const check = provider.checkConnection;
