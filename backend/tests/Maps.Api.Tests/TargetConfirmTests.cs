@@ -207,6 +207,40 @@ public class TargetConfirmTests
             Assert.Empty(f.Store.Saved);
         }
 
+        // 2026-11-24(화) [새 컬럼은 term_id를 빈 값으로 확정해야 해서] 새 컬럼 허용 · 후보가 있는 새 컬럼 거부 테스트 추가
+        [Fact] public async Task 새_컬럼은_표준용어_없이_확정하고_term_id는_빈_값이다()
+        {
+            var (id, _) = await NewBatchAsync();
+            var body = new
+            {
+                requestId = "n", customerProvided = false,
+                tables = new[] { new { tableId = "tbl-1", name = "고객", columns = new object[] {
+                    new { columnId = "c1", name = "고객명", dataType = "string", candidateId = (string?)"public-term-00001", dictionaryVersion = (string?)Dict, reviewed = true, isNew = false },
+                    new { columnId = "c2", name = "신규관리번호", dataType = "string", candidateId = (string?)null, dictionaryVersion = (string?)null, reviewed = true, isNew = true } } } },
+            };
+            var r = await As("admin").PostAsJsonAsync($"/api/batches/{id}/target/confirm", body);
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+            var saved = Assert.Single(f.Store.Saved);
+            var columns = saved.Structure.Tables[0].Columns;
+            Assert.Equal("term-00001", columns[0].TermId);
+            Assert.Equal("", columns[1].TermId);
+            Assert.Contains("\"term_id\":\"\"", TargetFingerprint.Canonical(saved.Structure));
+        }
+
+        [Fact] public async Task 새_컬럼에_표준용어_후보를_보내면_400이다()
+        {
+            var (id, _) = await NewBatchAsync();
+            var body = new
+            {
+                requestId = "n2", customerProvided = false,
+                tables = new[] { new { tableId = "tbl-1", name = "고객", columns = new[] {
+                    new { columnId = "c1", name = "고객명", dataType = "string", candidateId = "public-term-00001", dictionaryVersion = Dict, reviewed = true, isNew = true } } } },
+            };
+            var r = await As("admin").PostAsJsonAsync($"/api/batches/{id}/target/confirm", body);
+            Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+            Assert.Empty(f.Store.Saved);
+        }
+
         [Theory]
         [InlineData("req", "고객명", "string", "public-term-99999", Dict, "tbl-1")]
         [InlineData("req", "고객명", "string", "term-00001", Dict, "tbl-1")]

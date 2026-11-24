@@ -62,7 +62,9 @@
 }
 ```
 - 컬럼은 후보 ID(`candidateId`)와 사전 판본(`dictionaryVersion`)을 보낸다. **서버가 원본 표준용어 ID(`term.Id`, 예 `term-00001`)로 바꾼다.** 판본이 다르거나 카탈로그에 없으면 400이다. 접두사를 떼기만 하고 믿지 않으며 카탈로그에서 존재를 확인한다(유리님 계약 문서).
-- `candidateId`가 없는 컬럼(프로젝트 표준, 미등록 용어)은 AI 쪽에 버전 고정된 ID와 승인 연결이 생길 때까지 확정할 수 없다. 409 `TARGET_UNREGISTERED_TERM`.
+- 소스에서 온 컬럼에 `candidateId`가 없으면(프로젝트 표준, 미등록 용어) 확정할 수 없다. 409 `TARGET_UNREGISTERED_TERM`.
+- **새 컬럼(2026-11-24, 유리님 답변)**: 소스 데이터에도 표준사전에도 없고 IT 부서가 타겟 설계에서 새로 만든 컬럼은 `isNew: true`로 보낸다. 서버는 `candidateId` 없이 받고 `term_id`를 빈 문자열로 저장한다(지문에도 빈 문자열로 들어간다). `isNew`인데 `candidateId`가 있으면 400이다. 새 컬럼은 12단계에서 13단계로 넘길 때 `GENERATE_ID`에 신규로 추가된다고 유리님이 답했다(웹 쪽 처리는 아직 없음, 확인 안 됨).
+- 새 컬럼이 `term_id` 빈 값을 허용하는지 AI 저장소 `target.py` 검증으로는 확인하지 못했다(확인 안 됨).
 - `reviewed`가 `true`가 아닌 컬럼이 있으면 409 `TARGET_UNREVIEWED_COLUMNS`.
 - `tableId`, `columnId`는 `[A-Za-z0-9][A-Za-z0-9_-]{0,63}`(AI 식별자 규칙, `CON` 같은 예약어 제외). 이름은 1~256자, 공백만은 안 되고 제어문자 불가, 한 테이블 안에서 대소문자 무시하고 중복 불가. `dataType`은 string, integer, decimal, date, datetime, boolean.
 - 저장 범위(`scope`)는 서버가 정한다: `customer_id` = 배치의 회원사 ID(`Batch.CompanyId`), `project_id` = `Batch.Id`(PoC는 배치 1개를 프로젝트 1개로 봄, 유리님). 요청 본문으로 받지 않는다.
