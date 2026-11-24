@@ -16,6 +16,26 @@ public interface IJsonObjectStore
     Task<bool> PutAsync(string key, byte[] content, CancellationToken ct);
 }
 
+/// <summary>Orders strings by Unicode code point, matching Python str comparison.</summary>
+public sealed class CodePointComparer : IComparer<string>
+{
+    public static readonly CodePointComparer Instance = new();
+
+    public int Compare(string? x, string? y)
+    {
+        using var left = x!.EnumerateRunes().GetEnumerator();
+        using var right = y!.EnumerateRunes().GetEnumerator();
+        while (true)
+        {
+            var hasLeft = left.MoveNext();
+            var hasRight = right.MoveNext();
+            if (!hasLeft || !hasRight) return hasLeft.CompareTo(hasRight);
+            var diff = left.Current.Value.CompareTo(right.Current.Value);
+            if (diff != 0) return diff;
+        }
+    }
+}
+
 /// <summary>AI 저장소 encode()와 같은 JSON: 키 정렬, 공백 없음, 비ASCII 그대로, UTF-8(BOM 없음).</summary>
 public static class CanonicalJson
 {
@@ -34,11 +54,14 @@ public static class CanonicalJson
         {
             case null: sb.Append("null"); break;
             case bool flag: sb.Append(flag ? "true" : "false"); break;
+            // 2026-11-24(Tue) [stored AI result envelopes contain integers] added integer support (non-integer numbers stay unsupported so digests never drift from Python)
+            case long number: sb.Append(number.ToString(System.Globalization.CultureInfo.InvariantCulture)); break;
             case string text: TargetFingerprint.Str(sb, text); break;
             case IReadOnlyDictionary<string, object?> map:
                 sb.Append('{');
                 var first = true;
-                foreach (var key in map.Keys.Order(StringComparer.Ordinal))
+                // 2026-11-24(Tue) [Python sort_keys orders by code point, not UTF-16 unit] changed key ordering to code point order
+                foreach (var key in map.Keys.Order(CodePointComparer.Instance))
                 {
                     if (!first) sb.Append(',');
                     first = false;
