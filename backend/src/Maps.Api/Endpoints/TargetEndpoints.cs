@@ -13,7 +13,7 @@ namespace Maps.Api.Endpoints;
 
 public record TargetColumnBody(string? ColumnId, string? Name, string? DataType, string? CandidateId, string? DictionaryVersion, bool Reviewed = false, bool IsNew = false, string? PhysicalDataType = null, string? LogicalLabel = null);
 public record TargetTableBody(string? TableId, string? Name, List<TargetColumnBody>? Columns, string? PrimaryKeyColumnId = null);
-public record TargetConfirmBody(string? RequestId, bool CustomerProvided, List<TargetTableBody>? Tables);
+public record TargetConfirmBody(string? RequestId, bool CustomerProvided, List<TargetTableBody>? Tables, Stage12TargetPolicy? Stage12Policy = null);
 
 public static partial class TargetEndpoints
 {
@@ -130,7 +130,7 @@ public static partial class TargetEndpoints
         if (failure is not null) return failure;
         var fingerprint = TargetFingerprint.Compute(structure!);
         var scope = new TargetScope(batch.CompanyId.ToString("D"), batch.Id.ToString("D"));
-        var selections = b.Tables!.Any(t => t.PrimaryKeyColumnId is not null ||
+        var selections = b.Stage12Policy is not null || b.Tables!.Any(t => t.PrimaryKeyColumnId is not null ||
             t.Columns!.Any(c => c.PhysicalDataType is not null))
             ? b.Tables!.Select(t => new TargetKeySelection(t.TableId!, t.PrimaryKeyColumnId,
                 t.Columns!.Any(c => c.PhysicalDataType is not null)
@@ -139,7 +139,7 @@ public static partial class TargetEndpoints
                     : null)).ToArray() : null;
         if (selections is not null && !store.SupportsDesignSelection)
             return Results.Json(new { code = "TARGET_KEY_CONTRACT_NOT_READY", message = "PK 저장 기능이 아직 연결되지 않았어요." }, statusCode: 503);
-        var save = new TargetSaveRequest(scope, revision, b.CustomerProvided, structure!, fingerprint, Guid.NewGuid(), selections);
+        var save = new TargetSaveRequest(scope, revision, b.CustomerProvided, structure!, fingerprint, Guid.NewGuid(), selections, b.Stage12Policy);
         try
         {
             if (selections is not null)
