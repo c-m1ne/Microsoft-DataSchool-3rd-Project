@@ -39,7 +39,7 @@
 .lp-hero{position:relative;overflow:hidden;flex:none}
 .lp-hero.main{height:max(700px,100vh)}
 .lp-hero.banner{height:400px}
-.lp-hero svg.lp-bg{position:absolute;inset:0;width:100%;height:100%}
+.lp-hero svg.lp-bg{position:absolute;inset:0;width:100%;height:100%;display:block}
 .lp-hero-body{position:relative;text-align:center;padding:0 24px}
 .lp-hero.main .lp-hero-body{padding-top:268px}
 .lp-hero.banner .lp-hero-body{padding-top:192px}
