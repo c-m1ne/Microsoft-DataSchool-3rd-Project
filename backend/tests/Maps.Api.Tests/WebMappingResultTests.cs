@@ -360,7 +360,7 @@ public class WebMappingResultTests
         var approved = await admin.PostAsJsonAsync($"/api/batches/{app.BatchId}/mapping/target-1/decision", finalDecision);
         Assert.Equal(HttpStatusCode.NoContent, approved.StatusCode);
         Assert.Equal("target_delivery_mapping_verified", approved.Headers.GetValues("X-Maps-Target-Delivery").Single());
-        Assert.Equal(4, app.ModelDelivery.Objects.Count);
+        Assert.Equal(6, app.ModelDelivery.Objects.Count);
         Assert.True(originalBytes.AsSpan().SequenceEqual(app.ModelDelivery.Objects[original.Key]));
         var integrated = app.ModelDelivery.Objects.Single(kv => kv.Key.Contains("/target_model/") && kv.Key.Contains("/mapping-"));
         using var integratedDoc = JsonDocument.Parse(integrated.Value);
@@ -375,8 +375,54 @@ public class WebMappingResultTests
         Assert.Equal("CUSTOMER_COUNT", mappingRows[0].GetProperty("targetColumn").GetString());
         Assert.Equal("EXCLUDE", mappingRows[1].GetProperty("mappingType").GetString());
         Assert.Equal("NONE", mappingRows[1].GetProperty("processType").GetString());
+        var mappingObject = app.ModelDelivery.Objects.Single(kv => kv.Key.Contains("/column_mapping/"));
+        var mappingReceipt = app.ModelDelivery.Objects.Single(kv => kv.Key.Contains("/column_mapping_receipt/"));
+        using var mappingDoc = JsonDocument.Parse(mappingObject.Value);
+        using var receiptDoc = JsonDocument.Parse(mappingReceipt.Value);
+        var link = mappingDoc.RootElement;
+        var receipt = receiptDoc.RootElement;
+        static string Hash(byte[] bytes) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        Assert.Equal("maps-column-mapping-delivery-1", link.GetProperty("schemaVersion").GetString());
+        Assert.Equal("maps-column-mapping-delivery-receipt-1", receipt.GetProperty("schemaVersion").GetString());
+        Assert.False(link.GetProperty("executionAllowed").GetBoolean());
+        Assert.False(receipt.GetProperty("executionAllowed").GetBoolean());
+        Assert.Equal(app.BatchId, link.GetProperty("batchId").GetGuid());
+        Assert.Equal(combined.GetProperty("customerId").GetGuid(), link.GetProperty("customerId").GetGuid());
+        Assert.Equal("tableId+columnId", link.GetProperty("linkKey").GetString());
+        Assert.Equal("targetVersion", link.GetProperty("linkScope").GetString());
+        var targetRef = link.GetProperty("targetRef");
+        foreach (var field in new[] { "targetVersion", "targetDecisionId", "structureFingerprint", "targetFingerprint" })
+            Assert.Equal(combined.GetProperty(field).GetString(), targetRef.GetProperty(field).GetString());
+        Assert.Equal(integrated.Key, targetRef.GetProperty("targetModelObjectKey").GetString());
+        Assert.Equal(Hash(integrated.Value), targetRef.GetProperty("targetModelSha256").GetString());
+        Assert.Equal(integrated.Key, receipt.GetProperty("targetModelObjectKey").GetString());
+        Assert.Equal(Hash(integrated.Value), receipt.GetProperty("targetModelSha256").GetString());
+        Assert.Equal(mappingObject.Key, receipt.GetProperty("objectKey").GetString());
+        Assert.Equal(Hash(mappingObject.Value), receipt.GetProperty("sha256").GetString());
+        Assert.Equal(combined.GetProperty("mappingRevision").GetString(), link.GetProperty("mappingRef").GetProperty("mappingRevision").GetString());
+        Assert.Equal(combined.GetProperty("mappingRevision").GetString(), receipt.GetProperty("mappingRevision").GetString());
+        Assert.Equal(JsonValueKind.Null, link.GetProperty("mappingRef").GetProperty("mappingReleaseId").ValueKind);
+        var sourceRef = link.GetProperty("source");
+        Assert.Equal(app.FileId.ToString("D"), sourceRef.GetProperty("fileId").GetString());
+        Assert.Equal("SYS", sourceRef.GetProperty("sourceSystem").GetString());
+        Assert.Equal("SRC", sourceRef.GetProperty("sourceTable").GetString());
+        Assert.Equal(combined.GetProperty("mappingSource").GetProperty("schemaId").GetString(), sourceRef.GetProperty("sourceSchemaId").GetString());
+        Assert.Equal(combined.GetProperty("mappingSource").GetProperty("schemaHash").GetString(), sourceRef.GetProperty("sourceSchemaSha256").GetString());
+        var mappingLink = Assert.Single(link.GetProperty("mappings").EnumerateArray());
+        Assert.Equal(Names[0], mappingLink.GetProperty("sourceColumn").GetString());
+        Assert.Equal("ENTITY", mappingLink.GetProperty("targetTableId").GetString());
+        Assert.Equal("target-1", mappingLink.GetProperty("targetColumnId").GetString());
+        Assert.Equal("CUSTOMER_COUNT", mappingLink.GetProperty("targetColumn").GetString());
+        Assert.Equal("identity", mappingLink.GetProperty("transform").GetProperty("operation").GetString());
+        Assert.Equal("provided", mappingLink.GetProperty("transform").GetProperty("argumentState").GetString());
+        Assert.False(mappingLink.TryGetProperty("mappingType", out _));
+        Assert.False(mappingLink.TryGetProperty("processType", out _));
+        var deliveryBeforeRetry = app.ModelDelivery.Objects.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
+
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(mappedRoute, null)).StatusCode);
-        Assert.Equal(4, app.ModelDelivery.Objects.Count);
+        Assert.Equal(6, app.ModelDelivery.Objects.Count);
+        foreach (var entry in deliveryBeforeRetry)
+            Assert.Equal(entry.Value, app.ModelDelivery.Objects[entry.Key]);
 
         var prepared = await admin.PostAsync(route, null);
         Assert.Equal(HttpStatusCode.NoContent, prepared.StatusCode);
@@ -402,7 +448,9 @@ public class WebMappingResultTests
             Assert.Equal(LedgerOutcome.Saved, (await new MappingLedger(db).UndoAsync(app.BatchId, id, "synthetic", default)).Outcome);
         }
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(mappedRoute, null)).StatusCode);
-        Assert.Equal(4, app.ModelDelivery.Objects.Count);
+        Assert.Equal(6, app.ModelDelivery.Objects.Count);
+        foreach (var entry in deliveryBeforeRetry)
+            Assert.Equal(entry.Value, app.ModelDelivery.Objects[entry.Key]);
         app.Gate.Binding = null;
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(route, null)).StatusCode);
     }

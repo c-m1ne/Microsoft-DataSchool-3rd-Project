@@ -155,6 +155,34 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
         var pinned = await reader.GetAsync(receiptKey, ct);
         if (pinned is null || !pinned.AsSpan().SequenceEqual(receipt)) return Hold("target_delivery_receipt_failed");
         if (!await StillCurrent()) return Hold("target_delivery_confirmation_changed");
+        if (mapping is not null)
+        {
+            var mappingDocument = ColumnMappingDelivery.Build(batch.CompanyId, batchId, target.Version,
+                active.Id, target.StructureFingerprint, target.DocumentFingerprint, mapping, mappingRevision!,
+                key, Digest(document));
+            if (mappingDocument.Length > MaxBytes) return Hold("column_mapping_delivery_too_large");
+            var mappingKey = $"{root}/column_mapping/{target.Version}/{suffix}";
+            var mappingReceiptKey = $"{root}/column_mapping_receipt/{target.Version}/{suffix}";
+            if (!await StillCurrent()) return Hold("target_delivery_confirmation_changed");
+            await writer.PutAsync(mappingKey, mappingDocument, ct);
+            var mappingReadback = await reader.GetAsync(mappingKey, ct);
+            if (mappingReadback is null || !mappingReadback.AsSpan().SequenceEqual(mappingDocument))
+                return Hold("column_mapping_delivery_readback_failed");
+            if (!await StillCurrent()) return Hold("target_delivery_confirmation_changed");
+            var mappingReceipt = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                schemaVersion = "maps-column-mapping-delivery-receipt-1",
+                targetVersion = target.Version, targetDecisionId = active.Id, mappingRevision,
+                objectKey = mappingKey, sha256 = Digest(mappingDocument),
+                targetModelObjectKey = key, targetModelSha256 = Digest(document),
+                executionAllowed = false,
+            }, Json);
+            await writer.PutAsync(mappingReceiptKey, mappingReceipt, ct);
+            var receiptReadback = await reader.GetAsync(mappingReceiptKey, ct);
+            if (receiptReadback is null || !receiptReadback.AsSpan().SequenceEqual(mappingReceipt))
+                return Hold("column_mapping_delivery_receipt_failed");
+            if (!await StillCurrent()) return Hold("target_delivery_confirmation_changed");
+        }
         return new("stored", mapping is null ? "target_delivery_verified" : "target_delivery_mapping_verified");
     }
 }
