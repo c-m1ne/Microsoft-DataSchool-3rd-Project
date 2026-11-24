@@ -6,8 +6,6 @@ import { useDataProvider } from '../../data/DataProviderContext';
 import { ROUTES } from '../../routes';
 import { useSelectedBatch } from '../../session/selectedBatch';
 import { AgentIcon } from '../aiLocal/AgentIcons';
-import { MappingWebPreviewPanel } from './MappingWebPreviewPanel';
-import { RagWebReviewPanel } from './RagWebReviewPanel';
 import './mappingReadiness.css';
 
 type State = 'complete' | 'incomplete' | 'unknown';
@@ -18,6 +16,17 @@ const descriptions: Record<string, string> = {
   // 2026-11-23(월) [타겟 확정 기록으로 표준화를 판단해서] 확정 여부 문구 추가
   target_confirmed: 'Target 설계를 확정했어요.',
   target_not_confirmed: 'Target 설계를 아직 확정하지 않았어요.',
+  target_document_unverified: '서버에 저장된 Target 확정 문서와 현재 판본을 확인하지 못했어요.',
+  silver_evidence_verified: '현재 DQ 결과의 Silver 적재 이력을 확인했어요.',
+  silver_history_unavailable: 'Silver 적재 이력을 확인하지 못했어요.',
+  silver_history_batch_mismatch: 'Silver 적재 이력이 현재 배치와 일치하지 않아요.',
+  silver_not_completed: 'Silver 적재가 아직 완료되지 않았어요.',
+  silver_snapshot_unavailable: 'Silver 스냅샷, Delta 판본 또는 적재 행 수를 확인하지 못했어요.',
+  silver_copy_not_completed: 'Silver 복사가 완료되지 않았어요.',
+  silver_dq_run_mismatch: 'Silver 적재와 현재 DQ 실행 판본이 일치하지 않아요.',
+  dq_run_unavailable: '현재 DQ 실행 상태를 확인하지 못했어요.',
+  dq_evidence_unavailable: '현재 DQ 결과 또는 Source 메타데이터를 확인하지 못했어요.',
+  dq_lookup_failed: 'DQ·Silver 상태 조회에 실패했어요. 다시 확인해 주세요.',
   standardization_evidence_unavailable: '현재 Source 판본에 연결된 서버 표준화 확정 증거가 없어요.',
   dq_not_started: '현재 배치의 DQ를 시작하지 않았어요.',
   dq_not_completed: '현재 배치의 DQ가 아직 끝나지 않았어요.',
@@ -42,6 +51,7 @@ export function MappingReadinessPanel({ targetLabel, onEnter, onPreviewEnter }: 
   const read = useDataProvider().getMappingReadiness;
   const [entry, setEntry] = useState<MappingReadiness | null>(null);
   const [pending, setPending] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [assumeDqForPreview, setAssumeDqForPreview] = useState(false);
   const canDemoPreview = import.meta.env.MODE === 'development' && !!onPreviewEnter;
   const [requestedBatch, setRequestedBatch] = useState<string>();
@@ -61,7 +71,7 @@ export function MappingReadinessPanel({ targetLabel, onEnter, onPreviewEnter }: 
     }).catch(() => { if (!controller.signal.aborted) setEntry(null); })
       .finally(() => { if (!controller.signal.aborted) setPending(false); });
     return () => active.current?.abort();
-  }, [batchId, read]);
+  }, [batchId, read, refreshKey]);
 
   async function enter() {
     if (!batchId || !read || busy || !isComplete(result)) return;
@@ -80,17 +90,17 @@ export function MappingReadinessPanel({ targetLabel, onEnter, onPreviewEnter }: 
 
   const fallback = unknown(!batchId ? 'no_batch' : busy ? 'loading' : 'unavailable');
   const items = [
-    { key: 'standardization', title: '표준화 완료', check: result?.standardization ?? fallback, path: ROUTES.aiTargetPreview, button: 'Target 설계로' },
-    { key: 'dq', title: 'DQ 완료', check: result?.dq ?? fallback, path: ROUTES.dqReview, button: '프로파일링 리뷰로' },
+    { key: 'standardization', title: '타겟 설계 완료', check: result?.standardization ?? fallback, path: ROUTES.aiTargetPreview, button: 'Target 설계로' },
+    { key: 'dq', title: 'DQ·Silver 완료', check: result?.dq ?? fallback, path: ROUTES.dqReview, button: '프로파일링 리뷰로' },
   ] as const;
   return <>
     <section className="maps-local-card" aria-label="매핑할 타겟 테이블">
       <div className="am-target-picker-label">매핑할 타겟 테이블</div>
       <div className="am-target-picker"><div className="am-target-picker-current">
         <span className="am-target-picker-caption">현재 검토 대상</span>
-        <strong>{targetLabel ?? '서버 Target 확인 전'}</strong>
+        <strong>{targetLabel ?? (result?.standardization.state === 'complete' ? '서버 Target 확정 완료' : '서버 Target 확인 전')}</strong>
       </div></div>
-      <p>미저장 CSV 초안은 아래 읽기 전용 검토 영역에서 열 수 있어요. 운영 Target 확정은 별도 서버 증거가 필요합니다.</p>
+      <p>서버에서 타겟 설계 확정과 DQ·Silver 완료를 확인하면 AI 매핑을 시작할 수 있습니다. 추천 결과와 승인 판본은 매핑 화면에서 준비하고 검증합니다.</p>
     </section>
     <section className="am-gate" aria-label="매핑 시작 조건" aria-busy={busy}>
       {items.map(item => <div key={item.key} className={`am-gate-card${item.check.state === 'complete' ? ' done' : ''}`}>
@@ -103,11 +113,10 @@ export function MappingReadinessPanel({ targetLabel, onEnter, onPreviewEnter }: 
       </div>)}
       <div className={`am-gate-result${isComplete(result) && !busy ? ' done' : ''}`}>
         <strong>{isComplete(result) && !busy ? '진입 가능' : '진입 제한'}</strong>
+        <button type="button" disabled={busy || !batchId || !read} onClick={() => setRefreshKey(value => value + 1)}>상태 새로고침</button>
         <button type="button" disabled={busy || !isComplete(result)} onClick={() => void enter()}>AI 매핑 시작</button>
       </div>
     </section>
-    <MappingWebPreviewPanel batchId={batchId} />
-    <RagWebReviewPanel batchId={batchId} />
     {canDemoPreview && <section className="maps-local-card" aria-label="DEV 시연용 DQ 가정" style={{ marginTop: 16 }}>
       <h3>DEV 시연 · DQ 완료 가정 <span className="am-demo-badge">읽기 전용</span></h3>
       <p>실제 DQ 상태와 표준화 확정 상태는 위에 표시된 서버 조회 결과를 유지합니다. 아래 선택은 운영 완료 판정을 변경하지 않습니다.</p>

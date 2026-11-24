@@ -464,6 +464,8 @@ export function FinalReviewPage() {
   const [serverError, setServerError] = useState('');
   const [askRevoke, setAskRevoke] = useState(false);
   const pendingRequest = useRef<{ key: string; id: string }>();
+  const activeBatch = useRef(batchId);
+  activeBatch.current = batchId;
   useEffect(() => {
     setServerTarget(undefined); setServerError(''); setAskRevoke(false);
     if (!targetApi || !batchId) return;
@@ -495,10 +497,16 @@ export function FinalReviewPage() {
     if (pendingRequest.current?.key !== draftKey) pendingRequest.current = { key: draftKey, id: crypto.randomUUID() };
     setServerBusy(true); setServerError('');
     try {
-      await targetApi.confirm(batchId, buildTargetConfirmBody(e2eSession.drafts, pendingRequest.current.id, supportsDesignSelection, supportsDesignMetadata));
-      setServerTarget(await targetApi.get(batchId));
+      const confirmation = await targetApi.confirm(batchId, buildTargetConfirmBody(e2eSession.drafts, pendingRequest.current.id, supportsDesignSelection, supportsDesignMetadata));
+      const latest = await targetApi.get(batchId);
+      if (activeBatch.current !== batchId) return;
+      if (latest.state !== 'confirmed' || latest.revision !== confirmation.revision ||
+          latest.structureFingerprint !== confirmation.structureFingerprint)
+        throw new Error('서버의 타겟 확정 판본을 확인하지 못했어요. 새로고침 후 다시 확인해 주세요.');
+      setServerTarget(latest);
       pendingRequest.current = undefined;
       setSaveNotice('타겟 설계를 서버에 확정했어요.');
+      navigate(paths.mapping);
     } catch (error) {
       setServerError(error instanceof Error ? error.message : '타겟 확정에 실패했어요.');
       if (error instanceof TargetConfirmError && !error.code.startsWith('TARGET_STORE_') && !error.code.startsWith('HTTP_5')) pendingRequest.current = undefined;
@@ -563,6 +571,11 @@ export function FinalReviewPage() {
     {flow.designError && <p className="maps-local-alert" role="alert">{flow.designError}</p>}
     {!canFinish && <p className="maps-local-secondary">테이블 이름·컬럼 물리명·자료형·컬럼 확정을 확인하세요. 수정은 Target 설계 화면에서 할 수 있습니다.</p>}
     {saveNotice && <p role="status">{saveNotice}</p>}
+    {serverTarget?.state === 'confirmed' && <section className="maps-local-card" aria-label="서버 타겟 설계 완료">
+      <strong>타겟 설계 완료</strong>
+      <p>서버 확정 판본을 확인했어요. 다음 화면에서 DQ·Silver 완료 여부를 확인하고 AI 매핑을 시작할 수 있습니다.</p>
+      <Link to={paths.mapping} className="maps-local-button dark">AI 매핑 시작 조건 확인</Link>
+    </section>}
     {(currentSaved || flow.designedTargets.length > 0) && <section className="maps-local-card maps-local-design-completion"><strong>세션 초안 {flow.designedTargets.length}개</strong>
       <div className="maps-local-saved-designs">{flow.designedTargets.map(item => <button type="button" key={item.id} className="maps-local-button" disabled={!currentSaved && flow.columns.length > 0} onClick={() => { flow.selectTargetDesign(item.id); setSaveNotice('세션 Target 초안을 열었습니다.'); }}>{item.targetLogical} · {item.targetPhysical}</button>)}</div>
       <div className="maps-local-actions wrap">
@@ -592,7 +605,7 @@ export function FinalReviewPage() {
       </div>
       <p id="maps-target-completion-unavailable" role="status">{serverTarget?.state === 'confirmed'
         // 2026-11-24(화) [확정 시각이 UTC로 보이던 문제로] 한국 시간으로 표시하도록 수정
-        ? `서버에 확정했어요 · ${serverTarget.confirmedBy} · ${formatKst(serverTarget.confirmedAt)}`
+        ? `서버에 확정했어요 · ${formatKst(serverTarget.confirmedAt)}`
         : pendingKeyContract ? 'PK 지정은 세션 초안에만 저장됩니다. PK 서버 적재 계약이 연결되기 전에는 이 설계를 서버에 확정할 수 없어요.'
         : !allReviewed ? '모든 타겟 초안의 컬럼을 검토하고 세션에 저장하면 확정할 수 있어요.'
           : '확정하면 타겟 설계가 서버에 기록돼요. E2E 확정은 현재 로그인·배치의 브라우저 세션에서만 유효해요.'}</p>

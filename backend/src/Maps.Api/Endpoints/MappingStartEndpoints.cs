@@ -1,0 +1,77 @@
+using Maps.Api.Data;
+using Maps.Api.Integrations;
+using Microsoft.EntityFrameworkCore;
+
+namespace Maps.Api.Endpoints;
+
+public static class MappingStartEndpoints
+{
+    static IResult Blocked(string code) => Results.Conflict(new { code });
+
+    // Entry and preparation are separate from approval. No model call, Fabric execution or Gold write.
+    public static async Task<IResult> StartAsync(Guid batchId, MapsDbContext db, IFabricGateway fabric,
+        IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, ISourceSchemaReader schemas,
+        ITargetDocumentReader targets, IMappingAuthority authority, MappingReviewEvidenceReader evidence,
+        HttpContext context, ILogger<Program> log, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        try
+        {
+            var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == batchId &&
+                b.FinishedAt == null && b.RejectedAt == null, ct);
+            if (batch is null) return Results.NotFound();
+            var active = await TargetEndpoints.ActiveAsync(db, batchId, ct);
+            if (active is null) return Blocked("MAPPING_START_TARGET_NOT_CONFIRMED");
+            var target = await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct);
+            if (target is null) return Blocked("MAPPING_START_TARGET_UNVERIFIED");
+            var dq = await MappingReadinessEndpoints.CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct);
+            if (dq.State != MappingReadinessEndpoints.Complete) return Blocked("MAPPING_START_DQ_SILVER_REQUIRED");
+
+            // Reuse the current authorized result without changing its revision or decisions.
+            var current = await authority.CheckAsync(batchId, ct);
+            if (current.Allowed && current.Binding is not null && current.Scope is not null)
+                return Results.NoContent();
+
+            var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
+            if (design?.Policy?.Sources is not { Length: 1 } sources)
+                return Blocked("MAPPING_START_SOURCE_BINDING_REQUIRED");
+            if (design.Tables.Any(t => t.PrimaryKeyColumnId is null || t.Columns is null))
+                return Blocked("MAPPING_START_PHYSICAL_TARGET_REQUIRED");
+            var source = sources[0];
+            var resolved = await TargetSourceBinding.ResolveAsync(batchId,
+                [new TargetSourceReference(source.FileId, source.SchemaRevision)], db, bronze, schemas, ct);
+            if (resolved is not { Length: 1 } || resolved[0] != source)
+                return Blocked("MAPPING_START_SOURCE_CHANGED");
+            var view = await BronzeSourceEndpoints.CurrentViewAsync(batchId, source.FileId, schemas, ct);
+            if (view is null || view.State != SourceSchemaEvaluator.Ready || view.Revision != source.SchemaRevision)
+                return Blocked("MAPPING_START_SOURCE_CHANGED");
+            var pin = await evidence.ReadAsync(batch, source.FileId, view, ct);
+            if (pin is null) return Blocked("MAPPING_START_DQ_SILVER_UNVERIFIED");
+
+            // Do not replace the active review result while a prior decision remains in the ledger.
+            if (await db.Decisions.AsNoTracking().AnyAsync(d => d.BatchId == batchId &&
+                d.Stage == DecisionEndpoints.StageMapping && d.RevertedByDecisionId == null &&
+                d.Action != DecisionEndpoints.Undo, ct))
+                return Blocked("MAPPING_START_EXISTING_DECISIONS");
+            var confirmation = await TargetEndpoints.ActiveAsync(db, batchId, ct);
+            if (confirmation is null || confirmation.Id != active.Id ||
+                confirmation.Target != active.Target || confirmation.Note != active.Note)
+                return Blocked("MAPPING_START_TARGET_CHANGED");
+
+            var result = await MappingResultRegistrar.RegisterConfirmedAsync(context.RequestServices,
+                batch, target, source, view, pin, context.User.Identity?.Name ?? "", ct);
+            if (result.State != "registered" || result.Record is null)
+                return Blocked(result.Reason == "store_not_configured"
+                    ? "MAPPING_START_RESULT_STORE_UNAVAILABLE" : "MAPPING_START_RESULT_REGISTRATION_FAILED");
+
+            var verified = await authority.CheckAsync(batchId, ct);
+            return verified.Allowed && verified.Binding is not null && verified.Scope is not null
+                ? Results.NoContent() : Blocked("MAPPING_START_RESULT_UNVERIFIED");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            log.LogWarning("Mapping start preparation failed: {FailureType}", ex.GetType().Name);
+            return Results.Json(new { code = "MAPPING_START_LOOKUP_FAILED" }, statusCode: 503);
+        }
+    }
+}

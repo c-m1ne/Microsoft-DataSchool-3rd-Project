@@ -176,11 +176,32 @@ public static class MappingResultRegistrar
         var bindings = TargetDraftBinder.Bind(input.TargetDraft, input.PublicEdition, target);
         if (bindings is null) return new("rejected", "target_draft_mismatch", null);
 
-        var customerId = batch.CompanyId.ToString("D");
-        var projectId = batch.Id.ToString("D");
         // A result without a verified review pin remains a preview, not approval authority.
         var evidence = await services.GetRequiredService<MappingReviewEvidenceReader>()
             .ReadAsync(batch, input.FileId, input.CurrentSource, ct);
+        return await StoreAsync(db, writer, batch, input, target, bindings, evidence, ct);
+    }
+
+    // Only the server start endpoint supplies these verified inputs, not a client draft.
+    internal static async Task<RegistrationOutcome> RegisterConfirmedAsync(IServiceProvider services,
+        Batch batch, ConfirmedTarget target, Stage12SourceBinding source, SourceSchemaView view,
+        MappingReviewEvidence evidence, string actor, CancellationToken ct)
+    {
+        var writer = services.GetRequiredService<IMappingResultWriter>();
+        if (!writer.Writable) return RegistrationOutcome.Skipped("store_not_configured");
+        var db = services.GetRequiredService<MapsDbContext>();
+        var (response, bindings) = DirectCsvNative.BuildConfirmedMapping(view, target, ct);
+        var input = new WebResultInput(RuleKind, batch.Id, null, source.FileId, view,
+            default, null, response, null, actor);
+        return await StoreAsync(db, writer, batch, input, target, bindings, evidence, ct);
+    }
+
+    static async Task<RegistrationOutcome> StoreAsync(MapsDbContext db, IMappingResultWriter writer,
+        Batch batch, WebResultInput input, ConfirmedTarget target, IReadOnlyList<TargetBinding> bindings,
+        MappingReviewEvidence? evidence, CancellationToken ct)
+    {
+        var customerId = batch.CompanyId.ToString("D");
+        var projectId = batch.Id.ToString("D");
         var content = Wrapper(input, customerId, projectId, target, bindings, requestId: null, evidence: evidence);
         var requestId = input.RequestId ?? "auto-" + Convert.ToHexStringLower(SHA256.HashData(CanonicalJson.Bytes(content)))[..32];
         var document = Wrapper(input, customerId, projectId, target, bindings, requestId, evidence);

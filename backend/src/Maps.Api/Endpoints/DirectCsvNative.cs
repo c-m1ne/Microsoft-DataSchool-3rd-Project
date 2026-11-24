@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.VisualBasic.FileIO;
+using Maps.Api.Integrations;
 
 namespace Maps.Api.Endpoints;
 
@@ -290,6 +291,39 @@ internal static partial class DirectCsvNative
         }
         catch (Exception ex) when (ex is JsonException or InvalidPreview or KeyNotFoundException or InvalidOperationException)
         { throw new InvalidPreview("INVALID_TARGET"); }
+    }
+
+    // Reuse the existing dictionary/type rules against persisted Target columns. A new term
+    // without a persisted Source association remains a manual review, never an inferred link.
+    internal static (JsonElement Response, IReadOnlyList<TargetBinding> Bindings) BuildConfirmedMapping(
+        SourceSchemaView source, ConfirmedTarget target, CancellationToken ct)
+    {
+        var ordered = source.Columns.OrderBy(c => c.Position).ToArray();
+        var columns = ordered.Select(c =>
+        {
+            var inferred = c.Status == "inferred" && Types.Contains(c.InferredType ?? "");
+            return new Inferred($"column-{c.Position}", inferred ? c.InferredType! : "unknown",
+                inferred ? "inferred" : "unresolved", c.Nullable);
+        }).ToArray();
+        var review = ordered.Select((c, index) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return ReviewFor(columns[index].Id, "Fabric Bronze", Normalize(c.Name), columns[index].Type, null);
+        }).ToArray();
+        var bindings = target.Columns.Select((c, index) =>
+            new TargetBinding($"confirmed-{index + 1}", c.TableId, c.ColumnId)).ToArray();
+        var targets = target.Columns.Select((c, index) => new Target(bindings[index].TargetId,
+            c.Name, c.DataType, null, c.TermId.Length == 0 ? null : PublicCandidatePrefix + c.TermId,
+            c.TermId.Length == 0 ? null : c.TermId, c.TermId.Length == 0)).ToArray();
+        var mapped = Map(targets, columns, review);
+        var linked = mapped.SelectMany(row => row.Candidates).Select(row => row.SourceId).ToHashSet();
+        var response = JsonSerializer.SerializeToElement(new
+        {
+            mode = "confirmed_target_rule_preview", modelUsed = false, approvalEligible = false,
+            executionAllowed = false, revision = source.Revision, references = new { @public = Edition },
+            mapping = new { targets = mapped, unmappedSourceIds = columns.Where(c => !linked.Contains(c.Id)).Select(c => c.Id) }
+        }, Json);
+        return (response, bindings);
     }
 
     static Mapped[] Map(Target[] targets, Inferred[] columns, Review[] review)

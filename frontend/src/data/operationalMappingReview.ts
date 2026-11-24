@@ -82,6 +82,24 @@ export function buildReviewDecision(snapshot: OperationalReview, choice: ReviewC
     transformationRule: copy ? 'COPY' : JSON.stringify({ op: choice.operation, args: { format: choice.format } }) } };
 }
 
+const startErrors: Record<string, string> = {
+  MAPPING_START_TARGET_NOT_CONFIRMED: '현재 배치의 타겟 설계를 먼저 확정해 주세요.',
+  MAPPING_START_TARGET_UNVERIFIED: '저장된 타겟 확정 문서와 현재 판본을 확인하지 못했어요.',
+  MAPPING_START_TARGET_CHANGED: '매핑 준비 중 타겟 판본이 변경됐어요. 다시 시작해 주세요.',
+  MAPPING_START_DQ_SILVER_REQUIRED: '현재 배치의 DQ·Silver 완료 상태를 다시 확인해 주세요.',
+  MAPPING_START_DQ_SILVER_UNVERIFIED: 'DQ 승인과 Silver 스냅샷의 Source·실행 판본을 검증하지 못했어요.',
+  MAPPING_START_SOURCE_BINDING_REQUIRED: '확정 타겟에 단일 Fabric Source 연결이 필요해요. 현재 승인 저장은 단일 Source만 지원합니다.',
+  MAPPING_START_SOURCE_CHANGED: '현재 Source 스키마와 확정 타겟의 Source 판본이 일치하지 않아요.',
+  MAPPING_START_PHYSICAL_TARGET_REQUIRED: '확정 타겟의 PK와 물리 자료형 설계 정보가 필요해요.',
+  MAPPING_START_EXISTING_DECISIONS: '이전 판본의 결정이 남아 있어 새 결과를 등록하지 않았어요.',
+  MAPPING_START_RESULT_STORE_UNAVAILABLE: '서버 매핑 결과 저장소가 연결되지 않았어요.',
+  MAPPING_START_RESULT_REGISTRATION_FAILED: '현재 타겟의 규칙 기반 매핑 후보를 서버에 등록하지 못했어요.',
+  MAPPING_START_RESULT_UNVERIFIED: '등록한 결과의 현재 승인 판본을 검증하지 못했어요.',
+  MAPPING_START_LOOKUP_FAILED: '서버 매핑 준비에 필요한 상태를 조회하지 못했어요.',
+  AI_MAPPING_AUTHORITY_REQUIRED: '현재 매핑 승인 판본이 준비되지 않았어요. 매핑 후보를 다시 준비해 주세요.',
+  AI_MAPPING_LEDGER_SCOPE_MISMATCH: '이전 매핑 결정과 현재 검토 범위가 일치하지 않아요.',
+};
+
 /** Exact batch and result scope, without generic API payload logging. */
 export function createOperationalMappingReviewApi(baseUrl: string, auth: () => Promise<Record<string, string>>) {
   const root = (batchId: string) => {
@@ -90,12 +108,19 @@ export function createOperationalMappingReviewApi(baseUrl: string, auth: () => P
   };
   async function request(url: string, init: RequestInit) {
     const response = await fetch(url, { ...init, cache: 'no-store', headers: { ...(await auth()), 'Content-Type': 'application/json' } });
-    if (!response.ok) throw new Error(response.status === 409
-      ? '현재 DQ·Silver·Target·추천 판본 또는 승인 상태를 다시 확인해 주세요.'
-      : response.status === 403 || response.status === 401 ? '매핑 검토 권한이 없어요.' : '서버 매핑 검토 요청에 실패했어요.');
+    if (!response.ok) {
+      const failure = await response.json().catch(() => null) as { code?: string } | null;
+      const code = failure?.code;
+      throw new Error(code && Object.prototype.hasOwnProperty.call(startErrors, code) ? startErrors[code]
+        : response.status === 409 ? '현재 매핑 준비 또는 승인 판본을 다시 확인해 주세요.'
+        : response.status === 403 || response.status === 401 ? '매핑 검토 권한이 없어요.' : '서버 매핑 검토 요청에 실패했어요.');
+    }
     return response;
   }
   return {
+    start: async (batchId: string, signal?: AbortSignal) => {
+      await request(root(batchId) + '/mapping/start', { method: 'POST', signal });
+    },
     read: async (batchId: string, signal?: AbortSignal) => {
       const response = await request(root(batchId) + '/mapping/review', { method: 'GET', signal });
       const raw = await response.text();
