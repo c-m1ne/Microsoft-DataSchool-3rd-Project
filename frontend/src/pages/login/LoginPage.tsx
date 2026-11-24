@@ -1,3 +1,4 @@
+// 2026-11-24(화) [화면에 보이는 멘트를 없애려고] 오늘의 흐름 제목 줄 제거
 // 2026-11-24(화) [로그인 안내를 Microsoft 계정 기준으로 줄이려고] 안내 문구 수정, Entra ID 권한 안내 제거
 // 2026-11-24(화) [소개 문구를 로그인 안내 한 줄로 줄이려고] 제목 수정, 설명 문구와 예시 화면 표시 제거
 // 2026-11-24(화) [랜딩과 같은 모습으로 맞추려고] 왼쪽 위 문구를 MAPS 로고로 바꾸고 배경과 박스형 흐름 카드 적용, 처리방침 링크 연결
@@ -201,10 +202,7 @@ export function LoginPage() {
             </div>
           </section>
         </div>
-        <section aria-label="오늘의 흐름" className="l6-in l6-d1">
-          <div style={{ display: 'flex', alignItems: 'baseline', marginBottom: 12 }}>
-            <span style={{ fontSize: 15, fontWeight: 600 }}>오늘의 흐름</span>
-          </div>
+        <section aria-label="마이그레이션 진행 흐름 예시" className="l6-in l6-d1">
           <LoginFlow />
         </section>
         <div style={{ marginTop: 24, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 20, flexWrap: 'wrap', fontSize: 13, color: 'var(--f6E6E73)' }}>

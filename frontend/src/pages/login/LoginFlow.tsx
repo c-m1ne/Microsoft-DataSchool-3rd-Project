@@ -21,7 +21,7 @@ function useTick(total: number) {
 export function LoginFlow() {
   const tick = useTick(STEPS.length);
   return (
-    <ol className="l6-flow" aria-label="오늘의 흐름 예시">
+    <ol className="l6-flow" aria-label="마이그레이션 진행 흐름 예시">
       {STEPS.map((s, i) => {
         const state = i < tick ? 'done' : i === tick ? 'now' : 'next';
         const tile = TILES[i];
