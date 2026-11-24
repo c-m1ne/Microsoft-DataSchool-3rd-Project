@@ -25,3 +25,13 @@ All other physical evidence, Source inventory, approved constants, explicit load
 ## Verification
 
 The backend integration tests exercise the existing confirmation API with the real Target storage adapter and an in-memory object store, an interrupted confirmation write, stable retry, changed or omitted key, invalid selection, disabled writes, missing or changed selection bytes, and physical generator consumption. The frontend test checks capability gating, request serialization and stale key rejection. Actual Azure storage and deployment require separate verification.
+
+## Physical design metadata
+
+The existing reviewed design now also retains the physical type and logical label for each column, bound to the same preview column ID. The logical confirm structure remains unchanged. Clients send `physicalDataType` and `logicalLabel` only when the server advertises `supportsDesignMetadata`. The server validates complete coverage within each submitted table and type compatibility with the logical contract. Decimal synonyms are normalized to DECIMAL with their specified precision and scale (a one-argument decimal declaration has scale zero). Invalid sizes, incompatible types and partial metadata are rejected.
+
+The selection document's optional column array is included in its existing decision binding. For PK-only documents the optional field is omitted, preserving their original serialization. An identical confirmation request retains its identity; changed or removed physical metadata changes that identity.
+
+The physical model generator consumes the stored type, rejects a conflicting supplied type, and uses the reviewed logical label as DESCRIPTION when no separately verified description is supplied. A label is not a verified business definition. This does not infer Target nullability from Source nullability or convert the UI's required/display flags into database constraints. Non-PK nullability, reviewed constants, approved load order and verified Source evidence remain necessary. No new user interface, automatic worker invocation, or storage configuration change is introduced.
+
+Regression coverage includes physical type/label serialization, capability gating, missing/invalid metadata, legacy PK-only documents, conflicting metadata on retries, type normalization, and blocking incomplete nullability before generation.

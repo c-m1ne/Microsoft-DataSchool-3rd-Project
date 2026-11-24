@@ -117,8 +117,22 @@ public static class Stage12PhysicalModelGenerator
             if (evidence.Columns.Any(c => selected.TryGetValue(c.TableId, out var pk) &&
                 c.PrimaryKey.HasValue && c.PrimaryKey.Value != (pk == c.ColumnId)))
                 return new(null, [new("stage12_physical_key_selection_conflict")]);
+            var saved = selection.SelectMany(t => (t.Columns ?? []).Select(c => (t.TableId, Column: c)))
+                .ToDictionary(x => (x.TableId, x.Column.ColumnId), x => x.Column);
+            var logical = target.Columns.ToDictionary(c => (c.TableId, c.ColumnId));
+            if (evidence.Columns.Any(c => saved.TryGetValue((c.TableId, c.ColumnId), out var stored) &&
+                c.DataType is not null &&
+                TargetDesignSelectionStore.NormalizePhysicalType(logical[(c.TableId, c.ColumnId)].DataType, c.DataType) != stored.DataType))
+                return new(null, [new("stage12_physical_type_selection_conflict")]);
             evidence = evidence with { Columns = evidence.Columns.Select(c =>
-                selected.TryGetValue(c.TableId, out var pk) ? c with { PrimaryKey = pk == c.ColumnId } : c).ToArray() };
+            {
+                var next = selected.TryGetValue(c.TableId, out var pk) ? c with { PrimaryKey = pk == c.ColumnId } : c;
+                if (saved.TryGetValue((c.TableId, c.ColumnId), out var stored))
+                    next = next with { DataType = stored.DataType,
+                        // A reviewed logical label is a fallback label, not an inferred business definition.
+                        Description = string.IsNullOrWhiteSpace(c.Description) ? stored.LogicalLabel : c.Description };
+                return next;
+            }).ToArray() };
         }
         var generated = Build(target, active.Id, evidence);
         if (!generated.Prepared) return generated;

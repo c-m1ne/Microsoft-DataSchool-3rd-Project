@@ -6,16 +6,18 @@ using Maps.Api.Endpoints;
 
 namespace Maps.Api.Integrations;
 
-public sealed record TargetKeySelection(string TableId, string? PrimaryKeyColumnId);
+public sealed record TargetDesignColumnSelection(string ColumnId, string DataType, string LogicalLabel);
+public sealed record TargetKeySelection(string TableId, string? PrimaryKeyColumnId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TargetDesignColumnSelection[]? Columns = null);
 
 /// <summary>
-/// Captures only the PK choice already made in the existing Target design.
+/// Captures the key and physical type/label choices already made in the existing Target design.
 /// It is not a physical model, a load-order approval, Source proof, or permission to execute.
 /// </summary>
 public static class TargetDesignSelectionStore
 {
     const string Schema = "maps-target-design-selection-1";
-    const int MaxBytes = 64 * 1024;
+    const int MaxBytes = 4 * 1024 * 1024;
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
@@ -32,13 +34,28 @@ public static class TargetDesignSelectionStore
         return $"customers/{scope.CustomerId}/projects/{scope.ProjectId}/target_design_selection/{revision}.json";
     }
 
+    // Normalize equivalent decimal spellings; do not invent string lengths or numeric precision.
+    public static string? NormalizePhysicalType(string logical, string? physical)
+    {
+        if (string.IsNullOrWhiteSpace(physical) || physical.Length > 128 || physical.Any(char.IsControl)) return null;
+        var type = physical.Trim().ToUpperInvariant();
+        var match = System.Text.RegularExpressions.Regex.Match(type,
+            @"\A(NUMBER|NUMERIC|DECIMAL)\(([1-9][0-9]{0,2})(?:,([0-9]{1,2}))?\)\z");
+        if (match.Success)
+            type = $"DECIMAL({match.Groups[2].Value},{(match.Groups[3].Success ? match.Groups[3].Value : "0")})";
+        return Stage12PhysicalReviewStore.Compatible(logical, type) ? type : null;
+    }
+
+    public static bool ValidLabel(string? label) => !string.IsNullOrWhiteSpace(label) &&
+        label.Length <= 256 && label == label.Trim() && !label.Any(char.IsControl);
+
     static byte[] Encode(TargetScope scope, string revision, string fingerprint,
-        IReadOnlyList<(string TableId, string ColumnId)> columns, IReadOnlyList<TargetKeySelection> tables)
+        IReadOnlyList<(string TableId, string ColumnId, string DataType)> columns, IReadOnlyList<TargetKeySelection> tables)
     {
         _ = ObjectKey(scope, revision);
         var expected = columns.GroupBy(c => c.TableId).ToArray();
         if (expected.Length == 0 || tables.Count != expected.Length ||
-            !tables.Any(t => t is not null && t.PrimaryKeyColumnId is not null))
+            !tables.Any(t => t is not null && (t.PrimaryKeyColumnId is not null || t.Columns is not null)))
             throw new TargetStoreException("Invalid Target design selection coverage.");
         var canonical = new List<TargetKeySelection>();
         for (var i = 0; i < expected.Length; i++)
@@ -49,7 +66,24 @@ public static class TargetDesignSelectionStore
                 (selection.PrimaryKeyColumnId is not null &&
                  !group.Any(c => c.ColumnId == selection.PrimaryKeyColumnId)))
                 throw new TargetStoreException("Invalid Target primary key selection.");
-            canonical.Add(new(group.Key, selection.PrimaryKeyColumnId));
+            TargetDesignColumnSelection[]? physical = null;
+            if (selection.Columns is not null)
+            {
+                var logical = group.ToArray();
+                if (selection.Columns.Length != logical.Length)
+                    throw new TargetStoreException("Invalid Target physical design coverage.");
+                physical = new TargetDesignColumnSelection[logical.Length];
+                for (var j = 0; j < logical.Length; j++)
+                {
+                    var item = selection.Columns[j];
+                    if (item is null || item.ColumnId != logical[j].ColumnId || string.IsNullOrWhiteSpace(item.DataType) ||
+                        NormalizePhysicalType(logical[j].DataType, item.DataType) != item.DataType ||
+                        !ValidLabel(item.LogicalLabel))
+                        throw new TargetStoreException("Invalid Target physical design selection.");
+                    physical[j] = item;
+                }
+            }
+            canonical.Add(new(group.Key, selection.PrimaryKeyColumnId, physical));
         }
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Schema, scope.CustomerId, scope.ProjectId,
             revision, fingerprint, canonical.ToArray()), Json);
@@ -77,7 +111,7 @@ public static class TargetDesignSelectionStore
     {
         if (request.DesignSelections is null) throw new TargetStoreException("Target design selection is missing.");
         return Encode(request.Scope, request.Revision, request.StructureFingerprint,
-            request.Structure.Tables.SelectMany(t => t.Columns.Select(c => (t.TableId, c.ColumnId))).ToArray(),
+            request.Structure.Tables.SelectMany(t => t.Columns.Select(c => (t.TableId, c.ColumnId, c.DataType))).ToArray(),
             request.DesignSelections);
     }
 
@@ -116,7 +150,7 @@ public static class TargetDesignSelectionStore
         catch (JsonException) { throw new TargetStoreException("Invalid Target design selection document."); }
         if (doc?.Tables is null) throw new TargetStoreException("Invalid Target design selection document.");
         var expected = Encode(scope, target.Version, target.StructureFingerprint,
-            target.Columns.Select(c => (c.TableId, c.ColumnId)).ToArray(), doc.Tables);
+            target.Columns.Select(c => (c.TableId, c.ColumnId, c.DataType)).ToArray(), doc.Tables);
         if (!expected.AsSpan().SequenceEqual(bytes))
             throw new TargetStoreException("Target design selection scope or content mismatch.");
         return doc.Tables;

@@ -4,14 +4,15 @@ import type { ReviewDraft } from '../pages/ai/DirectCsvSession';
 export interface TargetConfirmColumn {
   columnId: string; name: string; dataType: string;
   candidateId: string | null; dictionaryVersion: string | null; reviewed: boolean; isNew: boolean;
+  physicalDataType?: string; logicalLabel?: string;
 }
 export interface TargetConfirmBody {
   requestId: string; customerProvided: boolean;
   tables: Array<{ tableId: string; name: string; columns: TargetConfirmColumn[]; primaryKeyColumnId?: string }>;
 }
 export type TargetConfirmState =
-  | { state: 'none'; supportsDesignSelection?: boolean }
-  | { state: 'confirmed'; revision: string; structureFingerprint: string; confirmedAt: string; confirmedBy: string; supportsDesignSelection?: boolean };
+  | { state: 'none'; supportsDesignSelection?: boolean; supportsDesignMetadata?: boolean }
+  | { state: 'confirmed'; revision: string; structureFingerprint: string; confirmedAt: string; confirmedBy: string; supportsDesignSelection?: boolean; supportsDesignMetadata?: boolean };
 
 const messages: Record<string, string> = {
   INVALID_TARGET: '타겟 이름이나 자료형을 확인해 주세요.',
@@ -20,6 +21,7 @@ const messages: Record<string, string> = {
   TARGET_ALREADY_CONFIRMED: '이미 확정한 타겟이 있어요. 확정을 취소한 뒤 다시 확정해 주세요.',
   TARGET_REQUEST_CONFLICT: '같은 요청에 다른 내용이 들어갔어요. 화면을 새로 고친 뒤 다시 시도해 주세요.',
   TARGET_KEY_CONTRACT_NOT_READY: 'PK 저장 기능이 아직 연결되지 않았어요.',
+  TARGET_DESIGN_METADATA_NOT_READY: '타겟 설계 정보 저장 기능이 아직 연결되지 않았어요.',
   TARGET_STORE_NOT_CONFIGURED: '서버의 타겟 저장소가 아직 연결되지 않았어요.',
   TARGET_HAS_APPROVALS: '매핑 승인이나 반려가 남아 있어서 확정을 취소할 수 없어요. 먼저 되돌려 주세요.',
 };
@@ -28,13 +30,24 @@ export class TargetConfirmError extends Error {
   constructor(public readonly code: string, message: string) { super(message); }
 }
 
-export function canConfirmAllDrafts(drafts: ReviewDraft[], supportsDesignSelection = false): boolean {
+function completePhysicalMetadata(draft: ReviewDraft): boolean {
+  const metadata = draft.workspace.physicalColumns;
+  const columns = draft.preview.targetDraft?.columns;
+  return !metadata || (!!columns?.length && Object.keys(metadata).length === columns.length &&
+    columns.every(column => !!metadata[column.id]?.dataType && !!metadata[column.id]?.logicalLabel));
+}
+
+export function canConfirmAllDrafts(drafts: ReviewDraft[], supportsDesignSelection = false, supportsDesignMetadata = false): boolean {
   return drafts.length > 0 && drafts.every(draft => (!draft.workspace.primaryKeyColumnId ||
     (supportsDesignSelection && draft.preview.targetDraft?.columns.some(column => column.id === draft.workspace.primaryKeyColumnId))) &&
+    (!draft.workspace.physicalColumns || supportsDesignMetadata) && completePhysicalMetadata(draft) &&
     draft.reviewedAll === true && !!draft.preview.targetDraft?.columns.length && !!draft.workspace.physicalName.trim());
 }
 
-export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string, supportsDesignSelection = false): TargetConfirmBody {
+export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string, supportsDesignSelection = false, supportsDesignMetadata = false): TargetConfirmBody {
+  if (!supportsDesignMetadata && drafts.some(draft => !!draft.workspace.physicalColumns))
+    throw new TargetConfirmError('TARGET_DESIGN_METADATA_NOT_READY', '타겟 설계 정보 저장 기능이 아직 연결되지 않았어요.');
+  if (!drafts.every(completePhysicalMetadata)) throw new TargetConfirmError('INVALID_TARGET', '타겟 설계 정보를 다시 검토해 주세요.');
   if (!supportsDesignSelection && drafts.some(draft => !!draft.workspace.primaryKeyColumnId))
     throw new TargetConfirmError('TARGET_KEY_CONTRACT_NOT_READY', 'PK 지정은 세션 초안에만 저장됩니다. 서버 적재 계약을 먼저 연결해 주세요.');
   if (drafts.some(draft => !!draft.workspace.primaryKeyColumnId &&
@@ -52,8 +65,10 @@ export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string,
         const candidateId = (column.sourceId ? workspace.fields[column.sourceId]?.candidateId : undefined) || null;
         const version = candidateId === null ? null : preview.standardization.find(item => item.id === column.sourceId)
           ?.candidates.find(item => item.id === candidateId)?.version ?? null;
+        const physical = workspace.physicalColumns?.[column.id];
         return { columnId: column.id, name: column.name, dataType: column.type,
-          candidateId, dictionaryVersion: version, reviewed: reviewedAll === true, isNew: !column.sourceId };
+          candidateId, dictionaryVersion: version, reviewed: reviewedAll === true, isNew: !column.sourceId,
+          ...(physical ? { physicalDataType: physical.dataType, logicalLabel: physical.logicalLabel } : {}) };
       }),
     })),
   };
