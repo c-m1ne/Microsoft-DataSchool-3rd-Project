@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { MappingTable, MappingTarget } from '../../data/types';
 import { useDevAiFlow } from '../aiLocal/DevAiFlow';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { MappingAiSuggestion, MappingAiSuggestions } from '../../data/directSourceCsv';
 import { AgentIcon } from '../aiLocal/AgentIcons';
+import { parseMappingAnswer, type MappingAnswerSpan } from './mappingAnswerFormatting';
 import '../aiLocal/aiAgent.css';
 
 type Phase = 'idle' | 'running' | 'result' | 'stopped';
@@ -19,6 +20,27 @@ const COMMANDS: Array<{ token: string; title: string; detail: string; value: Com
   { token: '/코드', title: '상태 코드 후보', detail: '서버가 반환한 변환 근거', value: 'code' },
   { token: '/검토목록', title: '보류 컬럼 목록', detail: '담당자 확인이 필요한 후보', value: 'review' },
 ];
+function renderMappingSpans(spans: MappingAnswerSpan[]): ReactNode[] {
+  return spans.map((span, index) => span.kind === 'strong'
+    ? <strong key={index}>{span.text}</strong>
+    : span.kind === 'code' ? <code key={index}>{span.text}</code>
+      : <Fragment key={index}>{span.text}</Fragment>);
+}
+
+/** Render a restricted Markdown subset as escaped React text, never raw HTML. */
+function MappingAssistantAnswer({ text }: { text: string }) {
+  return <div className="maps-mapping-markdown">
+    {parseMappingAnswer(text).map((block, index) => block.kind === 'list'
+      ? <ul key={index}>{block.lines.map((line, lineIndex) =>
+          <li key={lineIndex}>{renderMappingSpans(line)}</li>)}</ul>
+      : <p key={index} className={block.kind === 'heading' ? 'maps-mapping-answer-heading' : undefined}>
+          {block.lines.map((line, lineIndex) => <Fragment key={lineIndex}>
+            {lineIndex > 0 && <br />}{renderMappingSpans(line)}
+          </Fragment>)}
+        </p>)}
+  </div>;
+}
+
 /** Claude-style conversational mapping preview, without approval or persistence API calls. */
 export function MappingAgentPanel({ table, focusId, canReview, onApplySuggestion, onClose }: {
   table: MappingTable;
@@ -210,7 +232,14 @@ export function MappingAgentPanel({ table, focusId, canReview, onApplySuggestion
         </div>
         <div className="maps-agent-recents"><strong>질문 예시</strong><button type="button" onClick={() => chooseCommand('evidence')}>이 연결은 왜 추천됐나요?</button><button type="button" onClick={() => chooseCommand('distribution')}>원본 데이터 값 분포는 어때요?</button></div>
       </> : <>
-        {messages.map(item => <div key={item.id} className={`maps-agent-turn ${item.role}`}><p>{item.text}</p>{item.role === 'assistant' && item.modelUsed === true && <small>Azure OpenAI 생성 설명 · 승인 아님</small>}</div>)}
+        {messages.map(item => <div key={item.id} className={`maps-agent-turn ${item.role}`}>
+          {item.role === 'assistant'
+            ? <div className="maps-mapping-message">
+                <MappingAssistantAnswer text={item.text} />
+                {item.modelUsed === true && <small>Azure OpenAI 생성 설명 · 승인 아님</small>}
+              </div>
+            : <p>{item.text}</p>}
+        </div>)}
         {(isRunning || !!response) && <section className="maps-agent-progress" aria-live="polite">
           <button type="button" className="maps-agent-progress-header" onClick={() => setStepsOpen(open => !open)}><span className={`maps-agent-status-dot${isRunning ? ' pulse' : ''}`} /><strong>매핑 후보 확인 · {'서버 근거'}</strong><span>{isRunning ? '조회 중' : phase === 'stopped' ? '중지됨' : '확인 완료'}</span><span aria-hidden="true">{stepsOpen ? '⌃' : '⌄'}</span></button>
           {stepsOpen && <div className="maps-agent-steps">{steps.map((item, index) => <div key={index}><span>✓</span>{item}</div>)}</div>}
