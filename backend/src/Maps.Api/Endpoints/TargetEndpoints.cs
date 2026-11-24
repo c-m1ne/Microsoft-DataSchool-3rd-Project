@@ -36,6 +36,7 @@ public static partial class TargetEndpoints
         g.MapPost("confirm", ConfirmAsync).RequireAuthorization(Policies.AdminOnly);
         g.MapPost("revoke", RevokeAsync).RequireAuthorization(Policies.AdminOnly);
         g.MapPost("publish-model", PublishModelAsync).RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
+        g.MapPost("publish-model-with-mapping", PublishMappedModelAsync).RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
     }
 
     static Task<OpenBatch?> OpenBatchAsync(MapsDbContext db, Guid batchId, CancellationToken ct) =>
@@ -194,8 +195,8 @@ public static partial class TargetEndpoints
         return Results.Ok(new { revision, structureFingerprint = fingerprint, decisionId, targetDelivery = delivery });
     }
 
-    static async Task<TargetModelDeliveryResult> DeliverAsync(Guid batchId, MapsDbContext db,
-        ITargetDocumentReader targets, IServiceProvider services, IConfiguration settings, CancellationToken ct)
+    internal static async Task<TargetModelDeliveryResult> DeliverAsync(Guid batchId, MapsDbContext db,
+        ITargetDocumentReader targets, IServiceProvider services, IConfiguration settings, CancellationToken ct, bool includeMapping = false)
     {
         if (!settings.GetValue<bool>("Stage12TargetDelivery:AllowWrites"))
             return new("hold", "target_delivery_writes_disabled");
@@ -203,7 +204,10 @@ public static partial class TargetEndpoints
         {
             var delivery = services.GetService<TargetModelDelivery>() ?? TargetModelDelivery.Create(settings);
             return delivery is null ? new("hold", "target_delivery_store_unavailable")
-                : await delivery.PublishAsync(batchId, db, targets, ct);
+                : includeMapping
+                    ? await delivery.PublishMappedAsync(batchId, db, targets, services.GetRequiredService<IMappingAuthority>(),
+                        services.GetRequiredService<IMappingResultReader>(), services.GetRequiredService<ISourceSchemaReader>(), ct)
+                    : await delivery.PublishAsync(batchId, db, targets, ct);
         }
         catch (Exception e) when (e is TargetStoreException or ResultStoreException or Azure.RequestFailedException
             or Azure.Identity.AuthenticationFailedException)
@@ -222,6 +226,29 @@ public static partial class TargetEndpoints
         response.Headers.CacheControl = "no-store";
         if (await OpenBatchAsync(db, batchId, ct) is null) return Results.NotFound();
         var result = await DeliverAsync(batchId, db, targets, services, settings, ct);
+        if (result.State == "stored") return Results.NoContent();
+        return result.Code is "target_delivery_writes_disabled" or "target_delivery_store_unavailable" or "target_delivery_store_failed"
+            ? Results.Json(new { code = result.Code }, statusCode: 503) : Results.Conflict(new { code = result.Code });
+    }
+
+    internal static async Task PublishAfterMappingDecisionAsync(Guid batchId, MapsDbContext db,
+        HttpContext context, CancellationToken ct)
+    {
+        var services = context.RequestServices;
+        var settings = services.GetRequiredService<IConfiguration>();
+        if (!settings.GetValue<bool>("Stage12TargetDelivery:AllowWrites")) return;
+        var result = await DeliverAsync(batchId, db, services.GetRequiredService<ITargetDocumentReader>(),
+            services, settings, ct, includeMapping: true);
+        // A delivery failure never changes a committed mapping approval into a failed approval.
+        context.Response.Headers["X-Maps-Target-Delivery"] = result.Code;
+    }
+
+    static async Task<IResult> PublishMappedModelAsync(Guid batchId, MapsDbContext db, ITargetDocumentReader targets,
+        IServiceProvider services, IConfiguration settings, HttpResponse response, CancellationToken ct)
+    {
+        response.Headers.CacheControl = "no-store";
+        if (await OpenBatchAsync(db, batchId, ct) is null) return Results.NotFound();
+        var result = await DeliverAsync(batchId, db, targets, services, settings, ct, includeMapping: true);
         if (result.State == "stored") return Results.NoContent();
         return result.Code is "target_delivery_writes_disabled" or "target_delivery_store_unavailable" or "target_delivery_store_failed"
             ? Results.Json(new { code = result.Code }, statusCode: 503) : Results.Conflict(new { code = result.Code });

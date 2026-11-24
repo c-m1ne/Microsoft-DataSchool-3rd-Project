@@ -63,3 +63,20 @@ The model schema `maps-target-model-delivery-1` contains verified confirmation i
 The service verifies the active Target and its stored design selections, conditionally writes immutable JSON, compares the returned bytes, saves a SHA-256 receipt and verifies it, and rechecks the active confirmation. A missing or revoked confirmation cannot be published. Previously delivered objects are retained and must not be treated as current after revocation; the consumer must check current SQL confirmation identity. The receipt is not a release authorization. No mapping authority, source data, mapping rules, pipeline execution request, or Gold operation is used by this Target-only delivery.
 
 The receiving team's JSON schema acceptance and live OneLake permissions/write/read-back are separate checks. The existing engine's executable package contract is not claimed to be compatible with this metadata document.
+
+## Combined Target model and reviewed mapping delivery
+
+The existing design-only artifact (schema `maps-target-model-delivery-1`) remains unchanged and immutable. After the mapping ledger has complete current review coverage, the server attempts a second, combined Target model delivery using the existing `Stage12TargetDelivery:AllowWrites` switch. Successful individual decisions and bulk approvals invoke this service; an admin may retry `POST /api/batches/{batchId}/target/publish-model-with-mapping` with no body. The decision API preserves its existing response body and status, and reports the delivery result code in `X-Maps-Target-Delivery` when enabled. No UI change or engine invocation is made.
+
+The combined schema `maps-target-model-delivery-2` contains the same physical model fields as version 1 plus `mappingRules` (approved rows only), `mappingResultVersion`, `mappingResultFingerprint`, `mappingRevision`, `mappingSource`, `mappingStatus`, and `mappingReview` (counts and current review decision IDs). Each rule contains verified Source metadata, Target identity and physical type, mappingType, processType, transformationRule, codeMappingRule, approval and decision IDs, and migrationAction. APPLY denotes reviewed intent, not execution authorization. Rejected decisions are counted but not converted into executable rules. CUSTOMER_MATCH and source-free generation intent remain HOLD. Both model and receipt set executionAllowed=false.
+
+The service requires the existing mapping authority, an explicitly confirmed single Source binding, verified registered web result, current schema revision, complete Target coverage and complete current ledger coverage. A missing or revoked decision, unconfigured authority, mismatched identity, or partial coverage blocks combined delivery. Multi-file and multi-result authority are not implemented by this change. The current default authority remains fail-closed.
+
+Relative to the existing OneLake Files prefix, the combined artifact and receipt use immutable snapshot paths:
+
+```text
+customers/{customerId}/projects/{batchId}/target_model/{targetVersion}/{targetDecisionId}/mapping-{mappingRevision}.json
+customers/{customerId}/projects/{batchId}/target_model_receipt/{targetVersion}/{targetDecisionId}/mapping-{mappingRevision}.json
+```
+
+The revision is a SHA-256 of the deterministic reviewed mapping snapshot. Identical retries reuse the same bytes and paths. The service verifies read-back bytes and receipt, and rechecks active confirmation, current Source/result and review snapshot throughout publication. Historical files are not removed or overwritten. Consumers must verify the currently active Target and mapping review decision set and result binding; a stored historical artifact or receipt alone does not authorize execution. Actual operational authority, Source binding, OneLake combined write/read-back and receiving-team schema acceptance remain separate integration checks.

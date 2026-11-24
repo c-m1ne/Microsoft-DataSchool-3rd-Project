@@ -120,17 +120,20 @@ public static class DecisionEndpoints
         }).RequireAuthorization(Policies.AdminOnly);
 
         // 2026-11-22(일) [승인 · 반려를 DB 장부에 남기려고] 권한 검사를 통과하면 MappingLedger에 저장하도록 수정 (기본 구현은 계속 409)
-        g.MapPost("{batchId:guid}/mapping/{targetId}/decision", async (Guid batchId, string targetId, MappingDecisionBody b, MapsDbContext db, IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, CancellationToken ct) =>
+        g.MapPost("{batchId:guid}/mapping/{targetId}/decision", async (Guid batchId, string targetId, MappingDecisionBody b, MapsDbContext db, IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, HttpContext context, CancellationToken ct) =>
         {
             if (b.Decision is not ("approve" or "reject")) return Results.BadRequest(new { message = "결정을 확인해 주세요." });
             if (!await db.Batches.AnyAsync(x => x.Id == batchId, ct)) return Results.NotFound();
             var auth = await authority.CheckAsync(batchId, ct);
             if (!auth.Allowed || auth.Binding is null) return MappingAuthorityRequired();
-            return LedgerResponse(await ledger.DecideAsync(batchId, targetId, b, auth.Binding, u.Identity?.Name ?? "", ct));
+            var result = await ledger.DecideAsync(batchId, targetId, b, auth.Binding, u.Identity?.Name ?? "", ct);
+            if (result.Outcome is LedgerOutcome.Saved or LedgerOutcome.Replayed)
+                await TargetEndpoints.PublishAfterMappingDecisionAsync(batchId, db, context, ct);
+            return LedgerResponse(result);
         }).RequireAuthorization(Policies.AdminOnly);
 
         // 2026-11-22(일) [확실한 n개 승인도 장부에 남기려고] 권한 검사와 후보 계산을 통과하면 일괄 승인을 저장하도록 수정 (기본 구현은 계속 409)
-        g.MapPost("{batchId:guid}/mapping/approve-sure", async (Guid batchId, ApproveSureBody b, MapsDbContext db, IMappingAuthority authority, IMappingCandidateSource source, MappingLedger ledger, ClaimsPrincipal u, CancellationToken ct) =>
+        g.MapPost("{batchId:guid}/mapping/approve-sure", async (Guid batchId, ApproveSureBody b, MapsDbContext db, IMappingAuthority authority, IMappingCandidateSource source, MappingLedger ledger, ClaimsPrincipal u, HttpContext context, CancellationToken ct) =>
         {
             if (b.Scope is not ("table" or "all") || (b.Scope == "table" && string.IsNullOrWhiteSpace(b.TableId))) return Results.BadRequest(new { message = "범위를 확인해 주세요." });
             if (!await db.Batches.AnyAsync(x => x.Id == batchId, ct)) return Results.NotFound();
@@ -140,6 +143,7 @@ public static class DecisionEndpoints
             if (sure is null) return Results.Json(new { code = "AI_MAPPING_NOT_CONNECTED", message = "AI 매핑 결과가 아직 연결되지 않았어요." }, statusCode: StatusCodes.Status503ServiceUnavailable);
             var r = await ledger.BulkApproveAsync(batchId, b.Scope == "all" ? "all" : $"table:{b.TableId!.Trim()}", sure, auth.Binding, u.Identity?.Name ?? "", ct);
             if (r.Outcome != LedgerOutcome.Saved) return LedgerResponse(r);
+            await TargetEndpoints.PublishAfterMappingDecisionAsync(batchId, db, context, ct);
             return Results.Ok(new { decisionId = r.DecisionId, approvedTargetIds = r.TargetIds, approvedCount = r.TargetIds!.Count, resultVersion = auth.Binding.ResultVersion });
         }).RequireAuthorization(Policies.AdminOnly);
 
