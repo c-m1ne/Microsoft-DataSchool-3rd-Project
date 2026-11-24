@@ -97,12 +97,21 @@ public static class Stage12MappingInputBuilder
             physical.TargetDecisionId == targetDecisionId, "stage12_stale_physical_review");
 
         var expected = target.Columns.Select(c => (c.TableId, c.ColumnId)).ToHashSet();
-        var model = physical.Columns.ToDictionary(c => (c.TableId, c.ColumnId));
+        // Preserve legacy input compatibility; do not forward relationship metadata.
+        Require(physical.Columns.All(c => c.Key is "" or "PK" or "FK" or "PK,FK"),
+            "stage12_invalid_physical_key");
+        var projected = physical.Columns.Select(c => c with
+        {
+            Key = c.Key is "PK" or "PK,FK" ? "PK" : "",
+            ReferencedTableId = null,
+            ReferencedColumnId = null,
+        }).ToArray();
+        var model = projected.ToDictionary(c => (c.TableId, c.ColumnId));
         Require(expected.Count > 0 && expected.Count == target.Columns.Count && expected.SetEquals(model.Keys),
             "stage12_physical_review_incomplete");
         Require(model.Values.All(c => Present(c.TableName) && Present(c.ColumnName) &&
             Present(c.DataType) && c.Nullable is "Y" or "N" && c.Description is not null &&
-            c.Key is "" or "PK" or "FK" or "PK,FK"), "stage12_invalid_physical_column");
+            c.Key is "" or "PK"), "stage12_invalid_physical_column");
         var tableNames = new Dictionary<string, string>(StringComparer.Ordinal);
         var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var group in model.Values.GroupBy(c => c.TableId))
@@ -112,7 +121,7 @@ public static class Stage12MappingInputBuilder
             tableNames.Add(group.Key, names[0]);
             Require(group.Select(c => c.ColumnName).Distinct(StringComparer.OrdinalIgnoreCase).Count() == group.Count(),
                 "stage12_duplicate_physical_column");
-            var pk = group.Where(c => c.Key is "PK" or "PK,FK").ToArray();
+            var pk = group.Where(c => c.Key == "PK").ToArray();
             Require(pk.Length == 1 && pk[0].Nullable == "N", "stage12_single_nonnullable_pk_required");
         }
 
@@ -121,14 +130,6 @@ public static class Stage12MappingInputBuilder
             "stage12_invalid_target_order");
         var order = physical.TableOrder.Select((id, index) => (id, index))
             .ToDictionary(x => x.id, x => x.index + 1);
-        foreach (var c in model.Values.Where(c => c.Key is "FK" or "PK,FK"))
-        {
-            Require(c.ReferencedTableId is not null && c.ReferencedColumnId is not null &&
-                model.TryGetValue((c.ReferencedTableId, c.ReferencedColumnId), out var parent) &&
-                parent.Key is "PK" or "PK,FK" && order[parent.TableId] < order[c.TableId],
-                "stage12_invalid_foreign_key_order");
-        }
-
         Require(sources.Count > 0 && sources.All(s => Present(s.SystemId) && Present(s.TableId) &&
             Present(s.ColumnId) && Present(s.SourceSystem) && Present(s.SourceTable) &&
             Present(s.SourceColumn) && Present(s.SourceDataType)), "stage12_source_inventory_missing");
@@ -251,7 +252,7 @@ public static class Stage12MappingInputBuilder
         return new()
         {
             ["source_columns"] = sources.Select(Source).ToArray(),
-            ["physical_target_rows"] = physical.Columns.Select(c => Physical(c, model)).ToArray(),
+            ["physical_target_rows"] = projected.Select(Physical).ToArray(),
             ["reviewed_mapping_rows"] = reviewed,
             ["generation_rules"] = generation,
             ["execution_order"] = physical.TableOrder.Select(id => tableNames[id]).ToArray(),
@@ -267,22 +268,11 @@ public static class Stage12MappingInputBuilder
         ["source_column"] = s.SourceColumn, ["source_data_type"] = s.SourceDataType,
     };
 
-    static Dictionary<string, object?> Physical(Stage12PhysicalColumn c,
-        IReadOnlyDictionary<(string, string), Stage12PhysicalColumn> model)
+    static Dictionary<string, object?> Physical(Stage12PhysicalColumn c) => new()
     {
-        var row = new Dictionary<string, object?>
-        {
-            ["TABLE_ID"] = c.TableId, ["COLUMN_ID"] = c.ColumnId,
-            ["TABLE_NAME"] = c.TableName, ["COLUMN_NAME"] = c.ColumnName,
-            ["DATA_TYPE"] = c.DataType, ["KEY"] = c.Key, ["NULLABLE"] = c.Nullable,
-            ["DESCRIPTION"] = c.Description,
-        };
-        if (c.Key is "FK" or "PK,FK")
-        {
-            var parent = model[(c.ReferencedTableId!, c.ReferencedColumnId!)];
-            row["REFERENCED_TABLE"] = parent.TableName;
-            row["REFERENCED_COLUMN"] = parent.ColumnName;
-        }
-        return row;
-    }
+        ["TABLE_ID"] = c.TableId, ["COLUMN_ID"] = c.ColumnId,
+        ["TABLE_NAME"] = c.TableName, ["COLUMN_NAME"] = c.ColumnName,
+        ["DATA_TYPE"] = c.DataType, ["KEY"] = c.Key, ["NULLABLE"] = c.Nullable,
+        ["DESCRIPTION"] = c.Description,
+    };
 }
