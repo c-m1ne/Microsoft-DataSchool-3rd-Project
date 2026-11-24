@@ -233,6 +233,28 @@ public class Stage12PhysicalReviewStoreTests
     }
 
     [Fact]
+    public async Task RejectsNullCollectionsAndMalformedStoredColumnsWithoutWriting()
+    {
+        var objects = new MemoryObjects();
+        var store = new Stage12PhysicalReviewStore(objects, objects, true);
+        var snapshot = Snapshot();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Save(store, snapshot with { Columns = null! }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Save(store, snapshot with { TableOrder = null! }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Save(store, snapshot with { Constants = null! }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Save(store, snapshot with { Columns = [null!] }));
+        Assert.Empty(objects.Items);
+        var receipt = await Save(store);
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(objects.Items[receipt.ObjectKey])!;
+        doc["columns"] = new System.Text.Json.Nodes.JsonArray((System.Text.Json.Nodes.JsonNode?)null);
+        var malformed = System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString());
+        objects.Items[receipt.ObjectKey] = malformed;
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(malformed));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Read(store, receipt with { Sha256 = hash }));
+        Assert.Equal("stage12_physical_document_mismatch", error.Message);
+        Assert.Equal(1, objects.Writes);
+    }
+
+    [Fact]
     public async Task RejectsStaleTargetAndChangedSourceInventory()
     {
         var objects = new MemoryObjects();
