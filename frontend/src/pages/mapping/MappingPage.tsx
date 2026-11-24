@@ -316,8 +316,10 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
             <strong>③ 매핑 후보 검토</strong>
             <span>서버 제안 {progress.total}개 · 운영 확정 없음</span>
             <Link className="maps-local-button dark" to={ROUTES.aiMappingErd}>ERD 보기</Link>
-            {flow.admin && e2eAllTargetsReady && flow.allMappingReviewsComplete &&
+            {flow.admin && e2eAllTargetsReady &&
               <Link className="maps-local-button dark" to={ROUTES.gold}>골드 테이블 적재 화면 보기</Link>}
+            {flow.admin && e2eAllTargetsReady && !flow.allMappingReviewsComplete &&
+              <span role="status">미연결 또는 검토 미완료 Target이 있어요. Gold 화면은 확인할 수 있지만 실제 적재에는 승인된 처리 규칙이 필요합니다.</span>}
             <span>DEV 화면 이동만 지원합니다. Gold 적재·Fabric Pipeline 실행·운영 매핑 승인은 수행하지 않습니다.</span>
           </section>
 

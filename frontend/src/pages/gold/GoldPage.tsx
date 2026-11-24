@@ -67,9 +67,16 @@ export function GoldPage() {
     <StageFrame steps={stageSteps(gold?.reflected ? 7 : 6)} current={6} kicker="5단계 · 수동" chip={gold?.reflected ? '완료' : '지금 할 일'} title="골드 테이블 적재" actions={actions}>
       {!!previewNames.length && <aside style={{ ...card, marginBottom: 16 }} aria-label="예상 Gold 이름">
         <strong>예상 Gold 이름</strong>
-        <p>CSV 검토 세션의 출력 예시입니다. Gold 반영 상태는 아래 서버 결과를 따릅니다.</p>
+        <p>Target 검토 세션의 출력 예시입니다. Gold 반영 상태는 아래 서버 결과를 따릅니다.</p>
         <ul>{previewNames.map(name => <li key={name}><code>{name}</code></li>)}</ul>
       </aside>}
+      {gold !== undefined && !provider.reflectGold && !gold?.reflected && (
+        <aside style={{ ...card, marginBottom: 16 }} role="status">
+          <strong>실제 Gold 적재 연동 대기</strong>
+          <p>이 환경에는 Gold 반영 API가 연결되지 않았어요. 운영 매핑 계약과 서버 적재 결과가 필요합니다. 화면 이동만으로 데이터가 적재되지는 않습니다.</p>
+          <button type="button" style={btn(false, true)} onClick={() => navigate(ROUTES.aiMapping)}>AI 매핑으로 돌아가기</button>
+        </aside>
+      )}
       {gold === undefined ? null : gold === null ? (
         // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사 기준으로 안내]하려고 빈 화면 안내 문구 수정
         <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
