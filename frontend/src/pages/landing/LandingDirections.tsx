@@ -1,5 +1,5 @@
 // 2026-11-24(화) [랜딩 리뉴얼 목업 확정]으로 찾아오는길 화면 추가
-import { useState } from 'react';
+// 2026-11-24(화) [네이버 지도를 삽입하지 못해 지도 선택 탭을 없애고] 구글 지도만 크게 표시하도록 수정
 import { Banner } from './LandingLayout';
 
 const SEARCH = '서울 종로구 종로1길 50';
@@ -8,10 +8,7 @@ const GOOGLE_URL = `https://www.google.com/maps/search/?api=1&query=${encodeURIC
 // 키 없이 쓰는 구글 지도 삽입 주소는 공식 API가 아니라서, 막히면 지도 열기 버튼으로 안내한다
 const GOOGLE_EMBED = `https://maps.google.com/maps?q=${encodeURIComponent(SEARCH)}&z=17&output=embed`;
 
-type Provider = 'naver' | 'google';
-
 export function LandingDirections() {
-  const [p, setP] = useState<Provider>('google');
   return (
     <>
       <Banner title="찾아오는길" seed={61} />
@@ -44,27 +41,8 @@ export function LandingDirections() {
             </a>
           </div>
         </div>
-        <div>
-          <div className="lp-toggle" role="group" aria-label="지도 선택">
-            <button type="button" aria-pressed={p === 'naver'} onClick={() => setP('naver')}>
-              네이버 지도
-            </button>
-            <button type="button" aria-pressed={p === 'google'} onClick={() => setP('google')}>
-              구글 지도
-            </button>
-          </div>
-          <div className="lp-map">
-            {p === 'google' ? (
-              <iframe title="한국마이크로소프트 위치 (구글 지도)" src={GOOGLE_EMBED} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
-            ) : (
-              <div className="empty">
-                <span>네이버 지도는 이 화면에 넣지 못했습니다</span>
-                <a className="lp-btn dark" href={NAVER_URL} target="_blank" rel="noopener noreferrer" style={{ fontSize: 16 }}>
-                  네이버 지도에서 보기
-                </a>
-              </div>
-            )}
-          </div>
+        <div className="lp-map">
+          <iframe title="한국마이크로소프트 위치 (구글 지도)" src={GOOGLE_EMBED} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
         </div>
       </section>
       <div style={{ height: 100, flex: 'none' }} />
