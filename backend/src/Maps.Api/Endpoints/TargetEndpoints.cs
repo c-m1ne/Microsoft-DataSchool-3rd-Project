@@ -35,6 +35,7 @@ public static partial class TargetEndpoints
         g.MapGet("", ReadAsync).RequireAuthorization(Policies.AdminOrViewer);
         g.MapPost("confirm", ConfirmAsync).RequireAuthorization(Policies.AdminOnly);
         g.MapPost("revoke", RevokeAsync).RequireAuthorization(Policies.AdminOnly);
+        g.MapPost("publish-model", PublishModelAsync).RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
     }
 
     static Task<OpenBatch?> OpenBatchAsync(MapsDbContext db, Guid batchId, CancellationToken ct) =>
@@ -118,7 +119,8 @@ public static partial class TargetEndpoints
     }
 
     static async Task<IResult> ConfirmAsync(Guid batchId, TargetConfirmBody b, MapsDbContext db, ITargetStore store,
-        ILoggerFactory loggers, ClaimsPrincipal u, HttpResponse response, CancellationToken ct)
+        ILoggerFactory loggers, ClaimsPrincipal u, HttpResponse response, IServiceProvider services,
+        IConfiguration settings, ITargetDocumentReader targets, CancellationToken ct)
     {
         response.Headers.CacheControl = "no-store";
         var batch = await OpenBatchAsync(db, batchId, ct);
@@ -152,7 +154,7 @@ public static partial class TargetEndpoints
         if (prior is not null)
             return prior.Note == fingerprint && prior.RevertedByDecisionId is null &&
                 (selections is null ? !TargetDesignSelectionStore.IsSelectionDecision(prior.Id) : prior.Id == save.DecisionId)
-                ? Results.Ok(new { revision, structureFingerprint = fingerprint, decisionId = prior.Id })
+                ? await ConfirmedResponseAsync(batchId, revision, fingerprint, prior.Id, db, targets, services, settings, ct)
                 : Conflict("TARGET_REQUEST_CONFLICT", "같은 requestId로 다른 내용을 보냈거나 이미 되돌린 요청이에요.");
         if (await ActiveAsync(db, batchId, ct) is not null)
             return Conflict("TARGET_ALREADY_CONFIRMED", "이미 확정한 타겟이 있어요. 확정을 취소한 뒤 다시 확정해 주세요.");
@@ -178,7 +180,51 @@ public static partial class TargetEndpoints
             Actor = u.Identity?.Name ?? "", Note = fingerprint,
         });
         await db.SaveChangesAsync(ct);
-        return Results.Ok(new { revision, structureFingerprint = fingerprint, decisionId });
+        return await ConfirmedResponseAsync(batchId, revision, fingerprint, decisionId, db, targets, services, settings, ct);
+    }
+
+    // Logical confirmation remains committed even if the separate OneLake delivery needs retry.
+    static async Task<IResult> ConfirmedResponseAsync(Guid batchId, string revision, string fingerprint,
+        Guid decisionId, MapsDbContext db, ITargetDocumentReader targets, IServiceProvider services,
+        IConfiguration settings, CancellationToken ct)
+    {
+        if (!settings.GetValue<bool>("Stage12TargetDelivery:AllowWrites"))
+            return Results.Ok(new { revision, structureFingerprint = fingerprint, decisionId });
+        var delivery = await DeliverAsync(batchId, db, targets, services, settings, ct);
+        return Results.Ok(new { revision, structureFingerprint = fingerprint, decisionId, targetDelivery = delivery });
+    }
+
+    static async Task<TargetModelDeliveryResult> DeliverAsync(Guid batchId, MapsDbContext db,
+        ITargetDocumentReader targets, IServiceProvider services, IConfiguration settings, CancellationToken ct)
+    {
+        if (!settings.GetValue<bool>("Stage12TargetDelivery:AllowWrites"))
+            return new("hold", "target_delivery_writes_disabled");
+        try
+        {
+            var delivery = services.GetService<TargetModelDelivery>() ?? TargetModelDelivery.Create(settings);
+            return delivery is null ? new("hold", "target_delivery_store_unavailable")
+                : await delivery.PublishAsync(batchId, db, targets, ct);
+        }
+        catch (Exception e) when (e is TargetStoreException or ResultStoreException or Azure.RequestFailedException
+            or Azure.Identity.AuthenticationFailedException)
+        {
+            return new("hold", "target_delivery_store_failed");
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or ArgumentException or KeyNotFoundException)
+        {
+            return new("hold", "target_delivery_evidence_invalid");
+        }
+    }
+
+    static async Task<IResult> PublishModelAsync(Guid batchId, MapsDbContext db, ITargetDocumentReader targets,
+        IServiceProvider services, IConfiguration settings, HttpResponse response, CancellationToken ct)
+    {
+        response.Headers.CacheControl = "no-store";
+        if (await OpenBatchAsync(db, batchId, ct) is null) return Results.NotFound();
+        var result = await DeliverAsync(batchId, db, targets, services, settings, ct);
+        if (result.State == "stored") return Results.NoContent();
+        return result.Code is "target_delivery_writes_disabled" or "target_delivery_store_unavailable" or "target_delivery_store_failed"
+            ? Results.Json(new { code = result.Code }, statusCode: 503) : Results.Conflict(new { code = result.Code });
     }
 
     static async Task<IResult> RevokeAsync(Guid batchId, MapsDbContext db, ClaimsPrincipal u, CancellationToken ct)

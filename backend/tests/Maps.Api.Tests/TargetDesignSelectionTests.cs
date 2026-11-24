@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Maps.Api.Tests;
@@ -19,8 +20,10 @@ public class TargetDesignSelectionTests
     {
         public Dictionary<string, byte[]> Items { get; } = new();
         public bool FailConfirmed { get; set; }
+        public bool FailDelivery { get; set; }
         public Task<bool> PutAsync(string key, byte[] bytes, CancellationToken ct)
         {
+            if (FailDelivery) throw new TargetStoreException("Synthetic delivery failure");
             if (FailConfirmed && key.Contains("/target_confirmed/", StringComparison.Ordinal))
                 throw new TargetStoreException("Synthetic interruption");
             if (Items.TryGetValue(key, out var old))
@@ -32,20 +35,24 @@ public class TargetDesignSelectionTests
             Task.FromResult(Items.TryGetValue(key, out var bytes) ? bytes.ToArray() : null);
     }
 
-    sealed class App(bool enabled = true) : WebApplicationFactory<Program>
+    sealed class App(bool enabled = true, bool deliveryEnabled = false) : WebApplicationFactory<Program>
     {
         public Guid BatchId { get; } = Guid.NewGuid();
         public Guid CompanyId { get; } = Guid.NewGuid();
         public MemoryObjects Objects { get; } = new();
+        public MemoryObjects Delivery { get; } = new();
         readonly string dbName = "selection-" + Guid.NewGuid();
 
         protected override void ConfigureWebHost(IWebHostBuilder b) =>
-            b.UseEnvironment("Development").ConfigureServices(s =>
+            b.UseEnvironment("Development").ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["Stage12TargetDelivery:AllowWrites"] = deliveryEnabled ? "true" : "false" }))
+            .ConfigureServices(s =>
             {
                 foreach (var x in s.Where(x => x.ServiceType.FullName!.Contains("DbContextOptions")).ToList()) s.Remove(x);
                 s.AddDbContext<MapsDbContext>(o => o.UseInMemoryDatabase(dbName));
                 s.AddSingleton<ITargetStore>(new AdlsTargetStore(Objects, enabled));
                 s.AddSingleton<ITargetDocumentReader>(Objects);
+                if (deliveryEnabled) s.AddSingleton(new TargetModelDelivery(Delivery, Delivery));
             });
 
         public async Task<HttpClient> StartAsync()
@@ -76,6 +83,58 @@ public class TargetDesignSelectionTests
 
     static async Task<JsonElement> ReadJson(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
+
+    [Fact]
+    public async Task Confirmation_delivers_only_target_model_and_can_retry_without_mapping_authority()
+    {
+        using var app = new App(deliveryEnabled: true);
+        using var client = await app.StartAsync();
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync(app.Route + "/publish-model", null)).StatusCode);
+        app.Delivery.FailDelivery = true;
+        var body = Body("c1", "VARCHAR(20)", "VARCHAR(10)");
+        var confirmed = await client.PostAsJsonAsync(app.Route + "/confirm", body);
+        Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+        var result = await ReadJson(confirmed);
+        Assert.Equal("hold", result.GetProperty("targetDelivery").GetProperty("state").GetString());
+        Assert.Empty(app.Delivery.Items);
+        Assert.Equal("confirmed", (await ReadJson(await client.GetAsync(app.Route))).GetProperty("state").GetString());
+        app.Delivery.FailDelivery = false;
+        var retry = await client.PostAsJsonAsync(app.Route + "/confirm", body);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        var repeated = await ReadJson(retry);
+        Assert.Equal(result.GetProperty("decisionId").GetGuid(), repeated.GetProperty("decisionId").GetGuid());
+        Assert.Equal("stored", repeated.GetProperty("targetDelivery").GetProperty("state").GetString());
+        Assert.Equal(2, app.Delivery.Items.Count);
+        Assert.DoesNotContain(app.Objects.Items.Keys, k => k.Contains("/target_model"));
+        using var doc = JsonDocument.Parse(app.Delivery.Items.Single(kv => kv.Key.Contains("/target_model/")).Value);
+        var root = doc.RootElement;
+        Assert.False(root.GetProperty("executionAllowed").GetBoolean());
+        Assert.Equal("maps-target-model-delivery-1", root.GetProperty("schemaVersion").GetString());
+        var table = root.GetProperty("tables")[0];
+        Assert.Equal("ENTITY", table.GetProperty("tableName").GetString());
+        Assert.Equal("PK", table.GetProperty("columns")[0].GetProperty("key").GetString());
+        Assert.Equal("N", table.GetProperty("columns")[0].GetProperty("nullable").GetString());
+        Assert.Equal("VARCHAR(10)", table.GetProperty("columns")[1].GetProperty("dataType").GetString());
+        Assert.Equal("Y", table.GetProperty("columns")[1].GetProperty("nullable").GetString());
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("constants").ValueKind);
+        Assert.False(root.TryGetProperty("mappingRules", out _));
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(app.Route + "/publish-model", null)).StatusCode);
+        Assert.Equal(2, app.Delivery.Items.Count);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(app.Route + "/revoke", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync(app.Route + "/publish-model", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Disabled_delivery_does_not_change_existing_confirmation_response()
+    {
+        using var app = new App();
+        using var client = await app.StartAsync();
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.PostAsync(app.Route + "/publish-model", null)).StatusCode);
+        var response = await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1", "VARCHAR(20)", "VARCHAR(10)"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False((await ReadJson(response)).TryGetProperty("targetDelivery", out _));
+        Assert.Empty(app.Delivery.Items);
+    }
 
     [Fact]
     public async Task ConfirmPersistsSelectedPkSeparatelyAndRetriesAfterInterruptedWrite()
