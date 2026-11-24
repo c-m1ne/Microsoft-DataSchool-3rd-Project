@@ -16,7 +16,7 @@ namespace Maps.Api.Tests;
 
 public class MappingResultTests
 {
-    sealed class Golden
+    internal sealed class Golden
     {
         public readonly JsonNode Root = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "mapping-result-golden.json")))!;
         public Guid Company => Guid.Parse((string)Root["company"]!);
@@ -40,7 +40,7 @@ public class MappingResultTests
         static byte[] Bytes(JsonNode node) => System.Text.Encoding.UTF8.GetBytes(node.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
     }
 
-    sealed class FakeReader : IMappingResultReader, ITargetDocumentReader
+    internal sealed class FakeReader : IMappingResultReader, ITargetDocumentReader
     {
         public Dictionary<string, byte[]> Objects = [];
         public bool Fails;
@@ -55,22 +55,32 @@ public class MappingResultTests
         }
     }
 
-    sealed class Env : WebApplicationFactory<Program>
+    internal sealed class Env : WebApplicationFactory<Program>
     {
         public readonly Golden G = new();
         public readonly FakeReader Reader = new();
         public bool UseDefaultReaders;
+        // 2026-11-24(Tue) [the OneLake backend setting is resolved by the real reader factory] keep the real IMappingResultReader and apply these settings
+        public Dictionary<string, string?>? ResultStoreSettings;
         readonly string dbName = "result-" + Guid.NewGuid();
 
-        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder b) =>
+        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder b)
+        {
+            foreach (var (key, value) in ResultStoreSettings ?? []) b.UseSetting(key, value);
             b.ConfigureServices(s =>
             {
                 foreach (var x in s.Where(x => x.ServiceType.FullName!.Contains("DbContextOptions")).ToList()) s.Remove(x);
                 s.AddDbContext<MapsDbContext>(o => o.UseInMemoryDatabase(dbName));
                 if (UseDefaultReaders) return;
+                if (ResultStoreSettings is not null)
+                {
+                    s.AddSingleton<ITargetDocumentReader>(Reader);
+                    return;
+                }
                 s.AddSingleton<IMappingResultReader>(Reader);
                 s.AddSingleton<ITargetDocumentReader>(Reader);
             });
+        }
 
         public HttpClient As(string role)
         {

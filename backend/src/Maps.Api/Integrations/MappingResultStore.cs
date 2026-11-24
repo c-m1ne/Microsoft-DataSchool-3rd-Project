@@ -36,9 +36,11 @@ public class BlobJsonObjectReader : IJsonObjectReader
         this.prefix = prefix.Trim('/');
     }
 
+    public string BlobNameFor(string key) => prefix.Length == 0 ? key : $"{prefix}/{key}";
+
     public async Task<byte[]?> GetAsync(string key, CancellationToken ct)
     {
-        var name = prefix.Length == 0 ? key : $"{prefix}/{key}";
+        var name = BlobNameFor(key);
         try
         {
             return (await container.GetBlobClient(name).DownloadContentAsync(ct)).Value.Content.ToArray();
@@ -56,6 +58,62 @@ public class BlobJsonObjectReader : IJsonObjectReader
 
 public sealed class BlobMappingResultReader(BlobContainerClient container, string prefix) : BlobJsonObjectReader(container, prefix), IMappingResultReader;
 public sealed class BlobTargetDocumentReader(BlobContainerClient container, string prefix) : BlobJsonObjectReader(container, prefix), ITargetDocumentReader;
+
+/// <summary>Where the result reader looks: a Blob endpoint, a container (an ADLS container or a OneLake workspace GUID) and a name prefix.</summary>
+public sealed record MappingResultLocation(Uri ServiceUri, string Container, string Prefix);
+
+/// <summary>
+/// 2026-11-24(Tue) [the Python StoredResultStore writes to OneLake META Files, not only to an ADLS container] added MappingResultStore:Backend (adls | onelake) resolution.
+/// adls (default, unchanged): Storage:AccountName + MappingResultStore:Container + MappingResultStore:Prefix.
+/// onelake: MappingResultStore:OneLake:WorkspaceId + LakehouseId (GUIDs), optional BlobEndpoint and MappingResultStore:Prefix under Files/.
+/// Nothing here hard-codes a resource id or a prefix; incomplete or unknown settings resolve to null (reads answer 503).
+/// </summary>
+public static class MappingResultLocations
+{
+    public const string DefaultOneLakeHost = "onelake.blob.fabric.microsoft.com";
+    const string OneLakeHostSuffix = ".blob.fabric.microsoft.com";
+
+    public static MappingResultLocation? Resolve(IConfiguration settings)
+    {
+        var backend = settings["MappingResultStore:Backend"]?.Trim();
+        var prefix = settings["MappingResultStore:Prefix"] ?? "";
+        if (string.IsNullOrEmpty(backend) || backend.Equals("adls", StringComparison.OrdinalIgnoreCase))
+        {
+            var account = settings["Storage:AccountName"];
+            var container = settings["MappingResultStore:Container"];
+            // Azure storage account names are 3-24 lowercase letters and digits; anything else could redirect the token to another host.
+            return account is null || !System.Text.RegularExpressions.Regex.IsMatch(account, @"\A[a-z0-9]{3,24}\z") || string.IsNullOrWhiteSpace(container)
+                ? null : new MappingResultLocation(new Uri($"https://{account}.blob.core.windows.net"), container, prefix);
+        }
+        if (!backend.Equals("onelake", StringComparison.OrdinalIgnoreCase)) return null;
+
+        if (!Guid.TryParse(settings["MappingResultStore:OneLake:WorkspaceId"], out var workspace) || workspace == Guid.Empty ||
+            !Guid.TryParse(settings["MappingResultStore:OneLake:LakehouseId"], out var lakehouse) || lakehouse == Guid.Empty)
+            return null;
+        // Only a Fabric host over https is accepted, so a bad setting cannot send the managed identity token elsewhere.
+        var endpoint = settings["MappingResultStore:OneLake:BlobEndpoint"]?.Trim();
+        var service = string.IsNullOrEmpty(endpoint) ? new Uri($"https://{DefaultOneLakeHost}") :
+            Uri.TryCreate(endpoint, UriKind.Absolute, out var custom) ? custom : null;
+        if (service is null || service.Scheme != Uri.UriSchemeHttps || service.PathAndQuery != "/" || service.UserInfo.Length != 0 ||
+            !service.IsDefaultPort || !service.Host.EndsWith(OneLakeHostSuffix, StringComparison.OrdinalIgnoreCase))
+            return null;
+        var trimmed = prefix.Trim('/');
+        if (trimmed.Length > 0 && trimmed.Split('/').Any(segment => segment.Length == 0 || segment is "." or ".." ||
+                !segment.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-' or '.')))
+            return null;
+        // Lakehouse files live under <lakehouse GUID>/Files in the workspace container.
+        return new MappingResultLocation(service, workspace.ToString("D"),
+            trimmed.Length == 0 ? $"{lakehouse:D}/Files" : $"{lakehouse:D}/Files/{trimmed}");
+    }
+
+    public static IMappingResultReader CreateReader(IConfiguration settings)
+    {
+        var location = Resolve(settings);
+        return location is null ? new NotConfiguredJsonObjectReader()
+            : new BlobMappingResultReader(new Azure.Storage.Blobs.BlobServiceClient(location.ServiceUri, new Azure.Identity.DefaultAzureCredential())
+                .GetBlobContainerClient(location.Container), location.Prefix);
+    }
+}
 
 /// <summary>Same value as Python contracts.digest(): sorted keys, no whitespace, non-ASCII kept, UTF-8 SHA-256.</summary>
 public static class ResultDigest

@@ -149,14 +149,8 @@ else
             targetPrefix),
         builder.Configuration.GetValue<bool>("TargetStore:AllowWrites")));
 // 2026-11-24(Tue) [the AI result API reads pipeline results and confirmed targets] registered read-only readers: MappingResultStore:Container/Prefix and the existing TargetStore settings (default: not configured, reads fail closed)
-var resultContainer = builder.Configuration["MappingResultStore:Container"];
-var resultPrefix = builder.Configuration["MappingResultStore:Prefix"] ?? "";
-if (string.IsNullOrWhiteSpace(storageAccount) || string.IsNullOrWhiteSpace(resultContainer))
-    builder.Services.AddSingleton<IMappingResultReader, NotConfiguredJsonObjectReader>();
-else
-    builder.Services.AddSingleton<IMappingResultReader>(_ => new BlobMappingResultReader(
-        new Azure.Storage.Blobs.BlobServiceClient(new Uri($"https://{storageAccount}.blob.core.windows.net"), new Azure.Identity.DefaultAzureCredential())
-            .GetBlobContainerClient(resultContainer), resultPrefix));
+// 2026-11-24(Tue) [the Python StoredResultStore writes to OneLake META Files] added MappingResultStore:Backend (adls default | onelake); settings are resolved in MappingResultLocations (Storage and TargetStore settings are unchanged)
+builder.Services.AddSingleton<IMappingResultReader>(_ => MappingResultLocations.CreateReader(builder.Configuration));
 if (string.IsNullOrWhiteSpace(storageAccount) || string.IsNullOrWhiteSpace(targetContainer) || string.IsNullOrWhiteSpace(targetPrefix))
     builder.Services.AddSingleton<ITargetDocumentReader, NotConfiguredJsonObjectReader>();
 else
