@@ -135,7 +135,8 @@ else
     builder.Services.AddSingleton<IEntraDirectory, NotConfiguredEntraDirectory>();
 builder.Services.AddScoped<IAiMappingService, NotConfiguredAiMappingService>();
 // 2026-11-22(일) [매핑 승인 장부와 권한 검사를 연결하려고] IMappingAuthority(기본: 항상 막음)와 MappingLedger 등록
-builder.Services.AddSingleton<IMappingAuthority, NotConfiguredMappingAuthority>();
+builder.Services.AddScoped<MappingReviewEvidenceReader>();
+builder.Services.AddScoped<IMappingAuthority, VerifiedMappingReviewAuthority>();
 builder.Services.AddSingleton<IMappingCandidateSource, NotConfiguredMappingCandidateSource>();
 builder.Services.AddScoped<MappingLedger>();
 // 2026-11-23(월) [타겟 확정 판본을 저장할 자리가 필요해서] ITargetStore 등록 (기본: 미연결)
