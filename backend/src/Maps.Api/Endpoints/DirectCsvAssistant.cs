@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Maps.Api.Integrations;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http.Features;
@@ -17,10 +18,12 @@ internal static class DirectCsvAssistant
         string? PreferredSourceId = null, string[]? ExcludedSourceIds = null,
         SingleQueryTurn[]? RecentTurns = null);
     sealed record ColumnContext(string? SourceId, string? CustomerMetadata, string? BusinessDefinition);
-    sealed record MappingSuggestionQuestion(string? PreviewId);
+    // 2026-11-24(Tue) [a retried suggestion request must not create a second result version] added optional RequestId
+    sealed record MappingSuggestionQuestion(string? PreviewId, string? RequestId = null);
     sealed record Evidence(string Detail, string? Version = null);
 
-    internal static IResult Publish(ClaimsPrincipal user, JsonElement result)
+    // 2026-11-24(Tue) [result registration reports its version fields in the same response] added optional extra fields to Publish (default none, response unchanged)
+    internal static IResult Publish(ClaimsPrincipal user, JsonElement result, IReadOnlyDictionary<string, object?>? extra = null)
     {
         var previewId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         var ownedResult = result.Clone();
@@ -28,6 +31,7 @@ internal static class DirectCsvAssistant
             new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = Lifetime });
         var payload = ownedResult.EnumerateObject().ToDictionary(field => field.Name, field => (object)field.Value);
         payload.Add("previewId", previewId);
+        foreach (var (name, value) in extra ?? new Dictionary<string, object?>()) payload[name] = value!;
         return Results.Json(payload);
     }
 
@@ -332,6 +336,24 @@ internal static class DirectCsvAssistant
         if (!result.TryGetProperty("mapping", out var mapping) || mapping.ValueKind != JsonValueKind.Object)
             return Error(409, "MAPPING_PREVIEW_REQUIRED");
 
+        // 2026-11-24(Tue) [ResultVersion and ResultFingerprint for the real recommendation] only results tied to a batch are registered; direct CSV previews keep the old behaviour
+        var bound = BoundSource(result);
+        if (bound is not null && request.RequestId is { } retryId)
+        {
+            if (!TargetEndpoints.Id(retryId)) return Error(400, "INVALID_MAPPING_REQUEST");
+            using var replay = await MappingResultRegistrar.ReplayAsync(context.RequestServices, bound.Value.BatchId, retryId, bound.Value.FileId, mapping, context.RequestAborted);
+            if (replay.State == MappingResultRegistrar.ReplayState.Conflict) return Error(409, "MAPPING_RESULT_REQUEST_CONFLICT");
+            if (replay.State == MappingResultRegistrar.ReplayState.Failed) return MappingResultEndpoints.Failure(replay.Failure);
+            if (replay.State == MappingResultRegistrar.ReplayState.Replay)
+            {
+                var replayed = replay.Verified!.Envelope.GetProperty("response").EnumerateObject()
+                    .ToDictionary(field => field.Name, field => (object?)field.Value.Clone());
+                replayed["previewId"] = id;
+                foreach (var (name, value) in new RegistrationOutcome("registered", "replayed", replay.Record).Fields()) replayed[name] = value;
+                return Results.Json(replayed);
+            }
+        }
+
         var targets = mapping.GetProperty("targets").EnumerateArray().ToArray();
         var linkedSourceIds = targets.SelectMany(target => target.GetProperty("candidates").EnumerateArray())
             .Select(candidate => Read(candidate, "sourceId"))
@@ -381,16 +403,43 @@ internal static class DirectCsvAssistant
             };
         }).ToArray();
 
-        return Results.Ok(new
+        if (bound is null)
+            return Results.Ok(new
+            {
+                mode = "mapping_ai_suggestions", previewId = id, revision = Read(result, "revision"), modelUsed,
+                approvalEligible = false, executionAllowed = false,
+                existingRuleTargets = targets.Count(row => Read(row, "status") == "candidate"),
+                unmatchedTargetCount = unmatchedTargets.Length,
+                suggestedCount = suggestions.Count(row => row.status == "suggested"),
+                suggestions
+            });
+
+        // The stored result is exactly this response without the transient previewId; the returned body is the same fields plus previewId and the registration outcome.
+        var final = JsonSerializer.SerializeToElement(new
         {
-            mode = "mapping_ai_suggestions", previewId = id, revision = Read(result, "revision"), modelUsed,
+            mode = "mapping_ai_suggestions", revision = Read(result, "revision"), modelUsed,
             approvalEligible = false, executionAllowed = false,
             existingRuleTargets = targets.Count(row => Read(row, "status") == "candidate"),
             unmatchedTargetCount = unmatchedTargets.Length,
             suggestedCount = suggestions.Count(row => row.status == "suggested"),
             suggestions
-        });
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var view = await BronzeSourceEndpoints.CurrentViewAsync(bound.Value.BatchId, bound.Value.FileId,
+            context.RequestServices.GetRequiredService<ISourceSchemaReader>(), context.RequestAborted);
+        var outcome = view is null ? RegistrationOutcome.Skipped("source_unverified")
+            : view.Revision != Read(result, "revision") ? new RegistrationOutcome("rejected", "source_revision_changed", null)
+            : await MappingResultRegistrar.RegisterAsync(context.RequestServices, new WebResultInput(MappingResultRegistrar.AiKind, bound.Value.BatchId,
+                request.RequestId, bound.Value.FileId, view, result.TryGetProperty("targetDraft", out var draft) ? draft : default,
+                BronzeSourceEndpoints.PublicEdition(result), final, mapping, context.User.Identity?.Name ?? ""), context.RequestAborted);
+        var body = final.EnumerateObject().ToDictionary(field => field.Name, field => (object?)field.Value);
+        body["previewId"] = id;
+        foreach (var (name, value) in outcome.Fields()) body[name] = value;
+        return Results.Json(body);
     }
+
+    static (Guid BatchId, string FileId)? BoundSource(JsonElement result) =>
+        result.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.Object && Read(source, "kind") == "fabric_bronze" &&
+        Guid.TryParse(Read(source, "batchId"), out var batchId) && Read(source, "fileId") is { } fileId ? (batchId, fileId) : null;
 
     private static async Task<IResult> RecommendAllAsync(
         HttpContext context, string previewId, JsonElement result, ColumnContext[]? suppliedContexts)

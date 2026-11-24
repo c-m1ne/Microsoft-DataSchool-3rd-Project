@@ -151,6 +151,8 @@ else
 // 2026-11-24(Tue) [the AI result API reads pipeline results and confirmed targets] registered read-only readers: MappingResultStore:Container/Prefix and the existing TargetStore settings (default: not configured, reads fail closed)
 // 2026-11-24(Tue) [the Python StoredResultStore writes to OneLake META Files] added MappingResultStore:Backend (adls default | onelake); settings are resolved in MappingResultLocations (Storage and TargetStore settings are unchanged)
 builder.Services.AddSingleton<IMappingResultReader>(_ => MappingResultLocations.CreateReader(builder.Configuration));
+// 2026-11-24(Tue) [the web's recommendation API registers its own final results] registered the result writer at the same location as the reader; writes stay off unless MappingResultStore:AllowWrites is true (OneLake conditional create is not verified)
+builder.Services.AddSingleton<IMappingResultWriter>(_ => MappingResultLocations.CreateWriter(builder.Configuration));
 if (string.IsNullOrWhiteSpace(storageAccount) || string.IsNullOrWhiteSpace(targetContainer) || string.IsNullOrWhiteSpace(targetPrefix))
     builder.Services.AddSingleton<ITargetDocumentReader, NotConfiguredJsonObjectReader>();
 else
