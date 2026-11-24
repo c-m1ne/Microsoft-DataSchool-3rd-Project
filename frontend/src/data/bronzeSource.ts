@@ -23,7 +23,7 @@ export interface BronzeSourceList { batchId: string; truncated: boolean; sources
 export type BronzeSourceRef = { batchId: string; fileId: string; displayName: string; revision: string | null };
 
 const errors: Record<string, string> = {
-  FABRIC_NOT_CONFIGURED: '이 환경에는 Fabric 조회 설정이 없어요. Source CSV 직접 입력은 계속 쓸 수 있어요.',
+  FABRIC_NOT_CONFIGURED: '이 환경에는 Fabric META 조회 설정이 없어요.',
   BATCH_NOT_FOUND: '선택한 배치를 찾을 수 없어요.',
   BRONZE_NOT_STARTED: '이 배치는 아직 Bronze 적재를 시작하지 않았어요.',
   BRONZE_NOT_READY: 'Bronze 적재가 아직 끝나지 않았어요. 잠시 뒤 다시 확인해 주세요.',
