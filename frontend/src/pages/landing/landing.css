@@ -59,7 +59,9 @@
 .lp-footer nav{display:flex;gap:28px;flex-wrap:wrap}
 .lp-footer nav a{font-size:14px;color:var(--lp-text2)}
 .lp-footer nav a:hover{color:var(--lp-ink)}
-.lp-footer .copy{margin-top:22px;font-size:13px;color:var(--f5E5E5E)}
+.lp-footer .copy{margin-top:22px;font-size:13px;color:var(--f5E5E5E);display:flex;gap:8px 24px;flex-wrap:wrap;justify-content:space-between}
+.lp-footer .copy a{font-weight:700;color:var(--lp-text2)}
+.lp-footer .copy a:hover{color:var(--lp-ink)}
 .lp-totop{position:fixed;right:40px;bottom:40px;width:56px;height:56px;border-radius:50%;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.16);display:flex;align-items:center;justify-content:center;z-index:15;border:0;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .25s,transform .2s}
 .lp-totop.on{opacity:1;pointer-events:auto}
 .lp-totop:hover{transform:translateY(-2px)}
@@ -192,3 +194,22 @@
   .lp-cta h2{font-size:38px}
   .lp-totop{right:20px;bottom:20px}
 }
+
+/* 2026-11-24(화) [개인정보 처리방침 게시]로 처리방침 본문과 동의 문구 링크 스타일 추가 */
+.lp-consent-more{display:inline-block;margin-top:10px;font-size:14px;color:var(--lp-sub);text-decoration:underline;text-underline-offset:3px}
+.lp-consent-more:hover{color:var(--lp-ink)}
+.lp-privacy{width:min(820px,calc(100% - 48px));margin:72px auto 0;color:var(--lp-text2)}
+.lp-privacy .eff{font-size:14px;font-weight:700;color:var(--lp-sub)}
+.lp-privacy section{margin-top:52px}
+.lp-privacy h2{font-size:24px;line-height:1.4;font-weight:700;color:var(--lp-ink)}
+.lp-privacy h3{margin-top:26px;font-size:17px;font-weight:700;color:var(--lp-ink)}
+.lp-privacy p{margin-top:14px;font-size:16px;line-height:1.8}
+.lp-privacy ul{margin:14px 0 0;padding-left:22px;font-size:16px;line-height:1.8}
+.lp-privacy li+li{margin-top:4px}
+.lp-privacy .tbl{margin-top:18px;overflow-x:auto;border:1px solid var(--lp-line);border-radius:14px}
+.lp-privacy table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.6}
+.lp-privacy th,.lp-privacy td{overflow-wrap:anywhere;padding:13px 18px;text-align:left;vertical-align:top;border-top:1px solid var(--fEDEDF0)}
+.lp-privacy thead th{background:var(--lp-soft);color:var(--lp-ink);font-weight:700;border-top:0;white-space:nowrap}
+.lp-privacy tbody tr:first-child th,.lp-privacy tbody tr:first-child td{border-top:0}
+.lp-privacy tbody th{color:var(--lp-ink);font-weight:600;white-space:nowrap}
+@media (max-width:700px){.lp-privacy{margin-top:48px}.lp-privacy h2{font-size:21px}.lp-privacy th,.lp-privacy td{padding:11px 14px}}

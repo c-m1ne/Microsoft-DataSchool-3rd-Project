@@ -125,7 +125,11 @@ export function LandingLayout() {
               ))}
             </nav>
           </div>
-          <div className="copy">MAPS · Mapping Alignment Pathfinding Standardization</div>
+          <div className="copy">
+            <span>MAPS · Mapping Alignment Pathfinding Standardization</span>
+            {/* 2026-11-24(화) [개인정보 처리방침 게시]로 푸터에 처리방침 링크 추가 */}
+            <Link to={ROUTES.landingPrivacy}>개인정보 처리방침</Link>
+          </div>
         </div>
       </footer>
 
