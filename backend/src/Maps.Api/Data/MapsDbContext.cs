@@ -18,6 +18,8 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
     public DbSet<Decision> Decisions => Set<Decision>();
     // 2026-11-22(일) [매핑 승인 내용을 구조화해 저장하려고] MappingApprovals 테이블 등록
     public DbSet<MappingApproval> MappingApprovals => Set<MappingApproval>();
+    // 2026-11-24(Tue) [AI recommendation results need an immutable per-batch version pin] registered MappingResultRecords table
+    public DbSet<MappingResultRecord> MappingResultRecords => Set<MappingResultRecord>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -76,6 +78,17 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
             e.Property(x => x.RequestedBy).HasMaxLength(256);
             e.Property(x => x.RequestId).HasMaxLength(64).IsUnicode(false);
             e.HasOne<Decision>().WithOne().HasForeignKey<MappingApproval>(x => x.DecisionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        // 2026-11-24(Tue) [one result version per batch and one registration per pipeline request] added unique indexes and column limits
+        b.Entity<MappingResultRecord>(e =>
+        {
+            e.HasIndex(x => new { x.BatchId, x.Sequence }).IsUnique();
+            e.HasIndex(x => new { x.BatchId, x.ResultVersion }).IsUnique();
+            e.HasIndex(x => new { x.BatchId, x.RequestId }).IsUnique();
+            foreach (var c in new[] { nameof(MappingResultRecord.ResultVersion), nameof(MappingResultRecord.RequestId), nameof(MappingResultRecord.PipelineBatchId), nameof(MappingResultRecord.TargetVersion), nameof(MappingResultRecord.ResultFingerprint), nameof(MappingResultRecord.TargetFingerprint), nameof(MappingResultRecord.StructureFingerprint) })
+                e.Property(c).HasMaxLength(64).IsUnicode(false);
+            e.Property(x => x.ObjectKey).HasMaxLength(512).IsUnicode(false);
+            e.Property(x => x.RegisteredBy).HasMaxLength(256);
         });
         b.Entity<CompanyPassword>().HasKey(x => x.CompanyId);
     }

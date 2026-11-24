@@ -41,14 +41,16 @@ public static partial class TargetEndpoints
         db.Batches.AsNoTracking().Where(x => x.Id == batchId && x.FinishedAt == null && x.RejectedAt == null)
             .Select(x => new OpenBatch(x.Id, x.CompanyId)).FirstOrDefaultAsync(ct);
 
-    static Task<Decision?> ActiveAsync(MapsDbContext db, Guid batchId, CancellationToken ct) =>
+    // 2026-11-24(Tue) [the AI result API pins results to the active confirmed target] made ActiveAsync internal
+    internal static Task<Decision?> ActiveAsync(MapsDbContext db, Guid batchId, CancellationToken ct) =>
         db.Decisions.Where(d => d.BatchId == batchId && d.Stage == StageTarget && d.Action == Confirm && d.RevertedByDecisionId == null)
             .OrderByDescending(d => d.At).FirstOrDefaultAsync(ct);
 
     static IResult Bad(string message) => Results.BadRequest(new { code = "INVALID_TARGET", message });
     static IResult Conflict(string code, string message) => Results.Conflict(new { code, message });
 
-    static bool Id(string? value) => value is not null && IdentifierRx().IsMatch(value) && !Reserved.Contains(value);
+    // 2026-11-24(Tue) [the AI result API validates the same identifier rule] made Id internal
+    internal static bool Id(string? value) => value is not null && IdentifierRx().IsMatch(value) && !Reserved.Contains(value);
 
     static bool Text(string? value)
     {

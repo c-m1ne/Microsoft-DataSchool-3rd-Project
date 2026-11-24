@@ -1,0 +1,3759 @@
+{
+ "company": "11111111-1111-4111-8111-111111111111",
+ "batch": "22222222-2222-4222-8222-222222222222",
+ "decision": "33333333-3333-4333-8333-333333333333",
+ "revision": "t-0123456789abcdef01234567",
+ "pipelineBatch": "pipeline-batch-001",
+ "runs": {
+  "request-001": {
+   "completionKey": "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/requests/request-001.json",
+   "objects": {
+    "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/objects/fe742f778f80b95cea008ebbe2bd856270949f5685bfe917c38ffb4d1cc7c6e8/input.json": {
+     "request": {
+      "schema_version": "1.0",
+      "customer_id": "11111111-1111-4111-8111-111111111111",
+      "project_id": "22222222-2222-4222-8222-222222222222",
+      "batch_id": "pipeline-batch-001",
+      "request_id": "request-001",
+      "metadata": {
+       "path": "metadata-v1.json",
+       "version": "meta-v1"
+      },
+      "dictionary": {
+       "path": "dictionary-v1.json",
+       "version": "dictionary-v1"
+      },
+      "business_definition": {
+       "path": "business-v1.json",
+       "version": "business-v1"
+      },
+      "target": {
+       "provided": true,
+       "confirmed": true,
+       "path": "target-v1.json",
+       "version": "t-0123456789abcdef01234567"
+      }
+     },
+     "metadata": {
+      "version": "meta-v1",
+      "columns": [
+       {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-name",
+        "name": "CUST_NM",
+        "data_type": "string"
+       },
+       {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-amount",
+        "name": "CB_AMT",
+        "data_type": "decimal"
+       },
+       {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-unknown",
+        "name": "MYSTERY",
+        "data_type": "string"
+       },
+       {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-callback",
+        "name": "CB_RSV_YN",
+        "data_type": "string"
+       }
+      ]
+     },
+     "dictionary": {
+      "version": "dictionary-v1",
+      "origin": "synthetic",
+      "words": [
+       {
+        "id": "w-customer",
+        "name": "고객",
+        "aliases": [
+         "CUST"
+        ],
+        "concept_id": "customer"
+       },
+       {
+        "id": "w-name",
+        "name": "명",
+        "aliases": [
+         "NM"
+        ],
+        "concept_id": "customer"
+       },
+       {
+        "id": "w-balance",
+        "name": "현금잔액",
+        "aliases": [
+         "CB",
+         "AMT"
+        ],
+        "concept_id": "cash-balance"
+       },
+       {
+        "id": "w-benefit",
+        "name": "청구급부",
+        "aliases": [
+         "CB",
+         "AMT"
+        ],
+        "concept_id": "claim-benefit"
+       },
+       {
+        "id": "w-callback",
+        "name": "콜백예약여부",
+        "aliases": [
+         "CB_RSV_YN"
+        ],
+        "concept_id": "callback-reservation"
+       }
+      ],
+      "terms": [
+       {
+        "id": "t-customer-name",
+        "name": "고객명",
+        "aliases": [
+         "CUST_NM"
+        ],
+        "concept_id": "customer",
+        "word_ids": [
+         "w-customer",
+         "w-name"
+        ],
+        "domain_id": "d-text"
+       },
+       {
+        "id": "t-cash-balance",
+        "name": "현금잔액금액",
+        "aliases": [
+         "CB_AMT"
+        ],
+        "concept_id": "cash-balance",
+        "word_ids": [
+         "w-balance"
+        ],
+        "domain_id": "d-amount"
+       },
+       {
+        "id": "t-claim-benefit",
+        "name": "청구급부금액",
+        "aliases": [
+         "CB_AMT"
+        ],
+        "concept_id": "claim-benefit",
+        "word_ids": [
+         "w-benefit"
+        ],
+        "domain_id": "d-amount"
+       },
+       {
+        "id": "t-callback-reservation",
+        "name": "콜백예약여부",
+        "aliases": [
+         "CB_RSV_YN"
+        ],
+        "concept_id": "callback-reservation",
+        "word_ids": [
+         "w-callback"
+        ],
+        "domain_id": "d-yn"
+       }
+      ],
+      "domains": [
+       {
+        "id": "d-text",
+        "name": "합성문자열",
+        "data_type": "string",
+        "allowed_values": null
+       },
+       {
+        "id": "d-amount",
+        "name": "합성금액",
+        "data_type": "decimal",
+        "allowed_values": null
+       },
+       {
+        "id": "d-yn",
+        "name": "합성여부",
+        "data_type": "string",
+        "allowed_values": [
+         "Y",
+         "N"
+        ]
+       }
+      ]
+     },
+     "business_definition": {
+      "version": "business-v1",
+      "description": "합성 연락업무와 현금잔액 메타데이터",
+      "column_definitions": [
+       {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-name",
+        "concept_id": "customer",
+        "description": "합성 고객의 명칭"
+       },
+       {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-amount",
+        "concept_id": "cash-balance",
+        "description": "CB는 현금잔액을 뜻함"
+       },
+       {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-callback",
+        "concept_id": "callback-reservation",
+        "description": "콜백 예약 여부"
+       }
+      ]
+     },
+     "target": {
+      "version": "t-0123456789abcdef01234567",
+      "tables": [
+       {
+        "table_id": "target-contact",
+        "name": "합성연락대상",
+        "columns": [
+         {
+          "column_id": "customer-name",
+          "name": "고객명",
+          "data_type": "string",
+          "term_id": "t-customer-name"
+         },
+         {
+          "column_id": "cash-amount",
+          "name": "현금잔액금액",
+          "data_type": "decimal",
+          "term_id": "t-cash-balance"
+         },
+         {
+          "column_id": "callback-reservation",
+          "name": "콜백예약여부",
+          "data_type": "string",
+          "term_id": "t-callback-reservation"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/objects/fe742f778f80b95cea008ebbe2bd856270949f5685bfe917c38ffb4d1cc7c6e8/output.json": {
+     "request_identity": {
+      "customer_id": "11111111-1111-4111-8111-111111111111",
+      "project_id": "22222222-2222-4222-8222-222222222222",
+      "batch_id": "pipeline-batch-001",
+      "request_id": "request-001"
+     },
+     "status": "recommendation_completed",
+     "result_version": "result-v1",
+     "provenance": {
+      "input_used": true,
+      "metadata_version": "meta-v1",
+      "dictionary_used": true,
+      "dictionary_version": "dictionary-v1",
+      "business_definition_version": "business-v1",
+      "target_version": "t-0123456789abcdef01234567",
+      "rules_used": true,
+      "rules_version": "exact-alias-concept-type-v1",
+      "pipeline_version": "0.1.0",
+      "model_used": false,
+      "model_version": null,
+      "mock_used": false
+     },
+     "columns": [
+      {
+       "source": {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-name",
+        "name": "CUST_NM",
+        "data_type": "string"
+       },
+       "word_candidates": [
+        {
+         "id": "w-customer",
+         "name": "고객",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CUST"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "customer",
+          "source_concept_id": "customer",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        },
+        {
+         "id": "w-name",
+         "name": "명",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "NM"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "customer",
+          "source_concept_id": "customer",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        }
+       ],
+       "term_candidates": [
+        {
+         "id": "t-customer-name",
+         "name": "고객명",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CUST_NM"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "customer",
+          "source_concept_id": "customer",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "linked_domain": {
+          "id": "d-text",
+          "name": "합성문자열",
+          "data_type": "string",
+          "allowed_values": null
+         },
+         "word_ids": [
+          "w-customer",
+          "w-name"
+         ]
+        }
+       ],
+       "mapping_candidates": [
+        {
+         "target_table_id": "target-contact",
+         "target_column_id": "customer-name",
+         "term_id": "t-customer-name",
+         "target_version": "t-0123456789abcdef01234567",
+         "evidence": {
+          "method": "same_term_id_and_exact_data_type",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        }
+       ],
+       "recommendation_status": "candidate",
+       "hold_reasons": [],
+       "mapping_hold_reasons": [],
+       "scores": {
+        "public_standard": null,
+        "business_concept": null
+       },
+       "review_status": "not_reviewed",
+       "approval_eligible": false,
+       "execution_eligible": false,
+       "code_processing": {
+        "mode": "reference_only",
+        "recommendations": []
+       }
+      },
+      {
+       "source": {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-amount",
+        "name": "CB_AMT",
+        "data_type": "decimal"
+       },
+       "word_candidates": [
+        {
+         "id": "w-balance",
+         "name": "현금잔액",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "AMT",
+           "CB"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "cash-balance",
+          "source_concept_id": "cash-balance",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        },
+        {
+         "id": "w-benefit",
+         "name": "청구급부",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "AMT",
+           "CB"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "cash-balance",
+          "source_concept_id": "claim-benefit",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [
+          "business_meaning_conflict"
+         ],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        }
+       ],
+       "term_candidates": [
+        {
+         "id": "t-cash-balance",
+         "name": "현금잔액금액",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CB_AMT"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "cash-balance",
+          "source_concept_id": "cash-balance",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "linked_domain": {
+          "id": "d-amount",
+          "name": "합성금액",
+          "data_type": "decimal",
+          "allowed_values": null
+         },
+         "word_ids": [
+          "w-balance"
+         ]
+        },
+        {
+         "id": "t-claim-benefit",
+         "name": "청구급부금액",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CB_AMT"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "cash-balance",
+          "source_concept_id": "claim-benefit",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [
+          "business_meaning_conflict"
+         ],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "linked_domain": {
+          "id": "d-amount",
+          "name": "합성금액",
+          "data_type": "decimal",
+          "allowed_values": null
+         },
+         "word_ids": [
+          "w-benefit"
+         ]
+        }
+       ],
+       "mapping_candidates": [
+        {
+         "target_table_id": "target-contact",
+         "target_column_id": "cash-amount",
+         "term_id": "t-cash-balance",
+         "target_version": "t-0123456789abcdef01234567",
+         "evidence": {
+          "method": "same_term_id_and_exact_data_type",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        }
+       ],
+       "recommendation_status": "candidate",
+       "hold_reasons": [],
+       "mapping_hold_reasons": [],
+       "scores": {
+        "public_standard": null,
+        "business_concept": null
+       },
+       "review_status": "not_reviewed",
+       "approval_eligible": false,
+       "execution_eligible": false,
+       "code_processing": {
+        "mode": "reference_only",
+        "recommendations": []
+       }
+      },
+      {
+       "source": {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-unknown",
+        "name": "MYSTERY",
+        "data_type": "string"
+       },
+       "word_candidates": [],
+       "term_candidates": [],
+       "mapping_candidates": [],
+       "recommendation_status": "held",
+       "hold_reasons": [
+        "no_dictionary_term",
+        "business_context_missing"
+       ],
+       "mapping_hold_reasons": [
+        "standard_term_unresolved"
+       ],
+       "scores": {
+        "public_standard": null,
+        "business_concept": null
+       },
+       "review_status": "not_reviewed",
+       "approval_eligible": false,
+       "execution_eligible": false,
+       "code_processing": {
+        "mode": "reference_only",
+        "recommendations": []
+       }
+      },
+      {
+       "source": {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-callback",
+        "name": "CB_RSV_YN",
+        "data_type": "string"
+       },
+       "word_candidates": [
+        {
+         "id": "w-balance",
+         "name": "현금잔액",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CB"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "callback-reservation",
+          "source_concept_id": "cash-balance",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [
+          "business_meaning_conflict"
+         ],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        },
+        {
+         "id": "w-benefit",
+         "name": "청구급부",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CB"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "callback-reservation",
+          "source_concept_id": "claim-benefit",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [
+          "business_meaning_conflict"
+         ],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        },
+        {
+         "id": "w-callback",
+         "name": "콜백예약여부",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CB_RSV_YN"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "callback-reservation",
+          "source_concept_id": "callback-reservation",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        }
+       ],
+       "term_candidates": [
+        {
+         "id": "t-callback-reservation",
+         "name": "콜백예약여부",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CB_RSV_YN"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "callback-reservation",
+          "source_concept_id": "callback-reservation",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "linked_domain": {
+          "id": "d-yn",
+          "name": "합성여부",
+          "data_type": "string",
+          "allowed_values": [
+           "Y",
+           "N"
+          ]
+         },
+         "word_ids": [
+          "w-callback"
+         ]
+        }
+       ],
+       "mapping_candidates": [
+        {
+         "target_table_id": "target-contact",
+         "target_column_id": "callback-reservation",
+         "term_id": "t-callback-reservation",
+         "target_version": "t-0123456789abcdef01234567",
+         "evidence": {
+          "method": "same_term_id_and_exact_data_type",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        }
+       ],
+       "recommendation_status": "candidate",
+       "hold_reasons": [],
+       "mapping_hold_reasons": [],
+       "scores": {
+        "public_standard": null,
+        "business_concept": null
+       },
+       "review_status": "not_reviewed",
+       "approval_eligible": false,
+       "execution_eligible": false,
+       "code_processing": {
+        "mode": "reference_only",
+        "recommendations": []
+       }
+      }
+     ]
+    },
+    "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/objects/fe742f778f80b95cea008ebbe2bd856270949f5685bfe917c38ffb4d1cc7c6e8/evidence.json": [
+     {
+      "source": {
+       "system_id": "source-a",
+       "table_id": "contact",
+       "column_id": "c-name",
+       "name": "CUST_NM",
+       "data_type": "string"
+      },
+      "words": [
+       {
+        "id": "w-customer",
+        "name": "고객",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CUST"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "customer",
+         "source_concept_id": "customer",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       },
+       {
+        "id": "w-name",
+        "name": "명",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "NM"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "customer",
+         "source_concept_id": "customer",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       }
+      ],
+      "terms": [
+       {
+        "id": "t-customer-name",
+        "name": "고객명",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CUST_NM"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "customer",
+         "source_concept_id": "customer",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        },
+        "linked_domain": {
+         "id": "d-text",
+         "name": "합성문자열",
+         "data_type": "string",
+         "allowed_values": null
+        },
+        "word_ids": [
+         "w-customer",
+         "w-name"
+        ]
+       }
+      ],
+      "mapping": [
+       {
+        "target_table_id": "target-contact",
+        "target_column_id": "customer-name",
+        "term_id": "t-customer-name",
+        "target_version": "t-0123456789abcdef01234567",
+        "evidence": {
+         "method": "same_term_id_and_exact_data_type",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       }
+      ]
+     },
+     {
+      "source": {
+       "system_id": "source-a",
+       "table_id": "contact",
+       "column_id": "c-amount",
+       "name": "CB_AMT",
+       "data_type": "decimal"
+      },
+      "words": [
+       {
+        "id": "w-balance",
+        "name": "현금잔액",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "AMT",
+          "CB"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "cash-balance",
+         "source_concept_id": "cash-balance",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       },
+       {
+        "id": "w-benefit",
+        "name": "청구급부",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "AMT",
+          "CB"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "cash-balance",
+         "source_concept_id": "claim-benefit",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [
+         "business_meaning_conflict"
+        ],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       }
+      ],
+      "terms": [
+       {
+        "id": "t-cash-balance",
+        "name": "현금잔액금액",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CB_AMT"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "cash-balance",
+         "source_concept_id": "cash-balance",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        },
+        "linked_domain": {
+         "id": "d-amount",
+         "name": "합성금액",
+         "data_type": "decimal",
+         "allowed_values": null
+        },
+        "word_ids": [
+         "w-balance"
+        ]
+       },
+       {
+        "id": "t-claim-benefit",
+        "name": "청구급부금액",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CB_AMT"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "cash-balance",
+         "source_concept_id": "claim-benefit",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [
+         "business_meaning_conflict"
+        ],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        },
+        "linked_domain": {
+         "id": "d-amount",
+         "name": "합성금액",
+         "data_type": "decimal",
+         "allowed_values": null
+        },
+        "word_ids": [
+         "w-benefit"
+        ]
+       }
+      ],
+      "mapping": [
+       {
+        "target_table_id": "target-contact",
+        "target_column_id": "cash-amount",
+        "term_id": "t-cash-balance",
+        "target_version": "t-0123456789abcdef01234567",
+        "evidence": {
+         "method": "same_term_id_and_exact_data_type",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       }
+      ]
+     },
+     {
+      "source": {
+       "system_id": "source-a",
+       "table_id": "contact",
+       "column_id": "c-unknown",
+       "name": "MYSTERY",
+       "data_type": "string"
+      },
+      "words": [],
+      "terms": [],
+      "mapping": []
+     },
+     {
+      "source": {
+       "system_id": "source-a",
+       "table_id": "contact",
+       "column_id": "c-callback",
+       "name": "CB_RSV_YN",
+       "data_type": "string"
+      },
+      "words": [
+       {
+        "id": "w-balance",
+        "name": "현금잔액",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CB"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "callback-reservation",
+         "source_concept_id": "cash-balance",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [
+         "business_meaning_conflict"
+        ],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       },
+       {
+        "id": "w-benefit",
+        "name": "청구급부",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CB"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "callback-reservation",
+         "source_concept_id": "claim-benefit",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [
+         "business_meaning_conflict"
+        ],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       },
+       {
+        "id": "w-callback",
+        "name": "콜백예약여부",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CB_RSV_YN"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "callback-reservation",
+         "source_concept_id": "callback-reservation",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       }
+      ],
+      "terms": [
+       {
+        "id": "t-callback-reservation",
+        "name": "콜백예약여부",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CB_RSV_YN"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "callback-reservation",
+         "source_concept_id": "callback-reservation",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        },
+        "linked_domain": {
+         "id": "d-yn",
+         "name": "합성여부",
+         "data_type": "string",
+         "allowed_values": [
+          "Y",
+          "N"
+         ]
+        },
+        "word_ids": [
+         "w-callback"
+        ]
+       }
+      ],
+      "mapping": [
+       {
+        "target_table_id": "target-contact",
+        "target_column_id": "callback-reservation",
+        "term_id": "t-callback-reservation",
+        "target_version": "t-0123456789abcdef01234567",
+        "evidence": {
+         "method": "same_term_id_and_exact_data_type",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       }
+      ]
+     }
+    ],
+    "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/requests/request-001.json": {
+     "envelope": {
+      "schema_version": "1.0",
+      "input_fingerprint": "fe00592d7377c62e4eb65dda53eb46ae079b727d0803918aa9a2fcc523826995",
+      "input": {
+       "request": {
+        "schema_version": "1.0",
+        "customer_id": "11111111-1111-4111-8111-111111111111",
+        "project_id": "22222222-2222-4222-8222-222222222222",
+        "batch_id": "pipeline-batch-001",
+        "request_id": "request-001",
+        "metadata": {
+         "path": "metadata-v1.json",
+         "version": "meta-v1"
+        },
+        "dictionary": {
+         "path": "dictionary-v1.json",
+         "version": "dictionary-v1"
+        },
+        "business_definition": {
+         "path": "business-v1.json",
+         "version": "business-v1"
+        },
+        "target": {
+         "provided": true,
+         "confirmed": true,
+         "path": "target-v1.json",
+         "version": "t-0123456789abcdef01234567"
+        }
+       },
+       "metadata": {
+        "version": "meta-v1",
+        "columns": [
+         {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-name",
+          "name": "CUST_NM",
+          "data_type": "string"
+         },
+         {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-amount",
+          "name": "CB_AMT",
+          "data_type": "decimal"
+         },
+         {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-unknown",
+          "name": "MYSTERY",
+          "data_type": "string"
+         },
+         {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-callback",
+          "name": "CB_RSV_YN",
+          "data_type": "string"
+         }
+        ]
+       },
+       "dictionary": {
+        "version": "dictionary-v1",
+        "origin": "synthetic",
+        "words": [
+         {
+          "id": "w-customer",
+          "name": "고객",
+          "aliases": [
+           "CUST"
+          ],
+          "concept_id": "customer"
+         },
+         {
+          "id": "w-name",
+          "name": "명",
+          "aliases": [
+           "NM"
+          ],
+          "concept_id": "customer"
+         },
+         {
+          "id": "w-balance",
+          "name": "현금잔액",
+          "aliases": [
+           "CB",
+           "AMT"
+          ],
+          "concept_id": "cash-balance"
+         },
+         {
+          "id": "w-benefit",
+          "name": "청구급부",
+          "aliases": [
+           "CB",
+           "AMT"
+          ],
+          "concept_id": "claim-benefit"
+         },
+         {
+          "id": "w-callback",
+          "name": "콜백예약여부",
+          "aliases": [
+           "CB_RSV_YN"
+          ],
+          "concept_id": "callback-reservation"
+         }
+        ],
+        "terms": [
+         {
+          "id": "t-customer-name",
+          "name": "고객명",
+          "aliases": [
+           "CUST_NM"
+          ],
+          "concept_id": "customer",
+          "word_ids": [
+           "w-customer",
+           "w-name"
+          ],
+          "domain_id": "d-text"
+         },
+         {
+          "id": "t-cash-balance",
+          "name": "현금잔액금액",
+          "aliases": [
+           "CB_AMT"
+          ],
+          "concept_id": "cash-balance",
+          "word_ids": [
+           "w-balance"
+          ],
+          "domain_id": "d-amount"
+         },
+         {
+          "id": "t-claim-benefit",
+          "name": "청구급부금액",
+          "aliases": [
+           "CB_AMT"
+          ],
+          "concept_id": "claim-benefit",
+          "word_ids": [
+           "w-benefit"
+          ],
+          "domain_id": "d-amount"
+         },
+         {
+          "id": "t-callback-reservation",
+          "name": "콜백예약여부",
+          "aliases": [
+           "CB_RSV_YN"
+          ],
+          "concept_id": "callback-reservation",
+          "word_ids": [
+           "w-callback"
+          ],
+          "domain_id": "d-yn"
+         }
+        ],
+        "domains": [
+         {
+          "id": "d-text",
+          "name": "합성문자열",
+          "data_type": "string",
+          "allowed_values": null
+         },
+         {
+          "id": "d-amount",
+          "name": "합성금액",
+          "data_type": "decimal",
+          "allowed_values": null
+         },
+         {
+          "id": "d-yn",
+          "name": "합성여부",
+          "data_type": "string",
+          "allowed_values": [
+           "Y",
+           "N"
+          ]
+         }
+        ]
+       },
+       "business_definition": {
+        "version": "business-v1",
+        "description": "합성 연락업무와 현금잔액 메타데이터",
+        "column_definitions": [
+         {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-name",
+          "concept_id": "customer",
+          "description": "합성 고객의 명칭"
+         },
+         {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-amount",
+          "concept_id": "cash-balance",
+          "description": "CB는 현금잔액을 뜻함"
+         },
+         {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-callback",
+          "concept_id": "callback-reservation",
+          "description": "콜백 예약 여부"
+         }
+        ]
+       },
+       "target": {
+        "version": "t-0123456789abcdef01234567",
+        "tables": [
+         {
+          "table_id": "target-contact",
+          "name": "합성연락대상",
+          "columns": [
+           {
+            "column_id": "customer-name",
+            "name": "고객명",
+            "data_type": "string",
+            "term_id": "t-customer-name"
+           },
+           {
+            "column_id": "cash-amount",
+            "name": "현금잔액금액",
+            "data_type": "decimal",
+            "term_id": "t-cash-balance"
+           },
+           {
+            "column_id": "callback-reservation",
+            "name": "콜백예약여부",
+            "data_type": "string",
+            "term_id": "t-callback-reservation"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      "result": {
+       "request_identity": {
+        "customer_id": "11111111-1111-4111-8111-111111111111",
+        "project_id": "22222222-2222-4222-8222-222222222222",
+        "batch_id": "pipeline-batch-001",
+        "request_id": "request-001"
+       },
+       "status": "recommendation_completed",
+       "result_version": "result-v1",
+       "provenance": {
+        "input_used": true,
+        "metadata_version": "meta-v1",
+        "dictionary_used": true,
+        "dictionary_version": "dictionary-v1",
+        "business_definition_version": "business-v1",
+        "target_version": "t-0123456789abcdef01234567",
+        "rules_used": true,
+        "rules_version": "exact-alias-concept-type-v1",
+        "pipeline_version": "0.1.0",
+        "model_used": false,
+        "model_version": null,
+        "mock_used": false
+       },
+       "columns": [
+        {
+         "source": {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-name",
+          "name": "CUST_NM",
+          "data_type": "string"
+         },
+         "word_candidates": [
+          {
+           "id": "w-customer",
+           "name": "고객",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CUST"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "customer",
+            "source_concept_id": "customer",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          },
+          {
+           "id": "w-name",
+           "name": "명",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "NM"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "customer",
+            "source_concept_id": "customer",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          }
+         ],
+         "term_candidates": [
+          {
+           "id": "t-customer-name",
+           "name": "고객명",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CUST_NM"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "customer",
+            "source_concept_id": "customer",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           },
+           "linked_domain": {
+            "id": "d-text",
+            "name": "합성문자열",
+            "data_type": "string",
+            "allowed_values": null
+           },
+           "word_ids": [
+            "w-customer",
+            "w-name"
+           ]
+          }
+         ],
+         "mapping_candidates": [
+          {
+           "target_table_id": "target-contact",
+           "target_column_id": "customer-name",
+           "term_id": "t-customer-name",
+           "target_version": "t-0123456789abcdef01234567",
+           "evidence": {
+            "method": "same_term_id_and_exact_data_type",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          }
+         ],
+         "recommendation_status": "candidate",
+         "hold_reasons": [],
+         "mapping_hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "review_status": "not_reviewed",
+         "approval_eligible": false,
+         "execution_eligible": false,
+         "code_processing": {
+          "mode": "reference_only",
+          "recommendations": []
+         }
+        },
+        {
+         "source": {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-amount",
+          "name": "CB_AMT",
+          "data_type": "decimal"
+         },
+         "word_candidates": [
+          {
+           "id": "w-balance",
+           "name": "현금잔액",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "AMT",
+             "CB"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "cash-balance",
+            "source_concept_id": "cash-balance",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          },
+          {
+           "id": "w-benefit",
+           "name": "청구급부",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "AMT",
+             "CB"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "cash-balance",
+            "source_concept_id": "claim-benefit",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [
+            "business_meaning_conflict"
+           ],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          }
+         ],
+         "term_candidates": [
+          {
+           "id": "t-cash-balance",
+           "name": "현금잔액금액",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CB_AMT"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "cash-balance",
+            "source_concept_id": "cash-balance",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           },
+           "linked_domain": {
+            "id": "d-amount",
+            "name": "합성금액",
+            "data_type": "decimal",
+            "allowed_values": null
+           },
+           "word_ids": [
+            "w-balance"
+           ]
+          },
+          {
+           "id": "t-claim-benefit",
+           "name": "청구급부금액",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CB_AMT"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "cash-balance",
+            "source_concept_id": "claim-benefit",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [
+            "business_meaning_conflict"
+           ],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           },
+           "linked_domain": {
+            "id": "d-amount",
+            "name": "합성금액",
+            "data_type": "decimal",
+            "allowed_values": null
+           },
+           "word_ids": [
+            "w-benefit"
+           ]
+          }
+         ],
+         "mapping_candidates": [
+          {
+           "target_table_id": "target-contact",
+           "target_column_id": "cash-amount",
+           "term_id": "t-cash-balance",
+           "target_version": "t-0123456789abcdef01234567",
+           "evidence": {
+            "method": "same_term_id_and_exact_data_type",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          }
+         ],
+         "recommendation_status": "candidate",
+         "hold_reasons": [],
+         "mapping_hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "review_status": "not_reviewed",
+         "approval_eligible": false,
+         "execution_eligible": false,
+         "code_processing": {
+          "mode": "reference_only",
+          "recommendations": []
+         }
+        },
+        {
+         "source": {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-unknown",
+          "name": "MYSTERY",
+          "data_type": "string"
+         },
+         "word_candidates": [],
+         "term_candidates": [],
+         "mapping_candidates": [],
+         "recommendation_status": "held",
+         "hold_reasons": [
+          "no_dictionary_term",
+          "business_context_missing"
+         ],
+         "mapping_hold_reasons": [
+          "standard_term_unresolved"
+         ],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "review_status": "not_reviewed",
+         "approval_eligible": false,
+         "execution_eligible": false,
+         "code_processing": {
+          "mode": "reference_only",
+          "recommendations": []
+         }
+        },
+        {
+         "source": {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-callback",
+          "name": "CB_RSV_YN",
+          "data_type": "string"
+         },
+         "word_candidates": [
+          {
+           "id": "w-balance",
+           "name": "현금잔액",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CB"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "callback-reservation",
+            "source_concept_id": "cash-balance",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [
+            "business_meaning_conflict"
+           ],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          },
+          {
+           "id": "w-benefit",
+           "name": "청구급부",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CB"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "callback-reservation",
+            "source_concept_id": "claim-benefit",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [
+            "business_meaning_conflict"
+           ],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          },
+          {
+           "id": "w-callback",
+           "name": "콜백예약여부",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CB_RSV_YN"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "callback-reservation",
+            "source_concept_id": "callback-reservation",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          }
+         ],
+         "term_candidates": [
+          {
+           "id": "t-callback-reservation",
+           "name": "콜백예약여부",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CB_RSV_YN"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "callback-reservation",
+            "source_concept_id": "callback-reservation",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           },
+           "linked_domain": {
+            "id": "d-yn",
+            "name": "합성여부",
+            "data_type": "string",
+            "allowed_values": [
+             "Y",
+             "N"
+            ]
+           },
+           "word_ids": [
+            "w-callback"
+           ]
+          }
+         ],
+         "mapping_candidates": [
+          {
+           "target_table_id": "target-contact",
+           "target_column_id": "callback-reservation",
+           "term_id": "t-callback-reservation",
+           "target_version": "t-0123456789abcdef01234567",
+           "evidence": {
+            "method": "same_term_id_and_exact_data_type",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          }
+         ],
+         "recommendation_status": "candidate",
+         "hold_reasons": [],
+         "mapping_hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "review_status": "not_reviewed",
+         "approval_eligible": false,
+         "execution_eligible": false,
+         "code_processing": {
+          "mode": "reference_only",
+          "recommendations": []
+         }
+        }
+       ]
+      }
+     },
+     "fragments": {
+      "input": {
+       "key": "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/objects/fe742f778f80b95cea008ebbe2bd856270949f5685bfe917c38ffb4d1cc7c6e8/input.json",
+       "fingerprint": "fe00592d7377c62e4eb65dda53eb46ae079b727d0803918aa9a2fcc523826995"
+      },
+      "output": {
+       "key": "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/objects/fe742f778f80b95cea008ebbe2bd856270949f5685bfe917c38ffb4d1cc7c6e8/output.json",
+       "fingerprint": "f3417220d4f790f662bac068913e98db46f07b5039146cb14f41666f92b5521d"
+      },
+      "evidence": {
+       "key": "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/objects/fe742f778f80b95cea008ebbe2bd856270949f5685bfe917c38ffb4d1cc7c6e8/evidence.json",
+       "fingerprint": "4c2f575a82e20411b2f10f357f83f3839381871ccf3acabf24c274b8a76448e3"
+      }
+     }
+    }
+   },
+   "resultFingerprint": "fe742f778f80b95cea008ebbe2bd856270949f5685bfe917c38ffb4d1cc7c6e8"
+  },
+  "request-002": {
+   "completionKey": "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/requests/request-002.json",
+   "objects": {
+    "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/objects/12da85c3e1584df90288484340f86abc40aa22aba208b1e2e080a4f5e8c67bc7/input.json": {
+     "request": {
+      "schema_version": "1.0",
+      "customer_id": "11111111-1111-4111-8111-111111111111",
+      "project_id": "22222222-2222-4222-8222-222222222222",
+      "batch_id": "pipeline-batch-001",
+      "request_id": "request-002",
+      "metadata": {
+       "path": "metadata-v1.json",
+       "version": "meta-v1"
+      },
+      "dictionary": {
+       "path": "dictionary-v1.json",
+       "version": "dictionary-v1"
+      },
+      "business_definition": {
+       "path": "business-v1.json",
+       "version": "business-v1"
+      },
+      "target": {
+       "provided": true,
+       "confirmed": true,
+       "path": "target-v1.json",
+       "version": "t-0123456789abcdef01234567"
+      }
+     },
+     "metadata": {
+      "version": "meta-v1",
+      "columns": [
+       {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-name",
+        "name": "CUST_NM",
+        "data_type": "string"
+       },
+       {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-amount",
+        "name": "CB_AMT",
+        "data_type": "decimal"
+       },
+       {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-unknown",
+        "name": "MYSTERY",
+        "data_type": "string"
+       },
+       {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-callback",
+        "name": "CB_RSV_YN",
+        "data_type": "string"
+       }
+      ]
+     },
+     "dictionary": {
+      "version": "dictionary-v1",
+      "origin": "synthetic",
+      "words": [
+       {
+        "id": "w-customer",
+        "name": "고객",
+        "aliases": [
+         "CUST"
+        ],
+        "concept_id": "customer"
+       },
+       {
+        "id": "w-name",
+        "name": "명",
+        "aliases": [
+         "NM"
+        ],
+        "concept_id": "customer"
+       },
+       {
+        "id": "w-balance",
+        "name": "현금잔액",
+        "aliases": [
+         "CB",
+         "AMT"
+        ],
+        "concept_id": "cash-balance"
+       },
+       {
+        "id": "w-benefit",
+        "name": "청구급부",
+        "aliases": [
+         "CB",
+         "AMT"
+        ],
+        "concept_id": "claim-benefit"
+       },
+       {
+        "id": "w-callback",
+        "name": "콜백예약여부",
+        "aliases": [
+         "CB_RSV_YN"
+        ],
+        "concept_id": "callback-reservation"
+       }
+      ],
+      "terms": [
+       {
+        "id": "t-customer-name",
+        "name": "고객명",
+        "aliases": [
+         "CUST_NM"
+        ],
+        "concept_id": "customer",
+        "word_ids": [
+         "w-customer",
+         "w-name"
+        ],
+        "domain_id": "d-text"
+       },
+       {
+        "id": "t-cash-balance",
+        "name": "현금잔액금액",
+        "aliases": [
+         "CB_AMT"
+        ],
+        "concept_id": "cash-balance",
+        "word_ids": [
+         "w-balance"
+        ],
+        "domain_id": "d-amount"
+       },
+       {
+        "id": "t-claim-benefit",
+        "name": "청구급부금액",
+        "aliases": [
+         "CB_AMT"
+        ],
+        "concept_id": "claim-benefit",
+        "word_ids": [
+         "w-benefit"
+        ],
+        "domain_id": "d-amount"
+       },
+       {
+        "id": "t-callback-reservation",
+        "name": "콜백예약여부",
+        "aliases": [
+         "CB_RSV_YN"
+        ],
+        "concept_id": "callback-reservation",
+        "word_ids": [
+         "w-callback"
+        ],
+        "domain_id": "d-yn"
+       }
+      ],
+      "domains": [
+       {
+        "id": "d-text",
+        "name": "합성문자열",
+        "data_type": "string",
+        "allowed_values": null
+       },
+       {
+        "id": "d-amount",
+        "name": "합성금액",
+        "data_type": "decimal",
+        "allowed_values": null
+       },
+       {
+        "id": "d-yn",
+        "name": "합성여부",
+        "data_type": "string",
+        "allowed_values": [
+         "Y",
+         "N"
+        ]
+       }
+      ]
+     },
+     "business_definition": {
+      "version": "business-v1",
+      "description": "합성 연락업무와 현금잔액 메타데이터",
+      "column_definitions": [
+       {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-name",
+        "concept_id": "customer",
+        "description": "합성 고객의 명칭"
+       },
+       {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-amount",
+        "concept_id": "cash-balance",
+        "description": "CB는 현금잔액을 뜻함"
+       },
+       {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-callback",
+        "concept_id": "callback-reservation",
+        "description": "콜백 예약 여부"
+       }
+      ]
+     },
+     "target": {
+      "version": "t-0123456789abcdef01234567",
+      "tables": [
+       {
+        "table_id": "target-contact",
+        "name": "합성연락대상",
+        "columns": [
+         {
+          "column_id": "customer-name",
+          "name": "고객명",
+          "data_type": "string",
+          "term_id": "t-customer-name"
+         },
+         {
+          "column_id": "cash-amount",
+          "name": "현금잔액금액",
+          "data_type": "decimal",
+          "term_id": "t-cash-balance"
+         },
+         {
+          "column_id": "callback-reservation",
+          "name": "콜백예약여부",
+          "data_type": "string",
+          "term_id": "t-callback-reservation"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/objects/12da85c3e1584df90288484340f86abc40aa22aba208b1e2e080a4f5e8c67bc7/output.json": {
+     "request_identity": {
+      "customer_id": "11111111-1111-4111-8111-111111111111",
+      "project_id": "22222222-2222-4222-8222-222222222222",
+      "batch_id": "pipeline-batch-001",
+      "request_id": "request-002"
+     },
+     "status": "recommendation_completed",
+     "result_version": "result-v1",
+     "provenance": {
+      "input_used": true,
+      "metadata_version": "meta-v1",
+      "dictionary_used": true,
+      "dictionary_version": "dictionary-v1",
+      "business_definition_version": "business-v1",
+      "target_version": "t-0123456789abcdef01234567",
+      "rules_used": true,
+      "rules_version": "exact-alias-concept-type-v1",
+      "pipeline_version": "0.1.0",
+      "model_used": false,
+      "model_version": null,
+      "mock_used": false
+     },
+     "columns": [
+      {
+       "source": {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-name",
+        "name": "CUST_NM",
+        "data_type": "string"
+       },
+       "word_candidates": [
+        {
+         "id": "w-customer",
+         "name": "고객",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CUST"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "customer",
+          "source_concept_id": "customer",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        },
+        {
+         "id": "w-name",
+         "name": "명",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "NM"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "customer",
+          "source_concept_id": "customer",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        }
+       ],
+       "term_candidates": [
+        {
+         "id": "t-customer-name",
+         "name": "고객명",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CUST_NM"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "customer",
+          "source_concept_id": "customer",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "linked_domain": {
+          "id": "d-text",
+          "name": "합성문자열",
+          "data_type": "string",
+          "allowed_values": null
+         },
+         "word_ids": [
+          "w-customer",
+          "w-name"
+         ]
+        }
+       ],
+       "mapping_candidates": [
+        {
+         "target_table_id": "target-contact",
+         "target_column_id": "customer-name",
+         "term_id": "t-customer-name",
+         "target_version": "t-0123456789abcdef01234567",
+         "evidence": {
+          "method": "same_term_id_and_exact_data_type",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        }
+       ],
+       "recommendation_status": "candidate",
+       "hold_reasons": [],
+       "mapping_hold_reasons": [],
+       "scores": {
+        "public_standard": null,
+        "business_concept": null
+       },
+       "review_status": "not_reviewed",
+       "approval_eligible": false,
+       "execution_eligible": false,
+       "code_processing": {
+        "mode": "reference_only",
+        "recommendations": []
+       }
+      },
+      {
+       "source": {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-amount",
+        "name": "CB_AMT",
+        "data_type": "decimal"
+       },
+       "word_candidates": [
+        {
+         "id": "w-balance",
+         "name": "현금잔액",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "AMT",
+           "CB"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "cash-balance",
+          "source_concept_id": "cash-balance",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        },
+        {
+         "id": "w-benefit",
+         "name": "청구급부",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "AMT",
+           "CB"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "cash-balance",
+          "source_concept_id": "claim-benefit",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [
+          "business_meaning_conflict"
+         ],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        }
+       ],
+       "term_candidates": [
+        {
+         "id": "t-cash-balance",
+         "name": "현금잔액금액",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CB_AMT"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "cash-balance",
+          "source_concept_id": "cash-balance",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "linked_domain": {
+          "id": "d-amount",
+          "name": "합성금액",
+          "data_type": "decimal",
+          "allowed_values": null
+         },
+         "word_ids": [
+          "w-balance"
+         ]
+        },
+        {
+         "id": "t-claim-benefit",
+         "name": "청구급부금액",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CB_AMT"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "cash-balance",
+          "source_concept_id": "claim-benefit",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [
+          "business_meaning_conflict"
+         ],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "linked_domain": {
+          "id": "d-amount",
+          "name": "합성금액",
+          "data_type": "decimal",
+          "allowed_values": null
+         },
+         "word_ids": [
+          "w-benefit"
+         ]
+        }
+       ],
+       "mapping_candidates": [
+        {
+         "target_table_id": "target-contact",
+         "target_column_id": "cash-amount",
+         "term_id": "t-cash-balance",
+         "target_version": "t-0123456789abcdef01234567",
+         "evidence": {
+          "method": "same_term_id_and_exact_data_type",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        }
+       ],
+       "recommendation_status": "candidate",
+       "hold_reasons": [],
+       "mapping_hold_reasons": [],
+       "scores": {
+        "public_standard": null,
+        "business_concept": null
+       },
+       "review_status": "not_reviewed",
+       "approval_eligible": false,
+       "execution_eligible": false,
+       "code_processing": {
+        "mode": "reference_only",
+        "recommendations": []
+       }
+      },
+      {
+       "source": {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-unknown",
+        "name": "MYSTERY",
+        "data_type": "string"
+       },
+       "word_candidates": [],
+       "term_candidates": [],
+       "mapping_candidates": [],
+       "recommendation_status": "held",
+       "hold_reasons": [
+        "no_dictionary_term",
+        "business_context_missing"
+       ],
+       "mapping_hold_reasons": [
+        "standard_term_unresolved"
+       ],
+       "scores": {
+        "public_standard": null,
+        "business_concept": null
+       },
+       "review_status": "not_reviewed",
+       "approval_eligible": false,
+       "execution_eligible": false,
+       "code_processing": {
+        "mode": "reference_only",
+        "recommendations": []
+       }
+      },
+      {
+       "source": {
+        "system_id": "source-a",
+        "table_id": "contact",
+        "column_id": "c-callback",
+        "name": "CB_RSV_YN",
+        "data_type": "string"
+       },
+       "word_candidates": [
+        {
+         "id": "w-balance",
+         "name": "현금잔액",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CB"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "callback-reservation",
+          "source_concept_id": "cash-balance",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [
+          "business_meaning_conflict"
+         ],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        },
+        {
+         "id": "w-benefit",
+         "name": "청구급부",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CB"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "callback-reservation",
+          "source_concept_id": "claim-benefit",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [
+          "business_meaning_conflict"
+         ],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        },
+        {
+         "id": "w-callback",
+         "name": "콜백예약여부",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CB_RSV_YN"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "callback-reservation",
+          "source_concept_id": "callback-reservation",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        }
+       ],
+       "term_candidates": [
+        {
+         "id": "t-callback-reservation",
+         "name": "콜백예약여부",
+         "registration_status": "existing_synthetic_reference",
+         "evidence": {
+          "method": "exact_alias",
+          "matched_aliases": [
+           "CB_RSV_YN"
+          ],
+          "dictionary_origin": "synthetic",
+          "dictionary_version": "dictionary-v1",
+          "business_definition_version": "business-v1",
+          "business_concept_id": "callback-reservation",
+          "source_concept_id": "callback-reservation",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "linked_domain": {
+          "id": "d-yn",
+          "name": "합성여부",
+          "data_type": "string",
+          "allowed_values": [
+           "Y",
+           "N"
+          ]
+         },
+         "word_ids": [
+          "w-callback"
+         ]
+        }
+       ],
+       "mapping_candidates": [
+        {
+         "target_table_id": "target-contact",
+         "target_column_id": "callback-reservation",
+         "term_id": "t-callback-reservation",
+         "target_version": "t-0123456789abcdef01234567",
+         "evidence": {
+          "method": "same_term_id_and_exact_data_type",
+          "rule_version": "exact-alias-concept-type-v1"
+         },
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         }
+        }
+       ],
+       "recommendation_status": "candidate",
+       "hold_reasons": [],
+       "mapping_hold_reasons": [],
+       "scores": {
+        "public_standard": null,
+        "business_concept": null
+       },
+       "review_status": "not_reviewed",
+       "approval_eligible": false,
+       "execution_eligible": false,
+       "code_processing": {
+        "mode": "reference_only",
+        "recommendations": []
+       }
+      }
+     ]
+    },
+    "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/objects/12da85c3e1584df90288484340f86abc40aa22aba208b1e2e080a4f5e8c67bc7/evidence.json": [
+     {
+      "source": {
+       "system_id": "source-a",
+       "table_id": "contact",
+       "column_id": "c-name",
+       "name": "CUST_NM",
+       "data_type": "string"
+      },
+      "words": [
+       {
+        "id": "w-customer",
+        "name": "고객",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CUST"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "customer",
+         "source_concept_id": "customer",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       },
+       {
+        "id": "w-name",
+        "name": "명",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "NM"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "customer",
+         "source_concept_id": "customer",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       }
+      ],
+      "terms": [
+       {
+        "id": "t-customer-name",
+        "name": "고객명",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CUST_NM"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "customer",
+         "source_concept_id": "customer",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        },
+        "linked_domain": {
+         "id": "d-text",
+         "name": "합성문자열",
+         "data_type": "string",
+         "allowed_values": null
+        },
+        "word_ids": [
+         "w-customer",
+         "w-name"
+        ]
+       }
+      ],
+      "mapping": [
+       {
+        "target_table_id": "target-contact",
+        "target_column_id": "customer-name",
+        "term_id": "t-customer-name",
+        "target_version": "t-0123456789abcdef01234567",
+        "evidence": {
+         "method": "same_term_id_and_exact_data_type",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       }
+      ]
+     },
+     {
+      "source": {
+       "system_id": "source-a",
+       "table_id": "contact",
+       "column_id": "c-amount",
+       "name": "CB_AMT",
+       "data_type": "decimal"
+      },
+      "words": [
+       {
+        "id": "w-balance",
+        "name": "현금잔액",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "AMT",
+          "CB"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "cash-balance",
+         "source_concept_id": "cash-balance",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       },
+       {
+        "id": "w-benefit",
+        "name": "청구급부",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "AMT",
+          "CB"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "cash-balance",
+         "source_concept_id": "claim-benefit",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [
+         "business_meaning_conflict"
+        ],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       }
+      ],
+      "terms": [
+       {
+        "id": "t-cash-balance",
+        "name": "현금잔액금액",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CB_AMT"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "cash-balance",
+         "source_concept_id": "cash-balance",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        },
+        "linked_domain": {
+         "id": "d-amount",
+         "name": "합성금액",
+         "data_type": "decimal",
+         "allowed_values": null
+        },
+        "word_ids": [
+         "w-balance"
+        ]
+       },
+       {
+        "id": "t-claim-benefit",
+        "name": "청구급부금액",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CB_AMT"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "cash-balance",
+         "source_concept_id": "claim-benefit",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [
+         "business_meaning_conflict"
+        ],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        },
+        "linked_domain": {
+         "id": "d-amount",
+         "name": "합성금액",
+         "data_type": "decimal",
+         "allowed_values": null
+        },
+        "word_ids": [
+         "w-benefit"
+        ]
+       }
+      ],
+      "mapping": [
+       {
+        "target_table_id": "target-contact",
+        "target_column_id": "cash-amount",
+        "term_id": "t-cash-balance",
+        "target_version": "t-0123456789abcdef01234567",
+        "evidence": {
+         "method": "same_term_id_and_exact_data_type",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       }
+      ]
+     },
+     {
+      "source": {
+       "system_id": "source-a",
+       "table_id": "contact",
+       "column_id": "c-unknown",
+       "name": "MYSTERY",
+       "data_type": "string"
+      },
+      "words": [],
+      "terms": [],
+      "mapping": []
+     },
+     {
+      "source": {
+       "system_id": "source-a",
+       "table_id": "contact",
+       "column_id": "c-callback",
+       "name": "CB_RSV_YN",
+       "data_type": "string"
+      },
+      "words": [
+       {
+        "id": "w-balance",
+        "name": "현금잔액",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CB"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "callback-reservation",
+         "source_concept_id": "cash-balance",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [
+         "business_meaning_conflict"
+        ],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       },
+       {
+        "id": "w-benefit",
+        "name": "청구급부",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CB"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "callback-reservation",
+         "source_concept_id": "claim-benefit",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [
+         "business_meaning_conflict"
+        ],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       },
+       {
+        "id": "w-callback",
+        "name": "콜백예약여부",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CB_RSV_YN"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "callback-reservation",
+         "source_concept_id": "callback-reservation",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       }
+      ],
+      "terms": [
+       {
+        "id": "t-callback-reservation",
+        "name": "콜백예약여부",
+        "registration_status": "existing_synthetic_reference",
+        "evidence": {
+         "method": "exact_alias",
+         "matched_aliases": [
+          "CB_RSV_YN"
+         ],
+         "dictionary_origin": "synthetic",
+         "dictionary_version": "dictionary-v1",
+         "business_definition_version": "business-v1",
+         "business_concept_id": "callback-reservation",
+         "source_concept_id": "callback-reservation",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "hold_reasons": [],
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        },
+        "linked_domain": {
+         "id": "d-yn",
+         "name": "합성여부",
+         "data_type": "string",
+         "allowed_values": [
+          "Y",
+          "N"
+         ]
+        },
+        "word_ids": [
+         "w-callback"
+        ]
+       }
+      ],
+      "mapping": [
+       {
+        "target_table_id": "target-contact",
+        "target_column_id": "callback-reservation",
+        "term_id": "t-callback-reservation",
+        "target_version": "t-0123456789abcdef01234567",
+        "evidence": {
+         "method": "same_term_id_and_exact_data_type",
+         "rule_version": "exact-alias-concept-type-v1"
+        },
+        "scores": {
+         "public_standard": null,
+         "business_concept": null
+        }
+       }
+      ]
+     }
+    ],
+    "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/requests/request-002.json": {
+     "envelope": {
+      "schema_version": "1.0",
+      "input_fingerprint": "8a870b66be5a6ac3b7766856bd1d8f59bae942965e297a62a7b19471ba1eaa81",
+      "input": {
+       "request": {
+        "schema_version": "1.0",
+        "customer_id": "11111111-1111-4111-8111-111111111111",
+        "project_id": "22222222-2222-4222-8222-222222222222",
+        "batch_id": "pipeline-batch-001",
+        "request_id": "request-002",
+        "metadata": {
+         "path": "metadata-v1.json",
+         "version": "meta-v1"
+        },
+        "dictionary": {
+         "path": "dictionary-v1.json",
+         "version": "dictionary-v1"
+        },
+        "business_definition": {
+         "path": "business-v1.json",
+         "version": "business-v1"
+        },
+        "target": {
+         "provided": true,
+         "confirmed": true,
+         "path": "target-v1.json",
+         "version": "t-0123456789abcdef01234567"
+        }
+       },
+       "metadata": {
+        "version": "meta-v1",
+        "columns": [
+         {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-name",
+          "name": "CUST_NM",
+          "data_type": "string"
+         },
+         {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-amount",
+          "name": "CB_AMT",
+          "data_type": "decimal"
+         },
+         {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-unknown",
+          "name": "MYSTERY",
+          "data_type": "string"
+         },
+         {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-callback",
+          "name": "CB_RSV_YN",
+          "data_type": "string"
+         }
+        ]
+       },
+       "dictionary": {
+        "version": "dictionary-v1",
+        "origin": "synthetic",
+        "words": [
+         {
+          "id": "w-customer",
+          "name": "고객",
+          "aliases": [
+           "CUST"
+          ],
+          "concept_id": "customer"
+         },
+         {
+          "id": "w-name",
+          "name": "명",
+          "aliases": [
+           "NM"
+          ],
+          "concept_id": "customer"
+         },
+         {
+          "id": "w-balance",
+          "name": "현금잔액",
+          "aliases": [
+           "CB",
+           "AMT"
+          ],
+          "concept_id": "cash-balance"
+         },
+         {
+          "id": "w-benefit",
+          "name": "청구급부",
+          "aliases": [
+           "CB",
+           "AMT"
+          ],
+          "concept_id": "claim-benefit"
+         },
+         {
+          "id": "w-callback",
+          "name": "콜백예약여부",
+          "aliases": [
+           "CB_RSV_YN"
+          ],
+          "concept_id": "callback-reservation"
+         }
+        ],
+        "terms": [
+         {
+          "id": "t-customer-name",
+          "name": "고객명",
+          "aliases": [
+           "CUST_NM"
+          ],
+          "concept_id": "customer",
+          "word_ids": [
+           "w-customer",
+           "w-name"
+          ],
+          "domain_id": "d-text"
+         },
+         {
+          "id": "t-cash-balance",
+          "name": "현금잔액금액",
+          "aliases": [
+           "CB_AMT"
+          ],
+          "concept_id": "cash-balance",
+          "word_ids": [
+           "w-balance"
+          ],
+          "domain_id": "d-amount"
+         },
+         {
+          "id": "t-claim-benefit",
+          "name": "청구급부금액",
+          "aliases": [
+           "CB_AMT"
+          ],
+          "concept_id": "claim-benefit",
+          "word_ids": [
+           "w-benefit"
+          ],
+          "domain_id": "d-amount"
+         },
+         {
+          "id": "t-callback-reservation",
+          "name": "콜백예약여부",
+          "aliases": [
+           "CB_RSV_YN"
+          ],
+          "concept_id": "callback-reservation",
+          "word_ids": [
+           "w-callback"
+          ],
+          "domain_id": "d-yn"
+         }
+        ],
+        "domains": [
+         {
+          "id": "d-text",
+          "name": "합성문자열",
+          "data_type": "string",
+          "allowed_values": null
+         },
+         {
+          "id": "d-amount",
+          "name": "합성금액",
+          "data_type": "decimal",
+          "allowed_values": null
+         },
+         {
+          "id": "d-yn",
+          "name": "합성여부",
+          "data_type": "string",
+          "allowed_values": [
+           "Y",
+           "N"
+          ]
+         }
+        ]
+       },
+       "business_definition": {
+        "version": "business-v1",
+        "description": "합성 연락업무와 현금잔액 메타데이터",
+        "column_definitions": [
+         {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-name",
+          "concept_id": "customer",
+          "description": "합성 고객의 명칭"
+         },
+         {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-amount",
+          "concept_id": "cash-balance",
+          "description": "CB는 현금잔액을 뜻함"
+         },
+         {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-callback",
+          "concept_id": "callback-reservation",
+          "description": "콜백 예약 여부"
+         }
+        ]
+       },
+       "target": {
+        "version": "t-0123456789abcdef01234567",
+        "tables": [
+         {
+          "table_id": "target-contact",
+          "name": "합성연락대상",
+          "columns": [
+           {
+            "column_id": "customer-name",
+            "name": "고객명",
+            "data_type": "string",
+            "term_id": "t-customer-name"
+           },
+           {
+            "column_id": "cash-amount",
+            "name": "현금잔액금액",
+            "data_type": "decimal",
+            "term_id": "t-cash-balance"
+           },
+           {
+            "column_id": "callback-reservation",
+            "name": "콜백예약여부",
+            "data_type": "string",
+            "term_id": "t-callback-reservation"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      "result": {
+       "request_identity": {
+        "customer_id": "11111111-1111-4111-8111-111111111111",
+        "project_id": "22222222-2222-4222-8222-222222222222",
+        "batch_id": "pipeline-batch-001",
+        "request_id": "request-002"
+       },
+       "status": "recommendation_completed",
+       "result_version": "result-v1",
+       "provenance": {
+        "input_used": true,
+        "metadata_version": "meta-v1",
+        "dictionary_used": true,
+        "dictionary_version": "dictionary-v1",
+        "business_definition_version": "business-v1",
+        "target_version": "t-0123456789abcdef01234567",
+        "rules_used": true,
+        "rules_version": "exact-alias-concept-type-v1",
+        "pipeline_version": "0.1.0",
+        "model_used": false,
+        "model_version": null,
+        "mock_used": false
+       },
+       "columns": [
+        {
+         "source": {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-name",
+          "name": "CUST_NM",
+          "data_type": "string"
+         },
+         "word_candidates": [
+          {
+           "id": "w-customer",
+           "name": "고객",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CUST"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "customer",
+            "source_concept_id": "customer",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          },
+          {
+           "id": "w-name",
+           "name": "명",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "NM"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "customer",
+            "source_concept_id": "customer",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          }
+         ],
+         "term_candidates": [
+          {
+           "id": "t-customer-name",
+           "name": "고객명",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CUST_NM"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "customer",
+            "source_concept_id": "customer",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           },
+           "linked_domain": {
+            "id": "d-text",
+            "name": "합성문자열",
+            "data_type": "string",
+            "allowed_values": null
+           },
+           "word_ids": [
+            "w-customer",
+            "w-name"
+           ]
+          }
+         ],
+         "mapping_candidates": [
+          {
+           "target_table_id": "target-contact",
+           "target_column_id": "customer-name",
+           "term_id": "t-customer-name",
+           "target_version": "t-0123456789abcdef01234567",
+           "evidence": {
+            "method": "same_term_id_and_exact_data_type",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          }
+         ],
+         "recommendation_status": "candidate",
+         "hold_reasons": [],
+         "mapping_hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "review_status": "not_reviewed",
+         "approval_eligible": false,
+         "execution_eligible": false,
+         "code_processing": {
+          "mode": "reference_only",
+          "recommendations": []
+         }
+        },
+        {
+         "source": {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-amount",
+          "name": "CB_AMT",
+          "data_type": "decimal"
+         },
+         "word_candidates": [
+          {
+           "id": "w-balance",
+           "name": "현금잔액",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "AMT",
+             "CB"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "cash-balance",
+            "source_concept_id": "cash-balance",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          },
+          {
+           "id": "w-benefit",
+           "name": "청구급부",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "AMT",
+             "CB"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "cash-balance",
+            "source_concept_id": "claim-benefit",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [
+            "business_meaning_conflict"
+           ],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          }
+         ],
+         "term_candidates": [
+          {
+           "id": "t-cash-balance",
+           "name": "현금잔액금액",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CB_AMT"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "cash-balance",
+            "source_concept_id": "cash-balance",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           },
+           "linked_domain": {
+            "id": "d-amount",
+            "name": "합성금액",
+            "data_type": "decimal",
+            "allowed_values": null
+           },
+           "word_ids": [
+            "w-balance"
+           ]
+          },
+          {
+           "id": "t-claim-benefit",
+           "name": "청구급부금액",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CB_AMT"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "cash-balance",
+            "source_concept_id": "claim-benefit",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [
+            "business_meaning_conflict"
+           ],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           },
+           "linked_domain": {
+            "id": "d-amount",
+            "name": "합성금액",
+            "data_type": "decimal",
+            "allowed_values": null
+           },
+           "word_ids": [
+            "w-benefit"
+           ]
+          }
+         ],
+         "mapping_candidates": [
+          {
+           "target_table_id": "target-contact",
+           "target_column_id": "cash-amount",
+           "term_id": "t-cash-balance",
+           "target_version": "t-0123456789abcdef01234567",
+           "evidence": {
+            "method": "same_term_id_and_exact_data_type",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          }
+         ],
+         "recommendation_status": "candidate",
+         "hold_reasons": [],
+         "mapping_hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "review_status": "not_reviewed",
+         "approval_eligible": false,
+         "execution_eligible": false,
+         "code_processing": {
+          "mode": "reference_only",
+          "recommendations": []
+         }
+        },
+        {
+         "source": {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-unknown",
+          "name": "MYSTERY",
+          "data_type": "string"
+         },
+         "word_candidates": [],
+         "term_candidates": [],
+         "mapping_candidates": [],
+         "recommendation_status": "held",
+         "hold_reasons": [
+          "no_dictionary_term",
+          "business_context_missing"
+         ],
+         "mapping_hold_reasons": [
+          "standard_term_unresolved"
+         ],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "review_status": "not_reviewed",
+         "approval_eligible": false,
+         "execution_eligible": false,
+         "code_processing": {
+          "mode": "reference_only",
+          "recommendations": []
+         }
+        },
+        {
+         "source": {
+          "system_id": "source-a",
+          "table_id": "contact",
+          "column_id": "c-callback",
+          "name": "CB_RSV_YN",
+          "data_type": "string"
+         },
+         "word_candidates": [
+          {
+           "id": "w-balance",
+           "name": "현금잔액",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CB"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "callback-reservation",
+            "source_concept_id": "cash-balance",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [
+            "business_meaning_conflict"
+           ],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          },
+          {
+           "id": "w-benefit",
+           "name": "청구급부",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CB"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "callback-reservation",
+            "source_concept_id": "claim-benefit",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [
+            "business_meaning_conflict"
+           ],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          },
+          {
+           "id": "w-callback",
+           "name": "콜백예약여부",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CB_RSV_YN"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "callback-reservation",
+            "source_concept_id": "callback-reservation",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          }
+         ],
+         "term_candidates": [
+          {
+           "id": "t-callback-reservation",
+           "name": "콜백예약여부",
+           "registration_status": "existing_synthetic_reference",
+           "evidence": {
+            "method": "exact_alias",
+            "matched_aliases": [
+             "CB_RSV_YN"
+            ],
+            "dictionary_origin": "synthetic",
+            "dictionary_version": "dictionary-v1",
+            "business_definition_version": "business-v1",
+            "business_concept_id": "callback-reservation",
+            "source_concept_id": "callback-reservation",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "hold_reasons": [],
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           },
+           "linked_domain": {
+            "id": "d-yn",
+            "name": "합성여부",
+            "data_type": "string",
+            "allowed_values": [
+             "Y",
+             "N"
+            ]
+           },
+           "word_ids": [
+            "w-callback"
+           ]
+          }
+         ],
+         "mapping_candidates": [
+          {
+           "target_table_id": "target-contact",
+           "target_column_id": "callback-reservation",
+           "term_id": "t-callback-reservation",
+           "target_version": "t-0123456789abcdef01234567",
+           "evidence": {
+            "method": "same_term_id_and_exact_data_type",
+            "rule_version": "exact-alias-concept-type-v1"
+           },
+           "scores": {
+            "public_standard": null,
+            "business_concept": null
+           }
+          }
+         ],
+         "recommendation_status": "candidate",
+         "hold_reasons": [],
+         "mapping_hold_reasons": [],
+         "scores": {
+          "public_standard": null,
+          "business_concept": null
+         },
+         "review_status": "not_reviewed",
+         "approval_eligible": false,
+         "execution_eligible": false,
+         "code_processing": {
+          "mode": "reference_only",
+          "recommendations": []
+         }
+        }
+       ]
+      }
+     },
+     "fragments": {
+      "input": {
+       "key": "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/objects/12da85c3e1584df90288484340f86abc40aa22aba208b1e2e080a4f5e8c67bc7/input.json",
+       "fingerprint": "8a870b66be5a6ac3b7766856bd1d8f59bae942965e297a62a7b19471ba1eaa81"
+      },
+      "output": {
+       "key": "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/objects/12da85c3e1584df90288484340f86abc40aa22aba208b1e2e080a4f5e8c67bc7/output.json",
+       "fingerprint": "37d1627bda798b7ee116e458615f655318b2e96a5f258a83a8d6d0c8abc18140"
+      },
+      "evidence": {
+       "key": "ai/runs/customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/batches/pipeline-batch-001/objects/12da85c3e1584df90288484340f86abc40aa22aba208b1e2e080a4f5e8c67bc7/evidence.json",
+       "fingerprint": "4c2f575a82e20411b2f10f357f83f3839381871ccf3acabf24c274b8a76448e3"
+      }
+     }
+    }
+   },
+   "resultFingerprint": "12da85c3e1584df90288484340f86abc40aa22aba208b1e2e080a4f5e8c67bc7"
+  }
+ },
+ "structureFingerprint": "a2564b89f4ad473b8b2bd76818edce298390cfe18b241be1e64d503e78ca29cc",
+ "targetKey": "customers/11111111-1111-4111-8111-111111111111/projects/22222222-2222-4222-8222-222222222222/target_confirmed/t-0123456789abcdef01234567.json",
+ "targetDocument": {
+  "version": "t-0123456789abcdef01234567",
+  "scope": {
+   "customer_id": "11111111-1111-4111-8111-111111111111",
+   "project_id": "22222222-2222-4222-8222-222222222222"
+  },
+  "customer_provided": false,
+  "status": "confirmed",
+  "structure": {
+   "version": "t-0123456789abcdef01234567",
+   "tables": [
+    {
+     "table_id": "target-contact",
+     "name": "합성연락대상",
+     "columns": [
+      {
+       "column_id": "customer-name",
+       "name": "고객명",
+       "data_type": "string",
+       "term_id": "t-customer-name"
+      },
+      {
+       "column_id": "cash-amount",
+       "name": "현금잔액금액",
+       "data_type": "decimal",
+       "term_id": "t-cash-balance"
+      },
+      {
+       "column_id": "callback-reservation",
+       "name": "콜백예약여부",
+       "data_type": "string",
+       "term_id": "t-callback-reservation"
+      }
+     ]
+    }
+   ]
+  },
+  "structure_fingerprint": "a2564b89f4ad473b8b2bd76818edce298390cfe18b241be1e64d503e78ca29cc",
+  "parent": {
+   "key": "x",
+   "version": "t-0123456789abcdef01234567-r",
+   "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "decision_id": "33333333-3333-4333-8333-333333333333"
+ },
+ "targetFingerprint": "843e9cbbaf7ec11b65a08a28486547fa00068cdf2c51569fdba733b2e0c5bf1b"
+}
