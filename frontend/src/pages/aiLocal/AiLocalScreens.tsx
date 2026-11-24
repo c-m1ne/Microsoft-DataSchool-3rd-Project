@@ -9,7 +9,7 @@ import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { canMarkDevE2eTarget, canMarkAllDevE2eTargets } from '../ai/devE2eTargetGate';
 // 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 타겟 확정 호출과 변환 가져오기 추가
 import { useDataProvider } from '../../data/DataProviderContext';
-import { buildTargetConfirmBody, canConfirmAllDrafts, TargetConfirmError, type TargetConfirmState } from '../../data/targetConfirm';
+import { buildTargetConfirmBody, canConfirmAllDrafts, formatKst, TargetConfirmError, type TargetConfirmState } from '../../data/targetConfirm';
 import { useDevAiFlow } from './DevAiFlow';
 import { BronzeSourcePicker, isMetaDesignReady } from './BronzeSourcePicker';
 import { validateTargetDraft } from './targetDraftValidation';
@@ -591,7 +591,8 @@ export function FinalReviewPage() {
         )}
       </div>
       <p id="maps-target-completion-unavailable" role="status">{serverTarget?.state === 'confirmed'
-        ? `서버에 확정했어요 · ${serverTarget.confirmedBy} · ${new Date(serverTarget.confirmedAt).toLocaleString('ko-KR')}`
+        // 2026-11-24(화) [확정 시각이 UTC로 보이던 문제로] 한국 시간으로 표시하도록 수정
+        ? `서버에 확정했어요 · ${serverTarget.confirmedBy} · ${formatKst(serverTarget.confirmedAt)}`
         : pendingKeyContract ? 'PK 지정은 세션 초안에만 저장됩니다. PK 서버 적재 계약이 연결되기 전에는 이 설계를 서버에 확정할 수 없어요.'
         : !allReviewed ? '모든 타겟 초안의 컬럼을 검토하고 세션에 저장하면 확정할 수 있어요.'
           : '확정하면 타겟 설계가 서버에 기록돼요. E2E 확정은 현재 로그인·배치의 브라우저 세션에서만 유효해요.'}</p>
