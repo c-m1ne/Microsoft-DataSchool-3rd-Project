@@ -285,7 +285,7 @@ function useFlowState() {
     setLastRemoved(null); setDesignError('');
   }
   async function ask(scope: Scope, text: string, signal: AbortSignal, columnName?: string) {
-    if (!result || !admin || !provider.directCsvAssistant) throw new Error('CSV를 분석한 뒤 서버에 질문할 수 있어요.');
+    if (!result || !admin || !provider.directCsvAssistant) throw new Error('Source 스키마를 연결한 뒤 서버에 질문할 수 있어요.');
     const normalized = text.toLocaleLowerCase();
     const named = recommended.find(item => item.term.length > 1 && normalized.includes(item.term.toLocaleLowerCase()));
     const col = result.standardization.find(item => item.sourceName === columnName) ??

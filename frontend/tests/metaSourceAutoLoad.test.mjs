@@ -34,7 +34,7 @@ function mount({ response = list(), flowOverrides = {}, disabled = false, pendin
   }, module);
   module.exports.BronzeSourcePicker({ disabled });
   const cleanups = effects.map(effect => effect());
-  return { calls, flow, auto: module.exports.automaticMetaSource, resolve: value => resolve(value),
+  return { calls, flow, auto: module.exports.automaticMetaSource, ready: module.exports.isMetaDesignReady, resolve: value => resolve(value),
     unmount: () => cleanups.forEach(fn => fn?.()) };
 }
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -67,4 +67,19 @@ test('no selected batch or disabled design does not query META', async () => {
 test('leaving the screen cancels an outstanding list request', async () => {
   const m = mount({ pending: true }); m.unmount(); assert.equal(m.calls[0][2].aborted, true);
   m.resolve(list()); await flush(); assert.equal(m.calls.length, 1);
+});
+
+
+test('design is available only for a connected ready META source in the selected batch', () => {
+  const m = mount({ disabled: true });
+  const result = { revision, source: { kind: 'fabric_bronze', batchId, state: 'ready', schemaHash: revision },
+    standardization: [{ id: 'synthetic-column' }], inferredColumns: [{ id: 'synthetic-column' }] };
+  assert.equal(m.ready(result, batchId), true);
+  assert.equal(m.ready(undefined, batchId), false);
+  assert.equal(m.ready({ ...result, source: undefined }, batchId), false);
+  assert.equal(m.ready({ ...result, source: { ...result.source, state: 'type_pending' } }, batchId), false);
+  assert.equal(m.ready(result, 'other-batch'), false);
+  assert.equal(m.ready({ ...result, revision: 'b'.repeat(64) }, batchId), false);
+  assert.equal(m.ready({ ...result, inferredColumns: [] }, batchId), false);
+  assert.equal(m.ready({ ...result, standardization: [], inferredColumns: [] }, batchId), false);
 });
