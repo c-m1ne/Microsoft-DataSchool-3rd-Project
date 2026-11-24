@@ -109,6 +109,17 @@ public static class Stage12PhysicalModelGenerator
         if (active is null) return new(null, [new("stage12_target_not_confirmed")]);
         var target = await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct);
         if (target is null) return new(null, [new("stage12_target_document_unverified")]);
+        var selection = await TargetDesignSelectionStore.ReadAsync(batch, active, target, targets, ct);
+        if (selection is not null)
+        {
+            var selected = selection.ToDictionary(t => t.TableId, t => t.PrimaryKeyColumnId, StringComparer.Ordinal);
+            // Never accept a conflicting supplied key in place of the persisted user selection.
+            if (evidence.Columns.Any(c => selected.TryGetValue(c.TableId, out var pk) &&
+                c.PrimaryKey.HasValue && c.PrimaryKey.Value != (pk == c.ColumnId)))
+                return new(null, [new("stage12_physical_key_selection_conflict")]);
+            evidence = evidence with { Columns = evidence.Columns.Select(c =>
+                selected.TryGetValue(c.TableId, out var pk) ? c with { PrimaryKey = pk == c.ColumnId } : c).ToArray() };
+        }
         var generated = Build(target, active.Id, evidence);
         if (!generated.Prepared) return generated;
         var receipt = await store.SaveForActiveTargetAsync(batchId, db, targets, generated.Snapshot!,

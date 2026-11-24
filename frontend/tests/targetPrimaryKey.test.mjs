@@ -57,4 +57,13 @@ test('PK session drafts cannot silently lose key metadata on server confirmation
   assert.equal(canConfirmAllDrafts([draft]), false);
   assert.throws(() => buildTargetConfirmBody([draft], 'req'), error => error.code === 'TARGET_KEY_CONTRACT_NOT_READY');
   assert.equal(canConfirmAllDrafts([{ ...draft, workspace: { physicalName: 'CUSTOMER' } }]), true);
+  const supported = { ...draft, workspace: { ...draft.workspace, logicalName: 'Customer', fields: {} },
+    preview: { ...draft.preview, targetDraft: { columns: [{ id: 'target-1', name: 'CUSTOMER_ID', type: 'string', sourceId: null }] } } };
+  assert.equal(canConfirmAllDrafts([supported], true), true);
+  const body = buildTargetConfirmBody([supported], 'req', true);
+  assert.equal(body.tables[0].primaryKeyColumnId, 'target-1');
+  assert.equal(body.tables[0].columns[0].dataType, 'string');
+  const stale = { ...supported, workspace: { ...supported.workspace, primaryKeyColumnId: 'missing' } };
+  assert.equal(canConfirmAllDrafts([stale], true), false);
+  assert.throws(() => buildTargetConfirmBody([stale], 'req', true), error => error.code === 'INVALID_TARGET');
 });

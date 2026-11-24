@@ -7,11 +7,11 @@ export interface TargetConfirmColumn {
 }
 export interface TargetConfirmBody {
   requestId: string; customerProvided: boolean;
-  tables: Array<{ tableId: string; name: string; columns: TargetConfirmColumn[] }>;
+  tables: Array<{ tableId: string; name: string; columns: TargetConfirmColumn[]; primaryKeyColumnId?: string }>;
 }
 export type TargetConfirmState =
-  | { state: 'none' }
-  | { state: 'confirmed'; revision: string; structureFingerprint: string; confirmedAt: string; confirmedBy: string };
+  | { state: 'none'; supportsDesignSelection?: boolean }
+  | { state: 'confirmed'; revision: string; structureFingerprint: string; confirmedAt: string; confirmedBy: string; supportsDesignSelection?: boolean };
 
 const messages: Record<string, string> = {
   INVALID_TARGET: '타겟 이름이나 자료형을 확인해 주세요.',
@@ -19,6 +19,7 @@ const messages: Record<string, string> = {
   TARGET_UNREGISTERED_TERM: '소스에서 가져온 컬럼 중 표준용어에 연결되지 않은 컬럼이 있어요. 새로 만든 컬럼이 아니면 표준용어에 연결해 주세요.',
   TARGET_ALREADY_CONFIRMED: '이미 확정한 타겟이 있어요. 확정을 취소한 뒤 다시 확정해 주세요.',
   TARGET_REQUEST_CONFLICT: '같은 요청에 다른 내용이 들어갔어요. 화면을 새로 고친 뒤 다시 시도해 주세요.',
+  TARGET_KEY_CONTRACT_NOT_READY: 'PK 저장 기능이 아직 연결되지 않았어요.',
   TARGET_STORE_NOT_CONFIGURED: '서버의 타겟 저장소가 아직 연결되지 않았어요.',
   TARGET_HAS_APPROVALS: '매핑 승인이나 반려가 남아 있어서 확정을 취소할 수 없어요. 먼저 되돌려 주세요.',
 };
@@ -27,19 +28,24 @@ export class TargetConfirmError extends Error {
   constructor(public readonly code: string, message: string) { super(message); }
 }
 
-export function canConfirmAllDrafts(drafts: ReviewDraft[]): boolean {
-  return drafts.length > 0 && drafts.every(draft => !draft.workspace.primaryKeyColumnId && draft.reviewedAll === true &&
-    !!draft.preview.targetDraft?.columns.length && !!draft.workspace.physicalName.trim());
+export function canConfirmAllDrafts(drafts: ReviewDraft[], supportsDesignSelection = false): boolean {
+  return drafts.length > 0 && drafts.every(draft => (!draft.workspace.primaryKeyColumnId ||
+    (supportsDesignSelection && draft.preview.targetDraft?.columns.some(column => column.id === draft.workspace.primaryKeyColumnId))) &&
+    draft.reviewedAll === true && !!draft.preview.targetDraft?.columns.length && !!draft.workspace.physicalName.trim());
 }
 
-export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string): TargetConfirmBody {
-  if (drafts.some(draft => !!draft.workspace.primaryKeyColumnId))
+export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string, supportsDesignSelection = false): TargetConfirmBody {
+  if (!supportsDesignSelection && drafts.some(draft => !!draft.workspace.primaryKeyColumnId))
     throw new TargetConfirmError('TARGET_KEY_CONTRACT_NOT_READY', 'PK 지정은 세션 초안에만 저장됩니다. 서버 적재 계약을 먼저 연결해 주세요.');
+  if (drafts.some(draft => !!draft.workspace.primaryKeyColumnId &&
+    !draft.preview.targetDraft?.columns.some(column => column.id === draft.workspace.primaryKeyColumnId)))
+    throw new TargetConfirmError('INVALID_TARGET', '지정한 PK 컬럼을 확인해 주세요.');
   return {
     requestId, customerProvided: drafts.some(draft => !!draft.workspace.suppliedTarget),
     tables: drafts.map(({ preview, workspace, reviewedAll }) => ({
       tableId: workspace.physicalName.trim(),
       name: workspace.logicalName.trim() || workspace.physicalName.trim(),
+      ...(workspace.primaryKeyColumnId ? { primaryKeyColumnId: workspace.primaryKeyColumnId } : {}),
       columns: (preview.targetDraft?.columns ?? []).map(column => {
         // 2026-11-24(화) [소스에도 표준사전에도 없는 새 컬럼도 확정할 수 있어서] Source 없는 컬럼은 isNew로 보내도록 수정
         // 2026-11-23(월) [Source 없는 컬럼은 sourceId가 null이라 타입 검사가 실패해서] null이거나 빈 후보는 후보 없음으로 보내도록 수정
