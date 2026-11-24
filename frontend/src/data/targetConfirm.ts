@@ -8,6 +8,7 @@ export interface TargetConfirmColumn {
 }
 export interface TargetConfirmBody {
   requestId: string; customerProvided: boolean;
+  sourceReferences?: Array<{ fileId: string; schemaRevision: string }>;
   tables: Array<{ tableId: string; name: string; columns: TargetConfirmColumn[]; primaryKeyColumnId?: string }>;
 }
 export type TargetConfirmState =
@@ -16,6 +17,8 @@ export type TargetConfirmState =
 
 const messages: Record<string, string> = {
   INVALID_TARGET: '타겟 이름이나 자료형을 확인해 주세요.',
+  TARGET_SOURCE_UNVERIFIED: '현재 배치의 Bronze Source와 스키마 판본을 다시 확인해 주세요.',
+  TARGET_SOURCE_LOOKUP_FAILED: 'Source 판본을 조회하지 못했어요.',
   TARGET_UNREVIEWED_COLUMNS: '검토하지 않은 컬럼이 있어요.',
   TARGET_UNREGISTERED_TERM: '소스에서 가져온 컬럼 중 표준용어에 연결되지 않은 컬럼이 있어요. 새로 만든 컬럼이 아니면 표준용어에 연결해 주세요.',
   TARGET_ALREADY_CONFIRMED: '이미 확정한 타겟이 있어요. 확정을 취소한 뒤 다시 확정해 주세요.',
@@ -59,7 +62,21 @@ export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string,
   if (drafts.some(draft => !!draft.workspace.primaryKeyColumnId &&
     !draft.preview.targetDraft?.columns.some(column => column.id === draft.workspace.primaryKeyColumnId)))
     throw new TargetConfirmError('INVALID_TARGET', '지정한 PK 컬럼을 확인해 주세요.');
+  // Direct CSV remains a design-only input. Never infer a Fabric file identity from its name.
+  const references = new Map<string, string>();
+  if (drafts.length > 0 && drafts.every(draft => !!draft.workspace.bronze && !draft.workspace.source)) {
+    for (const draft of drafts) {
+      const source = draft.workspace.bronze!;
+      const revision = source.revision;
+      if (!revision || revision !== draft.preview.revision ||
+          (references.has(source.fileId) && references.get(source.fileId) !== revision))
+        throw new TargetConfirmError('TARGET_SOURCE_UNVERIFIED', 'Source 스키마 판본이 달라요. Source를 다시 불러와 주세요.');
+      references.set(source.fileId, revision);
+    }
+  }
   return {
+    ...(references.size ? { sourceReferences: [...references].sort(([a], [b]) => a.localeCompare(b))
+      .map(([fileId, schemaRevision]) => ({ fileId, schemaRevision })) } : {}),
     requestId, customerProvided: drafts.some(draft => !!draft.workspace.suppliedTarget),
     tables: drafts.map(({ preview, workspace, reviewedAll }) => ({
       tableId: workspace.physicalName.trim(),

@@ -21,6 +21,8 @@ public static class MappingReadinessEndpoints
     {
         app.MapGet("/api/batches/{batchId:guid}/ai-mapping-readiness", ReadAsync)
             .RequireAuthorization(Policies.AdminOrViewer);
+        app.MapGet("/api/batches/{batchId:guid}/mapping/delivery-readiness", ReadDeliveryAsync)
+            .RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
     }
 
     static async Task<IResult> ReadAsync(Guid batchId, MapsDbContext db, IFabricGateway fabric,
@@ -34,17 +36,26 @@ public static class MappingReadinessEndpoints
         var targetConfirmed = await db.Decisions.AsNoTracking().AnyAsync(row => row.BatchId == batchId &&
             row.Stage == TargetEndpoints.StageTarget && row.Action == TargetEndpoints.Confirm && row.RevertedByDecisionId == null, ct);
         var standardization = targetConfirmed ? new Check(Complete, "target_confirmed") : new Check(Incomplete, "target_not_confirmed");
+        return Results.Ok(new Readiness(batchId, standardization,
+            await CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct)));
+    }
+
+    // Shared read-only readiness check. This does not grant operational approval authority.
+    internal static async Task<Check> CheckDqAsync(Batch batch, MapsDbContext db, IFabricGateway fabric,
+        IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, CancellationToken ct)
+    {
+        var batchId = batch.Id;
         if (batch.ReviewedAt is null || string.IsNullOrEmpty(batch.ProfilingRunId))
-            return Results.Ok(new Readiness(batchId, standardization, new(Incomplete, "dq_not_started")));
+            return new(Incomplete, "dq_not_started");
 
         try
         {
             var run = await fabric.GetProfilingRunAsync(batch.ProfilingRunId, ct);
-            if (run is null) return Results.Ok(new Readiness(batchId, standardization, new(Unknown, "dq_run_unavailable")));
+            if (run is null) return new(Unknown, "dq_run_unavailable");
             if (run.Status is "running" or "queued" or "failed" or "cancelled")
-                return Results.Ok(new Readiness(batchId, standardization, new(Incomplete, "dq_not_completed")));
+                return new(Incomplete, "dq_not_completed");
             if (run.Status != "succeeded" || run.StartedAt is null || run.EndedAt is null)
-                return Results.Ok(new Readiness(batchId, standardization, new(Unknown, "dq_run_unavailable")));
+                return new(Unknown, "dq_run_unavailable");
 
             // Read the sources directly. The Results view can refresh SQL metadata and caches by batch.
             var sources = await bronze.GetTablesAsync(batchId, ct);
@@ -56,13 +67,103 @@ public static class MappingReadinessEndpoints
             var sameRun = await db.Batches.AsNoTracking().AnyAsync(row => row.Id == batchId &&
                 row.ProfilingRunId == batch.ProfilingRunId && row.FabricRunId == batch.FabricRunId &&
                 row.FinishedAt == null && row.RejectedAt == null, ct);
-            return Results.Ok(new Readiness(batchId, standardization, sameRun
-                ? EvaluateDq(run, sources, results, decisions, silverRows, batchId) : new(Unknown, "batch_revision_changed")));
+            return sameRun
+                ? EvaluateDq(run, sources, results, decisions, silverRows, batchId) : new(Unknown, "batch_revision_changed");
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
-            return Results.Ok(new Readiness(batchId, standardization, new(Unknown, "dq_lookup_failed")));
+            return new(Unknown, "dq_lookup_failed");
         }
+    }
+
+    static async Task<IResult> ReadDeliveryAsync(Guid batchId, MapsDbContext db, IFabricGateway fabric,
+        IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, ISourceSchemaReader schemas,
+        ITargetDocumentReader targets, IMappingResultReader results, IMappingAuthority authority,
+        HttpResponse response, CancellationToken ct)
+    {
+        response.Headers.CacheControl = "no-store";
+        var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == batchId &&
+            b.FinishedAt == null && b.RejectedAt == null, ct);
+        if (batch is null) return Results.NotFound();
+        Check targetCheck = new(Incomplete, "target_not_confirmed");
+        Check sourceCheck = new(Unknown, "target_required");
+        Check resultCheck = new(Unknown, "source_required");
+        var dq = await CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct);
+        try
+        {
+            var active = await db.Decisions.AsNoTracking().SingleOrDefaultAsync(d => d.BatchId == batchId &&
+                d.Stage == TargetEndpoints.StageTarget && d.Action == TargetEndpoints.Confirm &&
+                d.RevertedByDecisionId == null, ct);
+            var target = active is null ? null : await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct);
+            if (active is not null && target is null) targetCheck = new(Unknown, "target_document_unverified");
+            if (active is not null && target is not null)
+            {
+                var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
+                targetCheck = design is not null && design.Tables.All(t => t.PrimaryKeyColumnId is not null && t.Columns is not null)
+                    ? new(Complete, "physical_target_verified") : new(Incomplete, "physical_target_metadata_required");
+                var bindings = design?.Policy?.Sources;
+                sourceCheck = new(Incomplete, "target_source_binding_required");
+                if (bindings is { Length: > 1 }) sourceCheck = new(Incomplete, "multi_source_delivery_not_connected");
+                if (bindings is { Length: 1 })
+                {
+                    var resolved = await TargetSourceBinding.ResolveAsync(batchId,
+                        bindings.Select(b => new TargetSourceReference(b.FileId, b.SchemaRevision)).ToArray(),
+                        db, bronze, schemas, ct);
+                    var fileCount = await db.BatchFiles.AsNoTracking().CountAsync(f => f.BatchId == batchId, ct);
+                    sourceCheck = resolved is { Length: 1 } && resolved[0] == bindings[0] && fileCount == 1
+                        ? new(Complete, "current_source_binding_verified")
+                        : new(Incomplete, "target_source_binding_unverified");
+                    if (sourceCheck.State == Complete)
+                    {
+                        var record = await db.MappingResultRecords.AsNoTracking().Where(r => r.BatchId == batchId)
+                            .OrderByDescending(r => r.Sequence).FirstOrDefaultAsync(ct);
+                        resultCheck = new(Incomplete, "registered_web_result_required");
+                        if (record is not null && record.ObjectKey.StartsWith(MappingResultRegistrar.KeyPrefix, StringComparison.Ordinal) &&
+                            record.TargetVersion == target.Version && record.TargetFingerprint == target.DocumentFingerprint &&
+                            record.StructureFingerprint == target.StructureFingerprint)
+                        {
+                            using var verified = await WebResultVerifier.VerifyAsync(batch, active, record, results, targets, schemas, ct);
+                            resultCheck = new(Incomplete, "registered_result_unverified");
+                            if (verified.Failure == ResultFailure.None)
+                            {
+                                var envelope = verified.Envelope;
+                                var source = envelope.GetProperty("source");
+                                var kind = envelope.GetProperty("kind").GetString();
+                                var bound = envelope.GetProperty("target_binding").EnumerateArray().Select(row =>
+                                    (row.GetProperty("table_id").GetString()!, row.GetProperty("column_id").GetString()!)).ToArray();
+                                var expected = target.Columns.Select(c => (c.TableId, c.ColumnId)).ToHashSet();
+                                resultCheck = source.GetProperty("file_id").GetString() == bindings[0].FileId &&
+                                    source.GetProperty("revision").GetString() == bindings[0].SchemaRevision &&
+                                    (kind == MappingResultRegistrar.RuleKind || kind == MappingResultRegistrar.AiKind) &&
+                                    bound.Length == expected.Count && expected.SetEquals(bound)
+                                    ? new(Complete, "registered_result_verified")
+                                    : new(Incomplete, "registered_result_coverage_mismatch");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Never expose storage keys, raw documents, or exception details to this endpoint.
+            targetCheck = new(Unknown, "delivery_evidence_lookup_failed");
+            sourceCheck = new(Unknown, "delivery_evidence_lookup_failed");
+            resultCheck = new(Unknown, "delivery_evidence_lookup_failed");
+        }
+        var approval = new Check(Incomplete, "operational_approval_not_connected");
+        try
+        {
+            if ((await authority.CheckAsync(batchId, ct)).Allowed)
+                approval = new(Complete, "mapping_authority_allowed");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            approval = new(Unknown, "mapping_authority_lookup_failed");
+        }
+        // These observations are not a pinned DQ/approval snapshot and cannot authorize execution.
+        return Results.Ok(new { batchId, target = targetCheck, source = sourceCheck, result = resultCheck,
+            dq, approval, executionAllowed = false });
     }
 
     internal static Check EvaluateDq(FabricRunInfo run, IReadOnlyList<BronzeTableInfo>? sources,
