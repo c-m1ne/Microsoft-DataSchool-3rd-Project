@@ -7,6 +7,8 @@ export interface TargetColumn {
   sourceId?: string;
   /** An explicitly reviewed Target-only column with no Source binding. */
   sourceUnbound?: boolean;
+  /** Explicit user selection in the Target design preview; never inferred from a name. */
+  primaryKey?: boolean;
   candidateId?: string;
   needsPhysicalNameReview?: boolean;
   mappingStatus?: 'unmapped' | 'ambiguous' | 'candidate' | 'type_review';
@@ -48,7 +50,9 @@ export function removePreviewColumn(rows: TargetColumn[], id: string): {
 export function restorePreviewColumn(rows: TargetColumn[], removed: RemovedTargetColumn): TargetColumn[] {
   if (rows.some(row => row.id === removed.column.id)) return rows;
   const index = Math.max(0, Math.min(removed.index, rows.length));
-  return [...rows.slice(0, index), removed.column, ...rows.slice(index)];
+  // Restoring a deleted column must not implicitly select a primary key.
+  const restored = removed.column.primaryKey ? { ...removed.column, primaryKey: false, decision: 'pending' as const } : removed.column;
+  return [...rows.slice(0, index), restored, ...rows.slice(index)];
 }
 
 
@@ -86,6 +90,29 @@ export function physicalSqlIdentifier(raw: string): string | null {
   return /^[A-Z][A-Z0-9_]{0,59}$/.test(normalized) &&
     !UNQUOTED_SQL_RESERVED.has(normalized) ? normalized : null;
 }
+/** Every valid, reviewed physical name can be selected manually. */
+export function canSelectTargetPrimaryKey(row: Pick<TargetColumn, 'physicalName' | 'needsPhysicalNameReview'>): boolean {
+  return !!physicalSqlIdentifier(row.physicalName) && !row.needsPhysicalNameReview;
+}
+
+/** An ID suffix is a visual hint only; it never assigns a key. */
+export function isPrimaryKeyCandidate(row: Pick<TargetColumn, 'physicalName' | 'needsPhysicalNameReview'>): boolean {
+  const name = physicalSqlIdentifier(row.physicalName);
+  return canSelectTargetPrimaryKey(row) && !!name && name.endsWith('_ID');
+}
+
+/** One explicit click selects or clears a single PK within the current table. */
+export function toggleTargetPrimaryKey(rows: TargetColumn[], id: string): TargetColumn[] {
+  const chosen = rows.find(row => row.id === id);
+  if (!chosen || (!chosen.primaryKey && !canSelectTargetPrimaryKey(chosen))) return rows;
+  const selecting = !chosen.primaryKey;
+  return rows.map(row => {
+    const next = selecting && row.id === id;
+    if (!!row.primaryKey === next) return row;
+    return { ...row, primaryKey: next, decision: 'pending', requiresRevalidation: true };
+  });
+}
+
 /** Build a complete, unexecuted Target DDL preview, including held columns. */
 export function syntheticFullTargetDdl(table: string, rows: TargetColumn[]): string {
   const tableName = physicalSqlIdentifier(table);
