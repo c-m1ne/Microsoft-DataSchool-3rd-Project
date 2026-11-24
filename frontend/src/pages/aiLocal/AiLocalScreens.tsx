@@ -13,7 +13,7 @@ import { buildTargetConfirmBody, canConfirmAllDrafts, TargetConfirmError, type T
 import { useDevAiFlow } from './DevAiFlow';
 import { validateTargetDraft } from './targetDraftValidation';
 import { targetPriorityPrompt } from './targetAgentModel';
-import { physicalSqlIdentifier, syntheticFullTargetDdl, type TargetColumn } from './flowModel';
+import { physicalSqlIdentifier, isPrimaryKeyCandidate, syntheticFullTargetDdl, type TargetColumn } from './flowModel';
 import { downloadPreviewText, targetOutputNames } from './targetOutputNames';
 import { sourceRefLabel } from './schemaMetadata';
 import './aiLocal.css';
@@ -107,7 +107,7 @@ function TargetRow({ row, index, viewOnly, selected, onConfirm, onDelete, onAsk,
   onRowMouseEnter: (index: number) => void;
   onKeyboardSelect: (index: number, shiftKey: boolean) => void;
 }) {
-  const { updateColumn } = useDevAiFlow();
+  const { updateColumn, togglePrimaryKey, busy } = useDevAiFlow();
   const [standardOpen, setStandardOpen] = useState(false);
   const [definition, setDefinition] = useState(row.definition || '');
   const [standardNotice, setStandardNotice] = useState('');
@@ -161,6 +161,17 @@ function TargetRow({ row, index, viewOnly, selected, onConfirm, onDelete, onAsk,
           <StatusChip tone="green">확정</StatusChip>
           <button data-no-row-select className="maps-local-link-button" type="button" disabled={viewOnly} onClick={() => onConfirm(row.id, false)}>되돌리기</button>
         </> : <button data-no-row-select type="button" className="maps-local-button small dark" disabled={viewOnly || !canReview || !validTargetType(row.type)} onClick={() => onConfirm(row.id, true)}>확정하기</button>}
+        {(row.primaryKey || isPrimaryKeyCandidate(row)) && <div className="maps-target-pk-control" data-no-row-select>
+          <button type="button" className={`maps-target-pk-button${row.primaryKey ? ' selected' : ''}`}
+            aria-pressed={!!row.primaryKey} aria-label={`${row.physicalName} PK ${row.primaryKey ? '지정 해제' : '지정'}`}
+            disabled={viewOnly || busy} onClick={() => togglePrimaryKey(row.id)}>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="4.5"/><path d="m11.2 11.2 8 8 2-2-2-2 1.5-1.5-2-2-1.5 1.5-4-4"/></svg>
+            <span>{row.primaryKey ? 'PK 지정됨' : 'PK 지정'}</span>
+            {row.primaryKey && <AgentIcon name="check" size={12} />}
+          </button>
+          <span className="maps-target-pk-hint">{row.primaryKey ? 'GENERATE_ID · 세션 설계' : '_ID · PK 후보'}</span>
+          {row.primaryKey && <span className="maps-target-pk-hint">NOT NULL · 서버 적재 미연결</span>}
+        </div>}
       </div>
     </div>
   </div>;
@@ -422,6 +433,7 @@ function targetSpec(customer: string, table: string, physical: string, rows: Tar
     summary: { total: rows.length, confirmed: rows.filter(r => r.decision === 'approved-preview').length, withSource: rows.filter(r => r.sources?.length).length },
     columns: rows.map(r => ({
       logicalName: r.logicalName, physicalName: r.physicalName, dataType: r.type, domain: r.domain, definition: r.definition,
+      ...(r.primaryKey ? { keyRole: 'PK', nullable: false, physicalPolicy: 'GENERATE_ID', keyPolicyPersisted: false } : {}),
       confirmed: false, sources: (r.sources ?? []).map(ref => ({ table: ref.tableId, column: ref.column })),
     })),
   };
@@ -469,9 +481,11 @@ export function FinalReviewPage() {
   const canCompleteAllDevTargets = !viewOnly && currentSaved && allTargetsReviewed &&
     import.meta.env.MODE === 'development' && !!provider.directCsvAssistant &&
     canMarkAllDevE2eTargets(e2eSession.drafts, flow.result, batchId);
+  const pendingKeyContract = e2eSession.drafts.some(draft => !!draft.workspace.primaryKeyColumnId) ||
+    flow.columns.some(row => row.primaryKey);
   const allReviewed = canConfirmAllDrafts(e2eSession.drafts);
   async function confirmAll() {
-    if (!targetApi || !batchId || serverBusy) return;
+    if (!targetApi || !batchId || serverBusy || pendingKeyContract) return;
     const draftKey = JSON.stringify(buildTargetConfirmBody(e2eSession.drafts, ''));
     if (pendingRequest.current?.key !== draftKey) pendingRequest.current = { key: draftKey, id: crypto.randomUUID() };
     setServerBusy(true); setServerError('');
@@ -531,7 +545,7 @@ export function FinalReviewPage() {
       {reportTab === 'table' ? <div className="maps-local-report-table">
         <div className="maps-local-report-header maps-local-report-full"><span>업무 용어 / 물리명</span><span>자료형 / 도메인</span><span>원본 근거</span><span>원본 수</span><span>상태</span></div>
         {flow.columns.map(row => <div className="maps-local-report-item maps-local-report-full" key={row.id}>
-          <span><strong>{row.logicalName}</strong><code>{row.physicalName}</code></span>
+          <span><strong>{row.logicalName}</strong><code>{row.physicalName}</code>{row.primaryKey && <span className="maps-target-pk-review">PK · GENERATE_ID (세션)</span>}</span>
           <span><strong>{row.type}</strong><span className="maps-local-secondary">{row.domain}</span></span>
           <span>{row.sources?.length ? row.sources.map(sourceRefLabel).join(', ') : '원본 없음'}</span>
           <span>{row.sources?.length ?? 0}</span>
@@ -550,7 +564,7 @@ export function FinalReviewPage() {
         <button type="button" className="maps-local-button" disabled={!!viewOnly || (!currentSaved && flow.columns.length > 0)} onClick={() => { flow.startNewTarget(); navigate(paths.target); }}>타겟테이블 추가하기</button>
         {/* 2026-11-23(월) [버튼 이름을 짧게 하려고] '전체 Target 설계 완료'를 '타겟설계 완료'로 수정 */}
         <button type="button" className="maps-local-button dark"
-          disabled={viewOnly || !targetApi || !allReviewed || serverBusy || serverTarget?.state !== 'none'}
+          disabled={viewOnly || !targetApi || !allReviewed || pendingKeyContract || serverBusy || serverTarget?.state !== 'none'}
           aria-describedby="maps-target-completion-unavailable" onClick={() => void confirmAll()}>
           {serverBusy ? '처리 중…' : '타겟설계 완료'}</button>
         {serverTarget?.state === 'confirmed' && (askRevoke
@@ -573,6 +587,7 @@ export function FinalReviewPage() {
       </div>
       <p id="maps-target-completion-unavailable" role="status">{serverTarget?.state === 'confirmed'
         ? `서버에 확정했어요 · ${serverTarget.confirmedBy} · ${new Date(serverTarget.confirmedAt).toLocaleString('ko-KR')}`
+        : pendingKeyContract ? 'PK 지정은 세션 초안에만 저장됩니다. PK 서버 적재 계약이 연결되기 전에는 이 설계를 서버에 확정할 수 없어요.'
         : !allReviewed ? '모든 타겟 초안의 컬럼을 검토하고 세션에 저장하면 확정할 수 있어요.'
           : '확정하면 타겟 설계가 서버에 기록돼요. E2E 확정은 현재 로그인·배치의 브라우저 세션에서만 유효해요.'}</p>
       {serverError && <p className="maps-local-alert" role="alert">{serverError}</p>}

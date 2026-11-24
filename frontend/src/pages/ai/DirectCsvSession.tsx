@@ -13,10 +13,12 @@ export type DirectCsvWorkspace = {
   logicalName: string;
   physicalName: string;
   fields: TargetDraftFields;
+  /** Session-only selection bound to the server preview column identity. */
+  primaryKeyColumnId?: string;
 };
 export type ReviewDraft = { preview: DirectSourceCsvResult; workspace: DirectCsvWorkspace; reviewedAll?: boolean; e2eConfirmed?: boolean };
-const Context = createContext<{ drafts: ReviewDraft[]; rememberDraft: (next?: ReviewDraft) => void; openDraft: (draft: ReviewDraft) => void; markE2eTarget: (previewId: string) => boolean; markAllDevE2eTargets: () => boolean; invalidateE2eTargets: () => void; e2eTargetReady: boolean; e2eAllTargetsReady: boolean; preview: Preview; workspace?: DirectCsvWorkspace; setPreview: (result: Preview, workspace?: DirectCsvWorkspace) => void }>({
-  preview: undefined, setPreview: () => {}, drafts: [], rememberDraft: () => {}, openDraft: () => {}, markE2eTarget: () => false, markAllDevE2eTargets: () => false, invalidateE2eTargets: () => {}, e2eTargetReady: false, e2eAllTargetsReady: false,
+const Context = createContext<{ drafts: ReviewDraft[]; rememberDraft: (next?: ReviewDraft) => void; openDraft: (draft: ReviewDraft) => void; markE2eTarget: (previewId: string) => boolean; markAllDevE2eTargets: () => boolean; invalidateE2eTargets: () => void; invalidateDraftReview: (previewId: string) => void; e2eTargetReady: boolean; e2eAllTargetsReady: boolean; preview: Preview; workspace?: DirectCsvWorkspace; setPreview: (result: Preview, workspace?: DirectCsvWorkspace) => void }>({
+  preview: undefined, setPreview: () => {}, drafts: [], rememberDraft: () => {}, openDraft: () => {}, markE2eTarget: () => false, markAllDevE2eTargets: () => false, invalidateE2eTargets: () => {}, invalidateDraftReview: () => {}, e2eTargetReady: false, e2eAllTargetsReady: false,
 });
 
 export function DirectCsvSessionProvider({ children }: { children: ReactNode }) {
@@ -58,6 +60,12 @@ export function DirectCsvSessionProvider({ children }: { children: ReactNode }) 
       if (session?.role !== 'admin' || !batchId) return;
       setArchive(previous => previous && previous.session === session && previous.batchId === batchId
         ? { ...previous, drafts: previous.drafts.map(draft => ({ ...draft, e2eConfirmed: false })) } : previous);
+    },
+    invalidateDraftReview: previewId => {
+      if (session?.role !== 'admin' || !batchId || !previewId) return;
+      setArchive(previous => previous && previous.session === session && previous.batchId === batchId
+        ? { ...previous, drafts: previous.drafts.map(draft => draft.preview.previewId === previewId
+            ? { ...draft, reviewedAll: false, e2eConfirmed: false } : { ...draft, e2eConfirmed: false }) } : previous);
     },
     rememberDraft: next => {
       if (session?.role !== 'admin') return;

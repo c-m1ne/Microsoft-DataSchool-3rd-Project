@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import ts from 'typescript';
+
+function load(path) {
+  const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+  } }).outputText;
+  const module = { exports: {} };
+  new Function('exports', 'module', compiled)(module.exports, module);
+  return module.exports;
+}
+const { isPrimaryKeyCandidate, toggleTargetPrimaryKey, removePreviewColumn, restorePreviewColumn } =
+  load('../src/pages/aiLocal/flowModel.ts');
+const { canConfirmAllDrafts, buildTargetConfirmBody } = load('../src/data/targetConfirm.ts');
+const row = (id, physicalName) => ({ id, physicalName, decision: 'approved-preview' });
+
+test('ID suffix only marks eligibility, never assigns a key', () => {
+  const rows = [row('a', 'CUSTOMER_ID'), row('b', 'name'), row('c', 'order_id')];
+  assert.deepEqual(rows.map(isPrimaryKeyCandidate), [true, false, true]);
+  assert.equal(rows.some(r => r.primaryKey), false);
+  assert.equal(isPrimaryKeyCandidate({ physicalName: 'PENDING_ID', needsPhysicalNameReview: true }), false);
+  assert.equal(isPrimaryKeyCandidate({ physicalName: 'INVALID ID' }), false);
+  assert.equal(toggleTargetPrimaryKey(rows, 'b'), rows);
+});
+
+test('explicit click selects one key and switching clears and reopens review', () => {
+  const rows = [row('a', 'CUSTOMER_ID'), row('b', 'ORDER_ID')];
+  const first = toggleTargetPrimaryKey(rows, 'a');
+  assert.equal(first[0].primaryKey, true);
+  assert.equal(first[0].decision, 'pending');
+  assert.equal(rows[0].primaryKey, undefined);
+  const next = toggleTargetPrimaryKey(first, 'b');
+  assert.deepEqual(next.map(r => !!r.primaryKey), [false, true]);
+  assert.equal(next[0].decision, 'pending');
+  assert.equal(next[1].decision, 'pending');
+  assert.equal(toggleTargetPrimaryKey(next, 'b').some(r => r.primaryKey), false);
+});
+
+test('undo of a removed key does not implicitly select it again', () => {
+  const rows = toggleTargetPrimaryKey([row('a', 'CUSTOMER_ID'), row('b', 'ORDER_ID')], 'a');
+  const removed = removePreviewColumn(rows, 'a');
+  const switched = toggleTargetPrimaryKey(removed.columns, 'b');
+  assert.deepEqual(restorePreviewColumn(switched, removed.removed).map(r => !!r.primaryKey), [false, true]);
+});
+
+test('PK session drafts cannot silently lose key metadata on server confirmation', () => {
+  const draft = { reviewedAll: true, preview: { targetDraft: { columns: [{ id: 'target-1' }] } },
+    workspace: { physicalName: 'CUSTOMER', primaryKeyColumnId: 'target-1' } };
+  assert.equal(canConfirmAllDrafts([draft]), false);
+  assert.throws(() => buildTargetConfirmBody([draft], 'req'), error => error.code === 'TARGET_KEY_CONTRACT_NOT_READY');
+  assert.equal(canConfirmAllDrafts([{ ...draft, workspace: { physicalName: 'CUSTOMER' } }]), true);
+});

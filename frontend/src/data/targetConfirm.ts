@@ -28,11 +28,13 @@ export class TargetConfirmError extends Error {
 }
 
 export function canConfirmAllDrafts(drafts: ReviewDraft[]): boolean {
-  return drafts.length > 0 && drafts.every(draft => draft.reviewedAll === true &&
+  return drafts.length > 0 && drafts.every(draft => !draft.workspace.primaryKeyColumnId && draft.reviewedAll === true &&
     !!draft.preview.targetDraft?.columns.length && !!draft.workspace.physicalName.trim());
 }
 
 export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string): TargetConfirmBody {
+  if (drafts.some(draft => !!draft.workspace.primaryKeyColumnId))
+    throw new TargetConfirmError('TARGET_KEY_CONTRACT_NOT_READY', 'PK 지정은 세션 초안에만 저장됩니다. 서버 적재 계약을 먼저 연결해 주세요.');
   return {
     requestId, customerProvided: drafts.some(draft => !!draft.workspace.suppliedTarget),
     tables: drafts.map(({ preview, workspace, reviewedAll }) => ({
