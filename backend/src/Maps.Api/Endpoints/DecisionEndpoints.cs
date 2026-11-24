@@ -120,12 +120,35 @@ public static class DecisionEndpoints
         }).RequireAuthorization(Policies.AdminOnly);
 
         // 2026-11-22(일) [승인 · 반려를 DB 장부에 남기려고] 권한 검사를 통과하면 MappingLedger에 저장하도록 수정 (기본 구현은 계속 409)
+        g.MapGet("{batchId:guid}/mapping/review", MappingReviewEndpoints.ReadAsync)
+            .RequireAuthorization(Policies.AdminOnly);
+
         g.MapPost("{batchId:guid}/mapping/{targetId}/decision", async (Guid batchId, string targetId, MappingDecisionBody b, MapsDbContext db, IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, HttpContext context, CancellationToken ct) =>
         {
             if (b.Decision is not ("approve" or "reject")) return Results.BadRequest(new { message = "결정을 확인해 주세요." });
             if (!await db.Batches.AnyAsync(x => x.Id == batchId, ct)) return Results.NotFound();
             var auth = await authority.CheckAsync(batchId, ct);
             if (!auth.Allowed || auth.Binding is null) return MappingAuthorityRequired();
+            if (authority is VerifiedMappingReviewAuthority && auth.Scope is null)
+                return MappingAuthorityRequired();
+            if (auth.Scope is { } reviewScope)
+            {
+                if (b.ResultVersion != auth.Binding.ResultVersion || b.TargetVersion != auth.Binding.TargetVersion)
+                    return Results.Conflict(new { code = "AI_MAPPING_STALE_VERSION", message = "현재 추천 결과와 타겟 판본을 다시 조회해 주세요." });
+                if (!reviewScope.Accepts(targetId, b))
+                    return Results.BadRequest(new { code = "AI_MAPPING_REVIEW_INVALID", message = "현재 Source·Target 식별자와 검토 방식 및 사유를 확인해 주세요." });
+                if (b.Decision == "approve" && b.MappingType != "EXCLUDE")
+                {
+                    var occupied = await (from a in db.MappingApprovals.AsNoTracking()
+                                          join d in db.Decisions.AsNoTracking() on a.DecisionId equals d.Id
+                                          where a.BatchId == batchId && d.BatchId == batchId && d.Stage == StageMapping &&
+                                            d.Action == MappingLedger.Approve && d.RevertedByDecisionId == null &&
+                                            a.TargetTableId == b.TargetTableId && a.TargetColumnId == targetId &&
+                                            a.SourceColumnId != b.Source!.ColumnId
+                                          select a.Id).AnyAsync(ct);
+                    if (occupied) return Results.Conflict(new { code = "AI_MAPPING_TARGET_OCCUPIED", message = "이미 다른 원본 컬럼에 승인된 타겟입니다." });
+                }
+            }
             var result = await ledger.DecideAsync(batchId, targetId, b, auth.Binding, u.Identity?.Name ?? "", ct);
             if (result.Outcome is LedgerOutcome.Saved or LedgerOutcome.Replayed)
                 await TargetEndpoints.PublishAfterMappingDecisionAsync(batchId, db, context, ct);

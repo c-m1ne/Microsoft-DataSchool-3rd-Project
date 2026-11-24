@@ -43,7 +43,7 @@ public class MappingLedger(MapsDbContext db)
         var exclude = b.MappingType == "EXCLUDE";
         if (approve && (b.MappingType is null || b.ProcessType is null)) return Fail("승인에는 매핑 방식과 처리 방식이 필요해요.");
         var targetTable = exclude ? null : b.TargetTableId?.Trim();
-        var targetColumn = exclude ? null : targetColumnId.Trim();
+        var targetColumn = exclude || (!approve && targetTable is null) ? null : targetColumnId.Trim();
         if (approve && !exclude && (Bad(targetTable) || Bad(targetColumn))) return Fail("타겟 테이블과 컬럼을 확인해 주세요.");
         var selection = b.SelectionKind ?? "recommended";
         if (!Selections.Contains(selection)) return Fail("선택 기준을 확인해 주세요.");

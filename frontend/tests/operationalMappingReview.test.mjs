@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import ts from 'typescript';
+
+const code = ts.transpileModule(readFileSync(new URL('../src/data/operationalMappingReview.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+}).outputText;
+const module = { exports: {} };
+new Function('exports', 'require', 'module', code)(module.exports, () => null, module);
+const { validateOperationalReview, buildReviewDecision, createOperationalMappingReviewApi } = module.exports;
+
+const batchId = '10000000-0000-4000-8000-000000000001';
+const requestId = '20000000-0000-4000-8000-000000000001';
+const source = { columnId: 'column-1', name: 'SOURCE', sourceDataType: 'string', inferredType: 'STRING' };
+const target = { tableId: 'ENTITY', columnId: 'target-1', name: 'TARGET', dataType: 'DATE', isPrimaryKey: false };
+const snapshot = { batchId, executionAllowed: false, binding: { resultVersion: 'r1', resultFingerprint: 'a'.repeat(64),
+  targetVersion: 't1', targetFingerprint: 'b'.repeat(64) }, scope: { systemId: 'fabric_bronze', tableId: 'file-1',
+  sourceTable: 'bronze_file_synthetic', sources: [source], targets: [target], candidates: [] }, decisions: [] };
+const choice = { action: 'approve', sourceColumnId: source.columnId, target, operation: 'parse_date',
+  format: 'yyyyMMdd', reason: 'Synthetic review', requestId };
+
+test('builds explicit source and Target scope, fixed versions and a structured date rule', () => {
+  const result = buildReviewDecision(validateOperationalReview(snapshot, batchId), choice);
+  assert.equal(result.targetId, target.columnId);
+  assert.deepEqual(result.body.source, { systemId: 'fabric_bronze', tableId: 'file-1', columnId: 'column-1' });
+  assert.equal(result.body.resultVersion, 'r1');
+  assert.equal(result.body.targetVersion, 't1');
+  assert.deepEqual(JSON.parse(result.body.transformationRule), { op: 'parse_date', args: { format: 'yyyyMMdd' } });
+});
+
+test('exclusion and rejection never invent a Target link', () => {
+  const excluded = buildReviewDecision(snapshot, { ...choice, action: 'exclude' });
+  const rejected = buildReviewDecision(snapshot, { ...choice, action: 'reject' });
+  assert.equal(excluded.targetId, source.columnId);
+  assert.equal(excluded.body.mappingType, 'EXCLUDE');
+  assert.equal(excluded.body.processType, 'NONE');
+  assert.equal(excluded.body.targetTableId, undefined);
+  assert.equal(rejected.body.decision, 'reject');
+  assert.equal(rejected.body.targetTableId, undefined);
+});
+
+test('rejects stale scope, invalid target, missing reason and unsupported date format', () => {
+  assert.throws(() => validateOperationalReview({ ...snapshot, executionAllowed: true }, batchId));
+  assert.throws(() => validateOperationalReview(snapshot, requestId));
+  assert.throws(() => buildReviewDecision(snapshot, { ...choice, target: { ...target, tableId: 'WRONG' } }));
+  assert.throws(() => buildReviewDecision(snapshot, { ...choice, reason: '' }));
+  assert.throws(() => buildReviewDecision(snapshot, { ...choice, format: 'invalid!' }));
+});
+
+test('uses exact explicit batch and never calls a bulk or execution endpoint', async t => {
+  const mock = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 204 }));
+  const api = createOperationalMappingReviewApi('https://api.example.test', async () => ({}));
+  await api.decide(snapshot, choice);
+  assert.equal(mock.mock.callCount(), 1);
+  const [url, init] = mock.mock.calls[0].arguments;
+  assert.equal(url, 'https://api.example.test/api/batches/' + batchId + '/mapping/target-1/decision');
+  assert.equal(init.method, 'POST');
+  assert.equal(JSON.parse(init.body).requestId, requestId);
+});

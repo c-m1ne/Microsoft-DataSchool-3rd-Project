@@ -10,6 +10,7 @@ import { StageFrame } from '../../layout/StageFrame';
 import { stageSteps } from '../../layout/stageSteps';
 import { useSession } from '../../session/SessionContext';
 import { MappingPage } from './MappingPage';
+import { MappingLedgerReviewPanel } from './MappingLedgerReviewPanel';
 import { useSelectedBatch } from '../../session/selectedBatch';
 import { MappingReadinessPanel } from './MappingReadinessPanel';
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
@@ -60,7 +61,13 @@ export function OperationalMappingPage() {
     if (initialId && initialId !== flow.activeDesignId) flow.selectTargetDesign(initialId);
     setPreviewEntered(true);
   }
-  if (batchId && enteredBatch === batchId) return <MappingReview key={batchId} />;
+  if (batchId && enteredBatch === batchId) {
+    if (session?.role === 'admin' && provider.operationalMappingReview)
+      return <StageFrame steps={stageSteps(5)} current={5} kicker="4단계 · 수동" chip="서버 검토" title="AI 매핑">
+        <MappingLedgerReviewPanel key={batchId} batchId={batchId} onExit={() => setEnteredBatch(undefined)} />
+      </StageFrame>;
+    return <MappingReview key={batchId} />;
+  }
   const uncheckedSteps = stageSteps(0).map((step, index) => ({
     title: step.title, state: index === 5 ? 'now' as const : 'next' as const,
   }));
@@ -87,6 +94,11 @@ export function OperationalMappingPage() {
           >
             DEV 매핑 화면 미리보기
           </button>
+          {batchId && provider.operationalMappingReview && (
+            <button type="button" className="maps-local-button" onClick={() => setEnteredBatch(batchId)}>
+              서버 매핑 검토
+            </button>
+          )}
           {!devPreviewReady && (
             <p role="status">
               회원사 배치를 선택하고 AI Target 설계에서 Source CSV를 분석한 뒤,

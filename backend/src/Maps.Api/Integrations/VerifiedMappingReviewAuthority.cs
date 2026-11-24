@@ -162,7 +162,8 @@ public sealed class VerifiedMappingReviewAuthority(MapsDbContext db, IBronzeRead
             var confirmation = await TargetEndpoints.ActiveAsync(db, batchId, ct);
             if (latest != record.Id || confirmation is null || confirmation.Id != active.Id ||
                 confirmation.Target != active.Target || confirmation.Note != active.Note) return Denied();
-            return new(true, new(record.ResultVersion, record.ResultFingerprint, target.Version, target.DocumentFingerprint));
+            return new(true, new(record.ResultVersion, record.ResultFingerprint, target.Version, target.DocumentFingerprint),
+                MappingReviewScope.Create(source, view, target, design, envelope));
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
         {
