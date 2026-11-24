@@ -29,8 +29,11 @@ public class Stage12PhysicalReviewStoreTests
     {
         public Dictionary<string, byte[]> Items { get; } = new();
         public int Writes { get; private set; }
+        public bool FailReceiptWrite { get; set; }
         public Task<bool> PutAsync(string key, byte[] content, CancellationToken ct)
         {
+            if (FailReceiptWrite && key.Contains("/target_physical_review_receipt/", StringComparison.Ordinal))
+                throw new TargetStoreException("Synthetic receipt failure");
             if (Items.TryGetValue(key, out var old))
                 return old.AsSpan().SequenceEqual(content) ? Task.FromResult(false) : throw new TargetStoreException("Different immutable content");
             Items.Add(key, content.ToArray());
@@ -87,14 +90,40 @@ public class Stage12PhysicalReviewStoreTests
         Assert.NotNull(current);
         var store = new Stage12PhysicalReviewStore(objects, objects, true);
         var snapshot = Snapshot() with { TargetFingerprint = current!.DocumentFingerprint };
+        objects.FailReceiptWrite = true;
+        await Assert.ThrowsAsync<TargetStoreException>(() => store.SaveForActiveTargetAsync(Batch, db,
+            objects, snapshot, Sources, SourceFree, default));
+        Assert.Equal(4, objects.Writes);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.ReadPinnedReceiptAsync(Customer, Batch,
+            current!, Decision, default));
+        objects.FailReceiptWrite = false;
         var receipt = await store.SaveForActiveTargetAsync(Batch, db, objects, snapshot, Sources, SourceFree, default);
         Assert.Contains($"customers/{Customer:D}/projects/{Batch:D}/", receipt.ObjectKey);
-        Assert.Equal(4, objects.Writes);
+        Assert.Equal(5, objects.Writes);
+        Assert.Equal(receipt, await store.SaveForActiveTargetAsync(Batch, db, objects, snapshot, Sources, SourceFree, default));
+        Assert.Equal(5, objects.Writes);
+        // Simulate a new server instance with no caller-held receipt and with writes disabled.
+        var resumed = new Stage12PhysicalReviewStore(objects, objects);
+        Assert.Equal(receipt, await resumed.ReadPinnedReceiptAsync(Customer, Batch, current!, Decision, default));
+        var denied = await Assert.ThrowsAsync<InvalidOperationException>(() => resumed.PreparePinnedMappingInputAsync(Batch, db,
+            new NotConfiguredMappingAuthority(), objects, new NotConfiguredJsonObjectReader(),
+            new NotConfiguredSourceSchemaReader(), Sources, SourceFree, new Dictionary<string, object?>(), 1, null, default));
+        Assert.Equal("stage12_mapping_authority_unavailable", denied.Message);
+        var key = objects.Items.Keys.Single(k => k.Contains("/target_physical_review_receipt/", StringComparison.Ordinal));
+        var original = objects.Items[key].ToArray();
+        objects.Items[key] = System.Text.Encoding.UTF8.GetBytes("{}");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => resumed.ReadPinnedReceiptAsync(Customer, Batch, current!, Decision, default));
+        objects.Items[key] = original;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => resumed.ReadPinnedReceiptAsync(Customer, Batch, current! with
+            { DocumentFingerprint = new string('c', 64) }, Decision, default));
         decision.RevertedByDecisionId = Guid.NewGuid();
         await db.SaveChangesAsync();
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.SaveForActiveTargetAsync(Batch, db,
             objects, snapshot, Sources, SourceFree, default));
-        Assert.Equal(4, objects.Writes);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => resumed.PreparePinnedMappingInputAsync(Batch, db,
+            new NotConfiguredMappingAuthority(), objects, new NotConfiguredJsonObjectReader(),
+            new NotConfiguredSourceSchemaReader(), Sources, SourceFree, new Dictionary<string, object?>(), 1, null, default));
+        Assert.Equal(5, objects.Writes);
     }
 
     [Fact]
