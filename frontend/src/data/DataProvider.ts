@@ -80,8 +80,11 @@ export interface DataProvider {
   getGold(): Promise<GoldResult | null>;
   /** Gold에 반영 (되돌릴 수 없다, 연동 전에는 없다) */
   reflectGold?(): Promise<void>;
-  /** 대상 DB로 내보내기 (연동 전에는 없다) */
-  exportGold?(targetId: string): Promise<void>;
+  // 2026-11-25(수) [내보낼 범위를 조건으로 고를 수 있어서] 내보내기 · 내려받기에 범위 매개 변수와 건수 미리보기 함수 추가
+  /** 대상 DB로 내보내기. scope는 그룹 ID → 선택지 ID (연동 전에는 없다) */
+  exportGold?(targetId: string, scope?: Record<string, string>): Promise<void>;
+  /** 고른 범위의 Gold 건수 (연동 전에는 없다) */
+  countGoldScope?(scope: Record<string, string>): Promise<number>;
   // 2026-11-10(화) [파일을 저장소로 올려야 해서] 배치 생성 · 업로드 주소 요청 · 저장소 올리기를 한 번에 하는 함수 추가. 연동 전에는 없다
   uploadFiles?: UploadFilesFn;
   // 2026-11-16(월) [적재 시작을 Fabric 파이프라인 실행으로 연결]하려고 적재 시작 · 진행 상태 조회 함수 추가. 연동 전에는 없다
@@ -90,7 +93,7 @@ export interface DataProvider {
   /** 적재 진행 상태와 단계 목록 */
   getIngestRun?(batchId: string): Promise<IngestRun>;
   /** 회원사 비밀번호로 암호 건 파일 내려받기 (방식 미정, 연동 전에는 없다) */
-  downloadGold?(format: 'csv' | 'xlsx', includeQuarantine: boolean, password: string): Promise<DownloadAttempt>;
+  downloadGold?(format: 'csv' | 'xlsx', includeQuarantine: boolean, password: string, scope?: Record<string, string>): Promise<DownloadAttempt>;
   /** 마이그레이션 종료 요약 (SCR-013). 없으면 null */
   getFinishedSummary(): Promise<FinishedSummary | null>;
   // 2026-11-04(수) [SCR-011 구현]으로 결정 이력 조회 함수 추가

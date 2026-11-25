@@ -348,6 +348,24 @@ export interface ExportTarget {
   supported: boolean;
 }
 
+// 2026-11-25(수) [Gold 내보내기 사진 기준으로 조건 지정 범위를 추가해서] 내보낼 범위 선택지 타입 추가
+export interface ExportScopeOption {
+  id: string;
+  label: string;
+}
+
+/** 첫 번째 선택지가 "전체"다 */
+export interface ExportScopeGroup {
+  id: string;
+  label: string;
+  options: ExportScopeOption[];
+}
+
+export interface ExportScope {
+  groups: ExportScopeGroup[];
+  columnCount: number;
+}
+
 export interface GoldResult {
   reflected: boolean;
   approvedRules: number;
@@ -356,6 +374,8 @@ export interface GoldResult {
   validation: GoldValidationItem[];
   rules: GoldRule[];
   exportTargets: ExportTarget[];
+  /** 없으면 조건 지정 없이 전체만 내보낸다 */
+  exportScope?: ExportScope;
   tableName: string;
   totalColumns: number;
   /** 반영 후: Gold 건수와 격리 건수 */
