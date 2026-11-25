@@ -158,12 +158,13 @@ public sealed class Stage12PhysicalReviewStore(IJsonObjectStore writer, IJsonObj
         var root = type.Split('(')[0];
         var args = type.Contains('(') ? type[(root.Length + 1)..^1].Split(',') : Array.Empty<string>();
         static bool Positive(string value, int max) => int.TryParse(value, out var number) && number > 0 && number <= max;
-        if (root is "VARCHAR" or "NVARCHAR" or "CHAR" or "NCHAR")
+        // Design metadata acceptance does not grant Gold execution compatibility.
+        if (root is "VARCHAR" or "VARCHAR2" or "NVARCHAR" or "CHAR" or "NCHAR")
             return logical == "string" && args.Length == 1 &&
-                (Positive(args[0], root is "NVARCHAR" or "NCHAR" ? 4000 : 8000) || ((root is "VARCHAR" or "NVARCHAR") && args[0] == "MAX"));
-        if (root is "DECIMAL" or "NUMERIC")
-            return logical == "decimal" && args.Length == 2 && Positive(args[0], 38) &&
-                int.TryParse(args[1], out var scale) && scale >= 0 && scale <= int.Parse(args[0]);
+                (Positive(args[0], root is "VARCHAR2" or "NVARCHAR" or "NCHAR" ? 4000 : 8000) || ((root is "VARCHAR" or "NVARCHAR") && args[0] == "MAX"));
+        if (root is "DECIMAL" or "NUMERIC" or "NUMBER")
+            return logical == "decimal" && args.Length is 1 or 2 && Positive(args[0], 38) &&
+                (args.Length == 1 || (int.TryParse(args[1], out var scale) && scale >= 0 && scale <= int.Parse(args[0])));
         if (root == "DATETIME2" && args.Length == 1)
             return logical == "datetime" && int.TryParse(args[0], out var precision) && precision is >= 0 and <= 7;
         if (args.Length != 0) return false;

@@ -116,3 +116,12 @@ test('no Source is not silently treated as a Target-only column', () => {
   })]));
   assert(forged.issues.length > 0);
 });
+
+test('chosen physical types map to logical categories without altering the design input', () => {
+  const types = ['VARCHAR2(50)', 'INT', 'DATETIME', 'BOOLEAN', 'NUMBER(18,2)'];
+  const columns = types.map((type, i) => row('column-' + (i + 1), 'FIELD_' + (i + 1), 'approved-preview', { type }));
+  const result = validateTargetDraft(draft(columns));
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.selections.map(s => s.type), ['string', 'integer', 'datetime', 'boolean', 'decimal']);
+  assert.deepEqual(columns.map(c => c.type), types);
+});

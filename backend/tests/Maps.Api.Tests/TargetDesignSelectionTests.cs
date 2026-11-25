@@ -125,18 +125,19 @@ public class TargetDesignSelectionTests
     }
 
     [Fact]
-    public async Task Automatic_physical_types_are_resolved_and_delivered_by_server()
+    public async Task User_selected_physical_types_are_delivered_without_default_substitution()
     {
         using var app = new App(deliveryEnabled: true);
         using var client = await app.StartAsync();
-        Assert.True((await ReadJson(await client.GetAsync(app.Route))).GetProperty("supportsAutomaticPhysicalTypes").GetBoolean());
+        var types = new[] { ("string", "VARCHAR2(50)"), ("integer", "INT"), ("datetime", "DATETIME"),
+            ("boolean", "BOOLEAN"), ("decimal", "NUMBER(18,2)") };
         var body = new
         {
-            requestId = "automatic-types", customerProvided = false, autoPhysicalTypes = true,
+            requestId = "selected-physical-types", customerProvided = false,
             tables = new[] { new { tableId = "ENTITY", name = "Entity", primaryKeyColumnId = "c1",
-                columns = new[] { "string", "integer", "decimal", "date", "datetime", "boolean" }.Select((dataType, i) =>
-                    new { columnId = $"c{i + 1}", name = $"FIELD_{i + 1}", dataType, reviewed = true,
-                        isNew = true, logicalLabel = $"Field {i + 1}" }).ToArray() } },
+                columns = types.Select((pair, i) => new { columnId = $"c{i + 1}", name = $"FIELD_{i + 1}",
+                    dataType = pair.Item1, physicalDataType = pair.Item2, logicalLabel = $"Field {i + 1}",
+                    reviewed = true, isNew = true }).ToArray() } },
         };
         var response = await client.PostAsJsonAsync(app.Route + "/confirm", body);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -144,10 +145,8 @@ public class TargetDesignSelectionTests
         Assert.Equal("stored", result.GetProperty("targetDelivery").GetProperty("state").GetString());
         using var doc = JsonDocument.Parse(app.Delivery.Items.Single(kv => kv.Key.Contains("/target_model/")).Value);
         var columns = doc.RootElement.GetProperty("tables")[0].GetProperty("columns");
-        Assert.Equal(new[] { "VARCHAR(100)", "INTEGER", "DECIMAL(18,2)", "DATE", "DATETIME", "BOOLEAN" },
+        Assert.Equal(types.Select(pair => pair.Item2).ToArray(),
             columns.EnumerateArray().Select(c => c.GetProperty("dataType").GetString()).ToArray());
-        Assert.Equal("PK", columns[0].GetProperty("key").GetString());
-        Assert.Equal("Field 1", columns[0].GetProperty("description").GetString());
         Assert.False(doc.RootElement.GetProperty("executionAllowed").GetBoolean());
         var retry = await ReadJson(await client.PostAsJsonAsync(app.Route + "/confirm", body));
         Assert.Equal(result.GetProperty("decisionId").GetGuid(), retry.GetProperty("decisionId").GetGuid());
@@ -155,18 +154,17 @@ public class TargetDesignSelectionTests
     }
 
     [Fact]
-    public async Task Automatic_mode_rejects_client_physical_type_override()
+    public async Task Obsolete_automatic_mode_cannot_replace_reviewed_types()
     {
         using var app = new App(deliveryEnabled: true);
         using var client = await app.StartAsync();
-        var body = new
-        {
-            requestId = "automatic-override", customerProvided = false, autoPhysicalTypes = true,
+        var body = new { requestId = "obsolete-auto", customerProvided = false, autoPhysicalTypes = true,
             tables = new[] { new { tableId = "ENTITY", name = "Entity", primaryKeyColumnId = "c1",
                 columns = new[] { new { columnId = "c1", name = "ENTITY_ID", dataType = "string",
-                    reviewed = true, isNew = true, logicalLabel = "Identifier", physicalDataType = "VARCHAR(10)" } } } },
-        };
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(app.Route + "/confirm", body)).StatusCode);
+                    reviewed = true, isNew = true } } } } };
+        var response = await client.PostAsJsonAsync(app.Route + "/confirm", body);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("TARGET_PHYSICAL_TYPES_REQUIRED", (await ReadJson(response)).GetProperty("code").GetString());
         Assert.Empty(app.Objects.Items);
         Assert.Empty(app.Delivery.Items);
     }
@@ -291,8 +289,12 @@ public class TargetDesignSelectionTests
 
     [Theory]
     [InlineData("string", "VARCHAR(10)", "VARCHAR(10)")]
-    [InlineData("decimal", "NUMBER(18,2)", "DECIMAL(18,2)")]
-    [InlineData("decimal", "NUMERIC(12)", "DECIMAL(12,0)")]
+    [InlineData("decimal", "NUMBER(18,2)", "NUMBER(18,2)")]
+    [InlineData("decimal", "NUMERIC(12)", "NUMERIC(12)")]
+    [InlineData("string", "VARCHAR2(50)", "VARCHAR2(50)")]
+    [InlineData("integer", "INT", "INT")]
+    [InlineData("datetime", "DATETIME", "DATETIME")]
+    [InlineData("boolean", "BOOLEAN", "BOOLEAN")]
     [InlineData("decimal", "DECIMAL(2,5)", null)]
     [InlineData("string", "VARCHAR(99999)", null)]
     [InlineData("integer", "VARCHAR(10)", null)]

@@ -150,7 +150,7 @@ export function syntheticFullTargetDdl(table: string, rows: TargetColumn[]): str
     seen.add(identifier);
     // Never interpolate arbitrary editable type text into executable SQL.
     const type = row.type.trim().toUpperCase();
-    const allowed = /^(?:VAR)?CHAR\([1-9]\d{0,4}\)$|^(?:NUMBER|NUMERIC|DECIMAL)\([1-9]\d{0,2}(?:,\d{1,2})?\)$|^(?:DATE|DATETIME|INTEGER|BIGINT|BOOLEAN)$/.test(type);
+    const allowed = /^(?:VARCHAR2?|CHAR)\([1-9]\d{0,4}\)$|^(?:NUMBER|NUMERIC|DECIMAL)\([1-9]\d{0,2}(?:,\d{1,2})?\)$|^(?:DATE|DATETIME|INT|INTEGER|BIGINT|BOOLEAN)$/.test(type);
     if (!allowed) requiresReview = true;
     const key = primaryKey === row && allowed && identifier === validIdentifier;
     if (key) emittedKey = true;
