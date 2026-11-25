@@ -4,7 +4,7 @@ import type { DirectSourceCsvResult, DirectTargetSelection, DirectCsvRecommendat
 import { useSession } from '../../session/SessionContext';
 import { useSelectedBatch } from '../../session/selectedBatch';
 import { useDirectCsvSession, type ReviewDraft } from '../ai/DirectCsvSession';
-import { physicalSqlIdentifier, canSelectTargetPrimaryKey, toggleTargetPrimaryKey, removePreviewColumn, restorePreviewColumn, type RemovedTargetColumn, type TargetColumn } from './flowModel';
+import { codePhysicalName, recommendTargetPhysicalType, physicalSqlIdentifier, canSelectTargetPrimaryKey, toggleTargetPrimaryKey, removePreviewColumn, restorePreviewColumn, type RemovedTargetColumn, type TargetColumn } from './flowModel';
 import type { CompletedTarget } from './completedTargetModel';
 import type { SourceTable } from './schemaMetadata';
 import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggestionQuestion, isSequentialTargetSuggestionQuestion, orderedNextTargetContext, recordTargetSuggestionAttempt, provisionalUnboundPhysicalName, requestedUnboundTargetConcept, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
@@ -106,8 +106,8 @@ function useFlowState() {
     const inferred = result.inferredColumns.find(item => item.id === col.id);
     const key = [col.id, candidate.id].join('|');
     return { key, sourceId: col.id, candidateId: candidate.id, term: candidate.logicalName, logicalName: candidate.logicalName,
-      aliases: [col.sourceName], basis: candidate.basis, physicalName: physicalSqlIdentifier(col.sourceName) ?? '',
-      type: types[inferred?.type ?? ''] ?? types.string, domain: '—', definition: candidate.matchEvidence.join(' · '),
+      aliases: [col.sourceName], basis: candidate.basis, physicalName: codePhysicalName(candidate.logicalName, physicalSqlIdentifier(col.sourceName) ?? ''),
+      type: recommendTargetPhysicalType(candidate.logicalName, inferred?.type), domain: '—', definition: candidate.matchEvidence.join(' · '),
       sources: [{ tableId: result.revision, column: col.sourceName }], matched: true };
   })) ?? [];
   const activeChat = (scope: Scope) => chats.find(chat => chat.scope === scope && chat.id === active[scope] && chat.previewId === result?.previewId) ?? null;
@@ -216,7 +216,7 @@ function useFlowState() {
       !columns.some(row => row.logicalName === proposal.logicalName && row.sourceUnbound));
     const accepted = [...bound, ...unbound].slice(0, 64 - columns.length);
     if (accepted.length) setColumns(rows => [...rows, ...accepted.map((proposal): TargetColumn => ({
-      ...proposal, id: proposal.sourceId ?? `target-only-${crypto.randomUUID()}`,
+      ...proposal, physicalName: codePhysicalName(proposal.logicalName, proposal.physicalName), id: proposal.sourceId ?? `target-only-${crypto.randomUUID()}`,
       sourceUnbound: proposal.sourceUnbound === true,
       score: null, dictionary: proposal.basis ?? 'unregistered', words: [],
       decision: 'pending', excluded: false, requiresRevalidation: true, required: true,
@@ -331,7 +331,7 @@ function useFlowState() {
         answer.suggestedTerm && proposedName ? {
           key: `target-only-${result.revision}-${crypto.randomUUID()}`,
           sourceUnbound: true, basis: 'unregistered', logicalName: answer.suggestedTerm,
-          physicalName: proposedName, needsPhysicalNameReview: true, type: 'VARCHAR(100)',
+          physicalName: codePhysicalName(answer.suggestedTerm, proposedName), needsPhysicalNameReview: true, type: recommendTargetPhysicalType(answer.suggestedTerm),
           domain: '—', definition: 'MAPSgent 제안 · Source 미연결 · 자료형·업무 의미 검토 필요',
           sources: [], matched: false,
         } : null;
@@ -364,8 +364,8 @@ function useFlowState() {
         if (!source || !inferred || !physical) return [];
         const proposal: ColumnProposal = { key: `ai-${result.revision}-${item.sourceId}`,
           sourceId: source.id, basis: 'unregistered', logicalName: item.term,
-          physicalName: physical.physicalName, needsPhysicalNameReview: physical.needsPhysicalNameReview,
-          type: types[inferred.type] ?? types.string, domain: '—',
+          physicalName: codePhysicalName(item.term, physical.physicalName), needsPhysicalNameReview: physical.needsPhysicalNameReview,
+          type: recommendTargetPhysicalType(item.term, inferred.type), domain: '—',
           definition: `Azure OpenAI 독립 추천 · 미검증: ${item.reason}` +
             (physical.needsPhysicalNameReview ? ' · 임시 물리명: 수정 후 검토 필요' : ''),
           sources: [{ tableId: result.revision, column: source.sourceName }], matched: true };
@@ -444,8 +444,8 @@ function useFlowState() {
         answer.recommendationSource === 'ai_new' ? [{
           key: `ai-${result.revision}-${source.id}`, sourceId: source.id,
           basis: 'unregistered', logicalName: answer.suggestedTerm,
-          physicalName: physical.physicalName, needsPhysicalNameReview: physical.needsPhysicalNameReview,
-          type: types[inferred.type] ?? types.string, domain: '—',
+          physicalName: codePhysicalName(answer.suggestedTerm, physical.physicalName), needsPhysicalNameReview: physical.needsPhysicalNameReview,
+          type: recommendTargetPhysicalType(answer.suggestedTerm, inferred.type), domain: '—',
           definition: 'Azure OpenAI 단일 추천 · 미검증',
           sources: [{ tableId: result.revision, column: source.sourceName }], matched: true,
         }] : [];
@@ -497,9 +497,9 @@ function useFlowState() {
       const physical = source && proposeTargetPhysicalName(source, result.standardization);
       if (source && inferred && physical) {
         aiProposal = { key: `ai-${result.revision}-${sourceId}`, sourceId,
-          basis: 'unregistered', logicalName: answer.suggestedTerm, physicalName: physical.physicalName,
+          basis: 'unregistered', logicalName: answer.suggestedTerm, physicalName: codePhysicalName(answer.suggestedTerm, physical.physicalName),
           needsPhysicalNameReview: physical.needsPhysicalNameReview,
-          type: types[inferred.type] ?? types.string, domain: '—',
+          type: recommendTargetPhysicalType(answer.suggestedTerm, inferred.type), domain: '—',
           definition: 'Azure OpenAI 독립 추천 · 미검증',
           sources: [{ tableId: result.revision, column: source.sourceName }], matched: true };
         const previous = scopedAiProposals.current?.previewId === result.previewId

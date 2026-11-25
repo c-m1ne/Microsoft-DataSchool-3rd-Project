@@ -75,6 +75,8 @@ export function BronzeSourcePicker({ disabled }: { disabled: boolean }) {
   const currentSource = current?.batchId === batchId ? current : undefined;
   const needsRetry = !!error || !!flow.designError || (!!sources && (sources.length === 0 || sources.some(source => source.state !== 'ready' || !usableSource(source))));
 
+  if (sources?.length === 1 && currentSource?.state === 'ready' && !needsRetry && !loading && !flow.busy) return null;
+
   return <section className="maps-local-card maps-meta-source" aria-label="Fabric META Source" aria-busy={loading || flow.busy}>
     <div className="maps-local-upload-text">
       <strong>Source 스키마 · Fabric META</strong>
@@ -88,19 +90,6 @@ export function BronzeSourcePicker({ disabled }: { disabled: boolean }) {
       <div className="maps-meta-source-heading">
         <strong>{currentSource.displayName}</strong>
         <span className={`maps-local-chip ${currentSource.state === 'ready' ? 'green' : 'orange'}`}>{currentSource.state === 'ready' ? '설계 입력 준비 완료' : '자료형 추론 대기'}</span>
-      </div>
-      <p className="maps-local-secondary">컬럼 {flow.result.standardization.length}개 · {flow.result.rowCount === null ? '행 수 미조회' : `${flow.result.rowCount.toLocaleString()}행`} · 스키마 판본 {currentSource.schemaHash.slice(0, 12)}</p>
-      <div className="maps-meta-schema-scroll" tabIndex={0} aria-label="Source 컬럼 스키마">
-        <table className="maps-meta-schema-table">
-          <thead><tr><th scope="col">순서</th><th scope="col">Source 컬럼명</th><th scope="col">추론 자료형</th><th scope="col">NULL 허용</th><th scope="col">추론 상태</th></tr></thead>
-          <tbody>{flow.result.standardization.map((column, index) => {
-            const inferred = flow.result?.inferredColumns[index];
-            return <tr key={column.id}><td>{index + 1}</td><td>{column.sourceName}</td>
-              <td>{!inferred || inferred.type === 'unknown' ? '미확정' : inferred.type}</td>
-              <td>{!inferred ? '미확인' : inferred.nullable ? '허용' : '불가'}</td>
-              <td>{inferred?.status === 'inferred' ? '확인' : inferred?.status === 'empty' ? '데이터 없음' : '확인 필요'}</td></tr>;
-          })}</tbody>
-        </table>
       </div>
       {currentSource.state !== 'ready' && <p className="maps-local-secondary">자료형 추론 완료 후 META 상태를 다시 확인해 주세요.</p>}
     </div>}

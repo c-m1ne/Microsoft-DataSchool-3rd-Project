@@ -125,3 +125,24 @@ test('chosen physical types map to logical categories without altering the desig
   assert.deepEqual(result.selections.map(s => s.type), ['string', 'integer', 'datetime', 'boolean', 'decimal']);
   assert.deepEqual(columns.map(c => c.type), types);
 });
+
+
+test('TEXT and TIMESTAMP are valid reviewed physical types', () => {
+  const columns = ['TEXT', 'TIMESTAMP'].map((type, i) => row('column-' + (i + 1), 'FIELD_' + (i + 1), 'approved-preview', { type }));
+  const result = validateTargetDraft(draft(columns));
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.selections.map(s => s.type), ['string', 'datetime']);
+  assert.deepEqual(columns.map(c => c.type), ['TEXT', 'TIMESTAMP']);
+});
+
+test('code labels require a CD suffix and recommendations depend on column semantics', () => {
+  assert.equal(rules.exports.codePhysicalName('Synthetic코드', 'TYPE_CODE'), 'TYPE_CD');
+  assert.equal(rules.exports.codePhysicalName('Synthetic코드', 'TYPE_CD'), 'TYPE_CD');
+  assert.equal(rules.exports.codePhysicalName('Synthetic명', 'TYPE'), 'TYPE');
+  const invalid = validateTargetDraft(draft([row('column-1', 'TYPE', 'approved-preview', { logicalName: 'Synthetic코드' })]));
+  assert(invalid.issues.some(i => i.reason.includes('_CD')));
+  assert.equal(rules.exports.recommendTargetPhysicalType('Synthetic코드', 'string'), 'VARCHAR(40)');
+  assert.equal(rules.exports.recommendTargetPhysicalType('Synthetic내용', 'string'), 'TEXT');
+  assert.equal(rules.exports.recommendTargetPhysicalType('Synthetic일시', 'datetime'), 'TIMESTAMP');
+  assert.equal(rules.exports.recommendTargetPhysicalType('Synthetic수량', 'integer'), 'INTEGER');
+});

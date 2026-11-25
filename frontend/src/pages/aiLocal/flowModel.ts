@@ -90,6 +90,31 @@ export function physicalSqlIdentifier(raw: string): string | null {
   return /^[A-Z][A-Z0-9_]{0,59}$/.test(normalized) &&
     !UNQUOTED_SQL_RESERVED.has(normalized) ? normalized : null;
 }
+/** Apply the code-column naming convention without inventing an identifier. */
+export function codePhysicalName(logicalName: string, physicalName: string): string {
+  if (!logicalName.trim().endsWith('코드')) return physicalName;
+  const name = physicalSqlIdentifier(physicalName);
+  if (!name || name.endsWith('_CD')) return physicalName;
+  return name.replace(/_CODE$/, '') + '_CD';
+}
+
+/** Metadata-based fallback; the reviewer may change the type before confirmation. */
+export function recommendTargetPhysicalType(logicalName: string, inferredType?: string): string {
+  const label = logicalName.trim();
+  if (label.endsWith('코드')) return 'VARCHAR(40)';
+  if (inferredType === 'integer') return 'INTEGER';
+  if (inferredType === 'decimal') return 'DECIMAL(18,2)';
+  if (inferredType === 'boolean') return 'BOOLEAN';
+  if (inferredType === 'date') return 'DATE';
+  if (inferredType === 'datetime') return 'TIMESTAMP';
+  if (/(?:등록일시|수정일시|처리일시|생성일시|일시|시간)$/.test(label)) return 'TIMESTAMP';
+  if (/(?:일자|날짜|생년월일)$/.test(label)) return 'DATE';
+  if (/(?:내용|설명|비고|메모|본문|상세)$/.test(label)) return 'TEXT';
+  if (/(?:여부)$/.test(label)) return 'CHAR(1)';
+  if (/(?:명|이름)$/.test(label)) return 'VARCHAR(100)';
+  return 'TEXT';
+}
+
 /** Every valid, reviewed physical name can be selected manually. */
 export function canSelectTargetPrimaryKey(row: Pick<TargetColumn, 'physicalName' | 'needsPhysicalNameReview'>): boolean {
   return !!physicalSqlIdentifier(row.physicalName) && !row.needsPhysicalNameReview;
@@ -150,7 +175,7 @@ export function syntheticFullTargetDdl(table: string, rows: TargetColumn[]): str
     seen.add(identifier);
     // Never interpolate arbitrary editable type text into executable SQL.
     const type = row.type.trim().toUpperCase();
-    const allowed = /^(?:VARCHAR2?|CHAR)\([1-9]\d{0,4}\)$|^(?:NUMBER|NUMERIC|DECIMAL)\([1-9]\d{0,2}(?:,\d{1,2})?\)$|^(?:DATE|DATETIME|INT|INTEGER|BIGINT|BOOLEAN)$/.test(type);
+    const allowed = /^(?:VARCHAR2?|CHAR)\([1-9]\d{0,4}\)$|^(?:NUMBER|NUMERIC|DECIMAL)\([1-9]\d{0,2}(?:,\d{1,2})?\)$|^(?:TEXT|DATE|DATETIME|TIMESTAMP|INT|INTEGER|BIGINT|BOOLEAN)$/.test(type);
     if (!allowed) requiresReview = true;
     const key = primaryKey === row && allowed && identifier === validIdentifier;
     if (key) emittedKey = true;
