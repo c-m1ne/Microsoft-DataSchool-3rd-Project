@@ -1,3 +1,4 @@
+// 2026-11-25(수) [완료 표시를 글자 뒤 체크로 바꿔 달라는 요청]으로 완료 카드의 앞쪽 아이콘을 빼고 뒤에 ✓ 추가
 // 2026-11-23(월) [프로파일링, 프로파일링 리뷰, 실버 테이블 적재를 한 화면에서 보려고] 데이터 준비 단계 카드 줄 추가
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ROUTES } from '../../routes';
@@ -24,15 +25,11 @@ function StateIcon({ state }: { state: StageState }) {
         <path d="M12 2a10 10 0 0 1 10 10" />
       </svg>
     );
-  if (state === 'done' || state === 'err')
+  if (state === 'err')
     return (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <circle cx="12" cy="12" r="11" fill="currentColor" />
-        {state === 'done' ? (
-          <path d="M7 12.5l3.2 3.2L17 9" stroke="var(--bFFFFFF)" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
-        ) : (
-          <path d="M12 7v6M12 16.5h.01" stroke="var(--bFFFFFF)" strokeWidth={2.6} strokeLinecap="round" />
-        )}
+        <path d="M12 7v6M12 16.5h.01" stroke="var(--bFFFFFF)" strokeWidth={2.6} strokeLinecap="round" />
       </svg>
     );
   return (
@@ -102,8 +99,9 @@ export function DataPrepStrip({ activeChip }: { activeChip?: string }) {
                   ) : null}
                 </span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap' }}>
-                  <StateIcon state={state} />
+                  {state !== 'done' && <StateIcon state={state} />}
                   {STATE_TEXT[state]}
+                  {state === 'done' && <span aria-hidden="true" style={{ color: 'var(--success)', fontSize: 15, fontWeight: 700 }}>✓</span>}
                 </span>
               </span>
             </button>

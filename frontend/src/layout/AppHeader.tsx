@@ -1,11 +1,14 @@
+// 2026-11-25(수) [주 메뉴를 왼쪽 메뉴로 옮겨서] 상단 주 메뉴를 빼고 막대를 전체 폭으로 수정
 // 2026-11-04(수) [화면설계서 CMN-001~005 구현]로 상단 헤더(주 메뉴 · 알림 · 모드 · 계정) 추가
 import { useState, type CSSProperties } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
-import { navFor, ROUTES } from '../routes';
+import { useNavigate } from 'react-router-dom';
+import { ROUTES } from '../routes';
 import { useSession } from '../session/SessionContext';
 import { ROLE_LABEL } from '../session/types';
 import { THEME_OPTIONS, useTheme } from '../theme/ThemeContext';
 import { BellIcon, LogOutIcon, SearchIcon } from './icons';
+
+export const HEADER_H = 60;
 
 /** 알림 한 건. 연동 전에는 비어 있다. */
 export interface NotificationItem {
@@ -40,7 +43,6 @@ export function AppHeader({ notifications }: Props) {
   const role = session.role;
   const isRequester = role === 'requester';
   const hasNoti = notifications.length > 0;
-  const nav = navFor(role);
 
   const goHome = () => navigate(isRequester ? ROUTES.landing : ROUTES.progress);
 
@@ -57,10 +59,8 @@ export function AppHeader({ notifications }: Props) {
     >
       <div
         style={{
-          maxWidth: 1360,
-          margin: '0 auto',
-          height: 60,
-          padding: '0 40px',
+          height: HEADER_H,
+          padding: '0 24px',
           display: 'flex',
           alignItems: 'center',
           gap: 20,
@@ -88,45 +88,6 @@ export function AppHeader({ notifications }: Props) {
           <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--f6E6E73)' }}>흩어진 데이터를, 하나의 표준으로</span>
         </button>
 
-        <nav aria-label="주 메뉴" style={{ display: 'flex', gap: 0, marginLeft: 24 }}>
-          {nav.map((n) => (
-            <NavLink
-              key={n.path}
-              to={n.path}
-              style={({ isActive }) => ({
-                font: 'inherit',
-                fontSize: 15,
-                textDecoration: 'none',
-                color: isActive ? 'var(--f1D1D1F)' : 'var(--f6E6E73)',
-                fontWeight: isActive ? 600 : 400,
-                minHeight: 44,
-                padding: '0 11px',
-                position: 'relative',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                whiteSpace: 'nowrap',
-              })}
-            >
-              {({ isActive }) => (
-                <>
-                  {n.label}
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      position: 'absolute',
-                      left: 11,
-                      right: 11,
-                      bottom: 8,
-                      height: 2,
-                      background: isActive ? 'var(--f1D1D1F)' : 'transparent',
-                    }}
-                  />
-                </>
-              )}
-            </NavLink>
-          ))}
-        </nav>
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
           {!isRequester && (
@@ -284,7 +245,7 @@ export function AppHeader({ notifications }: Props) {
       </div>
 
       {bellOpen && (
-        <section className="e-pop" aria-label="알림 목록" style={{ ...popStyle, right: 140, width: 340, padding: 6 }}>
+        <section className="e-pop" aria-label="알림 목록" style={{ ...popStyle, right: 124, width: 340, padding: 6 }}>
           <div style={{ padding: '10px 10px 4px', fontSize: 13, fontWeight: 600, color: 'var(--f6E6E73)' }}>알림</div>
           {hasNoti ? (
             notifications.map((a) => (
@@ -319,7 +280,7 @@ export function AppHeader({ notifications }: Props) {
       )}
 
       {menuOpen && (
-        <section className="e-pop" aria-label="계정과 권한" style={{ ...popStyle, right: 40, width: 320, padding: 16 }}>
+        <section className="e-pop" aria-label="계정과 권한" style={{ ...popStyle, right: 24, width: 320, padding: 16 }}>
           <div style={{ fontSize: 15, fontWeight: 600 }}>{session.displayName}</div>
           <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>{ROLE_LABEL[role]} · Microsoft Entra ID</div>
           <button

@@ -1,6 +1,7 @@
+// 2026-11-25(수) [작업 영역 요청]으로 왼쪽 메뉴와 작업 영역 목록을 본문 옆에 추가
 // 2026-11-04(수) [로그인 후 모든 화면의 공통 틀 필요]로 헤더 · 상태 줄 · 본문 틀 추가
 import { useEffect } from 'react';
-import { Navigate, Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { ROUTES } from '../routes';
 import { useSession } from '../session/SessionContext';
 // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 회원사 선택 팝업 제공자와 선택한 제출 확인 추가
@@ -12,6 +13,10 @@ import { ApiInspector } from '../components/ApiInspector';
 import { env } from '../config/env';
 import { AppHeader, type NotificationItem } from './AppHeader';
 import { StatusBar, type StatusInfo } from './StatusBar';
+import { AppRail } from './AppRail';
+import { WorkAreaContext } from './WorkAreaContext';
+import { WorkAreaPane } from './WorkAreaPane';
+import { inWorkArea } from './workArea';
 
 const NO_NOTIFICATIONS: NotificationItem[] = [];
 const NO_STATUS: StatusInfo = {};
@@ -20,6 +25,7 @@ const NO_STATUS: StatusInfo = {};
 export function AppShell() {
   const { session } = useSession();
   const { applyTo } = useTheme();
+  const { pathname } = useLocation();
   useSelectedBatchGuard();
 
   useEffect(() => {
@@ -28,6 +34,7 @@ export function AppShell() {
   }, [session, applyTo]);
 
   if (!session) return <Navigate to={ROUTES.landing} replace />;
+  const inWork = session.role !== 'requester' && inWorkArea(pathname);
 
   return (
     // 2026-11-04(수) 목업 앱 루트와 같은 글꼴 · 숫자 폭 · 스무딩을 적용
@@ -47,7 +54,15 @@ export function AppShell() {
       <BatchPickerProvider>
         <AppHeader notifications={NO_NOTIFICATIONS} />
         <StatusBar info={NO_STATUS} />
-        <Outlet />
+        <div style={{ display: 'flex', alignItems: 'flex-start' }}>
+          <AppRail />
+          {inWork && <WorkAreaPane />}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <WorkAreaContext.Provider value={inWork}>
+              <Outlet />
+            </WorkAreaContext.Provider>
+          </div>
+        </div>
         {env.enableInspector && <ApiInspector />}
       </BatchPickerProvider>
     </div>

@@ -1,6 +1,8 @@
+// 2026-11-25(수) [왼쪽 작업 영역에 회원사 선택이 생겨서] 작업 영역 밖에서만 회원사 표시를 두고 막대를 전체 폭으로 수정
 // 2026-11-24(화) [시스템 연동 회원사도 위쪽 처리할 회원사 표시에 보이게] 제출 없이 고른 연동 회원사 이름도 표시하도록 수정
 // 2026-11-04(수) [화면설계서 CMN-006 구현]로 보안 · 에이전트 · 연결 상태 줄 추가
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useLocation } from 'react-router-dom';
 // 2026-11-04(수) [개인정보 가림 해제 버튼을 모든 화면에 둘 필요]로 가림 설정 연결 추가
 import { useMasking } from '../masking/MaskingContext';
 import { useBatchPicker } from '../components/BatchPicker';
@@ -8,7 +10,11 @@ import { useDataProvider } from '../data/DataProviderContext';
 import { useSelectedBatch } from '../session/selectedBatch';
 import { useSelectedLinked } from '../session/selectedLinked';
 import { useSession } from '../session/SessionContext';
+import { HEADER_H } from './AppHeader';
+import { inWorkArea } from './workArea';
 import { BotIcon, ChevronDownIcon, LockIcon, WifiOffIcon } from './icons';
+
+export const STATUS_H = 40;
 
 export interface SecurityRow {
   key: string;
@@ -46,6 +52,7 @@ const btn: CSSProperties = {
 
 export function StatusBar({ info }: { info: StatusInfo }) {
   const { session } = useSession();
+  const { pathname } = useLocation();
   const { maskPii, setMaskPii } = useMasking();
   const picker = useBatchPicker();
   const selectedBatch = useSelectedBatch();
@@ -104,7 +111,7 @@ export function StatusBar({ info }: { info: StatusInfo }) {
       <div
         style={{
           position: 'sticky',
-          top: 61,
+          top: HEADER_H + 1,
           zIndex: 4,
           background: 'var(--bFFFFFF)',
           borderBottom: '1px solid var(--fE5E5EA)',
@@ -113,10 +120,8 @@ export function StatusBar({ info }: { info: StatusInfo }) {
         <div
           style={{
             position: 'relative',
-            maxWidth: 1360,
-            margin: '0 auto',
-            padding: '0 40px',
-            height: 40,
+            padding: '0 24px',
+            height: STATUS_H,
             display: 'flex',
             alignItems: 'center',
             gap: 16,
@@ -124,7 +129,7 @@ export function StatusBar({ info }: { info: StatusInfo }) {
           }}
         >
           {/* 2026-11-18(수) [처리 중인 회원사를 왼쪽에 두고 보안 · 에이전트 · 연결 상태는 오른쪽으로] 상태 막대 좌우 배치를 바꾸고 회원사 표시에 선택함(초록) · 선택 안 함(빨강) 점 추가 (회원사 계정에는 없다) */}
-          {!isRequester && (
+          {!isRequester && !inWorkArea(pathname) && (
             <button
               type="button"
               onClick={picker.open}
@@ -195,7 +200,7 @@ export function StatusBar({ info }: { info: StatusInfo }) {
               style={{
                 position: 'absolute',
                 top: 42,
-                right: 40,
+                right: 24,
                 width: 460,
                 background: 'var(--bFFFFFF)',
                 border: '1px solid var(--fE5E5EA)',
@@ -250,9 +255,7 @@ export function StatusBar({ info }: { info: StatusInfo }) {
         <div role="alert" className="e-pop" style={{ background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>
           <div
             style={{
-              maxWidth: 1360,
-              margin: '0 auto',
-              padding: '10px 40px',
+              padding: '10px 24px',
               display: 'flex',
               alignItems: 'center',
               gap: 10,
