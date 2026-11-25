@@ -656,7 +656,7 @@ export function FinalReviewPage() {
       {deleteError && <p className="maps-local-alert" role="alert">{deleteError}</p>}
       {!targetApi && <p className="maps-local-secondary">서버 타겟 목록 조회가 연결되지 않았어요.</p>}
       {visibleInventory && visibleInventory.unavailableBatchCount > 0 && <p className="maps-local-alert" role="alert">확인하지 못한 타겟 배치 {visibleInventory.unavailableBatchCount}개가 있어요. 조회 결과가 전체 목록과 다를 수 있습니다.</p>}
-      {visibleInventory && visibleInventory.tables.length === 0 && visibleInventory.unavailableBatchCount === 0 && <p>저장된 타겟 테이블이 없습니다.</p>}
+      {visibleInventory && visibleInventory.tables.length === 0 && visibleInventory.unavailableBatchCount === 0 && <p className="maps-target-management-empty">저장된 타겟 테이블이 없습니다.</p>}
       {visibleInventory && visibleInventory.tables.length > 0 && <div className="maps-local-report-table">
         <div className="maps-local-report-header maps-local-report-full"><span>논리명 / 물리명</span><span>Source 파일</span><span>설계 상태</span><span>컬럼 수</span><span>관리</span></div>
         {visibleInventory.tables.map(row => {
@@ -679,18 +679,25 @@ export function FinalReviewPage() {
           </div>;
         })}
       </div>}
-      {serverTarget?.state !== 'confirmed' && flow.designedTargets.length > 0 && <>
-        <strong>현재 설계 초안</strong>
-        <div className="maps-local-saved-designs">{flow.designedTargets.map(item => <button type="button" key={item.id} className="maps-local-button" disabled={!currentSaved && flow.columns.length > 0} onClick={() => { flow.selectTargetDesign(item.id); setSaveNotice('세션 Target 초안을 열었습니다.'); }}>{item.targetLogical} · {item.targetPhysical}</button>)}</div>
-      </>}
-      {!viewOnly && supportsKeyPolicy && serverTarget?.state === 'none' && <fieldset>
+      {serverTarget?.state !== 'confirmed' && flow.designedTargets.length > 0 && <section className="maps-target-management-section" aria-label="현재 설계 초안">
+        <div className="maps-target-management-heading"><strong>현재 설계 초안</strong><span>{flow.designedTargets.length}개</span></div>
+        <div className="maps-target-management-drafts">{flow.designedTargets.map(item => <button type="button" key={item.id}
+          className="maps-target-management-draft" aria-pressed={item.id === flow.activeDesignId}
+          disabled={!currentSaved && flow.columns.length > 0}
+          onClick={() => { flow.selectTargetDesign(item.id); setSaveNotice('세션 Target 초안을 열었습니다.'); }}>
+          <span><strong>{item.targetLogical}</strong><code>{item.targetPhysical}</code></span>
+          {item.id === flow.activeDesignId && <span className="maps-target-management-selected">현재 선택</span>}
+        </button>)}</div>
+      </section>}
+      {!viewOnly && supportsKeyPolicy && serverTarget?.state === 'none' && <fieldset className="maps-target-management-policy">
         <legend>테이블별 PK 중복 처리 정책</legend>
-        {e2eSession.drafts.map(draft => {
+        <div className="maps-target-management-policy-grid">{e2eSession.drafts.map(draft => {
           const { workspace } = draft;
           const selectionId = targetKeyPolicySelectionId(draft);
-          return <label key={selectionId}>
-            {workspace.physicalName}{workspace.primaryKeyColumnId ? '' : ' · PK 선택 필요'}{' '}
-            <select value={workspace.primaryKeyColumnId && keyPolicies[selectionId] ? 'source-quarantine' : ''}
+          return <label key={selectionId} className="maps-target-management-policy-item">
+            <span className="maps-target-management-policy-label"><strong>{workspace.physicalName}</strong>
+              {!workspace.primaryKeyColumnId && <span className="maps-local-secondary">PK 선택 필요</span>}</span>
+            <select className="maps-target-management-policy-select" value={workspace.primaryKeyColumnId && keyPolicies[selectionId] ? 'source-quarantine' : ''}
               disabled={serverBusy || !workspace.primaryKeyColumnId}
               onChange={event => {
                 const choice = event.target.value === 'source-quarantine' ? sourceQuarantineKeyPolicy : undefined;
@@ -700,7 +707,7 @@ export function FinalReviewPage() {
               <option value="source-quarantine">원본에서 PK 연결 · 배치 내 중복 모두 격리</option>
             </select>
           </label>;
-        })}
+        })}</div>
       </fieldset>}
       <div className="maps-local-actions wrap">
         <button type="button" className="maps-local-button" disabled={!!viewOnly || (!currentSaved && flow.columns.length > 0)} onClick={() => { flow.startNewTarget(); navigate(paths.target); }}>타겟테이블 추가하기</button>
@@ -727,14 +734,14 @@ export function FinalReviewPage() {
           </button>
         )}
       </div>
-      <p id="maps-target-completion-unavailable" role="status">{serverTarget?.state === 'confirmed'
+      <p id="maps-target-completion-unavailable" className="maps-target-management-note" role="status">{serverTarget?.state === 'confirmed'
         // 2026-11-24(화) [확정 시각이 UTC로 보이던 문제로] 한국 시간으로 표시하도록 수정
         ? `서버에 확정했어요 · ${formatKst(serverTarget.confirmedAt)}`
         : pendingKeyContract ? 'PK 지정은 세션 초안에만 저장됩니다. PK 서버 적재 계약이 연결되기 전에는 이 설계를 서버에 확정할 수 없어요.'
         : !allReviewed ? '모든 타겟 초안의 컬럼을 검토하고 세션에 저장하면 확정할 수 있어요.'
           : '확정하면 타겟 설계가 서버에 기록돼요.'}</p>
       {serverError && <p className="maps-local-alert" role="alert">{serverError}</p>}
-      <p>전체 {e2eSession.drafts.length}개 Target 중 검토 완료 {reviewedTargetCount}개입니다.</p>
+      <p className="maps-target-management-note">전체 {e2eSession.drafts.length}개 Target 중 검토 완료 {reviewedTargetCount}개입니다.</p>
       {!targetApi && import.meta.env.MODE === 'development' && (e2eSession.e2eAllTargetsReady && canCompleteAllDevTargets
         ? <Link className="maps-local-button dark" to={paths.mapping}>DEV 세션 AI 매핑 미리보기로</Link>
         : <p role="status">각 타겟의 모든 컬럼을 검토하고 초안을 저장하세요. 로컬 미리보기는 서버 확정이 아닙니다.</p>)}
