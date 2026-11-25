@@ -41,10 +41,11 @@ const unknown = (reason: string) => ({ state: 'unknown' as const, reason });
 const isComplete = (value: MappingReadiness | null) =>
   value?.canEnter === true && value.standardization.state === 'complete' && value.dq.state === 'complete';
 
-export function MappingReadinessPanel({ targetLabel, targetPicker, entryBlocked = false, onEnter, onPreviewEnter }: {
+export function MappingReadinessPanel({ targetLabel, targetPicker, entryBlocked = false, autoEnterKey, onEnter, onPreviewEnter }: {
   targetLabel?: string;
   targetPicker?: ReactNode;
   entryBlocked?: boolean;
+  autoEnterKey?: string;
   onEnter: (batchId: string) => void;
   onPreviewEnter?: () => void;
 }) {
@@ -90,6 +91,16 @@ export function MappingReadinessPanel({ targetLabel, targetPicker, entryBlocked 
     finally { if (!controller.signal.aborted) setPending(false); }
   }
 
+  const attemptedAutoEntry = useRef<string>();
+  useEffect(() => {
+    if (!autoEnterKey) { attemptedAutoEntry.current = undefined; return; }
+    if (!batchId || !read || busy || entryBlocked || !isComplete(result)) return;
+    const key = JSON.stringify([batchId, autoEnterKey]);
+    if (attemptedAutoEntry.current === key) return;
+    attemptedAutoEntry.current = key;
+    void enter();
+  }, [autoEnterKey, batchId, read, busy, entryBlocked, result]);
+
   const fallback = unknown(!batchId ? 'no_batch' : busy ? 'loading' : 'unavailable');
   const items = [
     { key: 'standardization', title: '타겟 설계 완료', check: result?.standardization ?? fallback, path: ROUTES.aiTargetPreview, button: 'Target 설계로' },
@@ -104,7 +115,7 @@ export function MappingReadinessPanel({ targetLabel, targetPicker, entryBlocked 
           <strong>{targetLabel ?? (result?.standardization.state === 'complete' ? '서버 Target 확정 완료' : '서버 Target 확인 전')}</strong>
         </div></div>
       </>}
-      <p>서버에서 타겟 설계 확정과 DQ·Silver 완료를 확인하면 AI 매핑을 시작할 수 있습니다. 시작하면 확정 타겟을 기준으로 AI 추천을 준비합니다. Azure 모델 호출 비용이 발생할 수 있으며 원본 데이터 행은 전송하지 않습니다.</p>
+      <p>타겟을 선택하면 서버에서 타겟 설계 확정과 DQ·Silver 완료를 확인하고 AI 추천을 자동으로 준비합니다. 조건이 충족되지 않으면 시작하지 않습니다. Azure 모델 호출 비용이 발생할 수 있으며 원본 데이터 행은 전송하지 않습니다.</p>
     </section>
     <section className="am-gate" aria-label="매핑 시작 조건" aria-busy={busy}>
       {items.map(item => <div key={item.key} className={`am-gate-card${item.check.state === 'complete' ? ' done' : ''}`}>

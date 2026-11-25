@@ -48,6 +48,7 @@ export function OperationalMappingPage() {
   const [selectionError, setSelectionError] = useState('');
   const [inventoryRefresh, setInventoryRefresh] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string>();
+  const [autoEntryKey, setAutoEntryKey] = useState<string>();
   const [enteredTarget, setEnteredTarget] = useState<CustomerTargetRow>();
   const [enteredInventory, setEnteredInventory] = useState<CustomerTargetRow[]>([]);
   const [selectionBusy, setSelectionBusy] = useState(false);
@@ -59,6 +60,7 @@ export function OperationalMappingPage() {
   const entryRequest = useRef<AbortController>();
   useEffect(() => {
     setSelectedKey(undefined);
+    setAutoEntryKey(undefined);
     setSelectionError('');
     setEnteredTarget(undefined);
     setEnteredInventory([]);
@@ -91,6 +93,7 @@ export function OperationalMappingPage() {
         !window.confirm('다른 배치로 이동하면 현재 세션 설계 초안이 사라질 수 있어요. 이동할까요?')) return;
     setSelectionError('');
     setSelectedKey(key);
+    setAutoEntryKey(key);
     if (row.batchId !== batch.id)
       setSelectedBatch({ id: row.batchId, runId: row.runId, companyId: batch.companyId, company: batch.company });
   }
@@ -98,6 +101,7 @@ export function OperationalMappingPage() {
   async function enterOperationalMapping(id: string) {
     if (!useInventory) { setEnteredBatch(id); return; }
     if (!targetApi || !companyId || !selectedTarget || selectedTarget.batchId !== id ||
+        current.current.selectedKey !== selectedKey || current.current.batchId !== id ||
         inventoryBusy || selectionBusy || entryRequest.current) return;
     const expected = customerMappingTargetKey(selectedTarget);
     const scope = current.current;
@@ -133,6 +137,7 @@ export function OperationalMappingPage() {
   }
 
   function exitOperationalMapping() {
+    setAutoEntryKey(undefined);
     setEnteredBatch(undefined);
     setEnteredTarget(undefined);
     setEnteredInventory([]);
@@ -185,6 +190,7 @@ export function OperationalMappingPage() {
     <StageFrame steps={uncheckedSteps} current={5} kicker="4단계 · 수동" chip="진입 전" title="AI 매핑">
       <MappingReadinessPanel
         onEnter={id => void enterOperationalMapping(id)}
+        autoEnterKey={useInventory && selectedTarget && customerMappingTargetKey(selectedTarget) === autoEntryKey ? autoEntryKey : undefined}
         entryBlocked={useInventory && (!selectedTarget || inventoryBusy || selectionBusy)}
         targetPicker={useInventory ? <>
           <label className="am-target-picker-label">매핑할 타겟 테이블
