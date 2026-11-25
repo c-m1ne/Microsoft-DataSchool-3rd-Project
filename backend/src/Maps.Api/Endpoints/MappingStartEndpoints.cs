@@ -8,11 +8,12 @@ public static class MappingStartEndpoints
 {
     static IResult Blocked(string code) => Results.Conflict(new { code });
 
-    // Entry and preparation are separate from approval. No model call, Fabric execution or Gold write.
+    // Entry prepares a rule result. Explicit recommendation requests may add Azure AI candidates.
+    // Neither path approves mappings or executes Fabric/Gold.
     public static async Task<IResult> StartAsync(Guid batchId, MapsDbContext db, IFabricGateway fabric,
         IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, ISourceSchemaReader schemas,
         ITargetDocumentReader targets, IMappingAuthority authority, MappingReviewEvidenceReader evidence,
-        HttpContext context, ILogger<Program> log, CancellationToken ct)
+        HttpContext context, ILogger<Program> log, CancellationToken ct, bool? recommend = null)
     {
         context.Response.Headers.CacheControl = "no-store";
         try
@@ -29,7 +30,8 @@ public static class MappingStartEndpoints
 
             // Reuse the current authorized result without changing its revision or decisions.
             var current = await authority.CheckAsync(batchId, ct);
-            if (current.Allowed && current.Binding is not null && current.Scope is not null)
+            if (current.Allowed && current.Binding is not null && current.Scope is not null &&
+                (recommend != true || current.Scope.RecommendationKind == MappingResultRegistrar.AiKind))
                 return Results.NoContent();
 
             var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
@@ -59,10 +61,17 @@ public static class MappingStartEndpoints
                 return Blocked("MAPPING_START_TARGET_CHANGED");
 
             var result = await MappingResultRegistrar.RegisterConfirmedAsync(context.RequestServices,
-                batch, target, source, view, pin, context.User.Identity?.Name ?? "", ct);
+                batch, target, source, view, pin, context.User.Identity?.Name ?? "", ct,
+                recommend == true ? context : null);
             if (result.State != "registered" || result.Record is null)
+            {
+                if (result.Reason == "AZURE_OPENAI_UNAVAILABLE")
+                    return Results.Json(new { code = result.Reason }, statusCode: 503);
+                if (result.Reason is "MAPPING_AI_SCOPE_LIMIT" or "MAPPING_AI_SCOPE_CHANGED")
+                    return Blocked(result.Reason);
                 return Blocked(result.Reason == "store_not_configured"
                     ? "MAPPING_START_RESULT_STORE_UNAVAILABLE" : "MAPPING_START_RESULT_REGISTRATION_FAILED");
+            }
 
             var verified = await authority.CheckAsync(batchId, ct);
             return verified.Allowed && verified.Binding is not null && verified.Scope is not null

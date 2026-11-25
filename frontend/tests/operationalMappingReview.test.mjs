@@ -165,3 +165,16 @@ test('gateway timeout is not reported as a successful delivery', async t => {
   const api = createOperationalMappingReviewApi('https://api.example.test', async () => ({}));
   await assert.rejects(() => api.publish(reviewed), /HTTP 504/);
 });
+
+test('AI candidates are rendered distinctly from manual name hints', () => {
+  const ai = {...snapshot, scope:{...snapshot.scope, candidates:[{sourceColumnId:source.columnId,targetTableId:target.tableId,targetColumnId:target.columnId,kind:'ai',reason:'Synthetic match'}]}};
+  assert.equal(reviewTargetLinks(validateOperationalReview(ai,batchId),target.tableId)[0].basis,'ai');
+});
+test('recommendation and evidence chat use the current batch API', async t => {
+  const mock = t.mock.method(globalThis,'fetch',async url=>url.endsWith('/ask')?new Response(JSON.stringify({answer:'Synthetic explanation'}),{status:200}):new Response(null,{status:204}));
+  const api=createOperationalMappingReviewApi('https://api.example.test',async()=>({}));
+  await api.recommend(batchId);
+  assert.equal(await api.ask(snapshot,target.tableId,'Explain mapping',[]),'Synthetic explanation');
+  assert.match(mock.mock.calls[0].arguments[0],/mapping\/start\?recommend=true$/);
+  assert.equal(JSON.parse(mock.mock.calls[1].arguments[1].body).resultFingerprint,snapshot.binding.resultFingerprint);
+});

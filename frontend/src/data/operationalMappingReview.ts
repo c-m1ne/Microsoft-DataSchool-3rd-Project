@@ -6,7 +6,8 @@ export type OperationalReview = {
   batchId: string; executionAllowed: false;
   binding: { resultVersion: string; resultFingerprint: string; targetVersion: string; targetFingerprint: string };
   scope: { systemId: string; tableId: string; sourceTable: string; sources: ReviewSource[]; targets: ReviewTarget[];
-    candidates: { sourceColumnId: string; targetTableId: string; targetColumnId: string; kind: 'rule' | 'ai' }[] };
+    candidates: { sourceColumnId: string; targetTableId: string; targetColumnId: string; kind: 'rule' | 'ai'; reason?: string | null }[];
+    recommendationKind?: 'rule_preview' | 'ai_mapping_suggestions'; modelUsed?: boolean };
   decisions: ReviewDecision[];
 };
 export type ReviewChoice = { action: 'approve' | 'exclude' | 'reject'; sourceColumnId: string; target?: ReviewTarget;
@@ -40,8 +41,13 @@ export function validateOperationalReview(value: unknown, batchId: string): Oper
     targets.add(key(t.tableId, t.columnId));
   }
   if (v.scope.candidates.some(c => !c || !sources.has(c.sourceColumnId) ||
-      !targets.has(key(c.targetTableId, c.targetColumnId)) || !['rule', 'ai'].includes(c.kind)))
+      !targets.has(key(c.targetTableId, c.targetColumnId)) || !['rule', 'ai'].includes(c.kind) ||
+      (c.reason != null && (typeof c.reason !== 'string' || c.reason.length > 160))))
     throw new Error('서버 후보 연결을 확인할 수 없어요.');
+  if ((v.scope.recommendationKind !== undefined && !['rule_preview', 'ai_mapping_suggestions'].includes(v.scope.recommendationKind)) ||
+      (v.scope.modelUsed !== undefined && typeof v.scope.modelUsed !== 'boolean') ||
+      (v.scope.modelUsed === true && v.scope.recommendationKind !== 'ai_mapping_suggestions'))
+    throw new Error('서버 추천 종류를 확인할 수 없어요.');
   const decided = new Set<string>();
   for (const d of v.decisions) {
     if (!d || !sources.has(d.sourceColumnId) || !guid.test(d.decisionId) ||
@@ -102,7 +108,9 @@ export function reviewTargetLinks(snapshot: OperationalReview, tableId: string) 
       c.targetTableId === target.tableId && c.targetColumnId === target.columnId));
     if (candidates.length === 1 && snapshot.scope.candidates.filter(c => c.sourceColumnId === candidates[0].columnId)
         .every(c => c.targetTableId === target.tableId && c.targetColumnId === target.columnId))
-      return { target, source: candidates[0], basis: 'candidate' as const, decision: undefined };
+      return { target, source: candidates[0], basis: snapshot.scope.candidates.some(c =>
+        c.sourceColumnId === candidates[0].columnId && c.targetTableId === target.tableId &&
+        c.targetColumnId === target.columnId && c.kind === 'ai') ? 'ai' as const : 'candidate' as const, decision: undefined };
     const names = pending.filter(s => s.name === target.name);
     if (candidates.length === 0 && names.length === 1 &&
         snapshot.scope.targets.filter(t => t.name === target.name).length === 1 &&
@@ -193,6 +201,9 @@ const startErrors: Record<string, string> = {
   AI_MAPPING_STALE_VERSION: '현재 추천 결과와 타겟 판본을 다시 조회해 주세요.',
   AI_MAPPING_REVIEW_INVALID: '원본·타겟 선택, 변환 방식과 검토 사유를 확인해 주세요.',
   AI_MAPPING_TARGET_OCCUPIED: '이미 다른 원본이 승인한 타겟이에요.',
+  AZURE_OPENAI_UNAVAILABLE: 'Azure AI 추천에 연결하지 못했어요.',
+  MAPPING_AI_SCOPE_LIMIT: 'AI 추천은 남은 원본과 타겟 각각 최대 64개를 지원해요.',
+  MAPPING_AI_SCOPE_CHANGED: '추천 중 현재 판본이 변경됐어요. 다시 확인해 주세요.',
   MAPPING_START_TARGET_NOT_CONFIRMED: '현재 배치의 타겟 설계를 먼저 확정해 주세요.',
   MAPPING_START_TARGET_UNVERIFIED: '저장된 타겟 확정 문서와 현재 판본을 확인하지 못했어요.',
   MAPPING_START_TARGET_CHANGED: '매핑 준비 중 타겟 판본이 변경됐어요. 다시 시작해 주세요.',
@@ -234,6 +245,16 @@ export function createOperationalMappingReviewApi(baseUrl: string, auth: () => P
   return {
     start: async (batchId: string, signal?: AbortSignal) => {
       await request(root(batchId) + '/mapping/start', { method: 'POST', signal });
+    },
+    recommend: async (batchId: string, signal?: AbortSignal) => {
+      await request(root(batchId) + '/mapping/start?recommend=true', { method: 'POST', signal });
+    },
+    ask: async (snapshot: OperationalReview, tableId: string, question: string, recentTurns: {role: 'user' | 'assistant'; text: string}[]) => {
+      const response = await request(root(snapshot.batchId) + '/mapping/ask', { method: 'POST',
+        body: JSON.stringify({ ...snapshot.binding, tableId, question, recentTurns }) });
+      const answer = await response.json() as { answer?: unknown };
+      if (!text(answer.answer) || answer.answer.length > 2400) throw new Error('AI 답변을 확인하지 못했어요.');
+      return answer.answer;
     },
     read: async (batchId: string, signal?: AbortSignal) => {
       const response = await request(root(batchId) + '/mapping/review', { method: 'GET', signal });

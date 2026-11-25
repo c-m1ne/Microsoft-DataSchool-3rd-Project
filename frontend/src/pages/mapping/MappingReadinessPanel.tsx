@@ -100,7 +100,7 @@ export function MappingReadinessPanel({ targetLabel, onEnter, onPreviewEnter }: 
         <span className="am-target-picker-caption">현재 검토 대상</span>
         <strong>{targetLabel ?? (result?.standardization.state === 'complete' ? '서버 Target 확정 완료' : '서버 Target 확인 전')}</strong>
       </div></div>
-      <p>서버에서 타겟 설계 확정과 DQ·Silver 완료를 확인하면 AI 매핑을 시작할 수 있습니다. 추천 결과와 승인 판본은 매핑 화면에서 준비하고 검증합니다.</p>
+      <p>서버에서 타겟 설계 확정과 DQ·Silver 완료를 확인하면 AI 매핑을 시작할 수 있습니다. 시작하면 확정 타겟을 기준으로 AI 추천을 준비합니다. Azure 모델 호출 비용이 발생할 수 있으며 원본 데이터 행은 전송하지 않습니다.</p>
     </section>
     <section className="am-gate" aria-label="매핑 시작 조건" aria-busy={busy}>
       {items.map(item => <div key={item.key} className={`am-gate-card${item.check.state === 'complete' ? ' done' : ''}`}>
