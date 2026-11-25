@@ -85,27 +85,45 @@ public class TargetDesignSelectionTests
         JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
 
     [Fact]
-    public async Task Confirmation_delivers_only_target_model_and_can_retry_without_mapping_authority()
+    public async Task Confirmation_persists_target_without_automatic_delivery_and_manual_publish_remains_available()
     {
         using var app = new App(deliveryEnabled: true);
         using var client = await app.StartAsync();
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync(app.Route + "/publish-model", null)).StatusCode);
+
         app.Delivery.FailDelivery = true;
         var body = Body("c1", "VARCHAR(20)", "VARCHAR(10)");
         var confirmed = await client.PostAsJsonAsync(app.Route + "/confirm", body);
         Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
         var result = await ReadJson(confirmed);
-        Assert.Equal("hold", result.GetProperty("targetDelivery").GetProperty("state").GetString());
+        Assert.False(result.TryGetProperty("targetDelivery", out _));
         Assert.Empty(app.Delivery.Items);
+        Assert.Contains(app.Objects.Items.Keys, k => k.Contains("/target_confirmed/", StringComparison.Ordinal));
         Assert.Equal("confirmed", (await ReadJson(await client.GetAsync(app.Route))).GetProperty("state").GetString());
-        app.Delivery.FailDelivery = false;
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            var decision = await db.Decisions.SingleAsync(d => d.Id == result.GetProperty("decisionId").GetGuid());
+            Assert.Equal(app.BatchId, decision.BatchId);
+            Assert.Equal(result.GetProperty("revision").GetString(), decision.Target);
+            Assert.Equal(result.GetProperty("structureFingerprint").GetString(), decision.Note);
+        }
+
         var retry = await client.PostAsJsonAsync(app.Route + "/confirm", body);
         Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
         var repeated = await ReadJson(retry);
         Assert.Equal(result.GetProperty("decisionId").GetGuid(), repeated.GetProperty("decisionId").GetGuid());
-        Assert.Equal("stored", repeated.GetProperty("targetDelivery").GetProperty("state").GetString());
+        Assert.False(repeated.TryGetProperty("targetDelivery", out _));
+        Assert.Empty(app.Delivery.Items);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,
+            (await client.PostAsync(app.Route + "/publish-model", null)).StatusCode);
+        Assert.Empty(app.Delivery.Items);
+
+        app.Delivery.FailDelivery = false;
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(app.Route + "/publish-model", null)).StatusCode);
         Assert.Equal(2, app.Delivery.Items.Count);
-        Assert.DoesNotContain(app.Objects.Items.Keys, k => k.Contains("/target_model"));
         using var doc = JsonDocument.Parse(app.Delivery.Items.Single(kv => kv.Key.Contains("/target_model/")).Value);
         var root = doc.RootElement;
         Assert.False(root.GetProperty("executionAllowed").GetBoolean());
@@ -125,7 +143,7 @@ public class TargetDesignSelectionTests
     }
 
     [Fact]
-    public async Task User_selected_physical_types_are_delivered_without_default_substitution()
+    public async Task User_selected_physical_types_are_delivered_by_explicit_request()
     {
         using var app = new App(deliveryEnabled: true);
         using var client = await app.StartAsync();
@@ -142,14 +160,19 @@ public class TargetDesignSelectionTests
         var response = await client.PostAsJsonAsync(app.Route + "/confirm", body);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var result = await ReadJson(response);
-        Assert.Equal("stored", result.GetProperty("targetDelivery").GetProperty("state").GetString());
+        Assert.False(result.TryGetProperty("targetDelivery", out _));
+        Assert.Empty(app.Delivery.Items);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(app.Route + "/publish-model", null)).StatusCode);
         using var doc = JsonDocument.Parse(app.Delivery.Items.Single(kv => kv.Key.Contains("/target_model/")).Value);
         var columns = doc.RootElement.GetProperty("tables")[0].GetProperty("columns");
         Assert.Equal(types.Select(pair => pair.Item2).ToArray(),
             columns.EnumerateArray().Select(c => c.GetProperty("dataType").GetString()).ToArray());
         Assert.False(doc.RootElement.GetProperty("executionAllowed").GetBoolean());
+
         var retry = await ReadJson(await client.PostAsJsonAsync(app.Route + "/confirm", body));
         Assert.Equal(result.GetProperty("decisionId").GetGuid(), retry.GetProperty("decisionId").GetGuid());
+        Assert.False(retry.TryGetProperty("targetDelivery", out _));
         Assert.Equal(2, app.Delivery.Items.Count);
     }
 
