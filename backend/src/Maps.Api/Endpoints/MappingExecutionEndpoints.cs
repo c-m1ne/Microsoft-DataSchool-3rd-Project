@@ -1,0 +1,386 @@
+using System.Security.Claims;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Maps.Api.Auth;
+using Maps.Api.Data;
+using Maps.Api.Domain;
+using Maps.Api.Integrations;
+using Microsoft.EntityFrameworkCore;
+
+namespace Maps.Api.Endpoints;
+
+public static class MappingExecutionEndpoints
+{
+    public const string ServicePolicy = "MappingExecutionFabric";
+    const string ServiceRole = "mapping.execution.fabric";
+    internal const string IdentityPolicy = "target-decision-fingerprint-v1";
+    const string Rejected = "mapping_execution_evidence_changed";
+    static readonly Regex CodePattern = new(@"\A[A-Za-z0-9_]{1,96}\z", RegexOptions.CultureInvariant);
+
+    internal static bool IsService(ClaimsPrincipal user, IConfiguration settings)
+    {
+        var client = user.FindFirst("azp")?.Value ?? user.FindFirst("appid")?.Value;
+        return user.Identity?.IsAuthenticated == true && user.FindFirst("idtyp")?.Value == "app" &&
+            !user.HasClaim(c => c.Type == "scp") && user.IsInRole(ServiceRole) &&
+            Guid.TryParse(settings["Entra:TenantId"], out var tenant) && tenant != Guid.Empty &&
+            Guid.TryParse(user.FindFirst("tid")?.Value, out var tokenTenant) && tenant == tokenTenant &&
+            Guid.TryParse(settings["MappingExecution:FabricClientId"], out var clientId) && clientId != Guid.Empty &&
+            Guid.TryParse(client, out var tokenClient) && clientId == tokenClient &&
+            Guid.TryParse(settings["MappingExecution:FabricObjectId"], out var objectId) && objectId != Guid.Empty &&
+            CompanyAccess.ObjectId(user) == objectId;
+    }
+
+    internal static bool AllowsCustomer(IConfiguration settings, Guid customerId) =>
+        settings.GetSection("MappingExecution:FabricCustomerIds").GetChildren()
+            .Any(item => Guid.TryParse(item.Value, out var id) && id != Guid.Empty && id == customerId);
+
+    internal static bool CaptureEnabled(IConfiguration settings, ExecutionReleaseStore store) =>
+        settings.GetValue<bool>("MappingExecution:Enabled") && store.IsSqlBacked;
+
+    static bool Ready(IConfiguration settings, ExecutionReleaseStore store) =>
+        CaptureEnabled(settings, store) && settings["MappingExecution:TargetIdentityPolicy"] == IdentityPolicy;
+
+    static IResult Busy() => Results.Conflict(new { code = "mapping_execution_concurrent_change" });
+    static IResult Conflict(string code) => Results.Conflict(new { code });
+    static IResult Unavailable(string code) => Results.Json(new { code }, statusCode: 503);
+    static bool Actor(ClaimsPrincipal user, out Guid id)
+    {
+        id = CompanyAccess.ObjectId(user) ?? Guid.Empty;
+        return id != Guid.Empty && user.FindFirst("idtyp")?.Value != "app" &&
+            !string.IsNullOrWhiteSpace(user.FindFirst("scp")?.Value);
+    }
+
+    public static void MapMappingExecution(this WebApplication app)
+    {
+        var admin = app.MapGroup("/api/batches/{batchId:guid}/mapping-execution")
+            .RequireAuthorization(Policies.AdminOnly)
+            .AddEndpointFilter(async (ctx, next) =>
+            {
+                ctx.HttpContext.Response.Headers.CacheControl = "no-store";
+                return Actor(ctx.HttpContext.User, out _) ? await next(ctx) : Results.Forbid();
+            });
+        admin.MapPost("/releases/prepare", PrepareAsync);
+        admin.MapGet("/releases/{releaseId:guid}", StatusAsync);
+        admin.MapPost("/releases/{releaseId:guid}/approve", ApproveAsync);
+        admin.MapPost("/releases/{releaseId:guid}/activate", ActivateAsync);
+        admin.MapPost("/releases/{releaseId:guid}/revoke", RevokeAsync);
+        admin.MapPost("/releases/{releaseId:guid}/start", StartAsync);
+
+        var service = app.MapGroup("/api/internal/mapping-execution/{batchId:guid}/{releaseId:guid}")
+            .RequireAuthorization(ServicePolicy).ExcludeFromDescription()
+            .AddEndpointFilter(async (ctx, next) =>
+            {
+                ctx.HttpContext.Response.Headers.CacheControl = "no-store";
+                return await next(ctx);
+            });
+        service.MapGet("/preparation", PreparationAsync);
+        service.MapPost("/preparation", SavePreparationAsync);
+        service.MapPost("/claim", ClaimAsync);
+        service.MapPost("/authorization", AuthorizationAsync);
+        service.MapPost("/completion", CompleteAsync);
+    }
+
+    public static async Task CaptureDeliveryAsync(MappingDeliveryReference delivery, IServiceProvider services, CancellationToken ct)
+    {
+        var settings = services.GetRequiredService<IConfiguration>();
+        if (!settings.GetValue<bool>("MappingExecution:Enabled")) return;
+        var store = services.GetRequiredService<ExecutionReleaseStore>();
+        if (!CaptureEnabled(settings, store) || !AllowsCustomer(settings, delivery.CustomerId)) return;
+        try
+        {
+            await store.CaptureAsync(delivery, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            services.GetRequiredService<ILogger<ExecutionReleaseStore>>()
+                .LogWarning("Mapping execution input capture failed: {FailureType}", ex.GetType().Name);
+        }
+    }
+
+    static async Task<IResult> PrepareAsync(Guid batchId, MapsDbContext db, ITargetDocumentReader targets,
+        IServiceProvider services, IConfiguration settings, ExecutionReleaseStore store, IHttpClientFactory http,
+        CancellationToken ct)
+    {
+        if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
+        var jobs = FabricMappingJobs.Create(http, settings);
+        if (jobs is null || ExecutionPackageStore.Create(settings) is null)
+            return Unavailable("mapping_execution_configuration_required");
+        var customer = await db.Batches.AsNoTracking().Where(x => x.Id == batchId)
+            .Select(x => (Guid?)x.CompanyId).SingleOrDefaultAsync(ct);
+        if (customer is null) return Results.NotFound();
+        if (!AllowsCustomer(settings, customer.Value)) return Results.Forbid();
+        var delivery = await TargetEndpoints.DeliverAsync(batchId, db, targets, services, settings, ct, includeMapping: true);
+        if (delivery.Reference is not { } reference) return Conflict(delivery.Code);
+        var release = await store.CaptureAsync(reference, ct);
+        if (release is null) return Conflict(Rejected);
+        if (release.RevokedAt is not null) return Conflict("mapping_execution_revoked");
+        if (release.PreparedAt is not null) return View(release);
+        try
+        {
+            var jobId = await jobs.StartAsync("prepare", batchId, release.Id, null, ct);
+            return Results.Accepted(StatusPath(batchId, release.Id), new { releaseId = release.Id, fabricJobId = jobId });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return Results.Json(new { releaseId = release.Id, code = "mapping_preparation_dispatch_failed" }, statusCode: 503);
+        }
+    }
+
+    static string StatusPath(Guid batch, Guid release) => $"/api/batches/{batch:D}/mapping-execution/releases/{release:D}";
+
+    static IResult View(MappingExecutionRelease row, string? fabricStatus = null) => Results.Ok(new
+    {
+        releaseId = row.Id, row.BatchId, row.FileId, row.CreatedAt, row.PreparedAt, row.PreparationCode,
+        row.ApprovedAt, row.ActivatedAt, row.RevokedAt, row.DispatchedAt, row.FabricJobId, row.ClaimedAt,
+        row.ExecutionStatus, row.ExecutionCode, row.CompletedAt, fabricStatus,
+    });
+
+    static async Task<IResult> StatusAsync(Guid batchId, Guid releaseId, ExecutionReleaseStore store,
+        IHttpClientFactory http, IConfiguration settings, CancellationToken ct)
+    {
+        if (!store.IsSqlBacked) return Unavailable("mapping_execution_sql_required");
+        var row = await store.FindAsync(batchId, releaseId, ct);
+        if (row is null) return Results.NotFound();
+        if (row.CompletedAt is not null || !Guid.TryParse(row.FabricJobId, out var jobId) ||
+            FabricMappingJobs.Create(http, settings) is not { } jobs) return View(row);
+        try
+        {
+            return View(row, await jobs.ReadStatusAsync(jobId, ct) ?? "Unavailable");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return View(row, "Unavailable");
+        }
+    }
+
+    static async Task<IResult> ApproveAsync(Guid batchId, Guid releaseId, ClaimsPrincipal user, IConfiguration settings,
+        ExecutionReleaseStore store, CancellationToken ct)
+    {
+        if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
+        var row = await store.FindAsync(batchId, releaseId, ct);
+        if (row is null) return Results.NotFound();
+        if (row.RevokedAt is not null || row.PreparedAt is null || row.PackageUri is null || row.PackageSha256 is null)
+            return Conflict("mapping_execution_package_or_approval_unavailable");
+        if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
+        if (await store.CurrentAsync(row, ct) is null) return Conflict(Rejected);
+        if (row.ApprovedAt is not null) return View(row);
+        Actor(user, out var id);
+        row.ApprovedBy = id;
+        row.ApprovedAt = DateTime.UtcNow;
+        return await store.SaveAsync(row, ct) ? View(row) : Busy();
+    }
+
+    static async Task<IResult> ActivateAsync(Guid batchId, Guid releaseId, ClaimsPrincipal user, IConfiguration settings,
+        ExecutionReleaseStore store, CancellationToken ct)
+    {
+        if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
+        var row = await store.FindAsync(batchId, releaseId, ct);
+        if (row is null) return Results.NotFound();
+        if (row.RevokedAt is not null || row.ApprovedAt is null) return Conflict("mapping_execution_approval_required");
+        if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
+        if (await store.CurrentAsync(row, ct) is null) return Conflict(Rejected);
+        if (row.ActivatedAt is not null) return View(row);
+        Actor(user, out var id);
+        row.ActivatedBy = id;
+        row.ActivatedAt = DateTime.UtcNow;
+        row.ActiveBatchId = batchId;
+        return await store.SaveAsync(row, ct) ? View(row) : Busy();
+    }
+
+    static async Task<IResult> RevokeAsync(Guid batchId, Guid releaseId, ClaimsPrincipal user,
+        ExecutionReleaseStore store, CancellationToken ct)
+    {
+        if (!store.IsSqlBacked) return Unavailable("mapping_execution_sql_required");
+        var row = await store.FindAsync(batchId, releaseId, ct);
+        if (row is null) return Results.NotFound();
+        if (row.RevokedAt is not null) return View(row);
+        Actor(user, out var id);
+        row.RevokedBy = id;
+        row.RevokedAt = DateTime.UtcNow;
+        // Preserve the batch lock if a dispatch may still be running or its state is unknown.
+        if (row.DispatchId is null || CompletedSuccessfully(row)) row.ActiveBatchId = null;
+        return await store.SaveAsync(row, ct) ? View(row) : Busy();
+    }
+
+    static bool Active(MappingExecutionRelease row) =>
+        row.ApprovedAt is not null && row.ActivatedAt is not null && row.RevokedAt is null &&
+        row.ActiveBatchId == row.BatchId && row.PackageUri is not null && row.PackageSha256 is not null;
+
+    static bool CompletedSuccessfully(MappingExecutionRelease row) =>
+        row.CompletedAt is not null && row.ExecutionStatus is "SUCCEEDED" or "COMPLETED_WITH_QUARANTINE";
+
+    static async Task<IResult> StartAsync(Guid batchId, Guid releaseId, ClaimsPrincipal user, IConfiguration settings,
+        ExecutionReleaseStore store, IHttpClientFactory http, CancellationToken ct)
+    {
+        if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
+        var jobs = FabricMappingJobs.Create(http, settings);
+        if (jobs is null) return Unavailable("mapping_execution_configuration_required");
+        var row = await store.FindAsync(batchId, releaseId, ct);
+        if (row is null) return Results.NotFound();
+        if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
+        if (!Active(row)) return Conflict("mapping_execution_activation_required");
+        if (row.DispatchId is not null) return View(row);
+        if (await store.CurrentAsync(row, ct) is null) return Conflict(Rejected);
+
+        var dispatch = Guid.NewGuid();
+        Actor(user, out var id);
+        row.DispatchId = dispatch;
+        row.DispatchedBy = id;
+        row.DispatchedAt = DateTime.UtcNow;
+        row.ExecutionStatus = "DISPATCH_RESERVED";
+        if (!await store.SaveAsync(row, ct)) return Busy();
+
+        // The reservation precedes the outbound POST. An ambiguous outcome must never launch a second job.
+        string jobId;
+        try
+        {
+            jobId = await jobs.StartAsync("execute", batchId, releaseId, dispatch, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return Unavailable("mapping_execution_dispatch_outcome_unknown");
+        }
+        // Fabric may claim the run before the HTTP response arrives. Update only this metadata;
+        // authorization uses the release revision of the claim and subsequent approval state.
+        await store.SetFabricJobAsync(releaseId, dispatch, jobId, ct);
+        return Results.Accepted(StatusPath(batchId, releaseId), new { releaseId, fabricJobId = jobId });
+    }
+
+    static async Task<MappingExecutionRelease?> ServiceRow(Guid batchId, Guid releaseId, IConfiguration settings,
+        ExecutionReleaseStore store, CancellationToken ct)
+    {
+        if (!Ready(settings, store)) return null;
+        var row = await store.FindAsync(batchId, releaseId, ct);
+        return row is not null && AllowsCustomer(settings, row.CustomerId) ? row : null;
+    }
+
+    static async Task<IResult> PreparationAsync(Guid batchId, Guid releaseId, IConfiguration settings,
+        ExecutionReleaseStore store, CancellationToken ct)
+    {
+        var row = await ServiceRow(batchId, releaseId, settings, store, ct);
+        if (row is null) return Results.NotFound();
+        if (row.RevokedAt is not null || row.PreparedAt is not null) return Conflict("mapping_preparation_closed");
+        var input = await store.CurrentAsync(row, ct);
+        return input is null ? Conflict(Rejected) : Results.Ok(new { releaseId, input.Delivery, input.Silver, request = input.Request(releaseId) });
+    }
+
+    public sealed record PreparationResult(string? PackageText, string? PackageSha256, string[]? Blockers);
+
+    static async Task<IResult> SavePreparationAsync(Guid batchId, Guid releaseId, PreparationResult result,
+        IConfiguration settings, ExecutionReleaseStore store, CancellationToken ct)
+    {
+        var row = await ServiceRow(batchId, releaseId, settings, store, ct);
+        if (row is null) return Results.NotFound();
+        if (row.RevokedAt is not null) return Conflict("mapping_execution_revoked");
+        if (row.PreparedAt is not null)
+            return result.PackageSha256 == row.PackageSha256 ? Results.NoContent() : Conflict("mapping_preparation_closed");
+        var input = await store.CurrentAsync(row, ct);
+        if (input is null) return Conflict(Rejected);
+        if (result.Blockers is { Length: > 0 and <= 16 } blockers && result.PackageText is null &&
+            result.PackageSha256 is null && blockers.All(x => x is not null && CodePattern.IsMatch(x)) &&
+            blockers.Sum(x => x.Length + 1) <= 512)
+        {
+            row.PreparationCode = string.Join(",", blockers);
+        }
+        else if (result.Blockers is null && ExecutionPackageStore.Create(settings) is { } packages)
+        {
+            string? uri;
+            try
+            {
+                uri = await packages.WriteAsync(releaseId, input, result.PackageText, result.PackageSha256, ct);
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException or KeyNotFoundException)
+            {
+                return Conflict("mapping_execution_package_invalid");
+            }
+            catch (Exception ex) when (ex is Azure.RequestFailedException or Azure.Identity.AuthenticationFailedException or TargetStoreException or ResultStoreException)
+            {
+                return Unavailable("mapping_execution_package_store_failed");
+            }
+            if (uri is null) return Conflict("mapping_execution_package_unverified");
+            if (await store.CurrentAsync(row, ct) is null) return Conflict(Rejected);
+            row.PackageUri = uri;
+            row.PackageSha256 = result.PackageSha256;
+            row.PreparedAt = DateTime.UtcNow;
+            row.PreparationCode = null;
+        }
+        else return Conflict("mapping_execution_package_invalid");
+        return await store.SaveAsync(row, ct) ? Results.NoContent() : Busy();
+    }
+
+    public sealed record RunClaim(Guid DispatchId, Guid ClaimId);
+    public sealed record AuthorizationQuery(Guid DispatchId, Guid ClaimId, Dictionary<string, string>? Request);
+    public sealed record RunCompletion(Guid DispatchId, Guid ClaimId, string? Status, string? Code);
+
+    static async Task<IResult> ClaimAsync(Guid batchId, Guid releaseId, RunClaim claim, IConfiguration settings,
+        ExecutionReleaseStore store, CancellationToken ct)
+    {
+        var row = await ServiceRow(batchId, releaseId, settings, store, ct);
+        if (row is null) return Results.NotFound();
+        if (!Active(row) || claim.DispatchId == Guid.Empty || row.DispatchId != claim.DispatchId ||
+            claim.ClaimId == Guid.Empty || row.ClaimId is not null) return Conflict("mapping_execution_claim_denied");
+        var input = await store.CurrentAsync(row, ct);
+        if (input is null) return Conflict(Rejected);
+        row.ClaimId = claim.ClaimId;
+        row.ClaimedAt = DateTime.UtcNow;
+        row.ExecutionStatus = "RUNNING";
+        return await store.SaveAsync(row, ct)
+            ? Results.Ok(new { request = input.Request(releaseId), input.Silver, row.CustomerId, input.Delivery.TypeProfileSha256 }) : Busy();
+    }
+
+    internal static bool MatchesRequest(Dictionary<string, string> expected, Dictionary<string, string>? actual) =>
+        actual is not null && expected.Count == actual.Count &&
+        expected.All(item => actual.TryGetValue(item.Key, out var value) && value == item.Value);
+
+    static async Task<IResult> AuthorizationAsync(Guid batchId, Guid releaseId, AuthorizationQuery query,
+        IConfiguration settings, ExecutionReleaseStore store, CancellationToken ct)
+    {
+        var row = await ServiceRow(batchId, releaseId, settings, store, ct);
+        if (row is null) return Results.NotFound();
+        if (!Active(row) || query.DispatchId == Guid.Empty || row.DispatchId != query.DispatchId ||
+            query.ClaimId == Guid.Empty || row.ClaimId != query.ClaimId || row.CompletedAt is not null)
+            return Conflict("mapping_execution_not_authorized");
+        var input = await store.CurrentAsync(row, ct);
+        if (input is null || !MatchesRequest(input.Request(releaseId), query.Request)) return Conflict(Rejected);
+        var delivery = input.Delivery;
+        return Results.Ok(new
+        {
+            authorization_ref = row.ClaimId.Value.ToString("D"),
+            mapping_release_id = row.Id.ToString("D"),
+            mapping_revision = delivery.MappingRevision,
+            target_model_id = delivery.TargetDecisionId.ToString("D"),
+            target_model_revision = delivery.TargetFingerprint,
+            mapping_status = "APPROVED",
+            target_model_status = "APPROVED",
+            release_status = "ACTIVE",
+            execution_permitted = true,
+            scope_file_id = delivery.FileId,
+            scope_batch_id = row.BatchId.ToString("D"),
+            source_schema_id = delivery.SourceSchemaId,
+            source_schema_sha256 = delivery.SourceSchemaSha256,
+            required_target_set_applicable = true,
+            required_target_set_confirmed = true,
+            package_uri = row.PackageUri,
+            package_sha256 = row.PackageSha256,
+        });
+    }
+
+    static async Task<IResult> CompleteAsync(Guid batchId, Guid releaseId, RunCompletion result,
+        IConfiguration settings, ExecutionReleaseStore store, CancellationToken ct)
+    {
+        var row = await ServiceRow(batchId, releaseId, settings, store, ct);
+        if (row is null) return Results.NotFound();
+        if (result.DispatchId == Guid.Empty || row.DispatchId != result.DispatchId ||
+            result.ClaimId == Guid.Empty || row.ClaimId != result.ClaimId ||
+            result.Status is not ("SUCCEEDED" or "COMPLETED_WITH_QUARANTINE" or "FAILED") ||
+            (result.Code is not null && !CodePattern.IsMatch(result.Code)))
+            return Conflict("mapping_execution_completion_invalid");
+        if (row.CompletedAt is not null)
+            return row.ExecutionStatus == result.Status && row.ExecutionCode == result.Code ? Results.NoContent() : Busy();
+        row.ExecutionStatus = result.Status;
+        row.ExecutionCode = result.Code;
+        row.CompletedAt = DateTime.UtcNow;
+        if (row.RevokedAt is not null && CompletedSuccessfully(row)) row.ActiveBatchId = null;
+        return await store.SaveAsync(row, ct) ? Results.NoContent() : Busy();
+    }
+}

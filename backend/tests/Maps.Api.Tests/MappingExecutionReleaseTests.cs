@@ -1,0 +1,127 @@
+using System.Text;
+using System.Text.Json;
+using Maps.Api.Data;
+using Maps.Api.Domain;
+using Maps.Api.Integrations;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Xunit;
+
+namespace Maps.Api.Tests;
+
+public sealed class MappingExecutionReleaseTests
+{
+    static readonly Guid Customer = Guid.Parse("10000000-0000-4000-8000-000000000001");
+    static readonly Guid Batch = Guid.Parse("20000000-0000-4000-8000-000000000001");
+    static readonly Guid Release = Guid.Parse("30000000-0000-4000-8000-000000000001");
+    static readonly Guid Target = Guid.Parse("40000000-0000-4000-8000-000000000001");
+    static readonly Guid File = Guid.Parse("50000000-0000-4000-8000-000000000001");
+    static readonly string Hash = new('a', 64);
+    static readonly string Fingerprint = new('b', 64);
+
+    static MappingExecutionInput Input() => new(
+        new(Customer, Batch, File.ToString("D"), "target-1", Target, Fingerprint, Hash, Hash, "result-1", Hash,
+            "target-1.json", Hash, "mapping-1.json", Hash, "receipt-1.json", Hash, "schema-1", Hash, Hash),
+        new(Batch.ToString("D"), File.ToString("D"), "profile-1", "schema-1", Hash, Hash, "dq-1",
+            1, "rules-1", 10, Guid.NewGuid(), "load-1", 1, "snapshot-1", "silver_table", 2, 3, 3, 20));
+
+    [Fact]
+    public void Request_stays_within_the_engine_wire_contract()
+    {
+        var request = Input().Request(Release);
+        Assert.Equal(13, request.Count);
+        Assert.Equal(Batch.ToString("D"), request["batch_id"]);
+        Assert.Equal(File.ToString("D"), request["file_id"]);
+        Assert.Equal("snapshot-1", request["silver_snapshot_id"]);
+        Assert.Equal("dq-1", request["dq_run_id"]);
+        Assert.Equal("rules-1", request["dq_rule_revision"]);
+        Assert.Equal(Target.ToString("D"), request["target_model_id"]);
+        Assert.Equal(Fingerprint, request["target_model_revision"]);
+        Assert.Equal(Release.ToString("D"), request["idempotency_key"]);
+        Assert.False(request.ContainsKey("package_uri"));
+        Assert.False(request.ContainsKey("silver_delta_version"));
+    }
+
+    [Fact]
+    public void Migration_generates_sql_server_ddl_without_connecting_and_snapshot_is_current()
+    {
+        var opts = new DbContextOptionsBuilder<MapsDbContext>()
+            .UseSqlServer("Server=localhost;Database=synthetic;Integrated Security=true").Options;
+        using var db = new MapsDbContext(opts);
+        var migrator = db.GetService<IMigrator>();
+        var sql = migrator.GenerateScript("20261125020527_AddBronzeDelete",
+            "20261125230000_AddMappingExecutionRelease");
+        Assert.Contains("CREATE TABLE [MappingExecutionReleases]", sql);
+        Assert.Contains("CREATE UNIQUE INDEX [IX_MappingExecutionReleases_BatchId_InputDigest]", sql);
+        Assert.Contains("WHERE [ActiveBatchId] IS NOT NULL", sql);
+        Assert.False(db.Database.HasPendingModelChanges());
+    }
+
+    [Fact]
+    public async Task Stale_updates_cannot_reactivate_a_revoked_release()
+    {
+        var opts = new DbContextOptionsBuilder<MapsDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var first = new MapsDbContext(opts);
+        await using var second = new MapsDbContext(opts);
+        var seed = new MappingExecutionRelease
+        {
+            Id = Release, BatchId = Batch, CustomerId = Customer, FileId = File, InputDigest = Hash,
+            InputJson = "{}", Version = Guid.NewGuid(),
+        };
+        first.Add(seed);
+        await first.SaveChangesAsync();
+        var stale = await second.MappingExecutionReleases.SingleAsync();
+        var store1 = new ExecutionReleaseStore(first, null!);
+        var store2 = new ExecutionReleaseStore(second, null!);
+        seed.RevokedAt = DateTime.UtcNow;
+        Assert.True(await store1.SaveAsync(seed, default));
+        stale.ActiveBatchId = Batch;
+        Assert.False(await store2.SaveAsync(stale, default));
+        var current = await second.MappingExecutionReleases.SingleAsync();
+        Assert.NotNull(current.RevokedAt);
+        Assert.Null(current.ActiveBatchId);
+        Assert.False(store2.IsSqlBacked);
+    }
+
+    [Fact]
+    public async Task Package_write_pins_bytes_and_returns_only_a_verified_content_addressed_uri()
+    {
+        var storage = new FakeStorage();
+        var store = new ExecutionPackageStore(storage, storage, "abfss://synthetic/Files/pipeline");
+        var input = Input();
+        string text = JsonSerializer.Serialize(new
+        {
+            package_type = "mapping_release_package", mapping_release_id = Release, mapping_revision = Hash,
+            target_model = new { target_model_id = Target, revision = Fingerprint },
+            mapping_plan = new
+            {
+                source_schema_ref = new { schema_id = "schema-1", sha256 = Hash },
+                type_inference_ref = new { type_profile_sha256 = Hash },
+            },
+        });
+        var sha = MappingExecutionInput.Sha256(Encoding.UTF8.GetBytes(text));
+        Assert.Null(await store.WriteAsync(Release, input, text, Hash, default));
+        Assert.Equal(0, storage.Writes);
+        Assert.Null(await store.WriteAsync(Guid.NewGuid(), input, text, sha, default));
+        Assert.Equal(0, storage.Writes);
+        Assert.Equal($"abfss://synthetic/Files/pipeline/customers/{Customer:D}/projects/{Batch:D}/mapping_release/{Release:D}/{sha}.json",
+            await store.WriteAsync(Release, input, text, sha, default));
+        storage.CorruptReadback = true;
+        Assert.Null(await store.WriteAsync(Release, input, text, sha, default));
+    }
+
+    sealed class FakeStorage : IJsonObjectReader, IJsonObjectStore
+    {
+        readonly Dictionary<string, byte[]> files = [];
+        public int Writes { get; private set; }
+        public bool CorruptReadback { get; set; }
+        public Task<bool> PutAsync(string key, byte[] content, CancellationToken ct)
+        {
+            Writes++;
+            return Task.FromResult(files.TryAdd(key, content));
+        }
+        public Task<byte[]?> GetAsync(string key, CancellationToken ct) =>
+            Task.FromResult(CorruptReadback ? [0] : files.GetValueOrDefault(key));
+    }
+}

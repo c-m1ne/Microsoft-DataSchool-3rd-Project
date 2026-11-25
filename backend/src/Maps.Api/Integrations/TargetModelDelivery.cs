@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Maps.Api.Integrations;
 
-public sealed record TargetModelDeliveryResult(string State, string Code);
+public sealed record TargetModelDeliveryResult(string State, string Code, MappingDeliveryReference? Reference = null);
 
 // Target model delivery, optionally enriched with reviewed mapping metadata.
 // No execution request, Source data rows, or DQ/Gold operation is produced here.
@@ -163,6 +163,7 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
             (key, document, "target_delivery_readback_failed"),
             (receiptKey, receipt, "target_delivery_receipt_failed"),
         };
+        MappingDeliveryReference? reference = null;
         if (mapping is not null)
         {
             var mappingDocument = ColumnMappingDelivery.Build(batch.CompanyId, batchId, target.Version,
@@ -182,6 +183,11 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
             if (mappingReceipt.Length > MaxBytes) return Hold("column_mapping_delivery_too_large");
             objects.Add((mappingKey, mappingDocument, "column_mapping_delivery_readback_failed"));
             objects.Add((mappingReceiptKey, mappingReceipt, "column_mapping_delivery_receipt_failed"));
+            reference = new(batch.CompanyId, batchId, mapping.Source.FileId, target.Version, active.Id,
+                target.DocumentFingerprint, target.StructureFingerprint, mappingRevision!, mapping.ResultVersion,
+                mapping.ResultFingerprint, key, targetDigest, mappingKey, Digest(mappingDocument),
+                mappingReceiptKey, Digest(mappingReceipt), mapping.Source.SchemaId, mapping.Source.SchemaHash,
+                mapping.Source.TypeProfileSha256!);
 
             // A retry can complete this revision only when its existing bytes match.
             // The writer's conditional create also protects against races after this read.
@@ -201,6 +207,6 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
             if (readback is null || !readback.AsSpan().SequenceEqual(item.Bytes)) return Hold(item.ReadbackFailure);
             if (!await StillCurrent()) return Hold("target_delivery_confirmation_changed");
         }
-        return new("stored", mapping is null ? "target_delivery_verified" : "target_delivery_mapping_verified");
+        return new("stored", mapping is null ? "target_delivery_verified" : "target_delivery_mapping_verified", reference);
     }
 }
