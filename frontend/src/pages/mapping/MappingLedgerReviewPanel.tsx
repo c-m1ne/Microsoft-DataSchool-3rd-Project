@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { Modal } from '../../components/Modal';
 import { useDataProvider } from '../../data/DataProviderContext';
-import { buildReviewDecision, canPublishMapping, reviewDeliveryKey, reviewTargetLinks, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
+import { buildReviewDecision, canPublishMapping, remainingExclusion, reviewDeliveryKey, reviewTargetLinks, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
 import { AgentIcon } from '../aiLocal/AgentIcons';
 import { OperationalWorkbookButton } from './OperationalWorkbookButton';
 import '../aiLocal/aiAgent.css';
@@ -24,6 +24,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
   const [agentOpen, setAgentOpen] = useState(true);
   const [agentTopic, setAgentTopic] = useState<'links' | 'pending' | 'types'>('links');
   const [showAll, setShowAll] = useState(false);
+  const [excludeReview, setExcludeReview] = useState<{ key: string; reason: string }>();
   const [tableId, setTableId] = useState<string>();
   useEffect(() => {
     const controller = new AbortController();
@@ -32,6 +33,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
     setReview(undefined);
     setAgentTopic('links');
     setShowAll(false);
+    setExcludeReview(undefined);
     setTableId(undefined);
     setMessage('');
     setError('');
@@ -63,6 +65,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
       setSnapshot(latest);
       if (saved) {
         setReview(undefined);
+        setExcludeReview(undefined);
         setMessage('서버 승인 장부를 다시 확인했어요. Gold 실행은 수행하지 않았어요.');
       }
       else if (prepare) setMessage('현재 Source·Target의 매핑 후보와 검토 판본을 준비했어요.');
@@ -130,6 +133,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
       const currentTable = tables.includes(tableId ?? '') ? tableId! : tables[0];
       const links = reviewTargetLinks(snapshot, currentTable);
       const complete = canPublishMapping(snapshot);
+      const remaining = remainingExclusion(snapshot);
       const delivered = deliveryKey === reviewDeliveryKey(snapshot);
       const linked = new Set(links.flatMap(l => l.source ? [l.source.columnId] : []));
       const visible = snapshot.scope.sources.filter(s => showAll || linked.has(s.columnId));
@@ -208,7 +212,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
                 </div>
               </div>
               {unlinked.length>0 && <button type="button" className="am-unused-source-toggle" disabled={busy} aria-expanded={showAll} onClick={()=>setShowAll(v=>!v)}><span className="am-unused-source-count">미연결 원본 <b>{unlinked.length}</b></span><span className="am-unused-source-action">{showAll?'모두 접기':'모두 펼치기'}</span></button>}
-              <div className="am-operational-legend"><span>━ 서버 승인</span><span>┄ 검토 후보</span><span>미연결 원본도 각각 검토해야 합니다.</span></div>
+              <div className="am-operational-legend"><span>━ 서버 승인</span><span>┄ 검토 후보</span><span>사용하지 않는 원본은 일괄 이행 제외할 수 있어요.</span></div>
               {pending.length>0 && <button type="button" className="maps-local-button" disabled={busy} onClick={()=>openSource(pending[0].columnId)}>다음 미검토 원본 · {pending.length}개</button>}
             </section>
           </div>
@@ -227,11 +231,23 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
               onUndo={id=>void perform(()=>api.undo(snapshot,id))}/> : <p>원본 컬럼을 선택하면 승인·이행 제외·반려를 진행할 수 있어요.</p>}
           </div>
         </Modal>}
+        {excludeReview && <Modal label="미연결 원본 일괄 이행 제외" width={620} onClose={() => { if (!busy) setExcludeReview(undefined); }}>
+          <h3>미검토 원본 {remaining.length}개를 이행 제외할까요?</h3>
+          <p>아래 원본은 Gold로 이행하지 않도록 EXCLUDE / NONE으로 기록됩니다. 기존 승인·반려는 유지됩니다.</p>
+          <div style={{maxHeight: 180, overflow: 'auto'}}>{remaining.map(s => <div key={s.columnId}>{s.name}</div>)}</div>
+          <label>제외 사유<textarea value={excludeReview.reason} maxLength={500} rows={2} disabled={busy}
+            onChange={e => setExcludeReview({...excludeReview, reason: e.target.value})}/></label>
+          <button type="button" className="maps-local-button" disabled={busy} onClick={() => setExcludeReview(undefined)}>돌아가기</button>
+          <button type="button" className="maps-local-button dark" disabled={busy || !remaining.length || !excludeReview.reason.trim() ||
+            excludeReview.key !== reviewDeliveryKey(snapshot)} onClick={() => void perform(() => api.excludeRemaining(snapshot, excludeReview.reason))}>일괄 이행 제외 확정</button>
+        </Modal>}
         <section className="am-mapping-finish" aria-label="데이터팀 전달">
           <div><strong>{delivered ? '서버 전달 저장·검증 완료' : complete ? '데이터팀 전달 준비 완료' : '데이터팀 전달 대기'}</strong>
-            <span>{delivered ? '모델·매핑·Receipt의 저장을 확인했습니다. 데이터팀 수신은 별도로 확인해 주세요.' : complete ? '현재 판본의 Target 모델과 매핑을 전달할 수 있습니다.' : `미검토 원본 ${snapshot.scope.sources.length-decisions.length}개를 승인·이행 제외·반려한 뒤 전달할 수 있습니다.`}</span></div>
+            <span>{delivered ? '모델·매핑·Receipt의 저장을 확인했습니다. 데이터팀 수신은 별도로 확인해 주세요.' : complete ? '현재 판본의 Target 모델과 매핑을 전달할 수 있습니다.' : `미검토 원본 ${snapshot.scope.sources.length-decisions.length}개가 남아 있어요. 필요한 타겟 매핑을 승인한 뒤 나머지를 일괄 이행 제외할 수 있어요.`}</span></div>
           <OperationalWorkbookButton batchId={batchId} expected={snapshot} disabled={busy || !complete} />
-          <button type="button" className="maps-local-button dark" disabled={busy || !complete}
+          {remaining.length > 0 && <button type="button" className="maps-local-button" disabled={busy}
+            onClick={() => setExcludeReview({key: reviewDeliveryKey(snapshot), reason: '현재 타겟 설계에서 사용하지 않는 원본 컬럼'})}>미검토 원본 {remaining.length}개 일괄 이행 제외</button>}
+          <button type="button" className={complete ? "maps-local-button dark" : "maps-local-button"} disabled={busy || !complete}
             onClick={() => void publish()}>{delivered ? '전달 다시 확인' : '타겟 모델·매핑 데이터팀 전달'}</button>
         </section>
         <details className="am-operational-versions">

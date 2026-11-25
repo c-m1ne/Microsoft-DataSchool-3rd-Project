@@ -156,6 +156,17 @@ public static class DecisionEndpoints
         }).RequireAuthorization(Policies.AdminOnly);
 
         // 2026-11-22(일) [확실한 n개 승인도 장부에 남기려고] 권한 검사와 후보 계산을 통과하면 일괄 승인을 저장하도록 수정 (기본 구현은 계속 409)
+        g.MapPost("{batchId:guid}/mapping/exclude-remaining", async (Guid batchId, ExcludeRemainingBody b,
+            MapsDbContext db, IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, HttpContext context, CancellationToken ct) =>
+        {
+            var auth = await authority.CheckAsync(batchId, ct);
+            if (!auth.Allowed || auth.Binding is null || auth.Scope is null) return MappingAuthorityRequired();
+            var result = await ledger.ExcludeRemainingAsync(batchId, b, auth.Scope, auth.Binding, u.Identity?.Name ?? "", ct);
+            if (result.Outcome == LedgerOutcome.Saved)
+                await TargetEndpoints.PublishAfterMappingDecisionAsync(batchId, db, context, ct);
+            return LedgerResponse(result);
+        }).RequireAuthorization(Policies.AdminOnly);
+
         g.MapPost("{batchId:guid}/mapping/approve-sure", async (Guid batchId, ApproveSureBody b, MapsDbContext db, IMappingAuthority authority, IMappingCandidateSource source, MappingLedger ledger, ClaimsPrincipal u, HttpContext context, CancellationToken ct) =>
         {
             if (b.Scope is not ("table" or "all") || (b.Scope == "table" && string.IsNullOrWhiteSpace(b.TableId))) return Results.BadRequest(new { message = "범위를 확인해 주세요." });

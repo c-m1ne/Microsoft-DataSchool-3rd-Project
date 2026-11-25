@@ -124,6 +124,21 @@ export function canPublishMapping(snapshot: OperationalReview): boolean {
     snapshot.scope.sources.every(s => snapshot.decisions.some(d => d.sourceColumnId === s.columnId && !d.stale));
 }
 
+export function remainingExclusion(snapshot: OperationalReview): ReviewSource[] {
+  if (snapshot.decisions.some(d => d.stale)) return [];
+  if (!snapshot.scope.targets.filter(t => t.isPrimaryKey).every(t => snapshot.decisions.some(d =>
+    d.status === 'approved' && d.targetTableId === t.tableId && d.targetColumnId === t.columnId))) return [];
+  return snapshot.scope.sources.filter(s => !snapshot.decisions.some(d => d.sourceColumnId === s.columnId));
+}
+
+export function buildRemainingExclusion(snapshot: OperationalReview, reason: string) {
+  const pending = remainingExclusion(snapshot);
+  if (!pending.length || !reason.trim() || reason.trim().length > 500)
+    throw new Error('필수 타겟 매핑과 제외 사유를 확인해 주세요.');
+  return { ...snapshot.binding, sourceColumnIds: pending.map(s => s.columnId),
+    expectedDecisionIds: snapshot.decisions.map(d => d.decisionId), reason: reason.trim() };
+}
+
 export function reviewDeliveryKey(snapshot: OperationalReview): string {
   return JSON.stringify([snapshot.batchId, snapshot.binding.resultVersion, snapshot.binding.resultFingerprint,
     snapshot.binding.targetVersion, snapshot.binding.targetFingerprint,
@@ -192,6 +207,10 @@ export function createOperationalMappingReviewApi(baseUrl: string, auth: () => P
       const { targetId, body } = buildReviewDecision(snapshot, choice);
       await request(root(snapshot.batchId) + '/mapping/' + encodeURIComponent(targetId) + '/decision',
         { method: 'POST', body: JSON.stringify(body) });
+    },
+    excludeRemaining: async (snapshot: OperationalReview, reason: string) => {
+      const body = buildRemainingExclusion(snapshot, reason);
+      await request(root(snapshot.batchId) + '/mapping/exclude-remaining', { method: 'POST', body: JSON.stringify(body) });
     },
     publish: async (snapshot: OperationalReview) => {
       if (!canPublishMapping(snapshot)) throw new Error('현재 판본의 원본 컬럼을 모두 결정해 주세요.');
