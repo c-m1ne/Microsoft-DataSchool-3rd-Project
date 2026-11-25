@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { Modal } from '../../components/Modal';
 import { useDataProvider } from '../../data/DataProviderContext';
-import { buildReviewDecision, canPublishMapping, overlayReviewDrafts, remainingExclusion, reviewComplete, reviewDeliveryKey, reviewTargetLinks, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
+import { allowsIdentity, buildReviewDecision, canPublishMapping, dateParser, overlayReviewDrafts, remainingExclusion, reviewComplete, reviewDeliveryKey, reviewTargetLinks, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
 import { AgentIcon } from '../aiLocal/AgentIcons';
 import { OperationalWorkbookButton } from './OperationalWorkbookButton';
 import '../aiLocal/aiAgent.css';
@@ -381,21 +381,26 @@ function ReviewRow({ source, snapshot, busy, preferredTarget, onDecide, onUndo }
   const candidates = snapshot.scope.candidates.filter(c => c.sourceColumnId === source.columnId);
   const candidateKeys = [...new Set(candidates.map(c => targetKey(c.targetTableId, c.targetColumnId)))];
   const [selected, setSelected] = useState(preferredTarget ?? (candidateKeys.length === 1 ? candidateKeys[0] : ''));
-  const [operation, setOperation] = useState<ReviewChoice['operation']>('COPY');
+  const [operation, setOperation] = useState<ReviewChoice['operation'] | ''>('');
   const [format, setFormat] = useState('');
   const [reason, setReason] = useState('');
   const decision = snapshot.decisions.find(d => d.sourceColumnId === source.columnId);
   const target = snapshot.scope.targets.find(t => targetKey(t.tableId, t.columnId) === selected);
+  const copyBlocked = target ? !allowsIdentity(target.dataType) : false;
+  const parser = target ? dateParser(target.dataType) : undefined;
+  const selectedOperation = operation || (copyBlocked ? '' : 'COPY');
   const occupied = target && snapshot.decisions.some(d => d.status === 'approved' &&
     d.targetTableId === target.tableId && d.targetColumnId === target.columnId);
   const [validation, setValidation] = useState('');
   const savedTarget = decision && snapshot.scope.targets.find(t => t.tableId === decision.targetTableId && t.columnId === decision.targetColumnId);
 
   function decide(action: ReviewChoice['action']) {
-    const choice = { action, sourceColumnId: source.columnId, target, operation, format, reason, requestId: crypto.randomUUID() };
     try {
       if (!reason.trim()) throw new Error('검토 사유를 입력한 뒤 다시 눌러 주세요.');
       if (action === 'approve' && !target) throw new Error('매핑할 Target 컬럼을 선택해 주세요.');
+      if (action === 'approve' && !selectedOperation) throw new Error('변환 방식을 선택해 주세요.');
+      const choice = { action, sourceColumnId: source.columnId, target, operation: selectedOperation || 'COPY',
+        format, reason, requestId: crypto.randomUUID() } satisfies ReviewChoice;
       buildReviewDecision(snapshot, choice);
       setValidation('');
       onDecide(choice);
@@ -419,7 +424,7 @@ function ReviewRow({ source, snapshot, busy, preferredTarget, onDecide, onUndo }
       <div className="am-operational-fields">
         <label>Target 컬럼
           <select style={{ display: 'block', width: '100%' }} value={selected} disabled={busy}
-            onChange={e => { setSelected(e.target.value); setOperation('COPY'); setFormat(''); }}>
+            onChange={e => { setSelected(e.target.value); setOperation(''); setFormat(''); }}>
             <option value="">선택</option>
             {snapshot.scope.targets.map(t => <option key={targetKey(t.tableId, t.columnId)} value={targetKey(t.tableId, t.columnId)}
               disabled={snapshot.decisions.some(d => d.status === 'approved' && d.targetTableId === t.tableId && d.targetColumnId === t.columnId)}>
@@ -428,17 +433,25 @@ function ReviewRow({ source, snapshot, busy, preferredTarget, onDecide, onUndo }
           </select>
         </label>
         <label>변환 방식
-          <select style={{ display: 'block', width: '100%' }} value={operation} disabled={busy}
-            onChange={e => setOperation(e.target.value as ReviewChoice['operation'])}>
-            <option value="COPY">COPY · 원본 복사 의도</option>
-            <option value="parse_date" disabled={target?.dataType !== 'DATE'}>날짜 형식 파싱</option>
-            <option value="parse_timestamp" disabled={!['TIMESTAMP', 'DATETIME'].includes(target?.dataType ?? '')}>일시 형식 파싱</option>
+          <select style={{ display: 'block', width: '100%' }} value={selectedOperation} disabled={busy}
+            onChange={e => { setOperation(e.target.value as ReviewChoice['operation'] | ''); setFormat(''); }}>
+            <option value="" disabled>변환 방식 선택</option>
+            <option value="COPY" disabled={copyBlocked}>COPY · 문자열 복사</option>
+            {parser && <>
+              <option value={parser}>{parser === 'parse_date' ? '날짜 형식 파싱' : '일시 형식 파싱'}</option>
+              <option value={`${parser}_unresolved`}>원본 형식 미확정</option>
+            </>}
+            {copyBlocked && !parser && <option value="unresolved">변환 미확정</option>}
           </select>
         </label>
-        {operation !== 'COPY' && <label>원본 형식
+        {parser && selectedOperation === parser && <label>원본 형식
           <input style={{ display: 'block', width: '100%' }} value={format} maxLength={40}
             placeholder="예: yyyyMMdd" disabled={busy} onChange={e => setFormat(e.target.value)} />
         </label>}
+        {parser && selectedOperation === `${parser}_unresolved` &&
+          <p><small>연결 검토만 기록하고 변환 형식은 미확정으로 전달합니다.</small></p>}
+        {copyBlocked && !parser &&
+          <p><small>이 타겟 자료형은 변환 미확정으로 전달할 수 있습니다.</small></p>}
       </div>
       <label style={{ display: 'block', marginTop: 10 }}>검토 사유
         <textarea style={{ display: 'block', width: '100%' }} value={reason} maxLength={500} rows={2}

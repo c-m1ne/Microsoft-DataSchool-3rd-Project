@@ -136,26 +136,22 @@ public static class DecisionEndpoints
             if (b.Decision is not ("approve" or "reject")) return Results.BadRequest(new { message = "결정을 확인해 주세요." });
             if (!await db.Batches.AnyAsync(x => x.Id == batchId, ct)) return Results.NotFound();
             var auth = await authority.CheckAsync(batchId, ct);
-            if (!auth.Allowed || auth.Binding is null) return MappingAuthorityRequired();
-            if (authority is VerifiedMappingReviewAuthority && auth.Scope is null)
+            if (!auth.Allowed || auth.Binding is null || auth.Scope is not { } reviewScope)
                 return MappingAuthorityRequired();
-            if (auth.Scope is { } reviewScope)
+            if (b.ResultVersion != auth.Binding.ResultVersion || b.TargetVersion != auth.Binding.TargetVersion)
+                return Results.Conflict(new { code = "AI_MAPPING_STALE_VERSION", message = "현재 추천 결과와 타겟 판본을 다시 조회해 주세요." });
+            if (!reviewScope.Accepts(targetId, b))
+                return Results.BadRequest(new { code = "AI_MAPPING_REVIEW_INVALID", message = "현재 Source·Target 식별자와 검토 방식 및 사유를 확인해 주세요." });
+            if (b.Decision == "approve" && b.MappingType != "EXCLUDE")
             {
-                if (b.ResultVersion != auth.Binding.ResultVersion || b.TargetVersion != auth.Binding.TargetVersion)
-                    return Results.Conflict(new { code = "AI_MAPPING_STALE_VERSION", message = "현재 추천 결과와 타겟 판본을 다시 조회해 주세요." });
-                if (!reviewScope.Accepts(targetId, b))
-                    return Results.BadRequest(new { code = "AI_MAPPING_REVIEW_INVALID", message = "현재 Source·Target 식별자와 검토 방식 및 사유를 확인해 주세요." });
-                if (b.Decision == "approve" && b.MappingType != "EXCLUDE")
-                {
-                    var occupied = await (from a in db.MappingApprovals.AsNoTracking()
-                                          join d in db.Decisions.AsNoTracking() on a.DecisionId equals d.Id
-                                          where a.BatchId == batchId && d.BatchId == batchId && d.Stage == StageMapping &&
-                                            d.Action == MappingLedger.Approve && d.RevertedByDecisionId == null &&
-                                            a.TargetTableId == b.TargetTableId && a.TargetColumnId == targetId &&
-                                            a.SourceColumnId != b.Source!.ColumnId
-                                          select a.Id).AnyAsync(ct);
-                    if (occupied) return Results.Conflict(new { code = "AI_MAPPING_TARGET_OCCUPIED", message = "이미 다른 원본 컬럼에 승인된 타겟입니다." });
-                }
+                var occupied = await (from a in db.MappingApprovals.AsNoTracking()
+                                      join d in db.Decisions.AsNoTracking() on a.DecisionId equals d.Id
+                                      where a.BatchId == batchId && d.BatchId == batchId && d.Stage == StageMapping &&
+                                        d.Action == MappingLedger.Approve && d.RevertedByDecisionId == null &&
+                                        a.TargetTableId == b.TargetTableId && a.TargetColumnId == targetId &&
+                                        a.SourceColumnId != b.Source!.ColumnId
+                                      select a.Id).AnyAsync(ct);
+                if (occupied) return Results.Conflict(new { code = "AI_MAPPING_TARGET_OCCUPIED", message = "이미 다른 원본 컬럼에 승인된 타겟입니다." });
             }
             var result = await ledger.DecideAsync(batchId, targetId, b, auth.Binding, u.Identity?.Name ?? "", ct);
             if (result.Outcome is LedgerOutcome.Saved or LedgerOutcome.Replayed)
@@ -183,7 +179,8 @@ public static class DecisionEndpoints
             if (!auth.Allowed || auth.Binding is null) return MappingAuthorityRequired();
             var sure = await source.GetSureAsync(batchId, b.Scope, b.TableId?.Trim(), ct);
             if (sure is null) return Results.Json(new { code = "AI_MAPPING_NOT_CONNECTED", message = "AI 매핑 결과가 아직 연결되지 않았어요." }, statusCode: StatusCodes.Status503ServiceUnavailable);
-            var r = await ledger.BulkApproveAsync(batchId, b.Scope == "all" ? "all" : $"table:{b.TableId!.Trim()}", sure, auth.Binding, u.Identity?.Name ?? "", ct);
+            if (sure.Count > 0 && auth.Scope is null) return MappingAuthorityRequired();
+            var r = await ledger.BulkApproveAsync(batchId, b.Scope == "all" ? "all" : $"table:{b.TableId!.Trim()}", sure, auth.Binding, auth.Scope, u.Identity?.Name ?? "", ct);
             if (r.Outcome != LedgerOutcome.Saved) return LedgerResponse(r);
             await TargetEndpoints.PublishAfterMappingDecisionAsync(batchId, db, context, ct);
             return Results.Ok(new { decisionId = r.DecisionId, approvedTargetIds = r.TargetIds, approvedCount = r.TargetIds!.Count, resultVersion = auth.Binding.ResultVersion });

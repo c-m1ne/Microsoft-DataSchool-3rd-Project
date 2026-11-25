@@ -6,17 +6,28 @@ export interface TargetConfirmColumn {
   candidateId: string | null; dictionaryVersion: string | null; reviewed: boolean; isNew: boolean;
   physicalDataType?: string; logicalLabel?: string; reviewedNewTerm?: string;
 }
+export type TargetKeyPolicy = { strategy: 'FROM_SOURCE'; onDuplicateInBatch: 'QUARANTINE_ALL' };
+export const sourceQuarantineKeyPolicy: TargetKeyPolicy = {
+  strategy: 'FROM_SOURCE', onDuplicateInBatch: 'QUARANTINE_ALL',
+};
+type KeyPolicyChoices = Readonly<Record<string, TargetKeyPolicy | undefined>>;
+
+export function targetKeyPolicySelectionId({ preview, workspace }: ReviewDraft): string {
+  return JSON.stringify([preview.previewId, workspace.physicalName.trim(), workspace.primaryKeyColumnId ?? null]);
+}
+
 export interface TargetConfirmBody {
   requestId: string; customerProvided: boolean;
   sourceReferences?: Array<{ fileId: string; schemaRevision: string }>;
-  tables: Array<{ tableId: string; name: string; columns: TargetConfirmColumn[]; primaryKeyColumnId?: string }>;
+  tables: Array<{ tableId: string; name: string; columns: TargetConfirmColumn[]; primaryKeyColumnId?: string; keyPolicy?: TargetKeyPolicy }>;
 }
 export type TargetConfirmState =
-  | { state: 'none'; supportsDesignSelection?: boolean; supportsDesignMetadata?: boolean }
-  | { state: 'confirmed'; revision: string; structureFingerprint: string; confirmedAt: string; confirmedBy: string; mappingDecisionIds?: string[]; supportsDesignSelection?: boolean; supportsDesignMetadata?: boolean };
+  | { state: 'none'; supportsDesignSelection?: boolean; supportsDesignMetadata?: boolean; supportsKeyPolicy?: boolean }
+  | { state: 'confirmed'; revision: string; structureFingerprint: string; confirmedAt: string; confirmedBy: string; mappingDecisionIds?: string[]; supportsDesignSelection?: boolean; supportsDesignMetadata?: boolean; supportsKeyPolicy?: boolean };
 
 const messages: Record<string, string> = {
   INVALID_TARGET: '타겟 이름이나 자료형을 확인해 주세요.',
+  INVALID_TARGET_KEY_POLICY: 'PK 컬럼과 중복 처리 정책을 확인해 주세요.',
   TARGET_PHYSICAL_TYPES_REQUIRED: '화면을 새로고침하고 설계에서 선택한 자료형으로 다시 확정해 주세요.',
   TARGET_SOURCE_UNVERIFIED: '현재 배치의 Bronze Source와 스키마 판본을 다시 확인해 주세요.',
   TARGET_SOURCE_LOOKUP_FAILED: 'Source 판본을 조회하지 못했어요.',
@@ -55,7 +66,8 @@ export function canConfirmAllDrafts(drafts: ReviewDraft[], supportsDesignSelecti
     draft.reviewedAll === true && !!draft.preview.targetDraft?.columns.length && !!draft.workspace.physicalName.trim());
 }
 
-export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string, supportsDesignSelection = false, supportsDesignMetadata = false): TargetConfirmBody {
+export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string, supportsDesignSelection = false,
+  supportsDesignMetadata = false, keyPolicies: KeyPolicyChoices = {}): TargetConfirmBody {
   if (!supportsDesignMetadata && drafts.some(draft => !!draft.workspace.physicalColumns))
     throw new TargetConfirmError('TARGET_DESIGN_METADATA_NOT_READY', '타겟 설계 정보 저장 기능이 아직 연결되지 않았어요.');
   if (!drafts.every(completePhysicalMetadata)) throw new TargetConfirmError('INVALID_TARGET', '타겟 설계 정보를 다시 검토해 주세요.');
@@ -64,6 +76,8 @@ export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string,
   if (drafts.some(draft => !!draft.workspace.primaryKeyColumnId &&
     !draft.preview.targetDraft?.columns.some(column => column.id === draft.workspace.primaryKeyColumnId)))
     throw new TargetConfirmError('INVALID_TARGET', '지정한 PK 컬럼을 확인해 주세요.');
+  if (drafts.some(draft => keyPolicies[targetKeyPolicySelectionId(draft)] && !draft.workspace.primaryKeyColumnId))
+    throw new TargetConfirmError('INVALID_TARGET_KEY_POLICY', messages.INVALID_TARGET_KEY_POLICY);
   // Direct CSV remains a design-only input. Never infer a Fabric file identity from its name.
   const references = new Map<string, string>();
   if (drafts.length > 0 && drafts.every(draft => !!draft.workspace.bronze && !draft.workspace.source)) {
@@ -80,33 +94,38 @@ export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string,
     ...(references.size ? { sourceReferences: [...references].sort(([a], [b]) => a.localeCompare(b))
       .map(([fileId, schemaRevision]) => ({ fileId, schemaRevision })) } : {}),
     requestId, customerProvided: drafts.some(draft => !!draft.workspace.suppliedTarget),
-    tables: drafts.map(({ preview, workspace, reviewedAll }) => ({
-      tableId: workspace.physicalName.trim(),
-      name: workspace.logicalName.trim() || workspace.physicalName.trim(),
-      ...(workspace.primaryKeyColumnId ? { primaryKeyColumnId: workspace.primaryKeyColumnId } : {}),
-      columns: (preview.targetDraft?.columns ?? []).map(column => {
-        // 2026-11-24(화) [소스에도 표준사전에도 없는 새 컬럼도 확정할 수 있어서] Source 없는 컬럼은 isNew로 보내도록 수정
-        // 2026-11-23(월) [Source 없는 컬럼은 sourceId가 null이라 타입 검사가 실패해서] null이거나 빈 후보는 후보 없음으로 보내도록 수정
-        const candidateId = (column.sourceId ? workspace.fields[column.sourceId]?.candidateId : undefined) || null;
-        const version = candidateId === null ? null : preview.standardization.find(item => item.id === column.sourceId)
-          ?.candidates.find(item => item.id === candidateId)?.version ?? null;
-        // The native draft explicitly distinguishes a reviewed, Source-bound new term
-        // from a dictionary candidate and a genuinely Source-free Target column.
-        const reviewedNewTerm = reviewedAll === true && typeof column.sourceId === 'string' &&
-          candidateId === null && column.standardVerified === false &&
-          typeof column.logicalName === 'string' && column.logicalName.trim().length >= 2 &&
-          preview.standardization.some(item => item.id === column.sourceId) &&
-          preview.mapping?.targets.some(target => target.id === column.id &&
-            target.candidates.length === 1 && target.candidates[0].sourceId === column.sourceId &&
-            target.candidates[0].evidence === 'reviewed_source_binding')
-          ? column.logicalName.trim() : undefined;
-        const physical = workspace.physicalColumns?.[column.id];
-        return { columnId: column.id, name: column.name, dataType: column.type,
-          candidateId, dictionaryVersion: version, reviewed: reviewedAll === true, isNew: !column.sourceId,
-          ...(reviewedNewTerm ? { reviewedNewTerm } : {}),
-          ...(physical ? { physicalDataType: physical.dataType, logicalLabel: physical.logicalLabel } : {}) };
-      }),
-    })),
+    tables: drafts.map(draft => {
+      const { preview, workspace, reviewedAll } = draft;
+      const keyPolicy = keyPolicies[targetKeyPolicySelectionId(draft)];
+      return {
+        tableId: workspace.physicalName.trim(),
+        name: workspace.logicalName.trim() || workspace.physicalName.trim(),
+        ...(workspace.primaryKeyColumnId ? { primaryKeyColumnId: workspace.primaryKeyColumnId } : {}),
+        ...(keyPolicy ? { keyPolicy } : {}),
+        columns: (preview.targetDraft?.columns ?? []).map(column => {
+          // 2026-11-24(화) [소스에도 표준사전에도 없는 새 컬럼도 확정할 수 있어서] Source 없는 컬럼은 isNew로 보내도록 수정
+          // 2026-11-23(월) [Source 없는 컬럼은 sourceId가 null이라 타입 검사가 실패해서] null이거나 빈 후보는 후보 없음으로 보내도록 수정
+          const candidateId = (column.sourceId ? workspace.fields[column.sourceId]?.candidateId : undefined) || null;
+          const version = candidateId === null ? null : preview.standardization.find(item => item.id === column.sourceId)
+            ?.candidates.find(item => item.id === candidateId)?.version ?? null;
+          // The native draft explicitly distinguishes a reviewed, Source-bound new term
+          // from a dictionary candidate and a genuinely Source-free Target column.
+          const reviewedNewTerm = reviewedAll === true && typeof column.sourceId === 'string' &&
+            candidateId === null && column.standardVerified === false &&
+            typeof column.logicalName === 'string' && column.logicalName.trim().length >= 2 &&
+            preview.standardization.some(item => item.id === column.sourceId) &&
+            preview.mapping?.targets.some(target => target.id === column.id &&
+              target.candidates.length === 1 && target.candidates[0].sourceId === column.sourceId &&
+              target.candidates[0].evidence === 'reviewed_source_binding')
+            ? column.logicalName.trim() : undefined;
+          const physical = workspace.physicalColumns?.[column.id];
+          return { columnId: column.id, name: column.name, dataType: column.type,
+            candidateId, dictionaryVersion: version, reviewed: reviewedAll === true, isNew: !column.sourceId,
+            ...(reviewedNewTerm ? { reviewedNewTerm } : {}),
+            ...(physical ? { physicalDataType: physical.dataType, logicalLabel: physical.logicalLabel } : {}) };
+        }),
+      };
+    }),
   };
 }
 

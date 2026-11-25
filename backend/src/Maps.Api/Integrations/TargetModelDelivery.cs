@@ -98,7 +98,7 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
         {
             mapping = await readMapping(batch, active, target, design);
             if (mapping is null) return Hold("target_delivery_mapping_not_ready");
-            mappingRevision = Digest(JsonSerializer.SerializeToUtf8Bytes(mapping, Json));
+            mappingRevision = ColumnMappingDelivery.Revision(mapping);
         }
         var document = JsonSerializer.SerializeToUtf8Bytes(model, Json);
         if (mapping is not null)
@@ -112,6 +112,17 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
             combined["mappingSource"] = JsonSerializer.SerializeToElement(mapping.Source, Json);
             combined["mappingReview"] = JsonSerializer.SerializeToElement(new { mapping.ReviewedCount, mapping.RejectedCount, mapping.ReviewedDecisionIds }, Json);
             combined["mappingRules"] = JsonSerializer.SerializeToElement(mapping.Rules, Json);
+            if (design.Tables.Any(t => t.KeyPolicy is not null))
+            {
+                combined["tables"] = JsonSerializer.SerializeToElement(combined["tables"].EnumerateArray().Select(table =>
+                {
+                    var policy = selected[table.GetProperty("tableId").GetString()!].KeyPolicy;
+                    if (policy is null) return table;
+                    var fields = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(table, Json)!;
+                    fields["keyPolicy"] = JsonSerializer.SerializeToElement(policy, Json);
+                    return JsonSerializer.SerializeToElement(fields, Json);
+                }).ToArray(), Json);
+            }
             document = JsonSerializer.SerializeToUtf8Bytes(combined, Json);
         }
         if (document.Length > MaxBytes) return Hold("target_delivery_too_large");
@@ -130,57 +141,64 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
             var latestDesign = await TargetDesignSelectionStore.ReadDesignAsync(batch, latest, verified, targets, ct);
             if (latestDesign is null) return false;
             var currentMapping = await readMapping(batch, latest, verified, latestDesign);
-            return currentMapping is not null && Digest(JsonSerializer.SerializeToUtf8Bytes(currentMapping, Json)) == mappingRevision;
+            return currentMapping is not null && ColumnMappingDelivery.Revision(currentMapping) == mappingRevision;
         }
 
-        if (!await StillCurrent()) return Hold("target_delivery_confirmation_changed");
         var root = $"customers/{batch.CompanyId:D}/projects/{batchId:D}";
         // Keep the original design-only object byte-for-byte compatible. Mapping approval
         // changes create a new content-addressed snapshot under the same Target decision.
         var suffix = mappingRevision is null ? $"{active.Id:D}.json" : $"{active.Id:D}/mapping-{mappingRevision}.json";
         var key = $"{root}/target_model/{target.Version}/{suffix}";
         var receiptKey = $"{root}/target_model_receipt/{target.Version}/{suffix}";
-        await writer.PutAsync(key, document, ct);
-        var readback = await reader.GetAsync(key, ct);
-        if (readback is null || !readback.AsSpan().SequenceEqual(document)) return Hold("target_delivery_readback_failed");
-        if (!await StillCurrent()) return Hold("target_delivery_confirmation_changed");
+        var targetDigest = Digest(document);
         var receiptModel = new
         {
             schemaVersion = mapping is null ? "maps-target-model-delivery-receipt-1" : "maps-target-model-delivery-receipt-2",
             targetVersion = target.Version, targetDecisionId = active.Id,
-            objectKey = key, sha256 = Digest(document), executionAllowed = false,
+            objectKey = key, sha256 = targetDigest, executionAllowed = false,
         };
         var receipt = JsonSerializer.SerializeToUtf8Bytes(receiptModel, Json);
-        await writer.PutAsync(receiptKey, receipt, ct);
-        var pinned = await reader.GetAsync(receiptKey, ct);
-        if (pinned is null || !pinned.AsSpan().SequenceEqual(receipt)) return Hold("target_delivery_receipt_failed");
-        if (!await StillCurrent()) return Hold("target_delivery_confirmation_changed");
+        var objects = new List<(string Key, byte[] Bytes, string ReadbackFailure)>
+        {
+            (key, document, "target_delivery_readback_failed"),
+            (receiptKey, receipt, "target_delivery_receipt_failed"),
+        };
         if (mapping is not null)
         {
             var mappingDocument = ColumnMappingDelivery.Build(batch.CompanyId, batchId, target.Version,
                 active.Id, target.StructureFingerprint, target.DocumentFingerprint, mapping, mappingRevision!,
-                key, Digest(document));
+                key, targetDigest);
             if (mappingDocument.Length > MaxBytes) return Hold("column_mapping_delivery_too_large");
             var mappingKey = $"{root}/column_mapping/{target.Version}/{suffix}";
             var mappingReceiptKey = $"{root}/column_mapping_receipt/{target.Version}/{suffix}";
-            if (!await StillCurrent()) return Hold("target_delivery_confirmation_changed");
-            await writer.PutAsync(mappingKey, mappingDocument, ct);
-            var mappingReadback = await reader.GetAsync(mappingKey, ct);
-            if (mappingReadback is null || !mappingReadback.AsSpan().SequenceEqual(mappingDocument))
-                return Hold("column_mapping_delivery_readback_failed");
-            if (!await StillCurrent()) return Hold("target_delivery_confirmation_changed");
             var mappingReceipt = JsonSerializer.SerializeToUtf8Bytes(new
             {
                 schemaVersion = "maps-column-mapping-delivery-receipt-1",
                 targetVersion = target.Version, targetDecisionId = active.Id, mappingRevision,
                 objectKey = mappingKey, sha256 = Digest(mappingDocument),
-                targetModelObjectKey = key, targetModelSha256 = Digest(document),
+                targetModelObjectKey = key, targetModelSha256 = targetDigest,
                 executionAllowed = false,
             }, Json);
-            await writer.PutAsync(mappingReceiptKey, mappingReceipt, ct);
-            var receiptReadback = await reader.GetAsync(mappingReceiptKey, ct);
-            if (receiptReadback is null || !receiptReadback.AsSpan().SequenceEqual(mappingReceipt))
-                return Hold("column_mapping_delivery_receipt_failed");
+            if (mappingReceipt.Length > MaxBytes) return Hold("column_mapping_delivery_too_large");
+            objects.Add((mappingKey, mappingDocument, "column_mapping_delivery_readback_failed"));
+            objects.Add((mappingReceiptKey, mappingReceipt, "column_mapping_delivery_receipt_failed"));
+
+            // A retry can complete this revision only when its existing bytes match.
+            // The writer's conditional create also protects against races after this read.
+            foreach (var item in objects)
+            {
+                var existing = await reader.GetAsync(item.Key, ct);
+                if (existing is not null && !existing.AsSpan().SequenceEqual(item.Bytes))
+                    return Hold("target_delivery_revision_conflict");
+            }
+        }
+        if (receipt.Length > MaxBytes) return Hold("target_delivery_too_large");
+        if (!await StillCurrent()) return Hold("target_delivery_confirmation_changed");
+        foreach (var item in objects)
+        {
+            await writer.PutAsync(item.Key, item.Bytes, ct);
+            var readback = await reader.GetAsync(item.Key, ct);
+            if (readback is null || !readback.AsSpan().SequenceEqual(item.Bytes)) return Hold(item.ReadbackFailure);
             if (!await StillCurrent()) return Hold("target_delivery_confirmation_changed");
         }
         return new("stored", mapping is null ? "target_delivery_verified" : "target_delivery_mapping_verified");

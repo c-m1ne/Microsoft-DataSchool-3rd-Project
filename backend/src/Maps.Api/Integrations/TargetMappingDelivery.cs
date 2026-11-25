@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Maps.Api.Data;
 using Maps.Api.Domain;
 using Maps.Api.Endpoints;
@@ -22,6 +23,9 @@ public static class TargetMappingDelivery
 {
     static readonly HashSet<string> MappingTypes = ["DIRECT", "RENAME", "TRANSFORM", "CODE", "DERIVED", "EXCLUDE"];
     static readonly HashSet<string> ProcessTypes = ["COPY", "FORMAT", "LOOKUP", "CONSTANT", "GENERATE_ID", "EXPLODE", "CUSTOMER_MATCH", "NONE"];
+    static readonly Regex TypeProfileHash = new(@"\A[0-9a-f]{64}\z", RegexOptions.CultureInvariant);
+
+    internal static bool IsTypeProfileHash(string? value) => value is not null && TypeProfileHash.IsMatch(value);
 
     public static async Task<TargetMappingSnapshot?> ReadAsync(MapsDbContext db, Batch batch, Decision active,
         ConfirmedTarget target, TargetDesignSelectionStore.StoredDesign design, IMappingAuthority authority,
@@ -57,7 +61,8 @@ public static class TargetMappingDelivery
             view.SchemaHash != pin.GetProperty("schema_hash").GetString()) return null;
         // Old results cannot be assigned a profile hash retrospectively.
         if (!pin.TryGetProperty("type_profile_sha256", out var profile) || profile.ValueKind != JsonValueKind.String ||
-            profile.GetString() is not { Length: 64 } profileHash || profileHash != view.TypeProfileSha256) return null;
+            profile.GetString() is not { } profileHash || !IsTypeProfileHash(profileHash) ||
+            profileHash != view.TypeProfileSha256) return null;
         if (!view.Columns.Any() || view.Columns.Any(c => c.Status != "inferred" ||
             string.IsNullOrWhiteSpace(c.Name) || string.IsNullOrWhiteSpace(c.SourceDataType))) return null;
         var bound = envelope.GetProperty("target_binding").EnumerateArray().Select(b =>

@@ -166,12 +166,18 @@ public class MappingLedgerTests
     }
 
     static SureCandidate Sure(string column, string target = "CUST_NM") => new("SYS", "T1", column, target, "TB_CUSTOMER", "DIRECT", "COPY");
+    static MappingReviewScope BulkScope(string secondType = "STRING") => new("SYS", "T1", "SOURCE",
+        [new("c1", "A", "STRING", null), new("c2", "B", "DATE", null), new("c3", "C", "STRING", null)],
+        [new("TB_CUSTOMER", "A", "A", "VARCHAR(20)", true), new("TB_CUSTOMER", "B", "B", secondType, false),
+            new("TB_CUSTOMER", "C", "C", "STRING", false)],
+        [new("c1", "TB_CUSTOMER", "A", "rule"), new("c2", "TB_CUSTOMER", "B", "rule"),
+            new("c3", "TB_CUSTOMER", "C", "rule")]);
 
     [Fact] public async Task 일괄_승인은_결정을_한_번에_저장하고_decisionId_하나로_되돌린다()
     {
         using var db = NewDb();
         var l = new MappingLedger(db);
-        var r = await l.BulkApproveAsync(Batch, "all", [Sure("c1", "A"), Sure("c2", "B"), Sure("c3", "C")], Bind, "admin", default);
+        var r = await l.BulkApproveAsync(Batch, "all", [Sure("c1", "A"), Sure("c2", "B"), Sure("c3", "C")], Bind, BulkScope(), "admin", default);
         Assert.Equal(LedgerOutcome.Saved, r.Outcome);
         Assert.Equal(["A", "B", "C"], r.TargetIds);
         Assert.Equal(3, await db.MappingApprovals.CountAsync(a => a.BulkDecisionId == r.DecisionId));
@@ -189,9 +195,9 @@ public class MappingLedgerTests
         using var db = NewDb();
         var l = new MappingLedger(db);
         await l.DecideAsync(Batch, "A", Body(column: "c1"), Bind, "admin", default);
-        var r = await l.BulkApproveAsync(Batch, "all", [Sure("c1", "A"), Sure("c2", "B"), Sure("c2", "B")], Bind, "admin", default);
+        var r = await l.BulkApproveAsync(Batch, "all", [Sure("c1", "A"), Sure("c2", "B"), Sure("c2", "B")], Bind, BulkScope(), "admin", default);
         Assert.Equal(["B"], r.TargetIds);
-        var empty = await l.BulkApproveAsync(Batch, "all", [Sure("c1", "A"), Sure("c2", "B")], Bind, "admin", default);
+        var empty = await l.BulkApproveAsync(Batch, "all", [Sure("c1", "A"), Sure("c2", "B")], Bind, BulkScope(), "admin", default);
         Assert.Equal(LedgerOutcome.Saved, empty.Outcome);
         Assert.Null(empty.DecisionId);
         Assert.Empty(empty.TargetIds!);
@@ -202,7 +208,7 @@ public class MappingLedgerTests
     {
         using var db = NewDb();
         var bad = Sure("c2", "B") with { MappingType = "BAD" };
-        var r = await new MappingLedger(db).BulkApproveAsync(Batch, "all", [Sure("c1", "A"), bad], Bind, "admin", default);
+        var r = await new MappingLedger(db).BulkApproveAsync(Batch, "all", [Sure("c1", "A"), bad], Bind, BulkScope(), "admin", default);
         Assert.Equal(LedgerOutcome.Invalid, r.Outcome);
         Assert.Empty(db.Decisions);
         Assert.Empty(db.MappingApprovals);
@@ -212,7 +218,7 @@ public class MappingLedgerTests
     {
         using var db = NewDb();
         var l = new MappingLedger(db);
-        var r = await l.BulkApproveAsync(Batch, "all", [Sure("c1", "A"), Sure("c2", "B")], Bind, "admin", default);
+        var r = await l.BulkApproveAsync(Batch, "all", [Sure("c1", "A"), Sure("c2", "B")], Bind, BulkScope(), "admin", default);
         var child = await db.Decisions.FirstAsync(d => d.Action == "승인" && d.Target == "SYS/T1/c1");
         Assert.Equal(LedgerOutcome.Saved, (await l.UndoAsync(Batch, child.Id, "admin", default)).Outcome);
         Assert.Equal(LedgerOutcome.Saved, (await l.UndoAsync(Batch, r.DecisionId!.Value, "admin", default)).Outcome);
@@ -269,9 +275,15 @@ public class MappingLedgerTests
         Assert.Equal(LedgerOutcome.Invalid, (await ledger.CompleteReviewAsync(Batch,
             body with { Items = [new("A", second with { MappingType = "RENAME" }), new("c3", excluded)] },
             scope, Bind, "admin", default)).Outcome);
+        var dateScope = scope with { Targets = [scope.Targets[0], scope.Targets[1] with { DataType = "DATE" }] };
+        Assert.Equal(LedgerOutcome.Invalid, (await ledger.CompleteReviewAsync(Batch, body, dateScope, Bind, "admin", default)).Outcome);
         Assert.Single(db.MappingApprovals);
         Assert.Single(db.Decisions);
-        Assert.Equal(LedgerOutcome.Saved, (await ledger.CompleteReviewAsync(Batch, body, scope, Bind, "admin", default)).Outcome);
+        var dateRule = second with { MappingType = "TRANSFORM", ProcessType = "FORMAT",
+            TransformationRule = """{"op":"parse_date","args":{}}""" };
+        var pending = body with { Items = [new("B", dateRule), new("c3", excluded)] };
+        Assert.Equal(LedgerOutcome.Saved, (await ledger.CompleteReviewAsync(Batch, pending, dateScope, Bind, "admin", default)).Outcome);
+        Assert.Equal(dateRule.TransformationRule, (await db.MappingApprovals.SingleAsync(a => a.SourceColumnId == "c2")).TransformationRule);
         Assert.Equal(3, await db.MappingApprovals.CountAsync());
         Assert.Equal(3, await db.Decisions.CountAsync());
         Assert.Equal("EXCLUDE", (await db.MappingApprovals.SingleAsync(a => a.SourceColumnId == "c3")).MappingType);
@@ -283,8 +295,13 @@ public class MappingLedgerTests
         public class Fake : IMappingAuthority
         {
             public bool Allowed = true;
+            public Dictionary<Guid, MappingReviewScope?> Scopes { get; } = new();
+            static readonly MappingReviewScope SingleScope = new("SYS", "T1", "SOURCE",
+                [new("c1", "CUST_NM", "STRING", null)],
+                [new("TB_CUSTOMER", "CUST_NM", "CUST_NM", "STRING", false)],
+                [new("c1", "TB_CUSTOMER", "CUST_NM", "rule")]);
             public Task<MappingAuthorityResult> CheckAsync(Guid batchId, CancellationToken ct) =>
-                Task.FromResult(new MappingAuthorityResult(Allowed, Allowed ? Bind : null));
+                Task.FromResult(new MappingAuthorityResult(Allowed, Allowed ? Bind : null, Scopes.GetValueOrDefault(batchId, SingleScope)));
         }
 
         public class FakeSource : IMappingCandidateSource
@@ -362,7 +379,8 @@ public class MappingLedgerTests
         {
             f.Authority.Allowed = true;
             var id = await NewBatchAsync();
-            var r = await As("admin").PostAsJsonAsync($"/api/batches/{id}/mapping/CUST_NM/decision", new { decision = "approve" });
+            var r = await As("admin").PostAsJsonAsync($"/api/batches/{id}/mapping/CUST_NM/decision",
+                new { decision = "approve", resultVersion = "r1", targetVersion = "t1" });
             Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
         }
 
@@ -389,6 +407,7 @@ public class MappingLedgerTests
             f.Authority.Allowed = true;
             f.Source.Candidates = [Sure("c1", "A"), Sure("c2", "B")];
             var id = await NewBatchAsync();
+            f.Authority.Scopes[id] = BulkScope();
             var a = As("admin");
             var r = await a.PostAsJsonAsync($"/api/batches/{id}/mapping/approve-sure", new { scope = "all" });
             Assert.Equal(HttpStatusCode.OK, r.StatusCode);
@@ -399,6 +418,24 @@ public class MappingLedgerTests
             Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsync($"/api/batches/{id}/decisions/{bulkId}/undo", null)).StatusCode);
             var again = await a.PostAsJsonAsync($"/api/batches/{id}/mapping/approve-sure", new { scope = "table", tableId = "T1" });
             Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        }
+
+        [Fact]
+        public async Task Bulk_approval_requires_verified_types_and_rejects_an_incompatible_copy_atomically()
+        {
+            f.Authority.Allowed = true;
+            f.Source.Candidates = [Sure("c1", "A"), Sure("c2", "B")];
+            var id = await NewBatchAsync();
+            using var admin = As("admin");
+            var route = $"/api/batches/{id}/mapping/approve-sure";
+            f.Authority.Scopes[id] = null;
+            Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(route, new { scope = "all" })).StatusCode);
+            f.Authority.Scopes[id] = BulkScope("DATE");
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(route, new { scope = "all" })).StatusCode);
+            using var scope = f.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            Assert.False(await db.MappingApprovals.AnyAsync(x => x.BatchId == id));
+            Assert.False(await db.Decisions.AnyAsync(x => x.BatchId == id));
         }
 
         // 2026-11-23(월) [유리님이 0건 처리를 확정해서] 대상이 0건이면 승인 0건으로 응답하고 기록을 만들지 않는지 API 테스트 추가

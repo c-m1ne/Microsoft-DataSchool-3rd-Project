@@ -71,10 +71,12 @@ public class TargetDesignSelectionTests
         public string Route => $"/api/batches/{BatchId}/target";
     }
 
-    static object Body(string? key, string? type = null, string? otherType = null) => new
+    static object Body(string? key, string? type = null, string? otherType = null,
+        string requestId = "synthetic-request", TargetKeyPolicy? keyPolicy = null) => new
     {
-        requestId = "synthetic-request", customerProvided = false,
+        requestId, customerProvided = false,
         tables = new[] { new { tableId = "ENTITY", name = "Entity", primaryKeyColumnId = key,
+            keyPolicy,
             columns = new object[] {
                 new { columnId = "c1", name = "ENTITY_ID", dataType = "string", reviewed = true, isNew = true, physicalDataType = type, logicalLabel = type is null ? null : "Identifier" },
                 new { columnId = "c2", name = "ALT_ID", dataType = "string", reviewed = true, isNew = true, physicalDataType = otherType, logicalLabel = otherType is null ? null : "Alternate" },
@@ -83,6 +85,55 @@ public class TargetDesignSelectionTests
 
     static async Task<JsonElement> ReadJson(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
+
+    [Fact]
+    public async Task Key_policy_requires_explicit_selection_and_a_new_confirmed_target_version()
+    {
+        using var app = new App(deliveryEnabled: true);
+        using var client = await app.StartAsync();
+        var confirm = app.Route + "/confirm";
+        var valid = new TargetKeyPolicy("FROM_SOURCE", "QUARANTINE_ALL");
+        var none = await ReadJson(await client.GetAsync(app.Route));
+        Assert.True(none.GetProperty("supportsKeyPolicy").GetBoolean());
+        foreach (var invalid in new[] { valid with { Strategy = "GENERATE" }, valid with { OnDuplicateInBatch = "KEEP_FIRST" },
+            valid with { OnDuplicateInBatch = null } })
+        {
+            var response = await client.PostAsJsonAsync(confirm, Body("c1", keyPolicy: invalid));
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("INVALID_TARGET_KEY_POLICY", (await ReadJson(response)).GetProperty("code").GetString());
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(confirm, Body(null, keyPolicy: valid))).StatusCode);
+        Assert.Empty(app.Objects.Items);
+
+        var initialBody = Body("c1", "VARCHAR(20)", "VARCHAR(10)");
+        var initialResponse = await client.PostAsJsonAsync(confirm, initialBody);
+        Assert.Equal(HttpStatusCode.OK, initialResponse.StatusCode);
+        var initial = await ReadJson(initialResponse);
+        var before = app.Objects.Items.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
+        var old = before.Single(kv => kv.Key.Contains("/target_design_selection/"));
+        using var oldDesign = JsonDocument.Parse(old.Value);
+        Assert.False(oldDesign.RootElement.GetProperty("tables")[0].TryGetProperty("keyPolicy", out _));
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(app.Route + "/publish-model", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(confirm,
+            Body("c1", "VARCHAR(20)", "VARCHAR(10)", keyPolicy: valid))).StatusCode);
+        var nextBody = Body("c1", "VARCHAR(20)", "VARCHAR(10)", "synthetic-next", valid);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(confirm, nextBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(app.Route + "/revoke", null)).StatusCode);
+        var nextResponse = await client.PostAsJsonAsync(confirm, nextBody);
+        Assert.Equal(HttpStatusCode.OK, nextResponse.StatusCode);
+        var next = await ReadJson(nextResponse);
+        Assert.NotEqual(initial.GetProperty("revision").GetString(), next.GetProperty("revision").GetString());
+        Assert.NotEqual(initial.GetProperty("decisionId").GetGuid(), next.GetProperty("decisionId").GetGuid());
+        var newDesign = app.Objects.Items.Single(kv => kv.Key.Contains("/target_design_selection/") && kv.Key != old.Key);
+        using var updated = JsonDocument.Parse(newDesign.Value);
+        var table = updated.RootElement.GetProperty("tables")[0];
+        Assert.Equal("c1", table.GetProperty("primaryKeyColumnId").GetString());
+        Assert.Equal("FROM_SOURCE", table.GetProperty("keyPolicy").GetProperty("strategy").GetString());
+        Assert.Equal("QUARANTINE_ALL", table.GetProperty("keyPolicy").GetProperty("onDuplicateInBatch").GetString());
+        Assert.Equal(next.GetProperty("decisionId").GetGuid(),
+            (await ReadJson(await client.PostAsJsonAsync(confirm, nextBody))).GetProperty("decisionId").GetGuid());
+        foreach (var entry in before) Assert.Equal(entry.Value, app.Objects.Items[entry.Key]);
+    }
 
     [Fact]
     public async Task Confirmation_persists_target_without_automatic_delivery_and_manual_publish_remains_available()

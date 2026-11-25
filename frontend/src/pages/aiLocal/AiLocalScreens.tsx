@@ -9,7 +9,7 @@ import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { canMarkDevE2eTarget, canMarkAllDevE2eTargets } from '../ai/devE2eTargetGate';
 // 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 타겟 확정 호출과 변환 가져오기 추가
 import { useDataProvider } from '../../data/DataProviderContext';
-import { buildTargetConfirmBody, canConfirmAllDrafts, formatKst, TargetConfirmError, type TargetConfirmState } from '../../data/targetConfirm';
+import { buildTargetConfirmBody, canConfirmAllDrafts, formatKst, sourceQuarantineKeyPolicy, targetKeyPolicySelectionId, TargetConfirmError, type TargetConfirmState, type TargetKeyPolicy } from '../../data/targetConfirm';
 import { useDevAiFlow } from './DevAiFlow';
 import { BronzeSourcePicker, isMetaDesignReady } from './BronzeSourcePicker';
 import { validateTargetDraft } from './targetDraftValidation';
@@ -464,11 +464,12 @@ export function FinalReviewPage() {
   const [serverBusy, setServerBusy] = useState(false);
   const [serverError, setServerError] = useState('');
   const [askRevoke, setAskRevoke] = useState(false);
+  const [keyPolicies, setKeyPolicies] = useState<Record<string, TargetKeyPolicy | undefined>>({});
   const pendingRequest = useRef<{ key: string; id: string }>();
   const activeBatch = useRef(batchId);
   activeBatch.current = batchId;
   useEffect(() => {
-    setServerTarget(undefined); setServerError(''); setAskRevoke(false);
+    setServerTarget(undefined); setServerError(''); setAskRevoke(false); setKeyPolicies({});
     if (!targetApi || !batchId) return;
     const request = new AbortController();
     targetApi.get(batchId, request.signal).then(setServerTarget)
@@ -485,6 +486,7 @@ export function FinalReviewPage() {
     canMarkAllDevE2eTargets(e2eSession.drafts, flow.result, batchId);
   const supportsDesignSelection = serverTarget?.supportsDesignSelection === true;
   const supportsDesignMetadata = serverTarget?.supportsDesignMetadata === true;
+  const supportsKeyPolicy = serverTarget?.supportsKeyPolicy === true;
   const selectedPk = flow.columns.find(row => row.primaryKey);
   const currentDraft = e2eSession.drafts.find(draft => draft.preview.previewId === flow.result?.previewId);
   const savedPk = currentDraft?.preview.targetDraft?.columns.find(column => column.id === currentDraft.workspace.primaryKeyColumnId);
@@ -494,11 +496,13 @@ export function FinalReviewPage() {
   const allReviewed = !unsavedPk && canConfirmAllDrafts(e2eSession.drafts, supportsDesignSelection, supportsDesignMetadata);
   async function confirmAll() {
     if (!targetApi || !batchId || serverBusy || pendingKeyContract || !allReviewed) return;
-    const draftKey = JSON.stringify(buildTargetConfirmBody(e2eSession.drafts, '', supportsDesignSelection, supportsDesignMetadata));
-    if (pendingRequest.current?.key !== draftKey) pendingRequest.current = { key: draftKey, id: crypto.randomUUID() };
     setServerBusy(true); setServerError('');
     try {
-      const confirmation = await targetApi.confirm(batchId, buildTargetConfirmBody(e2eSession.drafts, pendingRequest.current.id, supportsDesignSelection, supportsDesignMetadata));
+      const activePolicies = supportsKeyPolicy ? keyPolicies : {};
+      const body = buildTargetConfirmBody(e2eSession.drafts, '', supportsDesignSelection, supportsDesignMetadata, activePolicies);
+      const draftKey = JSON.stringify(body);
+      if (pendingRequest.current?.key !== draftKey) pendingRequest.current = { key: draftKey, id: crypto.randomUUID() };
+      const confirmation = await targetApi.confirm(batchId, { ...body, requestId: pendingRequest.current.id });
       const latest = await targetApi.get(batchId);
       if (activeBatch.current !== batchId) return;
       if (latest.state !== 'confirmed' || latest.revision !== confirmation.revision ||
@@ -524,6 +528,7 @@ export function FinalReviewPage() {
       setServerTarget(latest);
       if (latest.state !== 'none') throw new Error('서버 확정 취소 상태를 확인하지 못했어요.');
       pendingRequest.current = undefined;
+      setKeyPolicies({});
       setAskRevoke(false);
       setSaveNotice('타겟 확정과 관련 매핑 결정을 되돌렸어요. 기존 설계 초안과 이력은 유지됩니다.');
     } catch (error) {
@@ -590,6 +595,25 @@ export function FinalReviewPage() {
     </section>}
     {(currentSaved || flow.designedTargets.length > 0) && <section className="maps-local-card maps-local-design-completion"><strong>세션 초안 {flow.designedTargets.length}개</strong>
       <div className="maps-local-saved-designs">{flow.designedTargets.map(item => <button type="button" key={item.id} className="maps-local-button" disabled={!currentSaved && flow.columns.length > 0} onClick={() => { flow.selectTargetDesign(item.id); setSaveNotice('세션 Target 초안을 열었습니다.'); }}>{item.targetLogical} · {item.targetPhysical}</button>)}</div>
+      {!viewOnly && supportsKeyPolicy && serverTarget?.state === 'none' && <fieldset>
+        <legend>테이블별 PK 중복 처리 정책</legend>
+        {e2eSession.drafts.map(draft => {
+          const { workspace } = draft;
+          const selectionId = targetKeyPolicySelectionId(draft);
+          return <label key={selectionId}>
+            {workspace.physicalName}{workspace.primaryKeyColumnId ? '' : ' · PK 선택 필요'}{' '}
+            <select value={workspace.primaryKeyColumnId && keyPolicies[selectionId] ? 'source-quarantine' : ''}
+              disabled={serverBusy || !workspace.primaryKeyColumnId}
+              onChange={event => {
+                const choice = event.target.value === 'source-quarantine' ? sourceQuarantineKeyPolicy : undefined;
+                setKeyPolicies(previous => ({ ...previous, [selectionId]: choice }));
+              }}>
+              <option value="">미확정</option>
+              <option value="source-quarantine">원본에서 PK 연결 · 배치 내 중복 모두 격리</option>
+            </select>
+          </label>;
+        })}
+      </fieldset>}
       <div className="maps-local-actions wrap">
         <button type="button" className="maps-local-button" disabled={!!viewOnly || (!currentSaved && flow.columns.length > 0)} onClick={() => { flow.startNewTarget(); navigate(paths.target); }}>타겟테이블 추가하기</button>
         {/* 2026-11-23(월) [버튼 이름을 짧게 하려고] '전체 Target 설계 완료'를 '타겟설계 완료'로 수정 */}
