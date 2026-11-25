@@ -23,7 +23,7 @@ const types: Record<string, string> = { string: 'VARCHAR(100)', integer: 'INTEGE
 function sourceFor(result: DirectSourceCsvResult, name: string): SourceTable {
   const bronze = result.source?.kind === 'fabric_bronze' ? result.source : undefined;
   return { id: result.revision, table: bronze ? 'Fabric META' : 'Source CSV', label: bronze?.displayName ?? name,
-    origin: bronze ? 'fabric_bronze' : 'csv',
+    origin: bronze ? 'fabric_bronze' : 'csv', fileName: bronze?.displayName ?? name, physicalTableName: bronze?.tableName ?? null,
     columns: result.standardization.map((col, position) => ({ name: col.sourceName, position, sourceType: result.inferredColumns[position].type })) };
 }
 
@@ -96,7 +96,7 @@ function useFlowState() {
   const selected = result?.mapping && workspace ? { preview: result, workspace } : undefined;
   const saved = state.drafts.map(targetFor);
   const current = selected && targetFor(selected);
-  const mappingTasks = current && !saved.some(task => task.id === current.id) ? [...saved, current] : saved;
+  const mappingTasks = (current && !saved.some(task => task.id === current.id) ? [...saved, current] : saved).map(task => ({ ...task, overrides: task.id === result?.previewId ? linkOverrides : reviewsByPreview.current[task.id] ?? {} }));
   const allMappingReviewsComplete = allMappingDraftsReviewed(mappingTasks, reviewsByPreview.current,
     result?.previewId, linkOverrides);
   const sources = Array.from(new Map(mappingTasks.flatMap(task => task.sources).map(table => [table.id, table])).values());

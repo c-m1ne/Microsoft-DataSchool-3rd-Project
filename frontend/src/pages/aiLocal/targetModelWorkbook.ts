@@ -58,19 +58,20 @@ export function targetModelWorkbook(tasks: CompletedTarget[]): Uint8Array {
     { values: ['Target Logical', 'Target Physical', 'Column Logical', 'Column Physical', 'Data Type', 'Mapped Sources', 'Gold Base Name', 'Status', 'KEY', 'NULLABLE', 'PHYSICAL_POLICY'], style: 1 },
   ];
   const linkRows: Array<{ values: Array<string | number>; style?: number }> = [
-    { values: ['Source Table', 'Source Column', 'Target Table', 'Target Column', 'Decision'], style: 1 },
+    { values: ['Source File', 'Source Table', 'Source Column', 'Target Table', 'Target Column', 'Decision'], style: 1 },
   ];
   const summaryRows: Array<{ values: Array<string | number>; style?: number }> = [
     { values: ['MAPS Target Model Preview', 'In-memory demo only; Gold export not connected'], style: 1 },
     { values: ['Preview Target Count', tasks.length] },
+    { values: ['Review Status', 'Mapped = preview approved; Pending = not reviewed; Rejected = rejected; Unmapped = no candidate. Not a persisted approval.'] },
     { values: ['Key Policy', 'User-selected preview only; GENERATE_ID execution not connected. Blank nullability is unspecified.'] },
     { values: ['Target Physical', 'Gold Base Name'], style: 1 },
   ];
-  const sourceRows: Array<{ values: Array<string | number>; style?: number }> = [{ values: ['Source Table', 'Source Column', 'Source Type', 'Target Table', 'Target Columns', 'Status'], style: 1 }];
+  const sourceRows: Array<{ values: Array<string | number>; style?: number }> = [{ values: ['Source File', 'Source Origin', 'Source Table', 'Source Column', 'Source Type', 'Target Table', 'Approved Targets', 'Pending Targets', 'Rejected Targets', 'Status'], style: 1 }];
   tasks.forEach((task, index) => {
     const tables = task.sources;
     const links = tables.flatMap(table => buildLinks(table, task.columns, task.overrides)
-      .filter(link => link.source)
+      .filter(link => link.source !== null && link.decision === 'approved')
       .map(link => ({ table, link })));
     for (const column of task.columns) {
       const count = links.filter(({ link }) => link.targetId === column.id).length;
@@ -79,10 +80,10 @@ export function targetModelWorkbook(tasks: CompletedTarget[]): Uint8Array {
     }
     for (const { table, link } of links) {
       const target = task.columns.find(column => column.id === link.targetId);
-      linkRows.push({ values: [table.table, link.source ?? '', task.targetPhysical, target?.physicalName ?? '', 'Approved'], style: tablePalette(index) });
+      linkRows.push({ values: [table.fileName ?? table.label, table.physicalTableName ?? '', link.source ?? '', task.targetPhysical, target?.physicalName ?? '', 'Preview approved'], style: tablePalette(index) });
     }
     for (const table of tables) for (const column of sourceColumnInventory(table, task.columns, task.overrides)) {
-      sourceRows.push({ values: [table.table, column.name, column.dataType, task.targetPhysical, column.targetColumns.join(', '), column.status], style: tablePalette(index) });
+      sourceRows.push({ values: [table.fileName ?? table.label, table.origin, table.physicalTableName ?? '', column.name, column.dataType, task.targetPhysical, column.targetColumns.join(', '), column.pendingTargetColumns.join(', '), column.rejectedTargetColumns.join(', '), column.status], style: tablePalette(index) });
     }
     summaryRows.push({ values: [task.targetPhysical, task.targetPhysical], style: tablePalette(index) });
   });
@@ -99,8 +100,8 @@ export function targetModelWorkbook(tasks: CompletedTarget[]): Uint8Array {
     { name: 'xl/styles.xml', content: styles },
     { name: 'xl/worksheets/sheet1.xml', content: sheetXml(summaryRows, [30, 64]) },
     { name: 'xl/worksheets/sheet2.xml', content: sheetXml(targetRows, [24, 28, 24, 28, 20, 18, 28, 22, 12, 14, 22]) },
-    { name: 'xl/worksheets/sheet3.xml', content: sheetXml(linkRows, [28, 30, 28, 30, 18]) },
-    { name: 'xl/worksheets/sheet4.xml', content: sheetXml(sourceRows, [28, 30, 18, 28, 40, 18]) },
+    { name: 'xl/worksheets/sheet3.xml', content: sheetXml(linkRows, [38, 30, 30, 28, 30, 22]) },
+    { name: 'xl/worksheets/sheet4.xml', content: sheetXml(sourceRows, [38, 22, 30, 30, 18, 28, 35, 35, 35, 18]) },
   ]);
 }
 

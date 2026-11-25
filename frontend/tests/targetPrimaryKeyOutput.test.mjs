@@ -97,3 +97,24 @@ test('ERD uses the explicit PK selection rather than a domain guess', () => {
   assert.match(erd, /column\.primaryKey === true && <b className="am-erd-pk-badge"/);
   assert.doesNotMatch(erd, /column\.domain === 'ID'/);
 });
+
+
+test('Excel distinguishes approved, pending and rejected links and includes Source provenance', () => {
+  const names = ['A', 'B', 'C', 'D'];
+  const source = { id: 'source', table: 'Fabric META', label: 'synthetic.csv', fileName: 'synthetic.csv',
+    physicalTableName: 'BRONZE_SYNTHETIC', origin: 'fabric_bronze',
+    columns: names.map((name, position) => ({ name, position, sourceType: 'string' })) };
+  const columns = names.slice(0, 3).map(name => ({ ...column(name, 'TARGET_' + name),
+    sources: [{ tableId: source.id, column: name, mapping: 'exact_column_name' }] }));
+  const preview = { ...task('review', 'TARGET', columns), sourceIds: [source.id], sources: [source],
+    overrides: { [model.linkKey(source.id, 'A')]: { source: 'A', decision: 'approved' },
+      [model.linkKey(source.id, 'C')]: { source: 'C', decision: 'rejected' } } };
+  const bytes = workbook.targetModelWorkbook([preview]);
+  const links = zipEntry(bytes, 'xl/worksheets/sheet3.xml');
+  assert.match(links, /TARGET_A/);
+  assert.doesNotMatch(links, /TARGET_B|TARGET_C/);
+  const inventory = zipEntry(bytes, 'xl/worksheets/sheet4.xml');
+  for (const value of ['synthetic.csv', 'BRONZE_SYNTHETIC', 'fabric_bronze', 'mapped', 'pending', 'rejected', 'unmapped', 'TARGET_B', 'TARGET_C']) {
+    assert.ok(inventory.includes(value), value);
+  }
+});
