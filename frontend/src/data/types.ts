@@ -520,10 +520,24 @@ export interface LinkedCompany {
   pipelineName: string;
 }
 
+// 2026-11-25(수) [종료 후 데이터 삭제가 끝나기 전에 창을 닫아도 다시 볼 수 있게] 삭제가 끝나지 않은 건(deleting) 타입 추가
+/** 삭제 중 탭 (종료 후 데이터 삭제를 시작했지만 Bronze 삭제가 끝나지 않은 건). running = 지우는 중, failed = 일부 실패해 다시 시도해야 함 */
+export interface DeletingQueueItem {
+  id: string;
+  runId: string;
+  companyId: string;
+  company: string;
+  fileCount: number;
+  files: string[];
+  deleteState: 'running' | 'failed';
+  deletedAt: string;
+}
+
 export interface BatchQueue {
   submitted: SubmittedQueueItem[];
   notSubmitted: PreSubmitQueueItem[];
   linked?: LinkedCompany[];
+  deleting?: DeletingQueueItem[];
 }
 
 /** 연동 데이터 가져오기 시작 결과. registered가 true이면 이미 파일 등록까지 끝난 건이다 */
@@ -570,6 +584,16 @@ export interface BatchSummary {
 export interface RejectResult {
   rejectedAt: string;
   files: 'deleted' | 'none' | 'failed';
+}
+
+// 2026-11-25(수) [적재 후 프로파일링 전 종료 때 Bronze 데이터까지 지우려고] 종료 후 데이터 삭제 상태 타입 추가
+/** mode: bronze = Landing과 Bronze를 지움, landing_only_load_failed = 적재가 실패한 건이라 Landing만, landing_only_not_configured = 삭제 설정이 없어 Landing만.
+ *  state: done = 끝남, running = 지우는 중, failed = 실패했거나 아직 시작하지 못해 다시 눌러야 함 */
+export interface DataDeleteState {
+  mode: 'bronze' | 'landing_only_load_failed' | 'landing_only_not_configured';
+  state: 'done' | 'running' | 'failed';
+  landing: 'deleted' | 'none' | 'failed' | null;
+  bronze: { total: number; succeeded: number; running: number; failed: number };
 }
 
 /** 관리자가 취소한 회원사 자신의 최근 제출 */

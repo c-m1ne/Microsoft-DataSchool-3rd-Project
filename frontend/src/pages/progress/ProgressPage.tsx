@@ -12,6 +12,7 @@ import { ROUTES, STAGE_ROUTES } from '../../routes';
 // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 회원사 선택 버튼 · 선택한 제출 종료 연결 추가
 import { useBatchPicker } from '../../components/BatchPicker';
 import { useBronzeStart } from '../../components/BronzeStart';
+import { DataDeleteDialog } from '../../components/DataDeleteDialog';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { setSelectedBatch, useSelectedBatch } from '../../session/selectedBatch';
@@ -34,6 +35,8 @@ export function ProgressPage() {
   const [confirmFinish, setConfirmFinish] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState('');
+  // 2026-11-25(수) [적재 후 프로파일링 전 종료 때 Bronze 데이터까지 지우려고] 종료 후 데이터 삭제 창 열림 추가
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [importRun, setImportRun] = useState<ImportRun | null>(null);
   const [importKick, setImportKick] = useState(0);
   const [confirmImport, setConfirmImport] = useState(false);
@@ -137,7 +140,19 @@ export function ProgressPage() {
     }
   };
 
-  const canFinish = isAdmin && !!selected && !!provider.finishBatch && !!summary?.reviewedAt && !summary.finishedAt;
+  // 2026-11-25(수) [프로파일링 전에는 종료 후 데이터 삭제를 쓰게 바뀌어서] 일반 종료는 프로파일링을 시작한 건에만 보이도록 수정
+  const canFinish = isAdmin && !!selected && !!provider.finishBatch && !!summary?.reviewedAt && !summary.finishedAt && !!summary.profilingStarted;
+  const canFinishDelete = isAdmin && !!selected && !!provider.finishAndDeleteBatch && !!summary?.startedAt && !summary.profilingStarted && !summary.finishedAt;
+
+  // 2026-11-25(수) [삭제 창을 공용 컴포넌트로 옮기면서] 닫을 때 종료가 시작된 건만 선택을 풀고 알리도록 수정
+  const closeDelete = (started: boolean) => {
+    const name = selected?.company;
+    setDeleteOpen(false);
+    if (started) {
+      setSelectedBatch(null);
+      if (name) toast.show(`${name} 건을 종료했어요`);
+    }
+  };
 
   const finish = async () => {
     if (!selected || !provider.finishBatch) return;
@@ -169,6 +184,7 @@ export function ProgressPage() {
         onPickMember={picking ? picker.open : undefined}
         selectedCompany={selected?.company ?? linked?.company ?? null}
         onFinish={canFinish ? () => setConfirmFinish(true) : undefined}
+        onFinishDelete={canFinishDelete ? () => setDeleteOpen(true) : undefined}
         onStartBronze={bronze.canStart ? bronze.open : undefined}
         lockedStages={picking ? [0] : undefined}
         importStage={importStage}
@@ -199,6 +215,7 @@ export function ProgressPage() {
           </div>
         </Modal>
       )}
+      {deleteOpen && selected && <DataDeleteDialog target={{ id: selected.id, company: selected.company }} onClose={closeDelete} />}
       {confirmFinish && selected && (
         <Modal label="제출 종료 확인" width={440} onClose={() => !finishing && setConfirmFinish(false)}>
           <div style={{ fontSize: 17, fontWeight: 600 }}>{selected.company} 건을 종료할까요?</div>

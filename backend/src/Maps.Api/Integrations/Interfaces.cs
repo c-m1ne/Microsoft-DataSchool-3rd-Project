@@ -40,6 +40,11 @@ public interface IFabricGateway
     Task<LinkedRun?> StartLinkedAsync(string pipelineName, PipelineStartRequest request, CancellationToken ct);
     /// <summary>가져오기 파이프라인의 실행 상태를 읽는다. 설정이 없으면 null.</summary>
     Task<FabricRunInfo?> GetLinkedRunAsync(string pipelineId, string runId, CancellationToken ct);
+    // 2026-11-25(수) [적재 후 프로파일링 전에 종료하면 Bronze 테이블을 지워야 해서] 파일 1건의 Bronze 삭제 파이프라인(PL_BRONZE_DELETE)을 시작하고 상태를 읽는 함수 추가
+    /// <summary>파일 1건의 Bronze 테이블 삭제 실행을 요청한다. 값은 적재 때 Fabric에 넘긴 그대로여야 한다. 설정이 없으면 null.</summary>
+    Task<string?> StartBronzeDeleteAsync(string fileId, string batchId, string customerId, CancellationToken ct);
+    /// <summary>Bronze 삭제 실행의 상태를 읽는다. 설정이 없으면 null.</summary>
+    Task<FabricRunInfo?> GetBronzeDeleteRunAsync(string runId, CancellationToken ct);
 }
 
 public interface IAiMappingService
@@ -57,6 +62,8 @@ public class NotConfiguredFabricGateway : IFabricGateway
     public Task<FabricRunInfo?> GetSilverRunAsync(string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(null);
     public Task<LinkedRun?> StartLinkedAsync(string pipelineName, PipelineStartRequest request, CancellationToken ct) => Task.FromResult<LinkedRun?>(null);
     public Task<FabricRunInfo?> GetLinkedRunAsync(string pipelineId, string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(null);
+    public Task<string?> StartBronzeDeleteAsync(string fileId, string batchId, string customerId, CancellationToken ct) => Task.FromResult<string?>(null);
+    public Task<FabricRunInfo?> GetBronzeDeleteRunAsync(string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(null);
 }
 
 public class NotConfiguredAiMappingService : IAiMappingService

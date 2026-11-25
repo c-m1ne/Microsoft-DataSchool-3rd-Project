@@ -26,6 +26,9 @@ public class Batch
     public string? ImportPipelineId { get; set; }
     public string? ImportRunId { get; set; }
     public DateTime? ImportStartedAt { get; set; }
+    // 2026-11-25(수) [적재 후 프로파일링 전 종료 때 Bronze 데이터까지 지우려고] 종료 후 데이터 삭제를 요청한 시각과 삭제 방식(bronze · landing_only_load_failed · landing_only_not_configured) 추가
+    public DateTime? DataDeleteRequestedAt { get; set; }
+    public string? DataDeleteMode { get; set; }
     public List<BatchFile> Files { get; set; } = new();
 }
 
@@ -45,6 +48,11 @@ public class BatchFile
     public string BlobPath { get; set; } = "";
     public string Status { get; set; } = "확인 완료";
     public string? ErrorNote { get; set; }
+    // 2026-11-25(수) [Bronze 삭제는 적재 때 Fabric에 보낸 파일만 호출해야 해서] 보낸 시각과 Bronze 삭제 실행 ID · 상태(running · succeeded · failed) · 실패 사유 추가
+    public DateTime? SentToFabricAt { get; set; }
+    public string? DeleteRunId { get; set; }
+    public string? DeleteStatus { get; set; }
+    public string? DeleteFailure { get; set; }
 }
 
 public class Decision

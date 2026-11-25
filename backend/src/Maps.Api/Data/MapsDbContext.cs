@@ -53,7 +53,16 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
             // 2026-11-24(화) [가져오기 실행 ID(GUID)를 저장하려고] ImportPipelineId · ImportRunId 열 길이 지정
             e.Property(x => x.ImportPipelineId).HasMaxLength(64).IsUnicode(false);
             e.Property(x => x.ImportRunId).HasMaxLength(64).IsUnicode(false);
+            // 2026-11-25(수) [종료 후 데이터 삭제 방식을 저장하려고] DataDeleteMode 열 길이 지정
+            e.Property(x => x.DataDeleteMode).HasMaxLength(40).IsUnicode(false);
             e.HasMany(x => x.Files).WithOne().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Cascade);
+        });
+        // 2026-11-25(수) [Bronze 삭제 실행 정보를 파일마다 저장하려고] 삭제 실행 ID · 상태 · 실패 사유 열 길이 지정
+        b.Entity<BatchFile>(e =>
+        {
+            e.Property(x => x.DeleteRunId).HasMaxLength(64).IsUnicode(false);
+            e.Property(x => x.DeleteStatus).HasMaxLength(20).IsUnicode(false);
+            e.Property(x => x.DeleteFailure).HasMaxLength(1000);
         });
         b.Entity<Decision>().HasIndex(x => x.BatchId);
         // 2026-11-22(일) [같은 컬럼의 중복 결정과 같은 요청 재전송을 DB에서도 막으려고] 매핑 승인 테이블 제약 추가

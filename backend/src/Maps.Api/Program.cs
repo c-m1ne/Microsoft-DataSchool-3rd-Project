@@ -54,7 +54,9 @@ else
         sp.GetRequiredService<Azure.Core.TokenCredential>(),
         // 2026-11-19(목) [적재와 프로파일링 · DQ를 두 파이프라인으로 나눠서] Fabric:ProfilingPipelineId 설정이 있으면 두 번째 파이프라인도 시작하도록 수정
         // 2026-11-20(금) [승인한 파일만 Silver에 반영하려고] Fabric:SilverPipelineId 설정이 있으면 Silver 적재 파이프라인도 시작하도록 수정
-        fabricWorkspace, fabricPipeline, builder.Configuration["Fabric:ProfilingPipelineId"], builder.Configuration["Fabric:SilverPipelineId"], sp.GetRequiredService<ILogger<FabricGateway>>()));
+        fabricWorkspace, fabricPipeline, builder.Configuration["Fabric:ProfilingPipelineId"], builder.Configuration["Fabric:SilverPipelineId"], sp.GetRequiredService<ILogger<FabricGateway>>(),
+        // 2026-11-25(수) [적재 후 프로파일링 전 종료 때 Bronze 테이블을 지우려고] Fabric:BronzeDeletePipelineId 설정이 있으면 Bronze 삭제 파이프라인도 호출하도록 수정
+        builder.Configuration["Fabric:BronzeDeletePipelineId"]));
 }
 // 2026-11-16(월) [SQL 엔드포인트 동기화 지연]을 줄이려고 Fabric:SqlEndpointId 설정이 있으면 메타데이터 새로고침을 쓰도록 추가
 var fabricSqlEndpointId = builder.Configuration["Fabric:SqlEndpointId"];

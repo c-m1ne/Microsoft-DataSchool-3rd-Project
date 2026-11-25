@@ -29,6 +29,8 @@ public static partial class BatchEndpoints
         g.AddEndpointFilter<RequesterBatchOwnerFilter>();
         // 2026-11-24(화) [시스템 연동 회원사의 연동 데이터 가져오기]를 별도 파일에 두고 연결
         MapImports(g);
+        // 2026-11-25(수) [적재 후 프로파일링 전 종료 때 Bronze 데이터까지 지우려고] 종료 후 데이터 삭제를 별도 파일에 두고 연결
+        MapDataDelete(g);
 
         g.MapPost("", async (CreateBatch body, MapsDbContext db, ClaimsPrincipal u) =>
         {
@@ -151,6 +153,10 @@ public static partial class BatchEndpoints
 
             b.StartedAt = DateTime.UtcNow;
             b.FabricRunId = fabricRunId;
+            // 2026-11-25(수) [종료 후 Bronze 삭제는 적재 때 Fabric에 보낸 파일만 불러야 해서] 보낸 파일에 보낸 시각을 기록
+            var sentIds = sendFiles.Select(x => x.FileId).ToHashSet(StringComparer.Ordinal);
+            foreach (var f in await db.BatchFiles.Where(x => x.BatchId == b.Id).ToListAsync(ct))
+                if (sentIds.Contains(f.Id.ToString("D"))) f.SentToFabricAt = b.StartedAt;
             await db.SaveChangesAsync(ct);
             // Fabric 설정이 없으면 null → 작업 번호 없이 접수만 한다
             return Results.Accepted($"/api/batches/{batchId}", new { taskId = (Guid?)null, fabricRunId });
@@ -232,6 +238,8 @@ public static partial class BatchEndpoints
             if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
             // 2026-11-18(수) [반려해도 Fabric Bronze 행은 아직 지워지지 않아서(삭제 파이프라인 전)] 반려한 제출은 직접 호출해도 적재 결과를 보여주지 않도록 추가
             if (b.RejectedAt is not null) return Results.NotFound(new { message = Say(u, "취소된 제출이에요.", "반려한 제출이에요.") });
+            // 2026-11-25(수) [종료 후 데이터 삭제를 시작한 제출은 Bronze 삭제가 끝나기 전에도 결과를 보여주지 않으려고] 데이터 삭제를 요청한 제출도 막도록 추가
+            if (b.DataDeleteRequestedAt is not null) return Results.NotFound(new { message = "종료한 제출이에요." });
             try
             {
                 var (status, snap) = await snapshots.GetAsync(b, ct);
@@ -384,18 +392,8 @@ public static partial class BatchEndpoints
             if (await db.Batches.FindAsync([batchId], ct) is not { } b) return Results.NotFound();
             if (b.FinishedAt is not null) return Results.Conflict(new { message = b.RejectedAt is not null ? "이미 반려한 제출이에요." : "이미 종료한 제출이에요." });
 
-            // 적재 중인 건은 Fabric 실행을 멈출 방법이 없어서 끝난 뒤에 반려하게 한다
-            if (b.StartedAt is not null && b.ReviewedAt is null && b.FabricRunId is not null)
-            {
-                FabricRunInfo? run;
-                try { run = await fabric.GetRunAsync(b.FabricRunId, ct); }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    log.LogError(ex, "반려 전 Fabric 상태 확인에 실패했어요. batch={BatchId}", batchId);
-                    return Results.Json(new { message = "적재 상태를 확인하지 못해 반려할 수 없어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway);
-                }
-                if (run?.Status == "running") return Results.Conflict(new { code = "LOADING", message = "적재가 끝난 뒤에 반려할 수 있어요." });
-            }
+            // 2026-11-25(수) [적재를 시작한 건은 Bronze 데이터까지 지워야 해서] 반려는 Landing 파일만 지우는 적재 시작 전 건에만 쓰고, 시작한 건은 종료 후 데이터 삭제를 쓰게 수정
+            if (b.StartedAt is not null) return Results.Conflict(new { code = "LOADED", message = "적재를 시작한 건은 '종료 후 데이터 삭제'를 사용해 주세요." });
 
             // 2026-11-24(화) [가져오는 중에 반려하면 파이프라인이 지운 폴더에 파일을 쓰게 되어서] 연동 가져오기가 실행 중이면 끝난 뒤에 반려하게 추가
             if (b.StartedAt is null && b.SubmittedAt is null && b.ImportRunId is not null)
@@ -444,7 +442,7 @@ public static partial class BatchEndpoints
                 return new
                 {
                     id = b.Id, runId = b.RunId, companyId = b.CompanyId, company = Name(b.CompanyId), fileCount = b.Files.Count, files = FileNames(b), folder = BatchFolder(cfg, b),
-                    submittedAt = b.SubmittedAt is { } t ? Time(t) : null, uploadedAt = Time(b.CreatedAt), stage, canReject = stage is not ("loading" or "importing"),
+                    submittedAt = b.SubmittedAt is { } t ? Time(t) : null, uploadedAt = Time(b.CreatedAt), stage, canReject = stage is "uploading" or "uploaded" or "importFailed",
                 };
             }
             var submitted = await Task.WhenAll(open.Where(b => b.SubmittedAt is not null).OrderByDescending(b => b.SubmittedAt).Select(Row));
@@ -452,7 +450,9 @@ public static partial class BatchEndpoints
             // 2026-11-24(화) [시스템 연동 회원사는 제출이 없어도 진행 현황에서 고를 수 있어야 해서] 연동 회원사 목록(linked)을 함께 준다
             var linked = await db.Companies.AsNoTracking().Where(c => c.SystemLinked && c.PipelineName != null && c.Status == "활성" && !c.Archived)
                 .OrderBy(c => c.Name).Select(c => new { companyId = c.Id, company = c.Name, pipelineName = c.PipelineName }).ToListAsync(ct);
-            return Results.Ok(new { submitted, notSubmitted = before, linked });
+            // 2026-11-25(수) [종료 후 데이터 삭제가 끝나기 전에 창을 닫아도 다시 볼 수 있게] 삭제가 끝나지 않은 건(deleting)을 함께 준다
+            var deleting = await DeletingRows(db, fabric, log, names, ct);
+            return Results.Ok(new { submitted, notSubmitted = before, linked, deleting });
         }).RequireAuthorization(Policies.AdminOrViewer);
 
         // 2026-11-18(수) [관리자가 취소한 제출을 회원사 화면에서 안내하려고] 내 가장 최근 제출이 반려된 건이면 알려 주는 조회 추가 (더 새로운 제출이 있으면 안내하지 않는다)

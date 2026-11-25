@@ -1,12 +1,13 @@
 // 2026-11-18(수) [관리자가 처리할 회원사를 직접 고르게] 회원사 선택 팝업과 어느 화면에서든 여는 통로 추가
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useDataProvider } from '../data/DataProviderContext';
-import type { BatchQueue, LinkedCompany, PreSubmitQueueItem, QueueStage, SubmittedQueueItem } from '../data/types';
+import type { BatchQueue, DeletingQueueItem, LinkedCompany, PreSubmitQueueItem, QueueStage, SubmittedQueueItem } from '../data/types';
 import { CheckIcon, ChevronDownIcon, ClockIcon, CloseIcon, SearchIcon } from '../layout/icons';
 import { getSelectedBatch, setSelectedBatch, useSelectedBatch } from '../session/selectedBatch';
 import { setSelectedLinked, useSelectedLinked } from '../session/selectedLinked';
 import { useSession } from '../session/SessionContext';
 import { CopyButton } from './CopyButton';
+import { DataDeleteDialog, type DataDeleteTarget } from './DataDeleteDialog';
 import { Modal } from './Modal';
 import { RejectDialog, type RejectTarget } from './RejectDialog';
 import { useToast } from './Toast';
@@ -34,12 +35,12 @@ export function useBatchPicker(): PickerApi {
   return v;
 }
 
-type Item = SubmittedQueueItem | PreSubmitQueueItem;
+type Item = SubmittedQueueItem | PreSubmitQueueItem | DeletingQueueItem;
 
 // 2026-11-23(월) [회원사는 업로드까지만 하고 적재는 관리자가 시작하게 바뀌어서] 단계 이름을 업로드 · 적재 기준으로 하나로 합치도록 수정
 const STAGE_CHIP: Record<QueueStage, string> = { uploading: '업로드 중', uploaded: '적재 대기', loading: '적재 중', failed: '적재 실패', importing: '가져오는 중', importFailed: '가져오기 실패', review: '확인 대기', working: '진행 중', unknown: '확인 필요' };
 
-const stageLabel = (x: Item) => STAGE_CHIP[x.stage];
+const stageLabel = (x: Item) => ('stage' in x ? STAGE_CHIP[x.stage] : x.deleteState === 'failed' ? '삭제 실패' : '삭제 중');
 
 const chip: CSSProperties = { flex: 'none', padding: '3px 10px', borderRadius: 999, background: 'var(--bF2F2F4)', fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap' };
 const failChip: CSSProperties = { ...chip, background: 'var(--danger-bg)', color: 'var(--danger)', fontWeight: 600 };
@@ -63,8 +64,13 @@ function IdLine({ x }: { x: Item }) {
   );
 }
 
-function rejectTarget(x: Item): RejectTarget {
+function rejectTarget(x: SubmittedQueueItem | PreSubmitQueueItem): RejectTarget {
   return { id: x.id, runId: x.runId, company: x.company, fileCount: x.fileCount, files: x.files, folder: x.folder, statusText: stageLabel(x) };
+}
+
+// 2026-11-25(수) [적재를 시작한 건은 반려 대신 종료 후 데이터 삭제를 쓰게 바뀌어서] 반려할 수 없는 이유를 단계에 맞게 안내하는 문구 추가
+function rejectHint(stage: QueueStage) {
+  return stage === 'importing' ? '가져오기가 끝난 뒤에 반려할 수 있어요' : "적재를 시작한 건은 선택한 뒤 '종료 후 데이터 삭제'를 사용해 주세요";
 }
 
 function RejectButton({ onClick, disabled, hint }: { onClick: () => void; disabled?: boolean; hint?: string }) {
@@ -105,7 +111,7 @@ function DoneRow({ x, on, onPick, grouped, isAdmin, onReject }: RowProps & { x: 
         <span style={x.stage === 'failed' || x.stage === 'importFailed' ? failChip : chip}>{STAGE_CHIP[x.stage]}</span>
       </button>
       <CopyButton value={x.id} label="배치 ID 복사" done="배치 ID를 복사했어요" />
-      {isAdmin && <RejectButton disabled={!x.canReject} hint="적재가 끝난 뒤에 반려할 수 있어요" onClick={() => onReject(rejectTarget(x))} />}
+      {isAdmin && <RejectButton disabled={!x.canReject} hint={rejectHint(x.stage)} onClick={() => onReject(rejectTarget(x))} />}
     </div>
   );
 }
@@ -125,7 +131,28 @@ function PreRow({ x, grouped, isAdmin, onReject }: RowProps & { x: PreSubmitQueu
       </span>
       <span style={x.stage === 'failed' || x.stage === 'importFailed' ? failChip : chip}>{STAGE_CHIP[x.stage]}</span>
       <CopyButton value={x.id} label="배치 ID 복사" done="배치 ID를 복사했어요" />
-      {isAdmin && <RejectButton disabled={!x.canReject} hint="적재가 끝난 뒤에 반려할 수 있어요" onClick={() => onReject(rejectTarget(x))} />}
+      {isAdmin && <RejectButton disabled={!x.canReject} hint={rejectHint(x.stage)} onClick={() => onReject(rejectTarget(x))} />}
+    </div>
+  );
+}
+
+// 2026-11-25(수) [종료 후 데이터 삭제가 끝나기 전에 창을 닫아도 다시 볼 수 있게] 삭제 중인 건 행 추가
+function DeletingRow({ x, onOpen, canRetry }: { x: DeletingQueueItem; onOpen: () => void; canRetry: boolean }) {
+  const failed = x.deleteState === 'failed';
+  return (
+    <div style={{ ...rowBox, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)' }}>
+      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <span style={{ fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.company}</span>
+        <span style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>
+          {x.runId} · 파일 {x.fileCount}개 · 종료 {x.deletedAt}
+        </span>
+        <IdLine x={x} />
+      </span>
+      <span style={failed ? failChip : chip}>{failed ? '삭제 실패' : '삭제 중'}</span>
+      <CopyButton value={x.id} label="배치 ID 복사" done="배치 ID를 복사했어요" />
+      <button type="button" onClick={onOpen} style={{ font: 'inherit', flex: 'none', minHeight: 36, padding: '0 14px', borderRadius: 18, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>
+        {failed && canRetry ? '다시 시도' : '상태 보기'}
+      </button>
     </div>
   );
 }
@@ -210,17 +237,18 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
 
   const [queue, setQueue] = useState<BatchQueue | null>(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'done' | 'pre' | 'linked'>('done');
+  const [tab, setTab] = useState<'done' | 'pre' | 'linked' | 'deleting'>('done');
   const [view, setView] = useState<'list' | 'group'>('list');
   const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set());
   const [q, setQ] = useState('');
   const [pick, setPick] = useState<string | null>(current?.id ?? null);
   const [pickLinked, setPickLinked] = useState<string | null>(currentLinked?.companyId ?? null);
   const [rejecting, setRejecting] = useState<RejectTarget | null>(null);
+  const [deleting, setDeleting] = useState<DataDeleteTarget | null>(null);
 
   const load = useCallback(async () => {
     if (!provider.getBatchQueue) {
-      setQueue({ submitted: [], notSubmitted: [] });
+      setQueue({ submitted: [], notSubmitted: [], deleting: [] });
       return;
     }
     setError('');
@@ -240,6 +268,8 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
   const matches = (x: Item) => !needle || [x.company, x.runId, x.id, ...x.files].some((v) => v.toLowerCase().includes(needle));
   const submitted = (queue?.submitted ?? []).filter(matches);
   const pre = (queue?.notSubmitted ?? []).filter(matches);
+  const deletingAll = queue?.deleting ?? [];
+  const deletingRows = deletingAll.filter(matches);
   const chosen = queue?.submitted.find((x) => x.id === pick);
   const linkedAll = queue?.linked ?? [];
   const linked = linkedAll.filter((x) => !needle || [x.company, x.pipelineName].some((v) => v.toLowerCase().includes(needle)));
@@ -283,7 +313,7 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
       return next;
     });
 
-  const tabBtn = (key: 'done' | 'pre' | 'linked'): CSSProperties => ({
+  const tabBtn = (key: 'done' | 'pre' | 'linked' | 'deleting'): CSSProperties => ({
     font: 'inherit',
     height: 36,
     padding: '0 18px',
@@ -319,12 +349,12 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
 
   return (
     <>
-      <Modal label="회원사 선택" width={720} radius={24} padding="28px" onClose={() => !rejecting && onClose()}>
+      <Modal label="회원사 선택" width={720} radius={24} padding="28px" onClose={() => !rejecting && !deleting && onClose()}>
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
           <div>
             <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: -0.3 }}>처리할 회원사 선택</div>
             <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>
-              {tab === 'done' ? '업로드를 마친 회원사만 골라서 진행해요' : tab === 'linked' ? '시스템 연동 회원사예요. 고르면 진행 현황에서 연동 데이터를 가져올 수 있어요' : (isAdmin ? '아직 업로드를 마치지 않은 건이에요. 진행할 수는 없고, 반려만 할 수 있어요' : '아직 업로드를 마치지 않은 건이에요. 진행할 수 없어요')}
+              {tab === 'done' ? '업로드를 마친 회원사만 골라서 진행해요' : tab === 'deleting' ? '종료 후 데이터 삭제가 끝나지 않은 건이에요. 창을 닫아도 여기서 다시 볼 수 있어요' : tab === 'linked' ? '시스템 연동 회원사예요. 고르면 진행 현황에서 연동 데이터를 가져올 수 있어요' : (isAdmin ? '아직 업로드를 마치지 않은 건이에요. 진행할 수는 없고, 반려만 할 수 있어요' : '아직 업로드를 마치지 않은 건이에요. 진행할 수 없어요')}
             </div>
           </div>
           <div style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -349,6 +379,11 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
           <button type="button" role="tab" aria-selected={tab === 'pre'} onClick={() => setTab('pre')} style={tabBtn('pre')}>
             업로드 중{queue ? ` ${queue.notSubmitted.length}` : ''}
           </button>
+          {deletingAll.length > 0 && (
+            <button type="button" role="tab" aria-selected={tab === 'deleting'} onClick={() => setTab('deleting')} style={tabBtn('deleting')}>
+              삭제 중 {deletingAll.length}
+            </button>
+          )}
           {isAdmin && linkedAll.length > 0 && (
             <button type="button" role="tab" aria-selected={tab === 'linked'} onClick={() => setTab('linked')} style={tabBtn('linked')}>
               시스템 연동 {linkedAll.length}
@@ -390,6 +425,9 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
               </Accordion>
             ))}
 
+          {queue && tab === 'deleting' && deletingRows.length === 0 && empty(needle ? '찾는 건이 없어요' : '삭제 중인 건이 없어요')}
+          {queue && tab === 'deleting' && deletingRows.map((x) => <DeletingRow key={x.id} x={x} canRetry={isAdmin} onOpen={() => setDeleting({ id: x.id, company: x.company })} />)}
+
           {queue && tab === 'linked' && linked.length === 0 && empty('찾는 회원사가 없어요')}
           {queue && tab === 'linked' && linked.map((x) => <LinkedRow key={x.companyId} x={x} on={pickLinked === x.companyId} onPick={() => setPickLinked(x.companyId)} />)}
 
@@ -405,9 +443,9 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
             ))}
         </div>
 
-        {tab === 'pre' ? (
+        {tab === 'pre' || tab === 'deleting' ? (
           <>
-            {isAdmin && <p style={{ margin: '14px 2px 0', fontSize: 13, color: 'var(--f6E6E73)', lineHeight: 1.6 }}>적재 중인 건은 적재가 끝난 뒤에 반려할 수 있어요.</p>}
+            {isAdmin && tab === 'pre' && <p style={{ margin: '14px 2px 0', fontSize: 13, color: 'var(--f6E6E73)', lineHeight: 1.6 }}>적재 중인 건은 적재가 끝난 뒤에 반려할 수 있어요.</p>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
               <button type="button" onClick={onClose} style={ghost}>
                 닫기
@@ -429,6 +467,17 @@ function BatchPickerModal({ onClose }: { onClose: () => void }) {
         )}
       </Modal>
       {rejecting && <RejectDialog target={rejecting} onClose={(rejected) => void afterReject(rejected)} />}
+      {deleting && (
+        <DataDeleteDialog
+          target={deleting}
+          resume
+          readOnly={!isAdmin}
+          onClose={() => {
+            setDeleting(null);
+            void load();
+          }}
+        />
+      )}
     </>
   );
 }

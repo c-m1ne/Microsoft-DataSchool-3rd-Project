@@ -61,4 +61,29 @@ public class FabricGatewayPayloadTests
         Assert.Equal(JsonValueKind.String, p.GetProperty("file_ids").ValueKind);
         Assert.Equal("[\"f1\"]", p.GetProperty("file_ids").GetString());
     }
+
+    // 2026-11-25(수) [Bronze 삭제 파이프라인이 file_id · batch_id · customer_id 문자열 3개만 받아서] 실제 요청 본문과 설정이 없을 때의 동작을 확인하는 테스트 추가
+    [Fact]
+    public async Task Bronze_delete_sends_exactly_three_string_parameters()
+    {
+        var h = new Capture();
+        var g = new FabricGateway(new HttpClient(h) { BaseAddress = new Uri("https://api.fabric.microsoft.com/") }, new FakeCredential(), "w", "ingest", null, null, NullLogger<FabricGateway>.Instance, "delete");
+
+        var id = await g.StartBronzeDeleteAsync("0b6f1c1e-3d2a-4c5b-9e7f-1a2b3c4d5e6f", "11111111-2222-3333-4444-555555555555", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", default);
+
+        Assert.Equal(Run, id);
+        var p = JsonDocument.Parse(h.Body!).RootElement.GetProperty("executionData").GetProperty("parameters");
+        Assert.Equal(["batch_id", "customer_id", "file_id"], p.EnumerateObject().Select(x => x.Name).OrderBy(x => x, StringComparer.Ordinal).ToArray());
+        Assert.All(p.EnumerateObject(), x => Assert.Equal(JsonValueKind.String, x.Value.ValueKind));
+        Assert.Equal("0b6f1c1e-3d2a-4c5b-9e7f-1a2b3c4d5e6f", p.GetProperty("file_id").GetString());
+    }
+
+    [Fact]
+    public async Task Bronze_delete_is_skipped_without_pipeline_id()
+    {
+        var (g, h) = Make();
+        Assert.Null(await g.StartBronzeDeleteAsync("f", "b", "c", default));
+        Assert.Null(await g.GetBronzeDeleteRunAsync("r", default));
+        Assert.Null(h.Body);
+    }
 }
