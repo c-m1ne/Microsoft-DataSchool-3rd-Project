@@ -450,7 +450,9 @@ public static partial class BatchEndpoints
             // 2026-11-24(화) [시스템 연동 회원사는 제출이 없어도 진행 현황에서 고를 수 있어야 해서] 연동 회원사 목록(linked)을 함께 준다
             var linked = await db.Companies.AsNoTracking().Where(c => c.SystemLinked && c.PipelineName != null && c.Status == "활성" && !c.Archived)
                 .OrderBy(c => c.Name).Select(c => new { companyId = c.Id, company = c.Name, pipelineName = c.PipelineName }).ToListAsync(ct);
-            return Results.Ok(new { submitted, notSubmitted = before, linked });
+            // 2026-11-25(수) [종료 후 데이터 삭제가 끝나기 전에 창을 닫아도 다시 볼 수 있게] 삭제가 끝나지 않은 건(deleting)을 함께 준다
+            var deleting = await DeletingRows(db, fabric, log, names, ct);
+            return Results.Ok(new { submitted, notSubmitted = before, linked, deleting });
         }).RequireAuthorization(Policies.AdminOrViewer);
 
         // 2026-11-18(수) [관리자가 취소한 제출을 회원사 화면에서 안내하려고] 내 가장 최근 제출이 반려된 건이면 알려 주는 조회 추가 (더 새로운 제출이 있으면 안내하지 않는다)

@@ -249,4 +249,46 @@ public class BronzeDeleteTests : IClassFixture<BronzeDeleteTests.Factory>
         await As("admin").PostAsync($"/api/batches/{y.Batch}/finish", null);
         Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{y.Batch}/finish-delete", null)).StatusCode);
     }
+
+    // 2026-11-25(수) [삭제 결과 창을 닫아도 진행 현황 목록에서 다시 볼 수 있게] 삭제가 끝나지 않은 건을 목록(deleting)에 주는지 확인하는 시험 추가
+    [Fact] public async Task 삭제가_끝나지_않은_건은_목록의_deleting에_나오고_끝나면_빠진다()
+    {
+        var x = await Loaded("삭제사N", ["a.csv", "b.csv"], "late.csv");
+        Run("succeeded");
+        await FinishDelete(x.Batch);
+
+        async Task<JsonElement?> Row(string role = "admin")
+        {
+            var q = JsonDocument.Parse(await As(role).GetStringAsync("/api/batches/queue")).RootElement.GetProperty("deleting").EnumerateArray().ToList();
+            return q.Count(r => Str(r, "id") == x.Batch) == 0 ? null : q.First(r => Str(r, "id") == x.Batch);
+        }
+
+        var running = await Row();
+        Assert.NotNull(running);
+        Assert.Equal("running", Str(running!.Value, "deleteState"));
+        Assert.Equal("삭제사N", Str(running.Value, "company"));
+        // 적재 때 보내지 않은 파일은 지울 대상이 아니라서 세지 않는다
+        Assert.Equal(2, running.Value.GetProperty("fileCount").GetInt32());
+        Assert.DoesNotContain("late.csv", running.Value.GetRawText());
+        Assert.NotNull(await Row("viewer"));
+
+        f.Fabric.BronzeDeleteRuns["del-run-1"] = new("succeeded", null, null, null, []);
+        f.Fabric.BronzeDeleteRuns["del-run-2"] = new("failed", null, null, "{\"message\":\"권한\"}", []);
+        var failed = await Row();
+        Assert.Equal("failed", Str(failed!.Value, "deleteState"));
+        Assert.DoesNotContain("권한", failed.Value.GetRawText());
+
+        await FinishDelete(x.Batch);
+        f.Fabric.BronzeDeleteRuns["del-run-3"] = new("succeeded", null, null, null, []);
+        Assert.Null(await Row());
+    }
+
+    [Fact] public async Task 일반_종료나_Landing만_지운_건은_deleting에_나오지_않는다()
+    {
+        var x = await Loaded("삭제사O", ["a.csv"]);
+        Run("failed");
+        await FinishDelete(x.Batch);
+        var q = JsonDocument.Parse(await As("admin").GetStringAsync("/api/batches/queue")).RootElement.GetProperty("deleting").EnumerateArray();
+        Assert.DoesNotContain(q, r => Str(r, "id") == x.Batch);
+    }
 }

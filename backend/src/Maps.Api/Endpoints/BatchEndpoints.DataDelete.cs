@@ -141,7 +141,39 @@ public static partial class BatchEndpoints
         var ok = files.Count(f => f.DeleteStatus == "succeeded");
         var run = files.Count(f => f.DeleteStatus == "running");
         var bad = files.Count - ok - run;
-        var state = landing == "failed" ? "failed" : b.DataDeleteMode != DeleteBronze ? "done" : ok == files.Count ? "done" : run > 0 ? "running" : "failed";
-        return new { mode = b.DataDeleteMode, state, landing, bronze = new { total = files.Count, succeeded = ok, running = run, failed = bad }, finishedAt = b.FinishedAt };
+        return new { mode = b.DataDeleteMode, state = DeleteStateOf(b, landing), landing, bronze = new { total = files.Count, succeeded = ok, running = run, failed = bad }, finishedAt = b.FinishedAt };
+    }
+
+    // 2026-11-25(수) [진행 현황 목록이 삭제 중인 건을 같은 기준으로 보여주려고] 삭제 상태 계산을 목록과 조회가 함께 쓰도록 분리
+    static string DeleteStateOf(Batch b, string? landing)
+    {
+        if (landing == "failed") return "failed";
+        if (b.DataDeleteMode != DeleteBronze) return "done";
+        var files = SentFiles(b).ToList();
+        if (files.All(f => f.DeleteStatus == "succeeded")) return "done";
+        return files.Any(f => f.DeleteStatus == "running") ? "running" : "failed";
+    }
+
+    // 2026-11-25(수) [삭제 중인 건을 처리할 회원사 선택 팝업에서 다시 열 수 있게] 종료 후 데이터 삭제가 끝나지 않은 건을 모아 준다. 지우는 중인 파일은 Fabric 상태를 읽어 목록이 낡지 않게 한다
+    static async Task<List<object>> DeletingRows(MapsDbContext db, IFabricGateway fabric, ILogger<Program> log, IReadOnlyDictionary<Guid, string> companies, CancellationToken ct)
+    {
+        var batches = await db.Batches.Include(b => b.Files)
+            .Where(b => b.DataDeleteRequestedAt != null && b.DataDeleteMode == DeleteBronze && b.Files.Any(f => f.SentToFabricAt != null && f.DeleteStatus != "succeeded"))
+            .OrderByDescending(b => b.DataDeleteRequestedAt).ToListAsync(ct);
+        var rows = new List<object>();
+        foreach (var b in batches)
+        {
+            await RefreshDeletes(b, db, fabric, log, ct);
+            var state = DeleteStateOf(b, null);
+            if (state == "done") continue;
+            var sent = SentFiles(b).ToList();
+            rows.Add(new
+            {
+                id = b.Id, runId = b.RunId, companyId = b.CompanyId, company = companies.TryGetValue(b.CompanyId, out var n) ? n : "",
+                fileCount = sent.Count, files = sent.Select(f => f.Name).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray(),
+                deleteState = state, deletedAt = b.DataDeleteRequestedAt!.Value.AddHours(9).ToString("yyyy-MM-dd HH:mm"),
+            });
+        }
+        return rows;
     }
 }

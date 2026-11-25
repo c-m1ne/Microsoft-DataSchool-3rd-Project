@@ -647,6 +647,7 @@ components:
         submitted: { type: array, items: { $ref: '#/components/schemas/BatchQueueItem' } }
         notSubmitted: { type: array, items: { $ref: '#/components/schemas/BatchQueueItem' } }
         linked: { type: array, description: '시스템 연동 회원사 (활성 · 보관 아님 · 파이프라인 이름 있음). 제출이 없어도 고를 수 있다. 2026-11-24(화) 추가', items: { type: object, properties: { companyId: { type: string }, company: { type: string }, pipelineName: { type: string } } } }
+        deleting: { type: array, description: '종료 후 데이터 삭제를 시작했지만 Bronze 삭제가 끝나지 않은 건 (지우는 중이거나 일부 실패). 지우는 중인 파일은 목록을 읽을 때 Fabric 상태를 확인해 저장한다. Landing만 지운 건은 나오지 않는다. 2026-11-25(수) 추가', items: { type: object, properties: { id: { type: string }, runId: { type: string }, companyId: { type: string }, company: { type: string }, fileCount: { type: integer, description: '적재 때 Fabric에 보낸 파일 수' }, files: { type: array, items: { type: string } }, deleteState: { type: string, enum: [running, failed] }, deletedAt: { type: string, description: 'KST yyyy-MM-dd HH:mm' } } } }
     MemberTeam: { type: object, properties: { id: { type: string }, company: { type: string }, team: { type: string }, industry: { type: string } } }
     CompanyContact: { type: object, properties: { name: { type: string }, role: { type: string }, email: { type: string }, tel: { type: string } } }
     CompanyTeam: { type: object, properties: { name: { type: string }, owner: { type: string }, description: { type: string } } }

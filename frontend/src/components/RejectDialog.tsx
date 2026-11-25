@@ -1,6 +1,7 @@
 // 2026-11-18(수) [관리자가 막혔거나 잘못 올라온 제출을 정리하도록] 반려 다이얼로그 추가 (사유 필수, 반려 뒤 Teams 알림)
 import { Fragment, useState, type CSSProperties } from 'react';
 import { CopyButton } from './CopyButton';
+import { DangerNotice } from './DangerNotice';
 import { Modal } from './Modal';
 import { useToast } from './Toast';
 import { useDataProvider } from '../data/DataProviderContext';
@@ -39,6 +40,8 @@ export function RejectDialog({ target, onClose }: Props) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [noticeError, setNoticeError] = useState('');
+  // 2026-11-25(수) [반려는 되돌릴 수 없어서] 반려를 누르면 지워지는 것을 알리는 경고 팝업을 한 번 더 띄우도록 추가
+  const [confirming, setConfirming] = useState(false);
 
   const done = result !== null;
   const canReject = reason.trim().length > 0 && !busy && !done && !!provider.rejectBatch;
@@ -46,6 +49,7 @@ export function RejectDialog({ target, onClose }: Props) {
 
   const reject = async () => {
     if (!canReject || !provider.rejectBatch) return;
+    setConfirming(false);
     setBusy(true);
     setError('');
     try {
@@ -72,7 +76,8 @@ export function RejectDialog({ target, onClose }: Props) {
   };
 
   return (
-    <Modal label="제출 반려 확인" width={520} radius={24} padding="28px" onClose={close}>
+    <>
+    <Modal label="제출 반려 확인" width={520} radius={24} padding="28px" onClose={() => !confirming && close()}>
       <div>
         <div style={{ fontSize: 20, fontWeight: 600, letterSpacing: -0.3 }}>{done ? `${target.company} 건을 반려했어요` : `${target.company} 건을 반려할까요?`}</div>
         <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 4 }}>
@@ -91,13 +96,7 @@ export function RejectDialog({ target, onClose }: Props) {
             {result.files === 'failed' && <div style={{ marginTop: 6, color: 'var(--danger)' }}>저장소 파일은 지우지 못했어요. 데이터 팀에 확인을 요청해 주세요.</div>}
           </div>
         ) : (
-          <ul style={{ margin: '16px 0 0', padding: '0 0 0 18px', fontSize: 14, lineHeight: 1.8 }}>
-            <li>반려하면 목록에서 빠지고 되돌릴 수 없어요.</li>
-            {/* 2026-11-18(수) [저장소 Blob 일시 삭제(7일)가 켜져 있어 지운 파일이 바로 사라지지 않아서] 삭제 문구를 사실에 맞게 수정 */}
-            <li>업로드한 파일은 삭제 처리돼요. 저장소의 일시 삭제 기간에는 복구할 수 있어요.</li>
-            <li>해당 회원사는 새로 업로드할 수 있어요.</li>
-            <li>반려 기록이 결정 이력에 남아요.</li>
-          </ul>
+          <p style={{ margin: '16px 0 0', fontSize: 14, lineHeight: 1.6, color: 'var(--f3A3A3C)' }}>사유를 적고 반려를 누르면 한 번 더 확인해요.</p>
         )}
 
         {/* 2026-11-18(수) [같은 이름의 테스트 파일을 저장소와 대조하도록] 반려할 건의 배치 ID · 저장소 폴더 · 파일 이름과 복사 버튼 추가 */}
@@ -140,7 +139,7 @@ export function RejectDialog({ target, onClose }: Props) {
           </button>
           <button
             type="button"
-            onClick={() => void reject()}
+            onClick={() => setConfirming(true)}
             disabled={!canReject}
             style={{ ...base, border: 0, fontWeight: 600, background: done ? 'var(--bE8E8ED)' : 'var(--danger-solid)', color: done ? 'var(--f6E6E73)' : '#FFFFFF', opacity: canReject || done ? 1 : 0.4, cursor: canReject ? 'pointer' : 'not-allowed' }}
           >
@@ -157,6 +156,28 @@ export function RejectDialog({ target, onClose }: Props) {
         </div>
       </div>
     </Modal>
+      {confirming && (
+        <Modal label="제출 반려 경고" width={460} radius={24} padding="28px" onClose={() => setConfirming(false)}>
+          <div style={{ fontSize: 20, fontWeight: 600, letterSpacing: -0.3 }}>{target.company} 건을 정말 반려할까요?</div>
+          <DangerNotice
+            title="반려하면 되돌릴 수 없어요"
+            items={[
+              <>업로드한 파일 {target.fileCount}개를 삭제해요. 저장소의 일시 삭제 기간에는 복구할 수 있어요.</>,
+              '이 건은 목록에서 빠지고, 해당 회원사는 새로 업로드할 수 있어요.',
+              '반려 기록이 결정 이력에 남아요.',
+            ]}
+          />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 22 }}>
+            <button type="button" onClick={() => setConfirming(false)} style={{ ...base, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', fontWeight: 500 }}>
+              돌아가기
+            </button>
+            <button type="button" onClick={() => void reject()} style={{ ...base, border: 0, background: 'var(--danger-solid)', color: '#FFFFFF', fontWeight: 600 }}>
+              반려하기
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }
 

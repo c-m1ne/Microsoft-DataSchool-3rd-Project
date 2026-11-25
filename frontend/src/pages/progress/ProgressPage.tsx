@@ -7,11 +7,12 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDataProvider } from '../../data/DataProviderContext';
 import { BatchInProgressError } from '../../data/batchErrors';
-import type { BatchSummary, DataDeleteState, ImportRun, ProgressSnapshot } from '../../data/types';
+import type { BatchSummary, ImportRun, ProgressSnapshot } from '../../data/types';
 import { ROUTES, STAGE_ROUTES } from '../../routes';
 // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 회원사 선택 버튼 · 선택한 제출 종료 연결 추가
 import { useBatchPicker } from '../../components/BatchPicker';
 import { useBronzeStart } from '../../components/BronzeStart';
+import { DataDeleteDialog } from '../../components/DataDeleteDialog';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { setSelectedBatch, useSelectedBatch } from '../../session/selectedBatch';
@@ -34,11 +35,8 @@ export function ProgressPage() {
   const [confirmFinish, setConfirmFinish] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState('');
-  // 2026-11-25(수) [적재 후 프로파일링 전 종료 때 Bronze 데이터까지 지우려고] 종료 후 데이터 삭제 확인 · 진행 상태 추가
+  // 2026-11-25(수) [적재 후 프로파일링 전 종료 때 Bronze 데이터까지 지우려고] 종료 후 데이터 삭제 창 열림 추가
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteBusy, setDeleteBusy] = useState(false);
-  const [deleteError, setDeleteError] = useState('');
-  const [deleteState, setDeleteState] = useState<DataDeleteState | null>(null);
   const [importRun, setImportRun] = useState<ImportRun | null>(null);
   const [importKick, setImportKick] = useState(0);
   const [confirmImport, setConfirmImport] = useState(false);
@@ -146,35 +144,11 @@ export function ProgressPage() {
   const canFinish = isAdmin && !!selected && !!provider.finishBatch && !!summary?.reviewedAt && !summary.finishedAt && !!summary.profilingStarted;
   const canFinishDelete = isAdmin && !!selected && !!provider.finishAndDeleteBatch && !!summary?.startedAt && !summary.profilingStarted && !summary.finishedAt;
 
-  const finishDelete = async () => {
-    if (!selected || !provider.finishAndDeleteBatch) return;
-    setDeleteBusy(true);
-    setDeleteError('');
-    try {
-      setDeleteState(await provider.finishAndDeleteBatch(selected.id));
-    } catch (err) {
-      setDeleteError((err as Error).message);
-    } finally {
-      setDeleteBusy(false);
-    }
-  };
-
-  useEffect(() => {
-    if (deleteState?.state !== 'running' || !selectedId || !provider.getDataDeleteState) return;
-    const timer = window.setTimeout(() => {
-      provider.getDataDeleteState?.(selectedId).then(setDeleteState, () => undefined);
-    }, 3000);
-    return () => window.clearTimeout(timer);
-  }, [deleteState, selectedId, provider]);
-
-  const closeDelete = () => {
-    if (deleteBusy) return;
-    const done = !!deleteState;
+  // 2026-11-25(수) [삭제 창을 공용 컴포넌트로 옮기면서] 닫을 때 종료가 시작된 건만 선택을 풀고 알리도록 수정
+  const closeDelete = (started: boolean) => {
     const name = selected?.company;
     setDeleteOpen(false);
-    setDeleteState(null);
-    setDeleteError('');
-    if (done) {
+    if (started) {
       setSelectedBatch(null);
       if (name) toast.show(`${name} 건을 종료했어요`);
     }
@@ -241,43 +215,7 @@ export function ProgressPage() {
           </div>
         </Modal>
       )}
-      {deleteOpen && selected && (
-        <Modal label="종료 후 데이터 삭제" width={460} onClose={closeDelete}>
-          <div style={{ fontSize: 17, fontWeight: 600 }}>{deleteState ? deleteTitle(deleteState) : `${selected.company} 건을 종료하고 데이터를 지울까요?`}</div>
-          <p style={{ margin: '8px 0 0', fontSize: 14, lineHeight: 1.6, color: 'var(--f3A3A3C)' }}>
-            {deleteState ? deleteBody(deleteState) : '업로드한 파일과 적재된 Bronze 데이터를 지워요. 프로파일링을 시작하기 전까지만 할 수 있고, 되돌릴 수 없어요.'}
-          </p>
-          {deleteState?.mode === 'bronze' && deleteState.bronze.total > 0 && (
-            <div style={{ marginTop: 10, fontSize: 13, color: 'var(--f6E6E73)' }}>
-              Bronze {deleteState.bronze.succeeded} / {deleteState.bronze.total}개 삭제
-            </div>
-          )}
-          {deleteState?.state === 'failed' && (
-            <div style={{ marginTop: 10, fontSize: 13, color: 'var(--f6E6E73)' }}>창을 닫으면 이 화면에서는 다시 시도할 수 없어요.</div>
-          )}
-          {deleteError && (
-            <div role="alert" style={{ marginTop: 10, fontSize: 13, color: 'var(--danger)' }}>
-              {deleteError}
-            </div>
-          )}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
-            {!deleteState || deleteState.state === 'failed' ? (
-              <>
-                <button type="button" disabled={deleteBusy} onClick={closeDelete} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 18px', borderRadius: 12, border: 0, background: 'var(--bE8E8ED)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
-                  {deleteState ? '닫기' : '돌아가기'}
-                </button>
-                <button type="button" disabled={deleteBusy} onClick={() => void finishDelete()} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 18px', borderRadius: 12, border: 0, background: 'var(--danger-solid)', color: '#FFFFFF', cursor: deleteBusy ? 'wait' : 'pointer' }}>
-                  {deleteBusy ? '지우는 중이에요' : deleteState ? '다시 시도' : '종료 후 데이터 삭제'}
-                </button>
-              </>
-            ) : (
-              <button type="button" onClick={closeDelete} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 18px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
-                {deleteState.state === 'running' ? '닫기' : '확인'}
-              </button>
-            )}
-          </div>
-        </Modal>
-      )}
+      {deleteOpen && selected && <DataDeleteDialog target={{ id: selected.id, company: selected.company }} onClose={closeDelete} />}
       {confirmFinish && selected && (
         <Modal label="제출 종료 확인" width={440} onClose={() => !finishing && setConfirmFinish(false)}>
           <div style={{ fontSize: 17, fontWeight: 600 }}>{selected.company} 건을 종료할까요?</div>
@@ -301,21 +239,4 @@ export function ProgressPage() {
       )}
     </>
   );
-}
-
-// 2026-11-25(수) [종료 후 데이터 삭제 결과를 사실대로 알리려고] 삭제 방식과 상태에 맞는 제목 · 안내 문구 추가
-function deleteTitle(d: DataDeleteState) {
-  if (d.landing === 'failed') return '업로드한 파일을 지우지 못했어요';
-  if (d.state === 'running') return '데이터를 지우는 중이에요';
-  if (d.state === 'failed') return '일부 데이터를 지우지 못했어요';
-  return d.mode === 'bronze' ? '데이터를 모두 지웠어요' : '업로드한 파일만 지웠어요';
-}
-
-function deleteBody(d: DataDeleteState) {
-  if (d.landing === 'failed') return '잠시 뒤 다시 시도해 주세요. 업로드한 파일을 지운 뒤에 Bronze 데이터를 지워요.';
-  if (d.mode === 'landing_only_load_failed') return '적재가 실패한 건이라 Bronze 데이터는 지우지 않았어요. 남은 Bronze 데이터는 데이터 팀에 정리를 요청해 주세요.';
-  if (d.mode === 'landing_only_not_configured') return 'Bronze 삭제 설정이 없어 Bronze 데이터는 지우지 않았어요. 데이터 팀에 설정을 확인해 주세요.';
-  if (d.state === 'running') return '창을 닫아도 삭제는 계속돼요. 다만 끝난 결과는 이 화면에서 다시 볼 수 없어요.';
-  if (d.state === 'failed') return '실패한 파일만 다시 지울 수 있어요.';
-  return '업로드한 파일과 Bronze 데이터를 모두 지웠어요.';
 }

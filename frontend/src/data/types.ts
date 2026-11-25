@@ -520,10 +520,24 @@ export interface LinkedCompany {
   pipelineName: string;
 }
 
+// 2026-11-25(수) [종료 후 데이터 삭제가 끝나기 전에 창을 닫아도 다시 볼 수 있게] 삭제가 끝나지 않은 건(deleting) 타입 추가
+/** 삭제 중 탭 (종료 후 데이터 삭제를 시작했지만 Bronze 삭제가 끝나지 않은 건). running = 지우는 중, failed = 일부 실패해 다시 시도해야 함 */
+export interface DeletingQueueItem {
+  id: string;
+  runId: string;
+  companyId: string;
+  company: string;
+  fileCount: number;
+  files: string[];
+  deleteState: 'running' | 'failed';
+  deletedAt: string;
+}
+
 export interface BatchQueue {
   submitted: SubmittedQueueItem[];
   notSubmitted: PreSubmitQueueItem[];
   linked?: LinkedCompany[];
+  deleting?: DeletingQueueItem[];
 }
 
 /** 연동 데이터 가져오기 시작 결과. registered가 true이면 이미 파일 등록까지 끝난 건이다 */
