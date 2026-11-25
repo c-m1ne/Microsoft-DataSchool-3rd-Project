@@ -96,7 +96,7 @@ export function MappingReadinessPanel({ targetLabel, targetPicker, entryBlocked 
     { key: 'dq', title: 'DQ·Silver 완료', check: result?.dq ?? fallback, path: ROUTES.dqReview, button: '프로파일링 리뷰로' },
   ] as const;
   return <>
-    <section className="maps-local-card" aria-label="매핑할 타겟 테이블">
+    <section className="maps-local-card am-entry-picker-card" aria-label="매핑할 타겟 테이블">
       {targetPicker ?? <>
         <div className="am-target-picker-label">매핑할 타겟 테이블</div>
         <div className="am-target-picker"><div className="am-target-picker-current">
@@ -104,7 +104,7 @@ export function MappingReadinessPanel({ targetLabel, targetPicker, entryBlocked 
           <strong>{targetLabel ?? (result?.standardization.state === 'complete' ? '서버 Target 확정 완료' : '서버 Target 확인 전')}</strong>
         </div></div>
       </>}
-      <p>서버에서 타겟 설계 확정과 DQ·Silver 완료를 확인하면 AI 매핑을 시작할 수 있습니다. 시작하면 확정 타겟을 기준으로 AI 추천을 준비합니다. Azure 모델 호출 비용이 발생할 수 있으며 원본 데이터 행은 전송하지 않습니다.</p>
+      <p className="am-entry-picker-help">서버에서 타겟 설계 확정과 DQ·Silver 완료를 확인하면 AI 매핑을 시작할 수 있습니다. 시작하면 확정 타겟을 기준으로 AI 추천을 준비합니다. Azure 모델 호출 비용이 발생할 수 있으며 원본 데이터 행은 전송하지 않습니다.</p>
     </section>
     <section className="am-gate" aria-label="매핑 시작 조건" aria-busy={busy}>
       {items.map(item => <div key={item.key} className={`am-gate-card${item.check.state === 'complete' ? ' done' : ''}`}>
