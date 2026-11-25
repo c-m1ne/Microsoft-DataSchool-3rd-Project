@@ -24,6 +24,8 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
     return () => window.removeEventListener('beforeunload', warn);
   }, [drafts.length]);
   const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<'save' | 'publish'>();
+  const [deliveryProgress, setDeliveryProgress] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const locked = useRef(false);
@@ -38,6 +40,8 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
     const controller = new AbortController();
     setSnapshot(undefined);
     setDrafts([]);
+    setOperation(undefined);
+    setDeliveryProgress('');
     setDeliveryKey(undefined);
     setReview(undefined);
     setAgentTopic('links');
@@ -114,6 +118,8 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
   async function completeReview() {
     if (!api || !serverSnapshot || !snapshot || !drafts.length || locked.current || !reviewComplete(snapshot)) return;
     locked.current = true;
+    setOperation('save');
+    setDeliveryProgress('전체 검토 결정을 DB에 저장하는 중입니다.');
     setBusy(true);
     setError('');
     setMessage('');
@@ -123,13 +129,14 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
       setDrafts([]);
       setSnapshot(undefined);
       setDeliveryKey(undefined);
+      setDeliveryProgress('저장된 DB 결정과 판본을 다시 확인하는 중입니다.');
       const latest = await api.read(batchId);
       setSnapshot(latest);
       if (!canPublishMapping(latest)) throw new Error('저장은 응답했지만 현재 판본을 다시 확인해 주세요.');
       setMessage('전체 컬럼의 검토 결정을 DB에 저장했어요. 데이터팀 전달은 아래 버튼으로 진행하세요.');
     } catch (e) {
       setError(e instanceof Error ? e.message : '전체 검토 저장 결과를 확인하지 못했어요.');
-    } finally { locked.current = false; setBusy(false); }
+    } finally { locked.current = false; setBusy(false); setOperation(undefined); setDeliveryProgress(''); }
   }
 
   function discardDrafts() {
@@ -144,6 +151,8 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
   async function publish() {
     if (!api || !snapshot || drafts.length || locked.current || !canPublishMapping(snapshot)) return;
     locked.current = true;
+    setOperation('publish');
+    setDeliveryProgress('현재 서버 승인 장부와 판본을 확인하는 중입니다.');
     setBusy(true);
     setError('');
     setMessage('');
@@ -154,7 +163,9 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
       const before = await api.read(batchId);
       setSnapshot(before);
       if (reviewDeliveryKey(before) !== expected) throw new Error('검토 판본이 변경됐어요. 현재 결정을 다시 확인해 주세요.');
+      setDeliveryProgress('Fabric OneLake에 모델·매핑·Receipt를 저장하고 읽기 검증하는 중입니다.');
       await api.publish(before);
+      setDeliveryProgress('전달 후 서버 승인 판본을 다시 확인하는 중입니다.');
       const after = await api.read(batchId);
       setSnapshot(after);
       if (reviewDeliveryKey(after) !== expected) throw new Error('전달 후 검토 판본이 변경됐어요. 현재 판본을 다시 검토해 주세요.');
@@ -165,6 +176,8 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
     } finally {
       locked.current = false;
       setBusy(false);
+      setOperation(undefined);
+      setDeliveryProgress('');
     }
   }
 
@@ -300,16 +313,20 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
               operation: 'COPY', format: '', reason: excludeReview.reason, requestId: crypto.randomUUID() })))}>일괄 이행 제외 확정</button>
         </Modal>}
         <section className="am-mapping-finish" aria-label="데이터팀 전달">
-          <div><strong>{delivered ? '서버 전달 저장·검증 완료' : complete ? '데이터팀 전달 준비 완료' : '데이터팀 전달 대기'}</strong>
-            <span>{delivered ? '모델·매핑·Receipt의 저장을 확인했습니다. 데이터팀 수신은 별도로 확인해 주세요.' : complete ? '현재 판본의 Target 모델과 매핑을 전달할 수 있습니다.' : allReviewed ? '전체 컬럼 확정 버튼을 눌러 DB에 저장해 주세요.' : `미검토 원본 ${snapshot.scope.sources.length-decisions.length}개 · 미저장 검토 ${drafts.length}개`}</span></div>
+          <div className="am-delivery-feedback" aria-live="polite">
+            <strong>{operation === 'publish' ? '데이터팀 전달 중' : operation === 'save' ? '전체 컬럼 저장 중' : delivered ? '서버 전달 저장·검증 완료' : complete ? '전체 컬럼 DB 저장 완료' : '데이터팀 전달 대기'}</strong>
+            <p>{deliveryProgress || (delivered ? 'OneLake 모델·매핑·Receipt의 저장과 읽기 검증을 확인했습니다. 데이터팀 수신은 별도 확인이 필요합니다.' : complete ? '추가 DB 저장은 필요하지 않아요. 데이터팀 전달 버튼으로 OneLake 저장을 진행하세요.' : allReviewed ? '전체 컬럼 확정 버튼을 눌러 DB에 저장해 주세요.' : `미검토 원본 ${snapshot.scope.sources.length-decisions.length}개 · 미저장 검토 ${drafts.length}개`)}</p>
+            {error && <p className="maps-local-alert" role="alert">{error}</p>}
+            {!error && message && <p>{message}</p>}
+          </div>
           <OperationalWorkbookButton batchId={batchId} expected={serverSnapshot} disabled={busy || !complete} />
           {drafts.length > 0 && <button type="button" className="maps-local-button" disabled={busy} onClick={discardDrafts}>미저장 초안 취소</button>}
           <button type="button" className={allReviewed && drafts.length ? "maps-local-button dark" : "maps-local-button"}
-            disabled={busy || !allReviewed || !drafts.length} onClick={() => void completeReview()}>전체 컬럼 확정 · DB 저장</button>
+            disabled={busy || !allReviewed || !drafts.length} onClick={() => void completeReview()}>{operation === 'save' ? 'DB 저장 중…' : complete ? '전체 컬럼 DB 저장 완료' : '전체 컬럼 확정 · DB 저장'}</button>
           {remaining.length > 0 && <button type="button" className="maps-local-button" disabled={busy}
             onClick={() => setExcludeReview({key: reviewDeliveryKey(snapshot), reason: '현재 타겟 설계에서 사용하지 않는 원본 컬럼'})}>미검토 원본 {remaining.length}개 일괄 이행 제외</button>}
           <button type="button" className={complete ? "maps-local-button dark" : "maps-local-button"} disabled={busy || !complete}
-            onClick={() => void publish()}>{delivered ? '전달 다시 확인' : '타겟 모델·매핑 데이터팀 전달'}</button>
+            onClick={() => void publish()}>{operation === 'publish' ? 'OneLake 전달 확인 중…' : delivered ? '전달 다시 확인' : '타겟 모델·매핑 데이터팀 전달'}</button>
         </section>
         <details className="am-operational-versions">
           <summary>서버 판본 정보</summary>

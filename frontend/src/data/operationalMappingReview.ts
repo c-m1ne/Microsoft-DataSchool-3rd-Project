@@ -173,6 +173,13 @@ export function reviewDeliveryKey(snapshot: OperationalReview): string {
 }
 
 const startErrors: Record<string, string> = {
+  target_delivery_batch_not_open: '현재 배치가 종료되었거나 전달할 수 없는 상태입니다.',
+  target_delivery_not_confirmed: '타겟 설계를 먼저 확정해 주세요.',
+  target_delivery_document_unverified: '확정된 타겟 모델 문서를 검증하지 못했어요.',
+  target_delivery_invalid_physical_names: '타겟 테이블 또는 컬럼의 물리명을 확인해 주세요.',
+  target_delivery_evidence_invalid: '타겟 또는 매핑 전달 근거를 검증하지 못했어요.',
+  target_delivery_too_large: '타겟 모델 전달 문서가 허용 크기를 초과했어요.',
+  column_mapping_delivery_too_large: '컬럼 매핑 전달 문서가 허용 크기를 초과했어요.',
   target_delivery_mapping_not_ready: '서버에서 현재 매핑 결정 또는 전달 판본을 확인하지 못했어요.',
   target_delivery_design_metadata_required: '타겟의 물리 자료형과 PK 설계를 확인해 주세요.',
   target_delivery_writes_disabled: '서버의 전달 저장 기능이 비활성화되어 있어요.',
@@ -214,9 +221,13 @@ export function createOperationalMappingReviewApi(baseUrl: string, auth: () => P
     if (!response.ok) {
       const failure = await response.json().catch(() => null) as { code?: string } | null;
       const code = failure?.code;
-      throw new Error(code && Object.prototype.hasOwnProperty.call(startErrors, code) ? startErrors[code]
+      const known = typeof code === 'string' && Object.prototype.hasOwnProperty.call(startErrors, code);
+      const message = known ? startErrors[code!]
         : response.status === 409 ? '현재 매핑 준비 또는 승인 판본을 다시 확인해 주세요.'
-        : response.status === 403 || response.status === 401 ? '매핑 검토 권한이 없어요.' : '서버 매핑 검토 요청에 실패했어요.');
+        : response.status === 403 || response.status === 401 ? '매핑 검토 권한이 없어요.'
+        : response.status === 504 || response.status === 502 ? '서버 전달 응답을 확인하지 못했어요. 저장 여부를 단정할 수 없으므로 다시 확인해 주세요.'
+        : '서버 매핑 검토 요청에 실패했어요.';
+      throw new Error(`${message} (${known ? code : 'HTTP ' + response.status})`);
     }
     return response;
   }

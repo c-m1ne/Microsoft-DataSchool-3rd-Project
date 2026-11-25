@@ -184,3 +184,10 @@
 .am-unused-source-count b { font-weight:600; font-size:11px; padding:2px 7px; border-radius:7px; background:var(--bFFFFFF); color:var(--f6E6E73); }
 .am-unused-source-action { display:flex; align-items:center; gap:8px; font-weight:500; white-space:nowrap; color:var(--f3A3A3C); }
 .am-unused-source-toggle:focus-visible { outline:2px solid var(--f1D1D1F); outline-offset:3px; }
+
+/* Keep delivery feedback visible next to the final actions. */
+.am-operational-review .am-mapping-finish > .am-delivery-feedback {
+  flex: 1 0 100%; display: flex; min-width: 0; gap: 6px;
+}
+.am-operational-review .am-delivery-feedback p { margin: 0; overflow-wrap: anywhere; }
+.am-operational-review .am-mapping-finish button:disabled { opacity: .55; cursor: not-allowed; }

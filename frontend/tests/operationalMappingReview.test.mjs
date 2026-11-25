@@ -153,3 +153,15 @@ test('draft review is in memory and cannot be published before one complete save
   assert.equal(body.items[1].body.mappingType, 'EXCLUDE');
   assert.deepEqual(body.expectedDecisionIds, []);
 });
+
+test('delivery reports a safe specific error code instead of an unexplained failure', async t => {
+  const mock = t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({code:'target_delivery_evidence_invalid'}), {status:409}));
+  const api = createOperationalMappingReviewApi('https://api.example.test', async () => ({}));
+  await assert.rejects(() => api.publish(reviewed), /target_delivery_evidence_invalid/);
+  assert.equal(mock.mock.callCount(), 1);
+});
+test('gateway timeout is not reported as a successful delivery', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, {status:504}));
+  const api = createOperationalMappingReviewApi('https://api.example.test', async () => ({}));
+  await assert.rejects(() => api.publish(reviewed), /HTTP 504/);
+});
