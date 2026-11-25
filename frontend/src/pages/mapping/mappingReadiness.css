@@ -61,3 +61,32 @@
 }
 .maps-demo-mapping .am-gate-card.draft .am-gate-state { background:#e8f0fb; color:#264c7d; }
 .maps-demo-mapping .am-gate-result.assumed { background:#fff2e7; color:#8a4315; }
+
+/* Scope the entry layout to the readiness card; reuse the operational target picker. */
+.maps-mapping-gate .am-entry-picker-card {
+  border:1px solid var(--fE5E5EA); border-radius:18px;
+  background:var(--bFFFFFF); color:var(--f1D1D1F);
+  padding:18px 20px; margin-bottom:12px; min-width:0;
+}
+.am-entry-picker-layout {
+  display:grid; grid-template-columns:minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items:start; gap:16px; max-width:1100px;
+}
+.am-entry-picker-layout > div { min-width:0; }
+.am-entry-picker-card .am-entry-target-picker { max-width:none; margin-bottom:0; }
+.am-entry-picker-card .am-entry-source-card {
+  box-sizing:border-box; min-height:88px; padding:14px 16px;
+  border:1px solid var(--fE5E5EA); border-radius:16px;
+  background:var(--bF5F5F7); display:flex; flex-direction:column;
+  justify-content:center; align-items:flex-start; gap:5px; min-width:0;
+}
+.am-entry-source-card strong { font-size:15px; font-weight:650; overflow-wrap:anywhere; }
+.am-entry-option-meta { font-size:12px; line-height:1.5; color:var(--f6E6E73); overflow-wrap:anywhere; }
+.am-entry-picker-card .am-entry-picker-actions { display:flex; justify-content:flex-start; margin-top:12px; }
+.am-entry-picker-card .am-entry-picker-help { margin:14px 0 0; color:var(--f6E6E73); font-size:12.5px; line-height:1.6; }
+.am-entry-picker-card [role="alert"], .am-entry-picker-card [role="status"] { font-size:13px; overflow-wrap:anywhere; }
+.am-entry-target-picker .am-target-options button:disabled { opacity:.55; cursor:not-allowed; }
+@media(max-width:850px) {
+  .am-entry-picker-layout { grid-template-columns:minmax(0,1fr); gap:12px; }
+  .maps-mapping-gate .am-entry-picker-card { padding:14px; }
+}

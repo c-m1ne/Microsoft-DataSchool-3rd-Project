@@ -174,3 +174,16 @@ test('explicit target revocation pins the current revision and mapping decision 
   assert.deepEqual(JSON.parse(init.body), { expectedRevision: state.revision, mappingDecisionIds: state.mappingDecisionIds });
   assert.throws(() => api.revokeWithMapping('batch-1', { ...state, mappingDecisionIds: undefined }));
 });
+
+test('final target management styles the draft list and PK policy without changing the policy selection', () => {
+  const page = readFileSync(new URL('../src/pages/aiLocal/AiLocalScreens.tsx', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/pages/aiLocal/aiLocal.css', import.meta.url), 'utf8');
+  assert.match(page, /className="maps-target-management-drafts"/);
+  assert.match(page, /aria-pressed=\{item.id === flow.activeDesignId\}/);
+  assert.match(page, /<fieldset className="maps-target-management-policy"/);
+  assert.match(page, /className="maps-target-management-policy-select"/);
+  assert.match(page, /disabled=\{serverBusy \|\| !workspace.primaryKeyColumnId\}/);
+  assert.match(page, /setKeyPolicies\(previous => \(\{ \.\.\.previous, \[selectionId\]: choice \}\)\)/);
+  assert.match(css, /\.maps-local-design-completion \.maps-target-management-policy\s*\{[^}]*border:0/);
+  assert.match(css, /\.maps-target-management-policy-grid\s*\{[^}]*display:grid/);
+});

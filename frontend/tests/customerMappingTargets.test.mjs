@@ -64,3 +64,18 @@ test('explicit target selection enables one automatic entry after server readine
   assert.match(readiness, /attemptedAutoEntry\.current = key;\s*void enter\(\);/);
   assert.match(readiness, /const next = await read\(batchId, controller\.signal\);[\s\S]*?isComplete\(next\)\) onEnter\(batchId\)/);
 });
+
+test('entry target picker reuses the operational disclosure styles and keeps selection scoped', () => {
+  const page = readFileSync(new URL('../src/pages/mapping/OperationalMappingPage.tsx', import.meta.url), 'utf8');
+  const gate = readFileSync(new URL('../src/pages/mapping/MappingReadinessPanel.tsx', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/pages/mapping/mappingReadiness.css', import.meta.url), 'utf8');
+  assert.match(page, /<details className="am-target-picker am-entry-target-picker"/);
+  assert.match(page, /className="am-target-options" role="group"/);
+  assert.match(page, /aria-pressed=\{selected\}/);
+  assert.match(page, /selectCustomerTarget\(key\)/);
+  assert.doesNotMatch(page, /<select aria-label="회원사 확정 타겟 선택"/);
+  assert.match(page, /entryBlocked=\{useInventory && \(!selectedTarget \|\| inventoryBusy \|\| selectionBusy\)\}/);
+  assert.match(gate, /className="maps-local-card am-entry-picker-card"/);
+  assert.match(css, /\.am-entry-picker-layout\s*\{[\s\S]*?grid-template-columns:minmax/);
+  assert.match(css, /@media\(max-width:850px\)\s*\{\s*\.am-entry-picker-layout/);
+});
