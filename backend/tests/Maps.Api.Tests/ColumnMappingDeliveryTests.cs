@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Maps.Api.Integrations;
 using Xunit;
@@ -106,19 +107,39 @@ public class ColumnMappingDeliveryTests
         using var doc = JsonDocument.Parse(Build(rule));
         var transform = doc.RootElement.GetProperty("mappings")[0].GetProperty("transform");
         Assert.Equal(operation, transform.GetProperty("operation").GetString());
-        var args = transform.GetProperty("args");
+        AssertArguments(transform.GetProperty("args"), format);
         if (operation is null)
         {
             Assert.Equal("unresolved", transform.GetProperty("argumentState").GetString());
             Assert.Equal("transform_arguments_unresolved", transform.GetProperty("reasonCode").GetString());
-            Assert.Equal(JsonValueKind.Null, args.ValueKind);
         }
         else
         {
             Assert.Equal("provided", transform.GetProperty("argumentState").GetString());
             Assert.Equal("none", transform.GetProperty("reasonCode").GetString());
-            Assert.Equal(format, args.GetProperty("sourceFormat").GetString());
         }
+    }
+
+    internal static void AssertArguments(JsonElement args, string? sourceFormat)
+    {
+        Assert.Equal(JsonValueKind.Object, args.ValueKind);
+        Assert.Equal(4, args.EnumerateObject().Count());
+        Assert.Equal(sourceFormat, args.GetProperty("sourceFormat").GetString());
+        Assert.Equal(JsonValueKind.Null, args.GetProperty("constantValue").ValueKind);
+        Assert.Equal(JsonValueKind.Null, args.GetProperty("valueMap").ValueKind);
+        Assert.Equal(JsonValueKind.Null, args.GetProperty("codeGroupId").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("VARCHAR(20)", "COPY", null, "f577c840567e679e0851fe6088fd1e4630e3ee7b9b9f482fecd68e371a6a3374")]
+    [InlineData("DATE", "FORMAT", "yyyyMMdd", "32960ad59b9af85e06afe34322258457d2ac5b5b42ba49dec4fd2cb6adb4dcf0")]
+    [InlineData("TIMESTAMP", "FORMAT", "yyyyMMdd HH:mm:ss", "3592b87d46846dac321aaf38809267c83bcc09f956f4bc5d920d0914234d3ce8")]
+    public void Provided_only_delivery_preserves_previous_bytes(string target, string process, string? format, string previousHash)
+    {
+        var operation = target == "DATE" ? "parse_date" : "parse_timestamp";
+        var ruleText = format is null ? null : JsonSerializer.Serialize(new { op = operation, args = new { format } });
+        var bytes = Build(Rule(process, ruleText) with { TargetDataType = target });
+        Assert.Equal(previousHash, Convert.ToHexStringLower(SHA256.HashData(bytes)));
     }
 
     [Fact]

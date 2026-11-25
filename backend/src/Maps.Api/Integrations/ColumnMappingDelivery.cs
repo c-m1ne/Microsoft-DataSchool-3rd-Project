@@ -112,7 +112,7 @@ public static class ColumnMappingDelivery
             operation,
             argumentState = operation is null ? "unresolved" : "provided",
             reasonCode = operation is null ? "transform_arguments_unresolved" : "none",
-            args = operation is null ? null : new
+            args = new
             {
                 sourceFormat,
                 constantValue = (object?)null,

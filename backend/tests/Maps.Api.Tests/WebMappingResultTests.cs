@@ -547,22 +547,37 @@ public class WebMappingResultTests
         var transform = mappingLink.GetProperty("transform");
         Assert.Equal(JsonValueKind.Null, transform.GetProperty("operation").ValueKind);
         Assert.Equal("unresolved", transform.GetProperty("argumentState").GetString());
-        Assert.Equal(JsonValueKind.Null, transform.GetProperty("args").ValueKind);
+        Assert.Equal("transform_arguments_unresolved", transform.GetProperty("reasonCode").GetString());
+        ColumnMappingDeliveryTests.AssertArguments(transform.GetProperty("args"), null);
         Assert.False(mappingLink.TryGetProperty("mappingType", out _));
         Assert.False(mappingLink.TryGetProperty("processType", out _));
         var deliveryBeforeRetry = app.ModelDelivery.Objects.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        var review = combined.GetProperty("mappingReview");
-        var snapshot = new TargetMappingSnapshot(binding.ResultVersion, binding.ResultFingerprint,
-            combined.GetProperty("mappingSource").Deserialize<TargetMappingSource>(json)!,
-            combined.GetProperty("mappingStatus").GetString()!, review.GetProperty("reviewedCount").GetInt32(),
-            review.GetProperty("rejectedCount").GetInt32(), review.GetProperty("reviewedDecisionIds").Deserialize<Guid[]>(json)!,
-            combined.GetProperty("mappingRules").Deserialize<TargetMappingRule[]>(json)!);
+        TargetMappingSnapshot Snapshot(JsonElement model)
+        {
+            var review = model.GetProperty("mappingReview");
+            return new(binding.ResultVersion, binding.ResultFingerprint,
+                model.GetProperty("mappingSource").Deserialize<TargetMappingSource>(json)!,
+                model.GetProperty("mappingStatus").GetString()!, review.GetProperty("reviewedCount").GetInt32(),
+                review.GetProperty("rejectedCount").GetInt32(), review.GetProperty("reviewedDecisionIds").Deserialize<Guid[]>(json)!,
+                model.GetProperty("mappingRules").Deserialize<TargetMappingRule[]>(json)!);
+        }
+        var snapshot = Snapshot(combined);
         var mappingId = mappingLink.GetProperty("mappingId").GetGuid();
         Assert.Equal(mappingRevision, Hash(JsonSerializer.SerializeToUtf8Bytes(new
         {
             snapshot, transforms = new[] { new { mappingId, transform } },
         }, json)));
+        var previousTransform = JsonSerializer.SerializeToElement(new
+        {
+            operation = (string?)null, argumentState = "unresolved",
+            reasonCode = "transform_arguments_unresolved", args = (object?)null,
+        }, json);
+        var previousRevision = Hash(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            snapshot, transforms = new[] { new { mappingId, transform = previousTransform } },
+        }, json));
+        Assert.NotEqual(previousRevision, mappingRevision);
 
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(mappedRoute, null)).StatusCode);
         Assert.Equal(4, app.ModelDelivery.Objects.Count);
@@ -578,6 +593,23 @@ public class WebMappingResultTests
         Assert.Equal(writeCount, app.ModelDelivery.Writes.Count);
         Assert.Equal(conflictingBytes, app.ModelDelivery.Objects[mappingObject.Key]);
         app.ModelDelivery.Objects[mappingObject.Key] = deliveryBeforeRetry[mappingObject.Key];
+
+        var previousTarget = JsonNode.Parse(integrated.Value)!;
+        previousTarget["mappingRevision"] = previousRevision;
+        var previousMapping = JsonNode.Parse(mappingObject.Value)!;
+        previousMapping["mappingRef"]!["mappingRevision"] = previousRevision;
+        previousMapping["targetRef"]!["targetModelObjectKey"] =
+            integrated.Key.Replace(mappingRevision!, previousRevision, StringComparison.Ordinal);
+        previousMapping["targetRef"]!["targetModelSha256"] = Hash(JsonSerializer.SerializeToUtf8Bytes(previousTarget, json));
+        previousMapping["mappings"]![0]!["transform"]!["args"] = null;
+        var previousMappingKey = mappingObject.Key.Replace(mappingRevision!, previousRevision, StringComparison.Ordinal);
+        var previousBytes = JsonSerializer.SerializeToUtf8Bytes(previousMapping, json);
+        app.ModelDelivery.Objects.Add(previousMappingKey, previousBytes.ToArray());
+        deliveryBeforeRetry.Add(previousMappingKey, previousBytes);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(mappedRoute, null)).StatusCode);
+        Assert.Equal(deliveryBeforeRetry.Count, app.ModelDelivery.Objects.Count);
+        foreach (var entry in deliveryBeforeRetry)
+            Assert.Equal(entry.Value, app.ModelDelivery.Objects[entry.Key]);
 
         var prepared = await admin.PostAsync(route, null);
         Assert.Equal(HttpStatusCode.NoContent, prepared.StatusCode);
@@ -603,7 +635,7 @@ public class WebMappingResultTests
             Assert.Equal(LedgerOutcome.Saved, (await new MappingLedger(db).UndoAsync(app.BatchId, id, "synthetic", default)).Outcome);
         }
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(mappedRoute, null)).StatusCode);
-        Assert.Equal(4, app.ModelDelivery.Objects.Count);
+        Assert.Equal(deliveryBeforeRetry.Count, app.ModelDelivery.Objects.Count);
         foreach (var entry in deliveryBeforeRetry)
             Assert.Equal(entry.Value, app.ModelDelivery.Objects[entry.Key]);
         var legacyRevision = Hash(JsonSerializer.SerializeToUtf8Bytes(snapshot, json));
@@ -623,9 +655,22 @@ public class WebMappingResultTests
         var newMapping = app.ModelDelivery.Objects.Single(x =>
             x.Key.Contains("/column_mapping/") && !deliveryBeforeRetry.ContainsKey(x.Key));
         using var newMappingDoc = JsonDocument.Parse(newMapping.Value);
-        Assert.Equal("identity", newMappingDoc.RootElement.GetProperty("mappings")[0]
-            .GetProperty("transform").GetProperty("operation").GetString());
-        Assert.NotEqual(mappingRevision, newMappingDoc.RootElement.GetProperty("mappingRef").GetProperty("mappingRevision").GetString());
+        var providedLink = newMappingDoc.RootElement.GetProperty("mappings")[0];
+        Assert.Equal("identity", providedLink.GetProperty("transform").GetProperty("operation").GetString());
+        var providedRevision = newMappingDoc.RootElement.GetProperty("mappingRef").GetProperty("mappingRevision").GetString();
+        Assert.NotEqual(mappingRevision, providedRevision);
+        var providedTargetKey = newMappingDoc.RootElement.GetProperty("targetRef").GetProperty("targetModelObjectKey").GetString()!;
+        using var providedTarget = JsonDocument.Parse(app.ModelDelivery.Objects[providedTargetKey]);
+        var previousProvidedTransform = JsonSerializer.SerializeToElement(new
+        {
+            operation = "identity", argumentState = "provided", reasonCode = "none",
+            args = new { sourceFormat = (string?)null, constantValue = (object?)null, valueMap = (object?)null, codeGroupId = (string?)null },
+        }, json);
+        Assert.Equal(providedRevision, Hash(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            snapshot = Snapshot(providedTarget.RootElement),
+            transforms = new[] { new { mappingId = providedLink.GetProperty("mappingId").GetGuid(), transform = previousProvidedTransform } },
+        }, json)));
         Assert.Equal(conflictingBytes, app.ModelDelivery.Objects[legacyKey]);
         foreach (var entry in deliveryBeforeRetry) Assert.Equal(entry.Value, app.ModelDelivery.Objects[entry.Key]);
         app.Gate.Binding = null;
