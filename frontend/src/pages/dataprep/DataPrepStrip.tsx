@@ -56,7 +56,7 @@ export function DataPrepStrip({ activeChip }: { activeChip?: string }) {
   });
 
   return (
-    <section aria-label="데이터 준비 단계" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', padding: '40px 44px', marginBottom: 32, border: '1px solid var(--fE5E5EA)', borderRadius: 2, backgroundColor: 'var(--bF5F5F7)', backgroundImage: 'linear-gradient(to right, rgba(var(--ink-rgb),.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(var(--ink-rgb),.07) 1px, transparent 1px)', backgroundSize: '24px 24px', overflowX: 'auto' }}>
+    <section aria-label="데이터 준비 단계" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 44px', marginBottom: 32, border: '1px solid var(--fE5E5EA)', borderRadius: 2, backgroundColor: 'var(--bF5F5F7)', backgroundImage: 'linear-gradient(to right, rgba(var(--ink-rgb),.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(var(--ink-rgb),.07) 1px, transparent 1px)', backgroundSize: '24px 24px', overflowX: 'auto' }}>
       {CARDS.map((c, i) => {
         const info = live?.stages[c.index];
         const on = c.route === active;
