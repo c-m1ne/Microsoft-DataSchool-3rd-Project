@@ -39,7 +39,8 @@ public static class ColumnMappingDelivery
             {
                 sourceSystem = snapshot.Source.SourceSystem, sourceTable = snapshot.Source.SourceTable,
                 sourceSchemaId = snapshot.Source.SchemaId, sourceSchemaSha256 = snapshot.Source.SchemaHash,
-                sourceSchemaRevision = snapshot.Source.SchemaRevision, fileId = snapshot.Source.FileId,
+                sourceSchemaRevision = snapshot.Source.SchemaRevision, typeProfileSha256 = snapshot.Source.TypeProfileSha256,
+                fileId = snapshot.Source.FileId,
                 sourceFile = (string?)null,
             },
             linkKey = "tableId+columnId",

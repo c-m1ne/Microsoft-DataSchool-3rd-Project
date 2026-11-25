@@ -120,6 +120,20 @@ public class BronzeSourceTests : IClassFixture<BronzeSourceTests.Factory>
     }
 
     [Fact]
+    public void Type_profile_hash_matches_fabric_and_detects_inference_changes()
+    {
+        TypeInferenceRow[] rows = [
+            new("batch", "file", "schema", 2, "amount", "string", "INTEGER", "SUCCESS"),
+            new("batch", "file", "schema", 1, "\uC0C1\uD488\uBA85", "string", "STRING", "SUCCESS")
+        ];
+        var expected = "0ecc2475f2e9bf139fbb647527bffd4af5be0a1986b0d9db6aabae4b78329013";
+        Assert.Equal(expected, SourceSchemaEvaluator.TypeProfileHash(rows));
+        Assert.Equal(expected, SourceSchemaEvaluator.TypeProfileHash(rows.Reverse()));
+        Assert.NotEqual(expected, SourceSchemaEvaluator.TypeProfileHash([rows[0] with { InferredDataType = "STRING" }, rows[1]]));
+        Assert.NotEqual(expected, SourceSchemaEvaluator.TypeProfileHash([rows[0] with { InferenceStatus = "NO_DATA" }, rows[1]]));
+    }
+
+    [Fact]
     public async Task Multi_file_batch_lists_each_source_with_its_own_metadata_state()
     {
         var fileA = Guid.NewGuid().ToString("D");
