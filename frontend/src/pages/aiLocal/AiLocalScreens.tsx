@@ -14,7 +14,7 @@ import { useDevAiFlow } from './DevAiFlow';
 import { BronzeSourcePicker, isMetaDesignReady } from './BronzeSourcePicker';
 import { validateTargetDraft } from './targetDraftValidation';
 import { targetPriorityPrompt } from './targetAgentModel';
-import { physicalSqlIdentifier, canSelectTargetPrimaryKey, isPrimaryKeyCandidate, syntheticFullTargetDdl, targetPrimaryKeyPreview, type TargetColumn } from './flowModel';
+import { codePhysicalName, physicalSqlIdentifier, canSelectTargetPrimaryKey, isPrimaryKeyCandidate, syntheticFullTargetDdl, targetPrimaryKeyPreview, type TargetColumn } from './flowModel';
 import { downloadPreviewText, targetOutputNames } from './targetOutputNames';
 import { sourceRefLabel } from './schemaMetadata';
 import './aiLocal.css';
@@ -88,7 +88,7 @@ function StatusChip({ children, tone = 'neutral' }: { children: ReactNode; tone?
   return <span className={`maps-local-chip ${tone}`}>{children}</span>;
 }
 
-const TYPES = ['VARCHAR(10)', 'VARCHAR(20)', 'VARCHAR(40)', 'VARCHAR(100)', 'VARCHAR(200)', 'VARCHAR(400)', 'VARCHAR(4000)', 'VARCHAR2(50)', 'CHAR(1)', 'CHAR(8)', 'NUMBER(18,2)', 'DECIMAL(18,2)', 'INT', 'INTEGER', 'BIGINT', 'DATE', 'DATETIME', 'BOOLEAN'];
+const TYPES = ['VARCHAR(10)', 'VARCHAR(20)', 'VARCHAR(40)', 'VARCHAR(100)', 'VARCHAR(200)', 'VARCHAR(400)', 'VARCHAR(4000)', 'VARCHAR2(50)', 'CHAR(1)', 'CHAR(8)', 'NUMBER(18,2)', 'DECIMAL(18,2)', 'INT', 'INTEGER', 'BIGINT', 'DATE', 'DATETIME', 'TIMESTAMP', 'TEXT', 'BOOLEAN'];
 
 function SourceChips({ row }: { row: TargetColumn }) {
   const sources = row.sources ?? [];
@@ -115,7 +115,7 @@ function TargetRow({ row, index, viewOnly, selected, onConfirm, onDelete, onAsk,
   const registered = row.dictionary === 'public' || row.dictionary === 'project';
   const confirmed = row.decision === 'approved-preview';
   const validName = !!physicalSqlIdentifier(row.physicalName);
-  const canReview = validName && !row.needsPhysicalNameReview;
+  const canReview = validName && codePhysicalName(row.logicalName, row.physicalName) === row.physicalName && !row.needsPhysicalNameReview;
   return <div className={`maps-local-column v2 ${confirmed ? 'approved' : ''} ${!row.sources?.length ? 'unregistered' : ''} ${selected ? 'selected' : ''}`}
     onMouseDown={event => onRowMouseDown(index, event)} onMouseEnter={() => onRowMouseEnter(index)}>
     <div className="maps-local-column-main v2">
@@ -125,13 +125,15 @@ function TargetRow({ row, index, viewOnly, selected, onConfirm, onDelete, onAsk,
       <div className="maps-local-cell">
         <label className="maps-local-cell-label" htmlFor={`logical-${row.id}`}>요청 용어</label>
         <input data-no-row-select id={`logical-${row.id}`} className="maps-local-inline-input" value={row.logicalName}
-          onChange={event => updateColumn(row.id, { logicalName: event.target.value, decision: 'pending' })} readOnly={viewOnly} />
+          onChange={event => updateColumn(row.id, { logicalName: event.target.value, decision: 'pending' })}
+          onBlur={event => { const name = codePhysicalName(event.currentTarget.value, row.physicalName); if (!viewOnly && name !== row.physicalName) updateColumn(row.id, { physicalName: name, decision: 'pending' }); }} readOnly={viewOnly} />
         {row.definition && <span className="maps-local-secondary">{row.definition}</span>}
       </div>
       <div className="maps-local-cell">
         <label className="maps-local-cell-label" htmlFor={`physical-${row.id}`}>물리명 · 데이터 타입</label>
         <input data-no-row-select id={`physical-${row.id}`} className="maps-local-inline-input code" value={row.physicalName} aria-invalid={!validName}
-          onChange={event => updateColumn(row.id, { physicalName: event.target.value.toUpperCase(), decision: 'pending' })} readOnly={viewOnly} />
+          onChange={event => updateColumn(row.id, { physicalName: event.target.value.toUpperCase(), decision: 'pending' })}
+          onBlur={event => { const name = codePhysicalName(row.logicalName, event.currentTarget.value); if (!viewOnly && name !== row.physicalName) updateColumn(row.id, { physicalName: name, decision: 'pending' }); }} readOnly={viewOnly} />
         <input data-no-row-select className="maps-local-inline-input maps-local-type-input" list={`maps-target-types-${row.id}`} aria-label={`${row.logicalName} 데이터 타입`} value={row.type} readOnly={viewOnly} aria-invalid={!validTargetType(row.type)}
           onChange={event => updateColumn(row.id, { type: event.target.value.toUpperCase(), decision: 'pending' })} />
         <datalist id={`maps-target-types-${row.id}`}>{TYPES.map(type => <option key={type} value={type} />)}</datalist>
@@ -235,7 +237,7 @@ export function TargetDesignPage() {
   const [prompt, setPrompt] = useState<{ text: string; nonce: number } | null>(null);
   const selectedRows = flow.columns.filter(row => selectedIds.includes(row.id));
   const pending = flow.columns.filter(row => row.decision !== 'approved-preview' && physicalSqlIdentifier(row.physicalName));
-  const invalidNames = flow.columns.filter(row => !physicalSqlIdentifier(row.physicalName));
+  const invalidNames = flow.columns.filter(row => !physicalSqlIdentifier(row.physicalName) || codePhysicalName(row.logicalName, row.physicalName) !== row.physicalName);
   const duplicateNames = new Set(flow.columns.map(row => physicalSqlIdentifier(row.physicalName))).size !== flow.columns.length;
   const canConfirmAll = flow.columns.length > 0 && invalidNames.length === 0 && !duplicateNames &&
     flow.columns.every(row => validTargetType(row.type) && !row.needsPhysicalNameReview);
@@ -310,14 +312,12 @@ export function TargetDesignPage() {
   const confirmedCount = flow.columns.filter(row => row.decision === 'approved-preview').length;
 
   return <PageGuard><TargetBranchNav /><main className="maps-local-page maps-dev-target">
-    <PageHeading number="SCR-017 · 타겟 설계 분기" title="타겟 테이블 설계"
-      subtitle="선택한 배치의 META 스키마를 확인한 뒤 MAPSgent와 타겟 테이블을 설계합니다."
-      />
     <BronzeSourcePicker disabled={viewOnly} />
     <section className="maps-local-card maps-meta-context" aria-label="설계 참고 자료">
       <div className="maps-meta-context-heading">
         <div className="maps-local-upload-text">
           <strong>설계 참고 자료 (선택)</strong>
+          {metaReady && <strong style={{fontSize: 22, overflowWrap: 'anywhere'}}>{flow.result?.source?.displayName ?? flow.file?.name}</strong>}
           <span>{metaReady ? 'Source 컬럼과 연결할 고객 메타데이터와 업무개념데이터를 추가할 수 있어요.' : 'META Source 연결이 완료되면 참고 자료를 추가할 수 있어요.'}</span>
         </div>
       {!viewOnly && <div className="maps-meta-context-actions">

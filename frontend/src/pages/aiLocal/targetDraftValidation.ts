@@ -1,6 +1,6 @@
 import type { DirectSourceCsvResult, DirectTargetSelection } from '../../data/directSourceCsv';
 import { validTargetType } from './designBatchModel';
-import { physicalSqlIdentifier, type TargetColumn } from './flowModel';
+import { codePhysicalName, physicalSqlIdentifier, type TargetColumn } from './flowModel';
 
 export type TargetDraftIssue = { columnId: string | null; label: string; reason: string };
 export type TargetDraftValidation = { issues: TargetDraftIssue[]; selections: DirectTargetSelection[] };
@@ -8,11 +8,11 @@ export type TargetDraftValidation = { issues: TargetDraftIssue[]; selections: Di
 function serverType(type: string): string | null {
   const value = type.trim().toUpperCase();
   if (!validTargetType(value)) return null;
-  if (/^(?:VARCHAR2?|CHAR)\(/.test(value)) return 'string';
+  if (value === 'TEXT' || /^(?:VARCHAR2?|CHAR)\(/.test(value)) return 'string';
   if (/^(?:DECIMAL|NUMERIC|NUMBER)\(/.test(value)) return 'decimal';
   if (value === 'BIGINT' || value === 'INTEGER' || value === 'INT') return 'integer';
   if (value === 'DATE') return 'date';
-  if (value === 'DATETIME') return 'datetime';
+  if (value === 'DATETIME' || value === 'TIMESTAMP') return 'datetime';
   if (value === 'BOOLEAN') return 'boolean';
   return null;
 }
@@ -45,6 +45,7 @@ export function validateTargetDraft(input: {
     let allowed = true;
     const fail = (reason: string) => { issue(row.id, label, reason); allowed = false; };
     if (!name) fail('물리명이 비어 있거나 SQL 식별자 규칙에 맞지 않습니다.');
+    if (name && codePhysicalName(row.logicalName, name) !== name) fail('코드 용어의 물리명은 _CD로 끝나야 합니다.');
     if (name && seenNames.has(name)) fail('같은 Target 안에서 물리명이 중복됩니다.');
     if (name) seenNames.add(name);
     if (row.needsPhysicalNameReview) fail('자동 생성된 임시 물리명을 수정해야 합니다.');
