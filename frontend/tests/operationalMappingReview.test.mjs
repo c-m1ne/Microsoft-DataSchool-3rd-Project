@@ -128,3 +128,28 @@ test('remaining exclusion explicitly pins the inventory and current decisions', 
   assert.throws(() => buildRemainingExclusion(partial, ''));
   assert.throws(() => buildRemainingExclusion({ ...partial, decisions: [] }, 'Unused'));
 });
+
+test('draft review is in memory and cannot be published before one complete save', async t => {
+  const { overlayReviewDrafts, reviewComplete, buildCompleteReview } = module.exports;
+  const extra = { ...source, columnId: 'column-2', name: 'UNUSED' };
+  const base = { ...snapshot, scope: { ...snapshot.scope, sources: [source, extra] } };
+  const choices = [choice, { ...choice, action: 'exclude', sourceColumnId: extra.columnId, requestId: batchId }];
+  const mock = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 204 }));
+  const draft = overlayReviewDrafts(base, choices);
+  assert.equal(base.decisions.length, 0);
+  assert.equal(mock.mock.callCount(), 0);
+  assert.equal(reviewComplete(draft), true);
+  assert.equal(canPublishMapping(draft), false);
+  assert.throws(() => buildCompleteReview(base, [choice]));
+  assert.throws(() => overlayReviewDrafts(base, [choice, choice]));
+  const api = createOperationalMappingReviewApi('https://api.example.test', async () => ({}));
+  await assert.rejects(() => api.publish(draft));
+  await api.completeReview(base, choices);
+  assert.equal(mock.mock.callCount(), 1);
+  const [url, init] = mock.mock.calls[0].arguments;
+  assert.equal(url, 'https://api.example.test/api/batches/' + batchId + '/mapping/complete-review');
+  const body = JSON.parse(init.body);
+  assert.equal(body.items.length, 2);
+  assert.equal(body.items[1].body.mappingType, 'EXCLUDE');
+  assert.deepEqual(body.expectedDecisionIds, []);
+});
