@@ -14,7 +14,7 @@ function load(path) {
 }
 const { canSelectTargetPrimaryKey, isPrimaryKeyCandidate, toggleTargetPrimaryKey, removePreviewColumn, restorePreviewColumn } =
   load('../src/pages/aiLocal/flowModel.ts');
-const { canConfirmAllDrafts, buildTargetConfirmBody } = load('../src/data/targetConfirm.ts');
+const { canConfirmAllDrafts, buildTargetConfirmBody, sourceQuarantineKeyPolicy, targetKeyPolicySelectionId } = load('../src/data/targetConfirm.ts');
 const row = (id, physicalName) => ({ id, physicalName, decision: 'approved-preview' });
 
 test('ID suffix is a hint and any valid column can be manually selected', () => {
@@ -89,6 +89,38 @@ test('Target confirmation carries only explicit Bronze file and schema reference
   assert.deepEqual(body.sourceReferences, [{ fileId, schemaRevision: revision }]);
   assert.equal(buildTargetConfirmBody([{ ...draft, workspace: { ...draft.workspace, bronze: undefined, source: {} } }], 'req').sourceReferences, undefined);
   assert.throws(() => buildTargetConfirmBody([{ ...draft, workspace: { ...draft.workspace, bronze: { fileId, revision: 'b'.repeat(64) } } }], 'req'), e => e.code === 'TARGET_SOURCE_UNVERIFIED');
+});
+
+test('key policy is sent only for an explicitly selected table and leaves PK selection intact', () => {
+  const first = { reviewedAll: true, preview: { previewId: 'first',
+    targetDraft: { columns: [{ id: 'target-1', name: 'ID', type: 'string', sourceId: null }] } },
+    workspace: { physicalName: 'ENTITY', logicalName: 'Entity', fields: {}, primaryKeyColumnId: 'target-1' } };
+  const second = { ...first, preview: { ...first.preview, previewId: 'second' },
+    workspace: { ...first.workspace, physicalName: 'OTHER' } };
+  const absent = buildTargetConfirmBody([first, second], 'request', true);
+  assert.equal(Object.hasOwn(absent.tables[0], 'keyPolicy'), false);
+  const selected = buildTargetConfirmBody([first, second], 'request', true, false,
+    { [targetKeyPolicySelectionId(first)]: sourceQuarantineKeyPolicy });
+  assert.deepEqual(selected.tables[0].keyPolicy, { strategy: 'FROM_SOURCE', onDuplicateInBatch: 'QUARANTINE_ALL' });
+  assert.equal(selected.tables[0].primaryKeyColumnId, 'target-1');
+  assert.equal(Object.hasOwn(selected.tables[1], 'keyPolicy'), false);
+  const noPk = { ...first, workspace: { ...first.workspace, primaryKeyColumnId: undefined } };
+  assert.throws(() => buildTargetConfirmBody([noPk], 'request', true, false,
+    { [targetKeyPolicySelectionId(noPk)]: sourceQuarantineKeyPolicy }),
+    error => error.code === 'INVALID_TARGET_KEY_POLICY');
+});
+
+test('reusing a preview does not carry a key policy to a renamed table or a different primary key', () => {
+  const columns = ['target-1', 'target-2'].map((id, i) => ({ id, name: `COL_${i}`, type: 'string', sourceId: null }));
+  const draft = { reviewedAll: true, preview: { previewId: 'shared', targetDraft: { columns } },
+    workspace: { physicalName: 'ENTITY', logicalName: 'Entity', fields: {}, primaryKeyColumnId: 'target-1' } };
+  const chosen = { [targetKeyPolicySelectionId(draft)]: sourceQuarantineKeyPolicy };
+  for (const change of [{ physicalName: 'OTHER' }, { primaryKeyColumnId: 'target-2' }, { primaryKeyColumnId: undefined }]) {
+    const updated = { ...draft, workspace: { ...draft.workspace, ...change } };
+    const table = buildTargetConfirmBody([updated], 'request', true, false, chosen).tables[0];
+    assert.equal(Object.hasOwn(table, 'keyPolicy'), false);
+    assert.equal(table.primaryKeyColumnId, updated.workspace.primaryKeyColumnId);
+  }
 });
 
 

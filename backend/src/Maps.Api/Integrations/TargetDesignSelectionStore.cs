@@ -7,8 +7,16 @@ using Maps.Api.Endpoints;
 namespace Maps.Api.Integrations;
 
 public sealed record TargetDesignColumnSelection(string ColumnId, string DataType, string LogicalLabel);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TargetKeyPolicy(string? Strategy, string? OnDuplicateInBatch)
+{
+    internal bool IsSupported() => Strategy == "FROM_SOURCE" && OnDuplicateInBatch == "QUARANTINE_ALL";
+}
+
 public sealed record TargetKeySelection(string TableId, string? PrimaryKeyColumnId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TargetDesignColumnSelection[]? Columns = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TargetDesignColumnSelection[]? Columns = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TargetKeyPolicy? KeyPolicy = null);
 
 /// <summary>
 /// Captures the key and physical type/label choices already made in the existing Target design.
@@ -65,6 +73,9 @@ public static class TargetDesignSelectionStore
                 (selection.PrimaryKeyColumnId is not null &&
                  !group.Any(c => c.ColumnId == selection.PrimaryKeyColumnId)))
                 throw new TargetStoreException("Invalid Target primary key selection.");
+            if (selection.KeyPolicy is { } keyPolicy &&
+                (selection.PrimaryKeyColumnId is null || !keyPolicy.IsSupported()))
+                throw new TargetStoreException("Invalid Target key policy.");
             TargetDesignColumnSelection[]? physical = null;
             if (selection.Columns is not null)
             {
@@ -82,7 +93,7 @@ public static class TargetDesignSelectionStore
                     physical[j] = item;
                 }
             }
-            canonical.Add(new(group.Key, selection.PrimaryKeyColumnId, physical));
+            canonical.Add(new(group.Key, selection.PrimaryKeyColumnId, physical, selection.KeyPolicy));
         }
         if (policy is not null && !Stage12TargetPolicyValidator.Valid(policy,
             columns.Select(c => (c.TableId, c.ColumnId, c.TermId)).ToArray(), canonical))

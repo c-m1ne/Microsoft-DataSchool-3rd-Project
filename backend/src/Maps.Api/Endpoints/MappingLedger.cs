@@ -126,7 +126,7 @@ public class MappingLedger(MapsDbContext db)
 
     // 2026-11-22(일) [확실한 n개 승인을 한 번에 저장하고 한 번에 되돌리려고] 일괄 승인 추가 (전체 성공 또는 전체 실패)
     public async Task<LedgerResult> BulkApproveAsync(Guid batchId, string scope, IReadOnlyList<SureCandidate> candidates,
-        MappingBinding binding, string actor, CancellationToken ct)
+        MappingBinding binding, MappingReviewScope? reviewScope, string actor, CancellationToken ct)
     {
         var decided = (await ActiveApprovals(batchId).Select(a => new { a.SourceSystemId, a.SourceTableId, a.SourceColumnId }).ToListAsync(ct))
             .Select(a => (a.SourceSystemId, a.SourceTableId, a.SourceColumnId)).ToHashSet();
@@ -136,10 +136,13 @@ public class MappingLedger(MapsDbContext db)
         var targetIds = new List<string>();
         foreach (var c in candidates)
         {
-            var n = Normalize(new("approve", "bulk", new(c.SystemId, c.TableId, c.ColumnId), c.TargetTableId, c.MappingType, c.ProcessType,
-                c.TransformationRule, c.CodeMappingRule, "recommended"), c.TargetId);
+            var choice = new MappingDecisionBody("approve", "bulk", new(c.SystemId, c.TableId, c.ColumnId),
+                c.TargetTableId, c.MappingType, c.ProcessType, c.TransformationRule, c.CodeMappingRule, "recommended");
+            var n = Normalize(choice, c.TargetId);
             if (n.Error is not null) return Invalid(n.Error);
             if (!decided.Add((n.System, n.Table, n.Column))) continue;
+            if (reviewScope is null || !reviewScope.Accepts(c.TargetId, choice))
+                return Invalid("일괄 승인 대상의 Source·Target 식별자와 자료형을 확인해 주세요.");
             var d = new Decision
             {
                 BatchId = batchId, Stage = DecisionEndpoints.StageMapping, Action = Approve,

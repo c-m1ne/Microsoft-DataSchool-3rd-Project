@@ -16,10 +16,12 @@ public class ColumnMappingDeliveryTests
             "ENTITY", "target-1", "ENTITY", "ENTITY_ID", "VARCHAR(20)",
             "RENAME", process, text, null, action);
 
-    static byte[] Build(params TargetMappingRule[] rules) => ColumnMappingDelivery.Build(Customer, Batch, "t-1",
+    static byte[] Build(params TargetMappingRule[] rules) => BuildWithProfile(new string('1', 64), rules);
+
+    static byte[] BuildWithProfile(string? profile, params TargetMappingRule[] rules) => ColumnMappingDelivery.Build(Customer, Batch, "t-1",
         Decision, new string('a', 64), new string('b', 64),
         new("r-1", new string('c', 64), new("system-1", "source-1", "file-1", "schema-r1",
-            "schema-1", new string('d', 64), "SYNTHETIC", "SOURCE", new string('1', 64)), "reviewed_metadata_only",
+            "schema-1", new string('d', 64), "SYNTHETIC", "SOURCE", profile), "reviewed_metadata_only",
             rules.Length, 0, [Decision], rules),
         new string('e', 64), "synthetic/target.json", new string('f', 64));
 
@@ -49,22 +51,82 @@ public class ColumnMappingDeliveryTests
     }
 
     [Theory]
-    [InlineData("FORMAT", "{\"op\":\"parse_date\",\"args\":{\"format\":\"yyyyMMdd\"}}", "parse_date", "provided")]
-    [InlineData("FORMAT", "date conversion", null, "unresolved")]
-    [InlineData("FORMAT", "{\"op\":\"parse_date\",\"args\":{}}", null, "unresolved")]
-    [InlineData("FORMAT", "{\"op\":\"parse_date\",\"args\":{\"format\":\"yyyyMMdd\",\"other\":true}}", null, "unresolved")]
-    [InlineData("COPY", "{\"op\":\"COPY\"}", "identity", "provided")]
-    [InlineData("COPY", "trim first", null, "unresolved")]
-    [InlineData("LOOKUP", null, null, "unresolved")]
-    [InlineData("GENERATE_ID", null, null, "unresolved")]
-    public void Only_explicit_supported_arguments_are_projected(string process, string? text, string? operation, string state)
+    [InlineData("DATE", "FORMAT", "{\"op\":\"parse_date\",\"args\":{\"format\":\"yyyyMMdd\"}}", "parse_date", "yyyyMMdd")]
+    [InlineData("TIMESTAMP", "FORMAT", "{\"op\":\"parse_timestamp\",\"args\":{\"format\":\"yyyyMMdd HH:mm:ss\"}}", "parse_timestamp", "yyyyMMdd HH:mm:ss")]
+    [InlineData("DATETIME", "FORMAT", "{\"op\":\"parse_timestamp\",\"args\":{}}", null, null)]
+    [InlineData("VARCHAR(20)", "FORMAT", "{\"op\":\"parse_date\",\"args\":{\"format\":\"yyyyMMdd\"}}", null, null)]
+    [InlineData("DATE", "FORMAT", "date conversion", null, null)]
+    [InlineData("DATE", "FORMAT", "{\"op\":\"parse_date\",\"args\":{}}", null, null)]
+    [InlineData("DATE", "FORMAT", "{\"op\":\"parse_date\",\"args\":{\"format\":\" \"}}", null, null)]
+    [InlineData("DATE", "FORMAT", "{\"op\":\"parse_date\",\"args\":{\"format\":\"yyyyMMdd\",\"other\":true}}", null, null)]
+    [InlineData("VARCHAR(20)", "COPY", "{\"op\":\"COPY\"}", "identity", null)]
+    [InlineData("VARCHAR(20)", "COPY", "trim first", null, null)]
+    [InlineData("DATE", "COPY", "{\"op\":\"COPY\"}", null, null)]
+    [InlineData("TIMESTAMP", "COPY", "{\"op\":\"identity\",\"args\":{}}", null, null)]
+    [InlineData("VARCHAR(20)", "LOOKUP", null, null, null)]
+    [InlineData("INT", "FORMAT", "{\"op\":\"cast\",\"args\":{}}", null, null)]
+    [InlineData("BOOLEAN", "FORMAT", "{\"op\":\"parse_boolean\",\"args\":{}}", null, null)]
+    public void Only_explicit_supported_arguments_are_projected(string target, string process, string? text, string? operation, string? format)
     {
-        using var doc = JsonDocument.Parse(Build(Rule(process, text)));
+        AssertTransform(Rule(process, text) with { TargetDataType = target }, operation, format);
+    }
+
+    [Theory]
+    [InlineData("STRING", "VARCHAR(20)", "identity")]
+    [InlineData("STRING", "VARCHAR2(20)", "identity")]
+    [InlineData("STRING", "NVARCHAR(20)", "identity")]
+    [InlineData("STRING", "TEXT", "identity")]
+    [InlineData("STRING", "STRING", "identity")]
+    [InlineData("DATE", "TEXT", "identity")]
+    [InlineData("STRING", "CHAR(20)", null)]
+    [InlineData("STRING", "DATE", null)]
+    [InlineData("DATE", "DATE", null)]
+    [InlineData("STRING", "INT", null)]
+    [InlineData("STRING", "INTEGER", null)]
+    [InlineData("STRING", "LONG", null)]
+    [InlineData("STRING", "BIGINT", null)]
+    [InlineData("STRING", "DOUBLE", null)]
+    [InlineData("STRING", "SMALLINT", null)]
+    [InlineData("STRING", "TINYINT", null)]
+    [InlineData("STRING", "FLOAT", null)]
+    [InlineData("STRING", "REAL", null)]
+    [InlineData("STRING", "DECIMAL(18,2)", null)]
+    [InlineData("STRING", "NUMERIC(18,2)", null)]
+    [InlineData("STRING", "NUMBER(18,2)", null)]
+    [InlineData("STRING", "BOOLEAN", null)]
+    [InlineData("STRING", "BOOL", null)]
+    [InlineData("STRING", "BIT", null)]
+    public void Copy_projection_depends_on_target_type_only(string source, string target, string? operation)
+    {
+        AssertTransform(Rule(text: "COPY") with { SourceDataType = source, TargetDataType = target }, operation, null);
+    }
+
+    static void AssertTransform(TargetMappingRule rule, string? operation, string? format)
+    {
+        using var doc = JsonDocument.Parse(Build(rule));
         var transform = doc.RootElement.GetProperty("mappings")[0].GetProperty("transform");
         Assert.Equal(operation, transform.GetProperty("operation").GetString());
-        Assert.Equal(state, transform.GetProperty("argumentState").GetString());
-        Assert.Equal(operation == "parse_date" ? "yyyyMMdd" : null,
-            transform.GetProperty("args").GetProperty("sourceFormat").GetString());
+        var args = transform.GetProperty("args");
+        if (operation is null)
+        {
+            Assert.Equal("unresolved", transform.GetProperty("argumentState").GetString());
+            Assert.Equal("transform_arguments_unresolved", transform.GetProperty("reasonCode").GetString());
+            Assert.Equal(JsonValueKind.Null, args.ValueKind);
+        }
+        else
+        {
+            Assert.Equal("provided", transform.GetProperty("argumentState").GetString());
+            Assert.Equal("none", transform.GetProperty("reasonCode").GetString());
+            Assert.Equal(format, args.GetProperty("sourceFormat").GetString());
+        }
+    }
+
+    [Fact]
+    public void Profile_hash_must_be_exactly_64_lowercase_hex_digits()
+    {
+        foreach (var invalid in new[] { null, new string('A', 64), new string('g', 64),
+            new string('a', 63), new string('a', 65), new string('a', 64) + "\n" })
+            Assert.Throws<TargetStoreException>(() => BuildWithProfile(invalid, Rule()));
     }
 
     [Fact]

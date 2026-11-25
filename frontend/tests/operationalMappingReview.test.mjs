@@ -29,6 +29,33 @@ test('builds explicit source and Target scope, fixed versions and a structured d
   assert.deepEqual(JSON.parse(result.body.transformationRule), { op: 'parse_date', args: { format: 'yyyyMMdd' } });
 });
 
+test('COPY follows the Target string allowlist regardless of Source type', () => {
+  function request(dataType, operation, sourceDataType = 'DATE') {
+    const current = { ...snapshot, scope: { ...snapshot.scope, sources: [{ ...source, sourceDataType }],
+      targets: [{ ...target, dataType }] } };
+    return buildReviewDecision(current, { ...choice, operation }).body;
+  }
+  for (const type of ['VARCHAR(20)', 'VARCHAR2(20)', 'NVARCHAR(20)', 'TEXT', 'STRING'])
+    assert.equal(request(type, 'COPY').transformationRule, 'COPY');
+  for (const type of ['CHAR(20)', 'DATE', 'TIMESTAMP', 'DATETIME', 'INT', 'BOOLEAN'])
+    assert.throws(() => request(type, 'COPY'), /COPY/);
+  for (const type of ['INT', 'DOUBLE', 'DECIMAL(18,2)', 'BOOLEAN', 'CHAR(20)'])
+    assert.deepEqual(JSON.parse(request(type, 'unresolved').transformationRule), { op: 'unresolved', args: {} });
+  assert.throws(() => request('INT', 'cast'));
+  assert.throws(() => request('BOOLEAN', 'parse_boolean'));
+});
+
+test('an unresolved date or timestamp format is explicit and discards any previous input', () => {
+  const date = buildReviewDecision(snapshot, { ...choice, operation: 'parse_date_unresolved' });
+  assert.deepEqual(JSON.parse(date.body.transformationRule), { op: 'parse_date', args: {} });
+  assert.throws(() => buildReviewDecision(snapshot, { ...choice, format: '' }));
+  assert.throws(() => buildReviewDecision(snapshot, { ...choice, format: '  ' }));
+  const time = { ...snapshot, scope: { ...snapshot.scope, targets: [{ ...target, dataType: 'DATETIME' }] } };
+  const timestamp = buildReviewDecision(time, { ...choice, operation: 'parse_timestamp_unresolved' });
+  assert.deepEqual(JSON.parse(timestamp.body.transformationRule), { op: 'parse_timestamp', args: {} });
+  assert.throws(() => buildReviewDecision(time, { ...choice, operation: 'parse_date_unresolved' }));
+});
+
 test('exclusion and rejection never invent a Target link', () => {
   const excluded = buildReviewDecision(snapshot, { ...choice, action: 'exclude' });
   const rejected = buildReviewDecision(snapshot, { ...choice, action: 'reject' });

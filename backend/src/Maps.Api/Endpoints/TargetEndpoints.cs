@@ -12,7 +12,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Maps.Api.Endpoints;
 
 public record TargetColumnBody(string? ColumnId, string? Name, string? DataType, string? CandidateId, string? DictionaryVersion, bool Reviewed = false, bool IsNew = false, string? PhysicalDataType = null, string? LogicalLabel = null, string? ReviewedNewTerm = null);
-public record TargetTableBody(string? TableId, string? Name, List<TargetColumnBody>? Columns, string? PrimaryKeyColumnId = null);
+public record TargetTableBody(string? TableId, string? Name, List<TargetColumnBody>? Columns,
+    string? PrimaryKeyColumnId = null, TargetKeyPolicy? KeyPolicy = null);
 public record TargetConfirmBody(string? RequestId, bool CustomerProvided, List<TargetTableBody>? Tables, Stage12TargetPolicy? Stage12Policy = null, List<TargetSourceReference>? SourceReferences = null, bool AutoPhysicalTypes = false);
 
 public record TargetRevokeBody(string? ExpectedRevision, List<Guid>? MappingDecisionIds);
@@ -124,6 +125,8 @@ public static partial class TargetEndpoints
                 return (Bad("타겟 컬럼의 물리 자료형과 논리명을 확인해 주세요."), null);
             if (table.PrimaryKeyColumnId is not null && !columnIds.Contains(table.PrimaryKeyColumnId))
                 return (Bad("지정한 PK 컬럼을 확인해 주세요."), null);
+            if (table.KeyPolicy is { } keyPolicy && (table.PrimaryKeyColumnId is null || !keyPolicy.IsSupported()))
+                return (Results.BadRequest(new { code = "INVALID_TARGET_KEY_POLICY", message = "PK 컬럼과 중복 처리 정책을 확인해 주세요." }), null);
             tables.Add(new(table.TableId!, table.Name!, columns));
         }
         return (null, new TargetStructure(revision, tables));
@@ -135,11 +138,13 @@ public static partial class TargetEndpoints
         if (await OpenBatchAsync(db, batchId, ct) is null) return Results.NotFound();
         var active = await ActiveAsync(db, batchId, ct);
         if (active is null)
-            return Results.Ok(new { state = "none", supportsDesignSelection = store.SupportsDesignSelection, supportsDesignMetadata = store.SupportsDesignSelection });
+            return Results.Ok(new { state = "none", supportsDesignSelection = store.SupportsDesignSelection,
+                supportsDesignMetadata = store.SupportsDesignSelection, supportsKeyPolicy = store.SupportsDesignSelection });
         var mappingDecisionIds = await ActiveMappingDecisionIdsAsync(db, batchId, ct);
         return Results.Ok(new { state = "confirmed", revision = active.Target, structureFingerprint = active.Note,
             confirmedAt = active.At, confirmedBy = active.Actor, mappingDecisionIds,
-            supportsDesignSelection = store.SupportsDesignSelection, supportsDesignMetadata = store.SupportsDesignSelection });
+            supportsDesignSelection = store.SupportsDesignSelection, supportsDesignMetadata = store.SupportsDesignSelection,
+            supportsKeyPolicy = store.SupportsDesignSelection });
     }
 
     static async Task<IResult> ConfirmAsync(Guid batchId, TargetConfirmBody b, MapsDbContext db, ITargetStore store,
@@ -179,7 +184,7 @@ public static partial class TargetEndpoints
                 t.Columns!.Any(c => c.PhysicalDataType is not null)
                     ? t.Columns!.Select(c => new TargetDesignColumnSelection(c.ColumnId!,
                         TargetDesignSelectionStore.NormalizePhysicalType(c.DataType!, c.PhysicalDataType)!, c.LogicalLabel!)).ToArray()
-                    : null)).ToArray() : null;
+                    : null, t.KeyPolicy)).ToArray() : null;
         if (selections is not null && !store.SupportsDesignSelection)
             return Results.Json(new { code = "TARGET_KEY_CONTRACT_NOT_READY", message = "PK 저장 기능이 아직 연결되지 않았어요." }, statusCode: 503);
         var save = new TargetSaveRequest(scope, revision, b.CustomerProvided, structure!, fingerprint, Guid.NewGuid(), selections, policy);

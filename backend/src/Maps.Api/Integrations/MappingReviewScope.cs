@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Maps.Api.Endpoints;
 
 namespace Maps.Api.Integrations;
@@ -87,24 +86,15 @@ public sealed record MappingReviewScope(string SystemId, string TableId, string 
             body.ProcessType == "COPY" && Candidates.Any(c => c.SourceColumnId == original.ColumnId &&
                 c.TargetTableId == target.TableId && c.TargetColumnId == target.ColumnId))) return false;
         if (body.ProcessType == "COPY")
-            return body.MappingType == (original.Name == target.Name ? "DIRECT" : "RENAME") &&
+            return MappingReviewTransform.AllowsIdentity(target.DataType) &&
+                body.MappingType == (original.Name == target.Name ? "DIRECT" : "RENAME") &&
                 (string.IsNullOrWhiteSpace(body.TransformationRule) || body.TransformationRule == "COPY");
         if (!overrideReview || body.MappingType != "TRANSFORM" || body.ProcessType != "FORMAT" ||
             string.IsNullOrEmpty(body.TransformationRule) || body.TransformationRule.Length > 256) return false;
         try
         {
             using var doc = JsonDocument.Parse(body.TransformationRule);
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 2 ||
-                !root.EnumerateObject().All(p => p.Name is "op" or "args")) return false;
-            var op = Text(root, "op");
-            var args = Property(root, "args");
-            var format = Text(args, "format");
-            return args.ValueKind == JsonValueKind.Object && args.EnumerateObject().Count() == 1 &&
-                format is { Length: > 0 and <= 40 } &&
-                Regex.IsMatch(format, @"\A[yMdHhmsSaZXxz'\-/:.\s]{1,40}\z") &&
-                (op == "parse_date" && target.DataType == "DATE" ||
-                 op == "parse_timestamp" && (target.DataType is "TIMESTAMP" or "DATETIME"));
+            return MappingReviewTransform.TryReadFormatRule(doc.RootElement, target.DataType, out _, out _);
         }
         catch (JsonException) { return false; }
     }

@@ -11,12 +11,26 @@ export type OperationalReview = {
   decisions: ReviewDecision[];
 };
 export type ReviewChoice = { action: 'approve' | 'exclude' | 'reject'; sourceColumnId: string; target?: ReviewTarget;
-  operation: 'COPY' | 'parse_date' | 'parse_timestamp'; format: string; reason: string; requestId: string };
+  operation: 'COPY' | 'parse_date' | 'parse_timestamp' | 'parse_date_unresolved' | 'parse_timestamp_unresolved' | 'unresolved';
+  format: string; reason: string; requestId: string };
 
 const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const hash = /^[0-9a-f]{64}$/;
 const text = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
 const key = (table: string, column: string) => JSON.stringify([table, column]);
+
+export function allowsIdentity(targetType: string): boolean {
+  const type = targetType.trim().toUpperCase();
+  if (type === 'STRING' || type === 'TEXT') return true;
+  const bounded = /^(VARCHAR|VARCHAR2|NVARCHAR)\(([1-9][0-9]{0,3})\)$/.exec(type);
+  return bounded !== null && Number(bounded[2]) <= (bounded[1] === 'VARCHAR' ? 8000 : 4000);
+}
+
+export function dateParser(targetType: string): 'parse_date' | 'parse_timestamp' | undefined {
+  const type = targetType.trim().toUpperCase();
+  if (type === 'DATE') return 'parse_date';
+  if (type === 'TIMESTAMP' || type === 'DATETIME') return 'parse_timestamp';
+}
 
 export function validateOperationalReview(value: unknown, batchId: string): OperationalReview {
   const v = value as OperationalReview;
@@ -78,14 +92,19 @@ export function buildReviewDecision(snapshot: OperationalReview, choice: ReviewC
       d.targetTableId === target.tableId && d.targetColumnId === target.columnId))
     throw new Error('아직 매핑되지 않은 타겟을 선택해 주세요.');
   const copy = choice.operation === 'COPY';
-  if (!copy && (!/^[yMdHhmsSaZXxz'\-/:.\s]{1,40}$/.test(choice.format) ||
-      (choice.operation === 'parse_date' ? target.dataType !== 'DATE' :
-        choice.operation !== 'parse_timestamp' || !['TIMESTAMP', 'DATETIME'].includes(target.dataType))))
+  const identityAllowed = allowsIdentity(target.dataType);
+  if (copy && !identityAllowed)
+    throw new Error('이 타겟 자료형에는 COPY를 사용할 수 없어요. 변환 방식을 확인해 주세요.');
+  const parser = dateParser(target.dataType);
+  const pending = parser ? choice.operation === `${parser}_unresolved` :
+    !identityAllowed && choice.operation === 'unresolved';
+  if (!copy && !pending && (!parser || choice.operation !== parser ||
+      !choice.format.trim() || !/^[yMdHhmsSaZXxz'\-/:.\s]{1,40}$/.test(choice.format)))
     throw new Error('타겟 자료형과 날짜 변환 형식을 확인해 주세요.');
   return { targetId: target.columnId, body: { ...base, targetTableId: target.tableId,
     mappingType: copy ? (source.name === target.name ? 'DIRECT' : 'RENAME') : 'TRANSFORM',
     processType: copy ? 'COPY' : 'FORMAT',
-    transformationRule: copy ? 'COPY' : JSON.stringify({ op: choice.operation, args: { format: choice.format } }) } };
+    transformationRule: copy ? 'COPY' : JSON.stringify({ op: parser ?? 'unresolved', args: pending ? {} : { format: choice.format } }) } };
 }
 
 // A completed review is not an execution release. The server still verifies every
@@ -194,6 +213,7 @@ const startErrors: Record<string, string> = {
   target_delivery_store_unavailable: '데이터팀 전달 저장소에 연결되지 않았어요.',
   target_delivery_store_failed: '데이터팀 전달 저장 또는 읽기 검증에 실패했어요.',
   target_delivery_confirmation_changed: '전달 중 현재 타겟 또는 매핑 판본이 변경됐어요.',
+  target_delivery_revision_conflict: '같은 판본에 내용이 다른 파일이 이미 있어요. 담당자에게 저장된 판본을 확인해 주세요.',
   target_delivery_readback_failed: '타겟 모델 저장 후 읽기 검증에 실패했어요.',
   target_delivery_receipt_failed: '타겟 모델 전달 Receipt를 검증하지 못했어요.',
   column_mapping_delivery_readback_failed: '컬럼 매핑 저장 후 읽기 검증에 실패했어요.',
