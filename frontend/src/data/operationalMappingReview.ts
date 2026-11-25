@@ -86,6 +86,11 @@ export function buildReviewDecision(snapshot: OperationalReview, choice: ReviewC
 // active decision and all delivery bytes when the reviewer requests publication.
 // Present only unambiguous suggestions. Name matches are local hints, not registered
 // AI candidates; all writes still require an explicit reviewer decision and reason.
+// Registration date/time aliases are manual review hints, not measured AI matches.
+function registrationDateAlias(name: string): boolean {
+  return /^REG[ _]?(?:DT|DTM)$/.test(name.trim().toUpperCase());
+}
+
 export function reviewTargetLinks(snapshot: OperationalReview, tableId: string) {
   const pending = snapshot.scope.sources.filter(s => !snapshot.decisions.some(d => d.sourceColumnId === s.columnId));
   return snapshot.scope.targets.filter(t => t.tableId === tableId).map(target => {
@@ -103,6 +108,12 @@ export function reviewTargetLinks(snapshot: OperationalReview, tableId: string) 
         snapshot.scope.targets.filter(t => t.name === target.name).length === 1 &&
         !snapshot.scope.candidates.some(c => c.sourceColumnId === names[0].columnId))
       return { target, source: names[0], basis: 'same-name' as const, decision: undefined };
+    const aliases = pending.filter(s => registrationDateAlias(s.name));
+    if (candidates.length === 0 && names.length === 0 &&
+        registrationDateAlias(target.name) && aliases.length === 1 &&
+        snapshot.scope.targets.filter(t => registrationDateAlias(t.name)).length === 1 &&
+        !snapshot.scope.candidates.some(c => c.sourceColumnId === aliases[0].columnId))
+      return { target, source: aliases[0], basis: 'date-alias' as const, decision: undefined };
     return { target, source: undefined, basis: 'none' as const, decision: undefined };
   });
 }
