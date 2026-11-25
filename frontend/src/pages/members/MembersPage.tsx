@@ -7,10 +7,15 @@ import { useDataProvider } from '../../data/DataProviderContext';
 import { CompanySaveError } from '../../data/memberErrors';
 import type { Company, CompanyRun, Retention } from '../../data/types';
 import { ROUTES } from '../../routes';
+import { PaneAction, PaneFrame, SidePane, type PaneItem } from '../../layout/SidePane';
 import { useSession } from '../../session/SessionContext';
 import { contactEmailBad, contactNameMissing, isUpn, MAX_ACCOUNTS, validateCompany, NAME_HINT, type CompanyErrors } from './validate';
 
 const RETENTIONS: Retention[] = ['마이그레이션 직후 삭제', '완료 후 30일', '완료 후 90일', '계약 종료 시'];
+// 2026-11-25(수) [남은 화면도 작업 영역과 같은 틀 요청]으로 회원사 왼쪽 메뉴 아이콘 추가
+const ICON_USERS: [string, string] = ['M16 20v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1 M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7', ''];
+const ICON_ARCHIVE: [string, string] = ['M3 5h18v4H3z M5 9v10h14V9', 'M10 13h4'];
+const ICON_BACK: [string, string] = ['M15 6l-6 6 6 6', ''];
 const INDUSTRIES = ['금융', '보험', '의료', '교육', '유통', '화장품', '공공', '기타'];
 const STATUSES = ['활성', '계약 대기', '중지', '종료'] as const;
 const PAGE = 12;
@@ -71,24 +76,17 @@ function ListView({ list, onOpen }: { list: Company[]; onOpen: (id: string) => v
 
   // 2026-11-09(월) [팀 개념 제거]로 팀 열을 없애도록 수정
   const cols = 'minmax(0, 2fr) 80px 70px 90px 110px 90px';
+  const paneItems: PaneItem[] = [
+    { key: 'use', label: '사용 중', icon: ICON_USERS, active: tab === 'use', count: list.filter((c) => !c.archived).length, onClick: () => setTab('use') },
+    { key: 'arch', label: '보관함', icon: ICON_ARCHIVE, active: tab === 'arch', count: list.filter((c) => c.archived).length, onClick: () => setTab('arch') },
+  ];
   return (
-    <main className="e-in e-pg" style={{ maxWidth: 1200, margin: '0 auto', padding: '32px 40px 110px' }}>
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 28, fontWeight: 600, letterSpacing: -0.3 }}>회원사</h1>
-          <p style={{ margin: '6px 0 0', fontSize: 14, color: 'var(--f6E6E73)' }}>사용 중 {list.filter((c) => !c.archived).length}곳</p>
-        </div>
-        <button type="button" onClick={() => onOpen('new')} style={{ ...primary(), marginLeft: 'auto' }}>회원사 등록</button>
-      </div>
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', margin: '20px 0 12px' }}>
+    <PaneFrame pane={<SidePane title="회원사" items={paneItems} top={(c) => <PaneAction label="회원사 등록" collapsed={c} onClick={() => onOpen('new')} />} />} title="회원사" sub={`사용 중 ${list.filter((c) => !c.archived).length}곳`}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', margin: '0 0 12px' }}>
         <input type="search" aria-label="회원사 검색" placeholder="회원사 검색" value={q} onChange={(e) => setQ(e.target.value)} className="e-field" style={{ ...field, flex: 1, minWidth: 200, maxWidth: 320, minHeight: 38, border: 0, background: 'var(--bF2F2F4)' }} />
         <select aria-label="업종" value={ind} onChange={(e) => setInd(e.target.value)} style={{ ...field, width: 'auto', minHeight: 38, border: 0, background: 'var(--bF2F2F4)' }}>
           {['전체', ...INDUSTRIES].map((o) => <option key={o}>{o}</option>)}
         </select>
-        <div role="tablist" style={{ display: 'inline-flex', background: 'var(--bE8E8ED)', borderRadius: 10, padding: 3 }}>
-          <button type="button" role="tab" aria-selected={tab === 'use'} onClick={() => setTab('use')} style={pill(tab === 'use')}>사용 중</button>
-          <button type="button" role="tab" aria-selected={tab === 'arch'} onClick={() => setTab('arch')} style={pill(tab === 'arch')}>보관함</button>
-        </div>
         <div role="group" aria-label="정렬" style={{ display: 'inline-flex', background: 'var(--bE8E8ED)', borderRadius: 10, padding: 3, marginLeft: 'auto' }}>
           {([['name', '이름순'], ['recent', '최근 업로드순'], ['progress', '진행 중 많은 순']] as const).map(([k, t]) => <button key={k} type="button" aria-pressed={sort === k} onClick={() => setSort(k)} style={pill(sort === k)}>{t}</button>)}
         </div>
@@ -97,7 +95,7 @@ function ListView({ list, onOpen }: { list: Company[]; onOpen: (id: string) => v
         <div style={{ display: 'grid', gridTemplateColumns: cols, gap: 14, minHeight: 40, alignItems: 'center', fontSize: 12, color: 'var(--f6E6E73)', borderBottom: '1px solid var(--fE5E5EA)' }}>
           <span>회원사</span><span>업종</span><span>진행 중</span><span>상태</span><span>내려받기 비밀번호</span><span>최근 업로드</span>
         </div>
-        {rows.length === 0 && <div style={{ padding: '40px 0', textAlign: 'center', fontSize: 14, color: 'var(--f6E6E73)' }}>{list.length === 0 ? '아직 등록한 회원사가 없어요. 오른쪽 위 [회원사 등록]으로 시작하세요.' : '맞는 회원사가 없어요'}</div>}
+        {rows.length === 0 && <div style={{ padding: '40px 0', textAlign: 'center', fontSize: 14, color: 'var(--f6E6E73)' }}>{list.length === 0 ? '아직 등록한 회원사가 없어요. 왼쪽 [회원사 등록]으로 시작하세요.' : '맞는 회원사가 없어요'}</div>}
         {rows.slice(0, shown).map((c) => (
           <button key={c.id} type="button" onClick={() => onOpen(c.id)} style={{ font: 'inherit', display: 'grid', gridTemplateColumns: cols, gap: 14, width: '100%', minHeight: 56, alignItems: 'center', border: 0, borderBottom: '1px solid var(--fF0F0F2)', background: 'none', color: 'var(--f1D1D1F)', textAlign: 'left', cursor: 'pointer', fontSize: 13 }}>
             <span style={{ minWidth: 0 }}>
@@ -114,7 +112,7 @@ function ListView({ list, onOpen }: { list: Company[]; onOpen: (id: string) => v
         {rows.length > shown && <button type="button" onClick={() => setShown((v) => v + PAGE)} style={{ ...secondary, margin: '12px 0', minHeight: 38, fontSize: 13 }}>{Math.min(PAGE, rows.length - shown)}곳 더 보기</button>}
       </section>
       <p style={{ marginTop: 12, fontSize: 13, color: 'var(--f6E6E73)' }}>회원사가 늘어나도 한 화면에서 찾고 비교할 수 있게 표로 보여 줘요. 행을 누르면 상세로 이동해요.</p>
-    </main>
+    </PaneFrame>
   );
 }
 
@@ -130,8 +128,6 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
   const [runs, setRuns] = useState<CompanyRun[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
-  const [q, setQ] = useState('');
-  const [tab, setTab] = useState<'use' | 'arch'>(company.archived ? 'arch' : 'use');
 
   const dirty = JSON.stringify(c) !== JSON.stringify(company) || !!pw || !!again;
   // 2026-11-09(월) [수정 버튼으로 수정 화면에 들어가는 흐름]을 위해 보기 · 수정 상태 추가 (새 회원사는 바로 수정 상태)
@@ -217,33 +213,19 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
     await onChanged();
     if (isNew) onBack();
   };
-  const rail = all.filter((x) => x.archived === (tab === 'arch') && (!q || x.name.includes(q)));
+  const guard = (go: () => void) => () => { if (!dirty) go(); else toast.show('저장하거나 취소한 뒤 이동해 주세요'); };
+  const paneItems: PaneItem[] = [
+    { key: 'back', label: '전체 목록', icon: ICON_BACK, onClick: guard(onBack) },
+    ...(isNew ? [{ key: 'new', label: '새 회원사', icon: ICON_USERS, active: true }] : []),
+    ...all.filter((x) => x.archived === company.archived).map((x) => ({ key: x.id, label: x.name, icon: ICON_USERS, active: x.id === company.id, onClick: guard(() => onPick(x.id)) })),
+  ];
 
   return (
-    <main className="e-in e-pg" style={{ maxWidth: 1200, margin: '0 auto', padding: '32px 40px 110px', display: 'grid', gridTemplateColumns: '260px minmax(0, 1fr)', gap: 20, alignItems: 'start' }}>
-      <aside style={{ ...card, padding: 14, position: 'sticky', top: 120 }}>
-        <button type="button" onClick={() => { if (!dirty) onBack(); else toast.show('저장하거나 취소한 뒤 이동해 주세요'); }} style={{ font: 'inherit', fontSize: 12, border: 0, background: 'none', color: 'var(--f6E6E73)', cursor: 'pointer', padding: 0 }}>‹ 전체 목록</button>
-        <div style={{ display: 'flex', alignItems: 'center', margin: '6px 0 10px' }}>
-          <b style={{ fontSize: 17 }}>회원사</b>
-          <button type="button" onClick={() => { if (!dirty) onPick('new'); else toast.show('저장하거나 취소한 뒤 이동해 주세요'); }} style={{ ...primary(), minHeight: 30, fontSize: 12, padding: '0 10px', marginLeft: 'auto', borderRadius: 8 }}>등록</button>
-        </div>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="검색" className="e-field" style={{ ...field, minHeight: 34, background: 'var(--bF2F2F4)', border: 0, marginBottom: 8 }} />
-        <div style={{ display: 'flex', background: 'var(--bE8E8ED)', borderRadius: 9, padding: 2, marginBottom: 8 }}>
-          <button type="button" onClick={() => setTab('use')} style={{ ...pill(tab === 'use'), flex: 1 }}>사용 중</button>
-          <button type="button" onClick={() => setTab('arch')} style={{ ...pill(tab === 'arch'), flex: 1 }}>보관함</button>
-        </div>
-        {isNew && <div style={{ padding: '10px', borderRadius: 10, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', fontSize: 13, marginBottom: 6 }}>새 회원사<br /><span style={{ fontSize: 11 }}>작성 중</span></div>}
-        {rail.map((x) => (
-          <button key={x.id} type="button" onClick={() => { if (!dirty) onPick(x.id); else toast.show('저장하거나 취소한 뒤 이동해 주세요'); }} style={{ font: 'inherit', width: '100%', display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left', padding: 10, borderRadius: 10, border: 0, background: x.id === company.id ? 'var(--b1D1D1F)' : 'transparent', color: x.id === company.id ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', cursor: 'pointer', fontSize: 13 }}>
-            <span style={{ flex: 1 }}><b style={{ display: 'block' }}>{x.name}</b><span style={{ fontSize: 11, opacity: 0.7 }}>{x.industry}</span></span>
-            <span style={{ fontSize: 11, padding: '2px 6px', borderRadius: 5, background: 'rgba(128,128,128,.25)' }}>{x.status}</span>
-          </button>
-        ))}
-      </aside>
-
+    <>
+    <PaneFrame pane={<SidePane title="회원사" items={paneItems} top={(c) => <PaneAction label="회원사 등록" collapsed={c} onClick={guard(() => onPick('new'))} />} />} title="회원사 상세">
       <section style={{ minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-          <h1 style={{ margin: 0, fontSize: 28, fontWeight: 600 }}>{isNew ? '새 회원사' : c.name}</h1>
+          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>{isNew ? '새 회원사' : c.name}</h2>
           {editing && !c.archived && <span style={{ fontSize: 12, padding: '3px 8px', borderRadius: 6, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>수정 중</span>}
           {c.archived && <span style={{ fontSize: 12, padding: '3px 8px', borderRadius: 6, background: 'var(--bF2F2F4)' }}>보관함</span>}
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
@@ -395,6 +377,7 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
           </>
         )}
       </section>
+    </PaneFrame>
 
       {dirty && !ro && (
         <div role="status" style={{ position: 'fixed', left: '50%', bottom: 28, transform: 'translateX(-50%)', zIndex: 9, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', borderRadius: 12, padding: '6px 6px 6px 18px', display: 'flex', alignItems: 'center', gap: 10, fontSize: 14 }}>
@@ -414,7 +397,7 @@ function Detail({ company, all, onBack, onPick, onChanged }: { company: Company;
           </div>
         </Modal>
       )}
-    </main>
+    </>
   );
 }
 
