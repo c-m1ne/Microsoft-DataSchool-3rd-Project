@@ -125,6 +125,53 @@ public class TargetDesignSelectionTests
     }
 
     [Fact]
+    public async Task Automatic_physical_types_are_resolved_and_delivered_by_server()
+    {
+        using var app = new App(deliveryEnabled: true);
+        using var client = await app.StartAsync();
+        Assert.True((await ReadJson(await client.GetAsync(app.Route))).GetProperty("supportsAutomaticPhysicalTypes").GetBoolean());
+        var body = new
+        {
+            requestId = "automatic-types", customerProvided = false, autoPhysicalTypes = true,
+            tables = new[] { new { tableId = "ENTITY", name = "Entity", primaryKeyColumnId = "c1",
+                columns = new[] { "string", "integer", "decimal", "date", "datetime", "boolean" }.Select((dataType, i) =>
+                    new { columnId = $"c{i + 1}", name = $"FIELD_{i + 1}", dataType, reviewed = true,
+                        isNew = true, logicalLabel = $"Field {i + 1}" }).ToArray() } },
+        };
+        var response = await client.PostAsJsonAsync(app.Route + "/confirm", body);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await ReadJson(response);
+        Assert.Equal("stored", result.GetProperty("targetDelivery").GetProperty("state").GetString());
+        using var doc = JsonDocument.Parse(app.Delivery.Items.Single(kv => kv.Key.Contains("/target_model/")).Value);
+        var columns = doc.RootElement.GetProperty("tables")[0].GetProperty("columns");
+        Assert.Equal(new[] { "VARCHAR(100)", "INTEGER", "DECIMAL(18,2)", "DATE", "DATETIME", "BOOLEAN" },
+            columns.EnumerateArray().Select(c => c.GetProperty("dataType").GetString()).ToArray());
+        Assert.Equal("PK", columns[0].GetProperty("key").GetString());
+        Assert.Equal("Field 1", columns[0].GetProperty("description").GetString());
+        Assert.False(doc.RootElement.GetProperty("executionAllowed").GetBoolean());
+        var retry = await ReadJson(await client.PostAsJsonAsync(app.Route + "/confirm", body));
+        Assert.Equal(result.GetProperty("decisionId").GetGuid(), retry.GetProperty("decisionId").GetGuid());
+        Assert.Equal(2, app.Delivery.Items.Count);
+    }
+
+    [Fact]
+    public async Task Automatic_mode_rejects_client_physical_type_override()
+    {
+        using var app = new App(deliveryEnabled: true);
+        using var client = await app.StartAsync();
+        var body = new
+        {
+            requestId = "automatic-override", customerProvided = false, autoPhysicalTypes = true,
+            tables = new[] { new { tableId = "ENTITY", name = "Entity", primaryKeyColumnId = "c1",
+                columns = new[] { new { columnId = "c1", name = "ENTITY_ID", dataType = "string",
+                    reviewed = true, isNew = true, logicalLabel = "Identifier", physicalDataType = "VARCHAR(10)" } } } },
+        };
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(app.Route + "/confirm", body)).StatusCode);
+        Assert.Empty(app.Objects.Items);
+        Assert.Empty(app.Delivery.Items);
+    }
+
+    [Fact]
     public async Task Disabled_delivery_does_not_change_existing_confirmation_response()
     {
         using var app = new App();

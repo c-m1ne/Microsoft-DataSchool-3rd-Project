@@ -118,3 +118,15 @@ test('reviewed agent new terms keep their Source binding and can be confirmed wi
   assert.equal(freeColumn.isNew, true);
   assert.equal(freeColumn.reviewedNewTerm, undefined);
 });
+
+test('automatic physical design sends logical types and labels, not client physical choices', () => {
+  const draft = { reviewedAll: true, preview: { targetDraft: { columns: [{ id: 'target-1', name: 'ENTITY_ID', type: 'string', logicalName: 'Identifier', sourceId: null }] }, standardization: [] },
+    workspace: { physicalName: 'ENTITY', logicalName: 'Entity', fields: {}, primaryKeyColumnId: 'target-1', physicalColumns: { 'target-1': { dataType: 'VARCHAR(10)', logicalLabel: 'Identifier' } } } };
+  assert.equal(canConfirmAllDrafts([draft], true, true, true), true);
+  const body = buildTargetConfirmBody([draft], 'req', true, true, true);
+  assert.equal(body.autoPhysicalTypes, true);
+  assert.equal(body.tables[0].columns[0].physicalDataType, undefined);
+  assert.equal(body.tables[0].columns[0].logicalLabel, 'Identifier');
+  assert.equal(body.tables[0].columns[0].dataType, 'string');
+  assert.equal(body.tables[0].primaryKeyColumnId, 'target-1');
+});
