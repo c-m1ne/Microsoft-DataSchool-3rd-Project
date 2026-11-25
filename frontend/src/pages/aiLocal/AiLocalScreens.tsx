@@ -514,14 +514,25 @@ export function FinalReviewPage() {
     } finally { setServerBusy(false); }
   }
   async function revokeAll() {
-    if (!targetApi || !batchId || serverBusy) return;
+    if (!targetApi || !batchId || serverBusy || serverTarget?.state !== 'confirmed' || !askRevoke) return;
+    const expected = serverTarget;
     setServerBusy(true); setServerError('');
     try {
-      await targetApi.revoke(batchId);
-      setServerTarget(previous => ({ state: 'none', supportsDesignSelection: previous?.supportsDesignSelection, supportsDesignMetadata: previous?.supportsDesignMetadata })); setAskRevoke(false);
-      setSaveNotice('타겟 확정을 취소했어요.');
-    } catch (error) { setServerError(error instanceof Error ? error.message : '확정을 취소하지 못했어요.'); }
-    finally { setServerBusy(false); }
+      await targetApi.revokeWithMapping(batchId, expected);
+      const latest = await targetApi.get(batchId);
+      if (activeBatch.current !== batchId) return;
+      setServerTarget(latest);
+      if (latest.state !== 'none') throw new Error('서버 확정 취소 상태를 확인하지 못했어요.');
+      pendingRequest.current = undefined;
+      setAskRevoke(false);
+      setSaveNotice('타겟 확정과 관련 매핑 결정을 되돌렸어요. 기존 설계 초안과 이력은 유지됩니다.');
+    } catch (error) {
+      if (activeBatch.current === batchId) {
+        setAskRevoke(false);
+        try { setServerTarget(await targetApi.get(batchId)); } catch { setServerTarget(undefined); }
+        setServerError(error instanceof Error ? error.message : '확정을 취소하지 못했어요.');
+      }
+    } finally { setServerBusy(false); }
   }
   const json = JSON.stringify(targetSpec(flow.customerName, flow.tableName, flow.physicalName, flow.columns, false), null, 2);
   const sql = syntheticFullTargetDdl(flow.physicalName, flow.columns);
@@ -588,11 +599,13 @@ export function FinalReviewPage() {
           {serverBusy ? '처리 중…' : '타겟설계 완료'}</button>
         {serverTarget?.state === 'confirmed' && (askRevoke
           ? <>
-            <button type="button" className="maps-local-button" disabled={viewOnly || serverBusy} onClick={() => void revokeAll()}>정말 취소할게요</button>
+            <p role="alert">현재 타겟 확정과 매핑 결정 {serverTarget.mappingDecisionIds?.length ?? '확인 필요'}건을 함께 되돌립니다. 초안과 이력은 보존합니다.</p>
+            <button type="button" className="maps-local-button" disabled={viewOnly || serverBusy || !Array.isArray(serverTarget.mappingDecisionIds)} onClick={() => void revokeAll()}>매핑 결정과 함께 확정 취소</button>
             <button type="button" className="maps-local-button" onClick={() => setAskRevoke(false)}>돌아가기</button>
           </>
           : <button type="button" className="maps-local-button" disabled={viewOnly || serverBusy} onClick={() => setAskRevoke(true)}>확정 취소</button>)}
-        {import.meta.env.MODE === 'development' ? (
+        {serverTarget?.state === 'confirmed' && !askRevoke && <Link className="maps-local-button dark" to={paths.mapping}>AI 매핑으로 이동</Link>}
+        {!targetApi && import.meta.env.MODE === 'development' && (
           <button type="button" className="maps-local-button dark"
             disabled={!canCompleteAllDevTargets || e2eSession.e2eAllTargetsReady}
             onClick={() => setSaveNotice(e2eSession.markAllDevE2eTargets()
@@ -600,8 +613,6 @@ export function FinalReviewPage() {
               : "저장된 Target을 모두 검토하고 현재 배치의 최신 초안을 다시 선택해 주세요.")}>
             전체 Target 설계 완료 (DEV 세션)
           </button>
-        ) : (
-          <button type="button" className="maps-local-button dark" disabled aria-describedby="maps-target-completion-unavailable">전체 Target 설계 완료</button>
         )}
       </div>
       <p id="maps-target-completion-unavailable" role="status">{serverTarget?.state === 'confirmed'
@@ -609,12 +620,12 @@ export function FinalReviewPage() {
         ? `서버에 확정했어요 · ${formatKst(serverTarget.confirmedAt)}`
         : pendingKeyContract ? 'PK 지정은 세션 초안에만 저장됩니다. PK 서버 적재 계약이 연결되기 전에는 이 설계를 서버에 확정할 수 없어요.'
         : !allReviewed ? '모든 타겟 초안의 컬럼을 검토하고 세션에 저장하면 확정할 수 있어요.'
-          : '확정하면 타겟 설계가 서버에 기록돼요. E2E 확정은 현재 로그인·배치의 브라우저 세션에서만 유효해요.'}</p>
+          : '확정하면 타겟 설계가 서버에 기록돼요.'}</p>
       {serverError && <p className="maps-local-alert" role="alert">{serverError}</p>}
-      <p id="maps-target-completion-unavailable">전체 {e2eSession.drafts.length}개 Target 중 검토 완료 {reviewedTargetCount}개입니다. DEV 완료 표시는 현재 배치의 브라우저 세션에만 적용되며, 서버 승인·표준화 확정·저장·Gold 적재는 수행하지 않습니다.</p>
-      {e2eSession.e2eAllTargetsReady && canCompleteAllDevTargets
+      <p>전체 {e2eSession.drafts.length}개 Target 중 검토 완료 {reviewedTargetCount}개입니다.</p>
+      {!targetApi && import.meta.env.MODE === 'development' && (e2eSession.e2eAllTargetsReady && canCompleteAllDevTargets
         ? <Link className="maps-local-button dark" to={paths.mapping}>DEV 세션 AI 매핑 미리보기로</Link>
-        : <p role="status">각 Target의 모든 컬럼을 검토해 초안을 저장하세요. 2개 이상인 경우에도 전체 검토 후 한 번만 DEV 세션 완료를 표시하면 됩니다.</p>}
+        : <p role="status">각 타겟의 모든 컬럼을 검토하고 초안을 저장하세요. 로컬 미리보기는 서버 확정이 아닙니다.</p>)}
     </section>}
   </main></PageGuard>;
 }

@@ -15,6 +15,8 @@ public record TargetColumnBody(string? ColumnId, string? Name, string? DataType,
 public record TargetTableBody(string? TableId, string? Name, List<TargetColumnBody>? Columns, string? PrimaryKeyColumnId = null);
 public record TargetConfirmBody(string? RequestId, bool CustomerProvided, List<TargetTableBody>? Tables, Stage12TargetPolicy? Stage12Policy = null, List<TargetSourceReference>? SourceReferences = null, bool AutoPhysicalTypes = false);
 
+public record TargetRevokeBody(string? ExpectedRevision, List<Guid>? MappingDecisionIds);
+
 public static partial class TargetEndpoints
 {
     internal const string StageTarget = "타겟 설계";
@@ -35,6 +37,7 @@ public static partial class TargetEndpoints
         g.MapGet("", ReadAsync).RequireAuthorization(Policies.AdminOrViewer);
         g.MapPost("confirm", ConfirmAsync).RequireAuthorization(Policies.AdminOnly);
         g.MapPost("revoke", RevokeAsync).RequireAuthorization(Policies.AdminOnly);
+        g.MapPost("revoke-with-mapping", RevokeWithMappingAsync).RequireAuthorization(Policies.AdminOnly);
         g.MapPost("publish-model", PublishModelAsync).RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
         g.MapPost("publish-model-with-mapping", PublishMappedModelAsync).RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
     }
@@ -131,9 +134,12 @@ public static partial class TargetEndpoints
         response.Headers.CacheControl = "no-store";
         if (await OpenBatchAsync(db, batchId, ct) is null) return Results.NotFound();
         var active = await ActiveAsync(db, batchId, ct);
-        return Results.Ok(active is null
-            ? (object)new { state = "none", supportsDesignSelection = store.SupportsDesignSelection, supportsDesignMetadata = store.SupportsDesignSelection }
-            : new { state = "confirmed", revision = active.Target, structureFingerprint = active.Note, confirmedAt = active.At, confirmedBy = active.Actor, supportsDesignSelection = store.SupportsDesignSelection, supportsDesignMetadata = store.SupportsDesignSelection });
+        if (active is null)
+            return Results.Ok(new { state = "none", supportsDesignSelection = store.SupportsDesignSelection, supportsDesignMetadata = store.SupportsDesignSelection });
+        var mappingDecisionIds = await ActiveMappingDecisionIdsAsync(db, batchId, ct);
+        return Results.Ok(new { state = "confirmed", revision = active.Target, structureFingerprint = active.Note,
+            confirmedAt = active.At, confirmedBy = active.Actor, mappingDecisionIds,
+            supportsDesignSelection = store.SupportsDesignSelection, supportsDesignMetadata = store.SupportsDesignSelection });
     }
 
     static async Task<IResult> ConfirmAsync(Guid batchId, TargetConfirmBody b, MapsDbContext db, ITargetStore store,
@@ -286,6 +292,48 @@ public static partial class TargetEndpoints
         if (result.State == "stored") return Results.NoContent();
         return result.Code is "target_delivery_writes_disabled" or "target_delivery_store_unavailable" or "target_delivery_store_failed"
             ? Results.Json(new { code = result.Code }, statusCode: 503) : Results.Conflict(new { code = result.Code });
+    }
+
+    static Task<List<Guid>> ActiveMappingDecisionIdsAsync(MapsDbContext db, Guid batchId, CancellationToken ct) =>
+        (from a in db.MappingApprovals.AsNoTracking()
+         join d in db.Decisions.AsNoTracking() on a.DecisionId equals d.Id
+         where a.BatchId == batchId && d.BatchId == batchId &&
+             d.Stage == DecisionEndpoints.StageMapping && d.RevertedByDecisionId == null
+         select d.Id).OrderBy(id => id).ToListAsync(ct);
+
+    // Only the explicitly confirmed revision and decision inventory can be revoked.
+    // The old delivery objects are non-executable evidence and remain intact.
+    static async Task<IResult> RevokeWithMappingAsync(Guid batchId, TargetRevokeBody body,
+        MapsDbContext db, ClaimsPrincipal u, CancellationToken ct)
+    {
+        if (await OpenBatchAsync(db, batchId, ct) is null) return Results.NotFound();
+        var active = await ActiveAsync(db, batchId, ct);
+        if (active is null) return Results.NotFound();
+        if (body.ExpectedRevision != active.Target || body.MappingDecisionIds is not { } expected ||
+            expected.Distinct().Count() != expected.Count)
+            return Conflict("TARGET_REVOKE_SCOPE_CHANGED", "타겟 판본과 매핑 결정을 다시 확인해 주세요.");
+        var ids = await ActiveMappingDecisionIdsAsync(db, batchId, ct);
+        if (!expected.ToHashSet().SetEquals(ids))
+            return Conflict("TARGET_REVOKE_SCOPE_CHANGED", "매핑 결정이 변경됐어요. 다시 확인해 주세요.");
+        var mappings = await db.Decisions.Where(d => ids.Contains(d.Id) && d.BatchId == batchId &&
+            d.Stage == DecisionEndpoints.StageMapping && d.RevertedByDecisionId == null).ToListAsync(ct);
+        if (mappings.Count != ids.Count || mappings.Any(d => d.Action is not (MappingLedger.Approve or MappingLedger.Reject)))
+            return Conflict("TARGET_REVOKE_SCOPE_CHANGED", "매핑 결정을 다시 확인해 주세요.");
+        var parentIds = await db.MappingApprovals.AsNoTracking().Where(a => a.BatchId == batchId &&
+            ids.Contains(a.DecisionId) && a.BulkDecisionId != null).Select(a => a.BulkDecisionId!.Value).Distinct().ToListAsync(ct);
+        var parents = await db.Decisions.Where(d => parentIds.Contains(d.Id) && d.BatchId == batchId &&
+            d.Stage == DecisionEndpoints.StageMapping && d.Action == MappingLedger.BulkApprove &&
+            d.RevertedByDecisionId == null).ToListAsync(ct);
+        foreach (var original in mappings.Concat(parents).Append(active))
+        {
+            var undo = new Decision { BatchId = batchId, Stage = original.Stage, Action = DecisionEndpoints.Undo,
+                Target = original.Target, Actor = u.Identity?.Name ?? "", Note = $"{original.Action} 되돌림 (타겟 확정 취소)" };
+            db.Decisions.Add(undo);
+            original.RevertedByDecisionId = undo.Id;
+        }
+        // A single SaveChanges persists the decision history together; no data or receipt deletion.
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
     }
 
     static async Task<IResult> RevokeAsync(Guid batchId, MapsDbContext db, ClaimsPrincipal u, CancellationToken ct)

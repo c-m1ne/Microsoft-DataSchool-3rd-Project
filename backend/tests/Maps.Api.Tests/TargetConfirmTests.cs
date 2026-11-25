@@ -386,15 +386,28 @@ public class TargetConfirmTests
             Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
             Assert.Equal("TARGET_HAS_APPROVALS", (await JsonOf(blocked)).GetProperty("code").GetString());
 
+            var route = $"/api/batches/{id}/target";
+            var current = await JsonOf(await admin.GetAsync(route));
+            var revision = current.GetProperty("revision").GetString();
+            Assert.Equal(approvalDecision, current.GetProperty("mappingDecisionIds")[0].GetGuid());
+            var stale = await admin.PostAsJsonAsync(route + "/revoke-with-mapping",
+                new { expectedRevision = revision, mappingDecisionIds = Array.Empty<Guid>() });
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+            Assert.Equal("TARGET_REVOKE_SCOPE_CHANGED", (await JsonOf(stale)).GetProperty("code").GetString());
+            Assert.Equal(HttpStatusCode.Forbidden, (await As("viewer").PostAsJsonAsync(route + "/revoke-with-mapping",
+                new { expectedRevision = revision, mappingDecisionIds = new[] { approvalDecision } })).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(route + "/revoke-with-mapping",
+                new { expectedRevision = revision, mappingDecisionIds = new[] { approvalDecision } })).StatusCode);
+            Assert.Equal("none", (await JsonOf(await admin.GetAsync(route))).GetProperty("state").GetString());
             using (var scope = f.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
-                var undo = new Decision { BatchId = id, Stage = "AI 매핑", Action = "되돌림", Target = "SYS/T1/c1", Actor = "admin" };
-                db.Decisions.Add(undo);
-                (await db.Decisions.SingleAsync(d => d.Id == approvalDecision)).RevertedByDecisionId = undo.Id;
-                await db.SaveChangesAsync();
+                var original = await db.Decisions.SingleAsync(d => d.Id == approvalDecision);
+                Assert.NotNull(original.RevertedByDecisionId);
+                Assert.Equal("되돌림", (await db.Decisions.SingleAsync(d => d.Id == original.RevertedByDecisionId)).Action);
+                Assert.Equal(1, await db.MappingApprovals.CountAsync(a => a.BatchId == id));
             }
-            Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"/api/batches/{id}/target/revoke", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync(route + "/confirm", Body("b"))).StatusCode);
         }
     }
 }

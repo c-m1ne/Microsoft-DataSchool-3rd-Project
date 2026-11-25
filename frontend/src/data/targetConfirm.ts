@@ -13,7 +13,7 @@ export interface TargetConfirmBody {
 }
 export type TargetConfirmState =
   | { state: 'none'; supportsDesignSelection?: boolean; supportsDesignMetadata?: boolean }
-  | { state: 'confirmed'; revision: string; structureFingerprint: string; confirmedAt: string; confirmedBy: string; supportsDesignSelection?: boolean; supportsDesignMetadata?: boolean };
+  | { state: 'confirmed'; revision: string; structureFingerprint: string; confirmedAt: string; confirmedBy: string; mappingDecisionIds?: string[]; supportsDesignSelection?: boolean; supportsDesignMetadata?: boolean };
 
 const messages: Record<string, string> = {
   INVALID_TARGET: '타겟 이름이나 자료형을 확인해 주세요.',
@@ -27,7 +27,8 @@ const messages: Record<string, string> = {
   TARGET_KEY_CONTRACT_NOT_READY: 'PK 저장 기능이 아직 연결되지 않았어요.',
   TARGET_DESIGN_METADATA_NOT_READY: '타겟 설계 정보 저장 기능이 아직 연결되지 않았어요.',
   TARGET_STORE_NOT_CONFIGURED: '서버의 타겟 저장소가 아직 연결되지 않았어요.',
-  TARGET_HAS_APPROVALS: '매핑 승인이나 반려가 남아 있어서 확정을 취소할 수 없어요. 먼저 되돌려 주세요.',
+  TARGET_HAS_APPROVALS: '매핑 승인이나 반려가 남아 있어요. 매핑 결정과 함께 확정을 취소해 주세요.',
+  TARGET_REVOKE_SCOPE_CHANGED: '타겟 또는 매핑 결정이 변경됐어요. 다시 확인해 주세요.',
 };
 
 export class TargetConfirmError extends Error {
@@ -127,5 +128,10 @@ export function createTargetConfirmApi(base: string, auth: () => Promise<Record<
     confirm: (batchId: string, body: TargetConfirmBody) => send(`${path(batchId)}/confirm`,
       { method: 'POST', body: JSON.stringify(body) }) as Promise<{ revision: string; structureFingerprint: string; decisionId: string }>,
     revoke: (batchId: string) => send(`${path(batchId)}/revoke`, { method: 'POST' }) as Promise<null>,
+    revokeWithMapping: (batchId: string, state: Extract<TargetConfirmState, { state: 'confirmed' }>) => {
+      if (!Array.isArray(state.mappingDecisionIds)) throw new TargetConfirmError('TARGET_REVOKE_SCOPE_CHANGED', messages.TARGET_REVOKE_SCOPE_CHANGED);
+      return send(`${path(batchId)}/revoke-with-mapping`, { method: 'POST',
+        body: JSON.stringify({ expectedRevision: state.revision, mappingDecisionIds: state.mappingDecisionIds }) }) as Promise<null>;
+    },
   };
 }
