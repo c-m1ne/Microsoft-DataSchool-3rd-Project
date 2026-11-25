@@ -8,7 +8,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/data/operationalMap
 }).outputText;
 const module = { exports: {} };
 new Function('exports', 'require', 'module', code)(module.exports, () => null, module);
-const { validateOperationalReview, buildReviewDecision, createOperationalMappingReviewApi, canPublishMapping, reviewDeliveryKey } = module.exports;
+const { validateOperationalReview, buildReviewDecision, createOperationalMappingReviewApi, canPublishMapping, reviewDeliveryKey, reviewTargetLinks } = module.exports;
 
 const batchId = '10000000-0000-4000-8000-000000000001';
 const requestId = '20000000-0000-4000-8000-000000000001';
@@ -86,4 +86,17 @@ test('delivery rejects an unexpected success response instead of reporting store
   t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 200 }));
   const api = createOperationalMappingReviewApi('https://api.example.test', async () => ({}));
   await assert.rejects(() => api.publish(reviewed));
+});
+
+test('target-centric cards use exact identities, show name matches only as manual hints, and never invent approvals', () => {
+  const same = { ...snapshot, scope: { ...snapshot.scope, targets: [{ ...target, name: source.name }] } };
+  assert.equal(reviewTargetLinks(same, target.tableId)[0].basis, 'same-name');
+  assert.equal(reviewTargetLinks(same, target.tableId)[0].source.columnId, source.columnId);
+  assert.equal(reviewTargetLinks(same, target.tableId)[0].decision, undefined);
+  assert.equal(reviewTargetLinks(snapshot, target.tableId)[0].basis, 'none');
+  const ambiguous = { ...same, scope: { ...same.scope, sources: [source, { ...source, columnId: 'column-2' }] } };
+  assert.equal(reviewTargetLinks(ambiguous, target.tableId)[0].basis, 'none');
+  assert.equal(reviewTargetLinks(reviewed, target.tableId)[0].basis, 'approved');
+  const excluded = { ...same, decisions: [{ ...reviewed.decisions[0], status: 'excluded', targetTableId: null, targetColumnId: null }] };
+  assert.equal(reviewTargetLinks(excluded, target.tableId)[0].basis, 'none');
 });

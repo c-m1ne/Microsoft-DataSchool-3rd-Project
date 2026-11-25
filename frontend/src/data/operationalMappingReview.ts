@@ -84,6 +84,29 @@ export function buildReviewDecision(snapshot: OperationalReview, choice: ReviewC
 
 // A completed review is not an execution release. The server still verifies every
 // active decision and all delivery bytes when the reviewer requests publication.
+// Present only unambiguous suggestions. Name matches are local hints, not registered
+// AI candidates; all writes still require an explicit reviewer decision and reason.
+export function reviewTargetLinks(snapshot: OperationalReview, tableId: string) {
+  const pending = snapshot.scope.sources.filter(s => !snapshot.decisions.some(d => d.sourceColumnId === s.columnId));
+  return snapshot.scope.targets.filter(t => t.tableId === tableId).map(target => {
+    const approved = snapshot.decisions.find(d => !d.stale && d.status === 'approved' &&
+      d.targetTableId === target.tableId && d.targetColumnId === target.columnId);
+    if (approved) return { target, source: snapshot.scope.sources.find(s => s.columnId === approved.sourceColumnId),
+      basis: 'approved' as const, decision: approved };
+    const candidates = pending.filter(s => snapshot.scope.candidates.some(c => c.sourceColumnId === s.columnId &&
+      c.targetTableId === target.tableId && c.targetColumnId === target.columnId));
+    if (candidates.length === 1 && snapshot.scope.candidates.filter(c => c.sourceColumnId === candidates[0].columnId)
+        .every(c => c.targetTableId === target.tableId && c.targetColumnId === target.columnId))
+      return { target, source: candidates[0], basis: 'candidate' as const, decision: undefined };
+    const names = pending.filter(s => s.name === target.name);
+    if (candidates.length === 0 && names.length === 1 &&
+        snapshot.scope.targets.filter(t => t.name === target.name).length === 1 &&
+        !snapshot.scope.candidates.some(c => c.sourceColumnId === names[0].columnId))
+      return { target, source: names[0], basis: 'same-name' as const, decision: undefined };
+    return { target, source: undefined, basis: 'none' as const, decision: undefined };
+  });
+}
+
 export function canPublishMapping(snapshot: OperationalReview): boolean {
   return snapshot.scope.sources.length > 0 &&
     snapshot.decisions.length === snapshot.scope.sources.length &&
