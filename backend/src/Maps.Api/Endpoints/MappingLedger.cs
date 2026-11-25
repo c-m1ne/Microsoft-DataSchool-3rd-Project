@@ -12,6 +12,9 @@ public record MappingDecisionBody(string Decision, string? RequestId = null, Map
     string? TransformationRule = null, string? CodeMappingRule = null, string? SelectionKind = null,
     string? OverrideReason = null, string? ResultVersion = null, string? TargetVersion = null);
 
+public record ExcludeRemainingBody(string? ResultVersion, string? ResultFingerprint, string? TargetVersion,
+    string? TargetFingerprint, List<string>? SourceColumnIds, List<Guid>? ExpectedDecisionIds, string? Reason);
+
 public enum LedgerOutcome { Saved, Replayed, Invalid, Stale, AlreadyDecided, RequestConflict, NotFound, AlreadyUndone }
 public record LedgerResult(LedgerOutcome Outcome, Guid? DecisionId = null, string? Message = null, IReadOnlyList<string>? TargetIds = null);
 
@@ -151,6 +154,59 @@ public class MappingLedger(MapsDbContext db)
         db.MappingApprovals.AddRange(approvals);
         await db.SaveChangesAsync(ct);
         return new(LedgerOutcome.Saved, bulk.Id, null, targetIds);
+    }
+
+    // Explicit user review of the entire remaining Source inventory.
+    public async Task<LedgerResult> ExcludeRemainingAsync(Guid batchId, ExcludeRemainingBody body,
+        MappingReviewScope scope, MappingBinding binding, string actor, CancellationToken ct)
+    {
+        if (body.ResultVersion != binding.ResultVersion || body.ResultFingerprint != binding.ResultFingerprint ||
+            body.TargetVersion != binding.TargetVersion || body.TargetFingerprint != binding.TargetFingerprint)
+            return new(LedgerOutcome.Stale);
+        if (body.SourceColumnIds is not { Count: > 0 } ids || body.ExpectedDecisionIds is not { } expected ||
+            string.IsNullOrWhiteSpace(body.Reason) || body.Reason.Trim().Length > 500 ||
+            ids.Distinct(StringComparer.Ordinal).Count() != ids.Count || expected.Distinct().Count() != expected.Count)
+            return Invalid("이행 제외 대상과 검토 사유를 확인해 주세요.");
+        var inventory = scope.Sources.Select(s => s.ColumnId).ToHashSet(StringComparer.Ordinal);
+        var active = await (from a in db.MappingApprovals.AsNoTracking()
+                            join d in db.Decisions.AsNoTracking() on a.DecisionId equals d.Id
+                            where a.BatchId == batchId && d.BatchId == batchId &&
+                                d.Stage == DecisionEndpoints.StageMapping && d.RevertedByDecisionId == null
+                            select new { Approval = a, d.Action }).ToListAsync(ct);
+        if (active.Any(x => x.Approval.SourceSystemId != scope.SystemId || x.Approval.SourceTableId != scope.TableId ||
+                !inventory.Contains(x.Approval.SourceColumnId) || x.Approval.ResultVersion != binding.ResultVersion ||
+                x.Approval.ResultFingerprint != binding.ResultFingerprint || x.Approval.TargetVersion != binding.TargetVersion ||
+                x.Approval.TargetFingerprint != binding.TargetFingerprint || x.Action is not (Approve or Reject)) ||
+            active.Select(x => x.Approval.SourceColumnId).Distinct(StringComparer.Ordinal).Count() != active.Count ||
+            !expected.ToHashSet().SetEquals(active.Select(x => x.Approval.DecisionId)) ||
+            !ids.ToHashSet(StringComparer.Ordinal).SetEquals(inventory.Except(active.Select(x => x.Approval.SourceColumnId))))
+            return new(LedgerOutcome.Stale);
+        var destinations = active.Where(x => x.Action == Approve && x.Approval.MappingType != "EXCLUDE")
+            .Select(x => (x.Approval.TargetTableId, x.Approval.TargetColumnId)).ToArray();
+        if (destinations.Distinct().Count() != destinations.Length ||
+            destinations.Any(d => !scope.Targets.Any(t => t.TableId == d.TargetTableId && t.ColumnId == d.TargetColumnId)) ||
+            scope.Targets.Where(t => t.IsPrimaryKey).Any(t => !destinations.Any(d => d.TargetTableId == t.TableId && d.TargetColumnId == t.ColumnId)))
+            return Invalid("필수 타겟의 매핑을 먼저 승인해 주세요.");
+        var decisions = new List<Decision>();
+        var approvals = new List<MappingApproval>();
+        foreach (var id in ids)
+        {
+            var requestId = Guid.NewGuid().ToString("D");
+            var choice = new MappingDecisionBody("approve", requestId, new(scope.SystemId, scope.TableId, id),
+                MappingType: "EXCLUDE", ProcessType: "NONE", SelectionKind: "reviewer_override",
+                OverrideReason: body.Reason, ResultVersion: binding.ResultVersion, TargetVersion: binding.TargetVersion);
+            if (!scope.Accepts(id, choice)) return Invalid("현재 원본 컬럼을 확인해 주세요.");
+            var n = Normalize(choice, id);
+            if (n.Error is not null) return Invalid(n.Error);
+            var decision = new Decision { BatchId = batchId, Stage = DecisionEndpoints.StageMapping, Action = Approve,
+                Target = $"{n.System}/{n.Table}/{n.Column}", Actor = actor, Note = "이행 제외 (일괄)" };
+            decisions.Add(decision);
+            approvals.Add(ToApproval(decision.Id, batchId, n, binding, actor, requestId));
+        }
+        db.Decisions.AddRange(decisions);
+        db.MappingApprovals.AddRange(approvals);
+        await db.SaveChangesAsync(ct);
+        return new(LedgerOutcome.Saved);
     }
 
     public async Task<LedgerResult> UndoAsync(Guid batchId, Guid decisionId, string actor, CancellationToken ct)

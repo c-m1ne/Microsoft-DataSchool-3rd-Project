@@ -116,3 +116,15 @@ test('registration date aliases are unambiguous manual review hints only', () =>
     targets: [...alias.scope.targets, { ...target, columnId: 'target-2', name: 'REG_DT' }] } };
   assert.equal(reviewTargetLinks(conflict, target.tableId)[0].basis, 'none');
 });
+
+test('remaining exclusion explicitly pins the inventory and current decisions', () => {
+  const { buildRemainingExclusion } = module.exports;
+  const extra = { ...source, columnId: 'column-2', name: 'UNUSED' };
+  const partial = { ...reviewed, scope: { ...reviewed.scope, sources: [source, extra], targets: [{ ...target, isPrimaryKey: true }] } };
+  const body = buildRemainingExclusion(partial, 'Unused');
+  assert.deepEqual(body.sourceColumnIds, ['column-2']);
+  assert.deepEqual(body.expectedDecisionIds, [reviewed.decisions[0].decisionId]);
+  assert.equal(body.resultFingerprint, reviewed.binding.resultFingerprint);
+  assert.throws(() => buildRemainingExclusion(partial, ''));
+  assert.throws(() => buildRemainingExclusion({ ...partial, decisions: [] }, 'Unused'));
+});

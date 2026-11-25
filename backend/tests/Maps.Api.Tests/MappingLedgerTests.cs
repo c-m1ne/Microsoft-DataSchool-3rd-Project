@@ -219,6 +219,32 @@ public class MappingLedgerTests
         Assert.Empty(await db.Decisions.Where(d => d.Action != "되돌림" && d.RevertedByDecisionId == null).ToListAsync());
     }
 
+    [Fact]
+    public async Task Explicit_remaining_exclusion_preserves_approved_links_and_rejects_stale_inventory()
+    {
+        using var db = NewDb();
+        var ledger = new MappingLedger(db);
+        var approved = await ledger.DecideAsync(Batch, "A", Body(), Bind, "admin", default);
+        var scope = new MappingReviewScope("SYS", "T1", "SOURCE", [new("c1", "A", "STRING", "STRING"),
+            new("c2", "B", "STRING", "STRING"), new("c3", "C", "STRING", "STRING")],
+            [new("TB_CUSTOMER", "A", "A", "VARCHAR(50)", true)], []);
+        var body = new ExcludeRemainingBody("r1", "rf1", "t1", "tf1", ["c2", "c3"],
+            [approved.DecisionId!.Value], "Unused by confirmed target");
+        Assert.Equal(LedgerOutcome.Stale, (await ledger.ExcludeRemainingAsync(Batch,
+            body with { SourceColumnIds = ["c2"] }, scope, Bind, "admin", default)).Outcome);
+        Assert.Single(db.MappingApprovals);
+        Assert.Equal(LedgerOutcome.Saved, (await ledger.ExcludeRemainingAsync(Batch, body, scope, Bind, "admin", default)).Outcome);
+        Assert.Equal(3, await db.MappingApprovals.CountAsync());
+        Assert.All(await db.MappingApprovals.Where(a => a.SourceColumnId != "c1").ToListAsync(), a =>
+        {
+            Assert.Equal("EXCLUDE", a.MappingType);
+            Assert.Equal("NONE", a.ProcessType);
+            Assert.Null(a.TargetColumnId);
+            Assert.Null(a.TargetTableId);
+        });
+        Assert.Equal(LedgerOutcome.Stale, (await ledger.ExcludeRemainingAsync(Batch, body, scope, Bind, "admin", default)).Outcome);
+    }
+
     public class AllowFactory : WebApplicationFactory<Program>
     {
         public class Fake : IMappingAuthority
