@@ -265,7 +265,7 @@ public static class MappingResultRegistrar
             var latestView = await BronzeSourceEndpoints.CurrentViewAsync(batch.Id, source.FileId,
                 services.GetRequiredService<ISourceSchemaReader>(), ct);
             var latestEvidence = latestView is null || latestView.Revision != view.Revision ||
-                latestView.SchemaId != view.SchemaId || latestView.SchemaHash != view.SchemaHash
+                latestView.SchemaId != view.SchemaId || latestView.SchemaHash != view.SchemaHash || latestView.TypeProfileSha256 != view.TypeProfileSha256
                 ? null : await services.GetRequiredService<MappingReviewEvidenceReader>().ReadAsync(batch, source.FileId, latestView, ct);
             if (latest is null || latest.Id != initial.Id || latest.Target != initial.Target ||
                 latest.Note != initial.Note || latestResult != initialResult || latestEvidence != evidence ||
@@ -334,6 +334,7 @@ public static class MappingResultRegistrar
             {
                 ["file_id"] = input.FileId, ["revision"] = input.CurrentSource.Revision,
                 ["schema_id"] = input.CurrentSource.SchemaId, ["schema_hash"] = input.CurrentSource.SchemaHash,
+                ["type_profile_sha256"] = input.CurrentSource.TypeProfileSha256,
             },
             ["target"] = new Dictionary<string, object?>
             {
@@ -423,6 +424,9 @@ public static class WebResultVerifier
                 var (view, _) = registry is null ? (null, "metadata_not_configured") : SourceSchemaEvaluator.Evaluate(batch.Id, fileId, registry);
                 if (view is null) return new() { Failure = ResultFailure.SourceUnavailable };
                 if (!Str(source, "revision", view.Revision)) return new() { Failure = ResultFailure.SourceChanged };
+                if (source.TryGetProperty("type_profile_sha256", out var profile) && profile.ValueKind != JsonValueKind.Null &&
+                    (profile.ValueKind != JsonValueKind.String || profile.GetString() != view.TypeProfileSha256))
+                    return new() { Failure = ResultFailure.SourceChanged, Detail = "type_profile_changed" };
                 success = true;
                 var verified = new VerifiedResult
                 {

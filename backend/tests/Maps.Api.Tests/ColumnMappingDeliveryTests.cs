@@ -19,7 +19,7 @@ public class ColumnMappingDeliveryTests
     static byte[] Build(params TargetMappingRule[] rules) => ColumnMappingDelivery.Build(Customer, Batch, "t-1",
         Decision, new string('a', 64), new string('b', 64),
         new("r-1", new string('c', 64), new("system-1", "source-1", "file-1", "schema-r1",
-            "schema-1", new string('d', 64), "SYNTHETIC", "SOURCE"), "reviewed_metadata_only",
+            "schema-1", new string('d', 64), "SYNTHETIC", "SOURCE", new string('1', 64)), "reviewed_metadata_only",
             rules.Length, 0, [Decision], rules),
         new string('e', 64), "synthetic/target.json", new string('f', 64));
 
@@ -36,6 +36,7 @@ public class ColumnMappingDeliveryTests
         Assert.Equal("targetVersion", root.GetProperty("linkScope").GetString());
         Assert.Equal("t-1", root.GetProperty("targetRef").GetProperty("targetVersion").GetString());
         Assert.Equal(new string('d', 64), root.GetProperty("source").GetProperty("sourceSchemaSha256").GetString());
+        Assert.Equal(new string('1', 64), root.GetProperty("source").GetProperty("typeProfileSha256").GetString());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("mappingRef").GetProperty("mappingReleaseId").ValueKind);
         var row = root.GetProperty("mappings")[0];
         Assert.Equal("SOURCE_ID", row.GetProperty("sourceColumn").GetString());

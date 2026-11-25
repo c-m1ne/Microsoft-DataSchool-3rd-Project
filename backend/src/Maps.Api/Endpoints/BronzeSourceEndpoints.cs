@@ -197,7 +197,7 @@ public static class BronzeSourceEndpoints
 public sealed class BronzeSourceSnapshot;
 
 public record SourceColumnView(int Position, string Name, string SourceDataType, string? InferredType, string Status, bool Nullable);
-public record SourceSchemaView(string State, string SchemaId, string SchemaHash, string Revision, IReadOnlyList<SourceColumnView> Columns);
+public record SourceSchemaView(string State, string SchemaId, string SchemaHash, string Revision, IReadOnlyList<SourceColumnView> Columns, string? TypeProfileSha256 = null);
 
 /// <summary>Validates Schema Registry and Type Inference rows of one (batch_id, file_id) and builds the AI input from them.</summary>
 public static class SourceSchemaEvaluator
@@ -256,7 +256,7 @@ public static class SourceSchemaEvaluator
             };
             result.Add(new SourceColumnView(d.Position, d.Name, d.SourceDataType.Trim().ToLowerInvariant(), status == "inferred" ? type : null, status, d.Nullable));
         }
-        return (new SourceSchemaView(Ready, mapping.SchemaId, mapping.SchemaHash, mapping.SchemaHash, result), null);
+        return (new SourceSchemaView(Ready, mapping.SchemaId, mapping.SchemaHash, mapping.SchemaHash, result, TypeProfileHash(inferences)), null);
     }
 
     static string? MapType(string fabricType) => fabricType switch
@@ -287,6 +287,28 @@ public static class SourceSchemaEvaluator
             json.Append(",\"column_position\":").Append(position.ToString(System.Globalization.CultureInfo.InvariantCulture));
             json.Append(",\"source_data_type\":");
             PythonString(json, type.Trim().ToLowerInvariant());
+            json.Append('}');
+        }
+        json.Append(']');
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json.ToString())));
+    }
+
+    // Hash the original inference rows, before UI type/status normalization.
+    public static string TypeProfileHash(IEnumerable<TypeInferenceRow> rows)
+    {
+        var json = new StringBuilder("[");
+        var first = true;
+        foreach (var row in rows.OrderBy(r => r.Position))
+        {
+            if (!first) json.Append(',');
+            first = false;
+            json.Append("{\"column_name\":");
+            PythonString(json, row.Name);
+            json.Append(",\"column_position\":").Append(row.Position.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            json.Append(",\"inference_status\":");
+            PythonString(json, row.InferenceStatus);
+            json.Append(",\"inferred_data_type\":");
+            PythonString(json, row.InferredDataType);
             json.Append('}');
         }
         json.Append(']');

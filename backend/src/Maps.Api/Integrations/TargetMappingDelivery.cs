@@ -8,7 +8,7 @@ namespace Maps.Api.Integrations;
 
 // The snapshot is a review artifact, not executable mapping authorization.
 public sealed record TargetMappingSource(string SystemId, string TableId, string FileId,
-    string SchemaRevision, string SchemaId, string SchemaHash, string SourceSystem, string SourceTable);
+    string SchemaRevision, string SchemaId, string SchemaHash, string SourceSystem, string SourceTable, string? TypeProfileSha256 = null);
 public sealed record TargetMappingRule(Guid ApprovalId, Guid DecisionId, string SourceSystemId,
     string SourceTableId, string SourceColumnId, string SourceSystem, string SourceTable,
     string SourceColumn, string SourceDataType, string? TargetTableId, string? TargetColumnId,
@@ -55,6 +55,9 @@ public static class TargetMappingDelivery
         if (view is null || view.State != SourceSchemaEvaluator.Ready || view.Revision != source.SchemaRevision ||
             view.SchemaId != pin.GetProperty("schema_id").GetString() ||
             view.SchemaHash != pin.GetProperty("schema_hash").GetString()) return null;
+        // Old results cannot be assigned a profile hash retrospectively.
+        if (!pin.TryGetProperty("type_profile_sha256", out var profile) || profile.ValueKind != JsonValueKind.String ||
+            profile.GetString() is not { Length: 64 } profileHash || profileHash != view.TypeProfileSha256) return null;
         if (!view.Columns.Any() || view.Columns.Any(c => c.Status != "inferred" ||
             string.IsNullOrWhiteSpace(c.Name) || string.IsNullOrWhiteSpace(c.SourceDataType))) return null;
         var bound = envelope.GetProperty("target_binding").EnumerateArray().Select(b =>
@@ -110,7 +113,7 @@ public static class TargetMappingDelivery
         if (!latest.Allowed || latest.Binding != binding) return null;
         return new(binding.ResultVersion, binding.ResultFingerprint,
             new(source.SystemId, source.TableId, source.FileId, source.SchemaRevision,
-                view.SchemaId!, view.SchemaHash!, source.SourceSystem, source.SourceTable),
+                view.SchemaId!, view.SchemaHash!, source.SourceSystem, source.SourceTable, profileHash),
             "reviewed_metadata_only", ledger.Count, ledger.Count(l => l.Action == MappingLedger.Reject),
             ledger.Select(l => l.Approval.DecisionId).OrderBy(id => id).ToArray(), rules);
     }

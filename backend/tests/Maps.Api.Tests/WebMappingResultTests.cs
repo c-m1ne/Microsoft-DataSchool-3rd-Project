@@ -432,6 +432,12 @@ public class WebMappingResultTests
         Assert.Equal("SRC", sourceRef.GetProperty("sourceTable").GetString());
         Assert.Equal(combined.GetProperty("mappingSource").GetProperty("schemaId").GetString(), sourceRef.GetProperty("sourceSchemaId").GetString());
         Assert.Equal(combined.GetProperty("mappingSource").GetProperty("schemaHash").GetString(), sourceRef.GetProperty("sourceSchemaSha256").GetString());
+        var profileHash = sourceRef.GetProperty("typeProfileSha256").GetString();
+        Assert.NotNull(profileHash);
+        Assert.Equal(64, profileHash!.Length);
+        Assert.Equal(combined.GetProperty("mappingSource").GetProperty("typeProfileSha256").GetString(), profileHash);
+        var sourceRegistry = app.Schema.Registry[app.FileId.ToString("D")];
+        Assert.Equal(SourceSchemaEvaluator.TypeProfileHash(sourceRegistry.Inferences), profileHash);
         var mappingLink = Assert.Single(link.GetProperty("mappings").EnumerateArray());
         Assert.Equal(Names[0], mappingLink.GetProperty("sourceColumn").GetString());
         Assert.Equal("ENTITY", mappingLink.GetProperty("targetTableId").GetString());
@@ -990,6 +996,18 @@ public class WebMappingResultTests
         Assert.Equal(HttpStatusCode.Conflict, staleSource.StatusCode);
         Assert.Equal("MAPPING_RESULT_STALE_SOURCE", (await Json(staleSource)).GetProperty("code").GetString());
         app.RegisterSchema("schema-a");
+
+        // A changed inferred type must invalidate a retry even if the schema hash is unchanged.
+        var fileKey = app.FileId.ToString("D");
+        var originalRegistry = app.Schema.Registry[fileKey];
+        app.Schema.Registry[fileKey] = originalRegistry with
+        {
+            Inferences = originalRegistry.Inferences.Select((r, i) => i == 0 ? r with { InferredDataType = "STRING" } : r).ToArray()
+        };
+        var staleProfile = await admin.PostAsJsonAsync(Suggestions, new { previewId, requestId = "suggest-001" });
+        Assert.Equal(HttpStatusCode.Conflict, staleProfile.StatusCode);
+        Assert.Equal("MAPPING_RESULT_STALE_SOURCE", (await Json(staleProfile)).GetProperty("code").GetString());
+        app.Schema.Registry[fileKey] = originalRegistry;
 
         // The confirmed Target document in the store was altered although the confirmation record is unchanged.
         var targetKey = app.Store.Objects.Keys.Single(k => k.Contains("/target_confirmed/", StringComparison.Ordinal));
