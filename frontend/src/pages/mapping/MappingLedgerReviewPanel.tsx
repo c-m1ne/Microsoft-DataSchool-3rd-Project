@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
-import type { OperationalReview, ReviewChoice, ReviewSource } from '../../data/operationalMappingReview';
+import { canPublishMapping, reviewDeliveryKey, type OperationalReview, type ReviewChoice, type ReviewSource } from '../../data/operationalMappingReview';
+import './mapping.css';
 import './mappingWebPreview.css';
 
 const targetKey = (table: string, column: string) => JSON.stringify([table, column]);
@@ -13,9 +14,19 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const locked = useRef(false);
+  const [deliveryKey, setDeliveryKey] = useState<string>();
+  const [selectedSource, setSelectedSource] = useState<string>();
+  const [preferredTarget, setPreferredTarget] = useState<string>();
+  const [showAll, setShowAll] = useState(false);
+  const [tableId, setTableId] = useState<string>();
   useEffect(() => {
     const controller = new AbortController();
     setSnapshot(undefined);
+    setDeliveryKey(undefined);
+    setSelectedSource(undefined);
+    setPreferredTarget(undefined);
+    setShowAll(false);
+    setTableId(undefined);
     setMessage('');
     setError('');
     if (!api) return;
@@ -38,12 +49,18 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
     setError('');
     setMessage('');
     let saved = false;
+    setDeliveryKey(undefined);
     try {
       if (prepare) await api.start(batchId);
       if (write) { await write(); saved = true; }
       const latest = await api.read(batchId);
       setSnapshot(latest);
-      if (saved) setMessage('서버 승인 장부를 다시 확인했어요. Gold 실행은 수행하지 않았어요.');
+      if (saved) {
+        const next = latest.scope.sources.find(s => !latest.decisions.some(d => d.sourceColumnId === s.columnId));
+        setSelectedSource(next?.columnId);
+        setPreferredTarget(undefined);
+        setMessage('서버 승인 장부를 다시 확인했어요. Gold 실행은 수행하지 않았어요.');
+      }
       else if (prepare) setMessage('현재 Source·Target의 매핑 후보와 검토 판본을 준비했어요.');
     } catch (e) {
       setSnapshot(undefined);
@@ -55,9 +72,36 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
     }
   }
 
+  async function publish() {
+    if (!api || !snapshot || locked.current || !canPublishMapping(snapshot)) return;
+    locked.current = true;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    setDeliveryKey(undefined);
+    const expected = reviewDeliveryKey(snapshot);
+    try {
+      // Recheck the exact decisions before and after the existing server delivery endpoint.
+      const before = await api.read(batchId);
+      setSnapshot(before);
+      if (reviewDeliveryKey(before) !== expected) throw new Error('검토 판본이 변경됐어요. 현재 결정을 다시 확인해 주세요.');
+      await api.publish(before);
+      const after = await api.read(batchId);
+      setSnapshot(after);
+      if (reviewDeliveryKey(after) !== expected) throw new Error('전달 후 검토 판본이 변경됐어요. 현재 판본을 다시 검토해 주세요.');
+      setDeliveryKey(expected);
+      setMessage('서버가 Target 모델·컬럼 매핑·Receipt 저장 및 읽기 검증을 완료했어요. 데이터팀 수신과 Gold 실행은 별도 확인이 필요합니다.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '전달 결과를 확인하지 못했어요.');
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+  }
+
   return <section className="maps-local-card maps-mapping-web-preview" aria-label="운영 매핑 검토" aria-busy={busy}>
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
-      <h3>서버 매핑 검토 · 개별 결정</h3>
+      <h3>Source–Target 매핑 검토 <small>실제 서버 승인</small></h3>
       <div style={{ display: 'flex', gap: 8 }}>
         <button type="button" className="maps-local-button" onClick={onExit} disabled={busy}>이전</button>
         <button type="button" className="maps-local-button" onClick={() => void perform()} disabled={busy}>새로고침</button>
@@ -70,28 +114,134 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
         onClick={() => void perform(undefined, true)}>매핑 후보 다시 준비</button>}
     </div>}
     {busy && <p role="status">서버 근거 확인 중…</p>}
-    {snapshot && api && <>
-      <p><strong>{snapshot.scope.sourceTable}</strong> · 결과 {snapshot.binding.resultVersion} · Target {snapshot.binding.targetVersion}</p>
-      <div className="maps-mapping-web-preview-summary">
-        <span>원본 {snapshot.scope.sources.length}개</span>
-        <span>현재 판본 결정 {snapshot.decisions.filter(d => !d.stale).length}개</span>
-        <span>실행 권한 없음</span>
-      </div>
-      {snapshot.scope.sources.map(source => <ReviewRow key={snapshot.binding.resultVersion + ':' + source.columnId}
-        source={source} snapshot={snapshot} busy={busy}
-        onDecide={choice => void perform(() => api.decide(snapshot, choice))}
-        onUndo={id => void perform(() => api.undo(snapshot, id))} />)}
-    </>}
+    {snapshot && api && (() => {
+      const decisions = snapshot.decisions.filter(d => !d.stale);
+      const pending = snapshot.scope.sources.filter(s => !snapshot.decisions.some(d => d.sourceColumnId === s.columnId));
+      const source = snapshot.scope.sources.find(s => s.columnId === selectedSource) ?? pending[0] ?? snapshot.scope.sources[0];
+      const tables = [...new Set(snapshot.scope.targets.map(t => t.tableId))];
+      const currentTable = tables.includes(tableId ?? '') ? tableId! : tables[0];
+      const targets = snapshot.scope.targets.filter(t => t.tableId === currentTable);
+      const complete = canPublishMapping(snapshot);
+      const delivered = deliveryKey === reviewDeliveryKey(snapshot);
+      const linked = new Set([
+        ...snapshot.scope.candidates.filter(c => c.targetTableId === currentTable && !snapshot.decisions.some(d => d.sourceColumnId === c.sourceColumnId)).map(c => c.sourceColumnId),
+        ...decisions.filter(d => d.status === 'approved' && d.targetTableId === currentTable).map(d => d.sourceColumnId),
+      ]);
+      const visible = snapshot.scope.sources.filter(s => showAll || linked.has(s.columnId) || s.columnId === source.columnId);
+      const chooseSource = (id: string) => { setSelectedSource(id); setPreferredTarget(undefined); };
+      const chooseTarget = (id: string, column: string) => {
+        const existing = snapshot.decisions.find(d => !d.stale && d.status === 'approved' && d.targetTableId === id && d.targetColumnId === column);
+        if (existing) { chooseSource(existing.sourceColumnId); return; }
+        const candidate = snapshot.scope.candidates.find(c => c.targetTableId === id && c.targetColumnId === column &&
+          c.sourceColumnId === source.columnId && !snapshot.decisions.some(d => d.sourceColumnId === c.sourceColumnId));
+        const next = candidate ? source : pending.find(s => snapshot.scope.candidates.some(c => c.sourceColumnId === s.columnId && c.targetTableId === id && c.targetColumnId === column))
+          ?? (pending.some(s => s.columnId === source.columnId) ? source : pending[0]);
+        if (next) { setSelectedSource(next.columnId); setPreferredTarget(targetKey(id, column)); }
+      };
+      const rowHeight = 60;
+      const lineWidth = 112;
+      const height = Math.max(visible.length, targets.length) * rowHeight;
+      const links = [
+        ...snapshot.scope.candidates.filter(c => c.targetTableId === currentTable && !snapshot.decisions.some(d => d.sourceColumnId === c.sourceColumnId))
+          .map(c => ({ sourceId: c.sourceColumnId, targetId: c.targetColumnId, approved: false })),
+        ...decisions.filter(d => d.status === 'approved' && d.targetTableId === currentTable)
+          .map(d => ({ sourceId: d.sourceColumnId, targetId: d.targetColumnId, approved: true })),
+      ];
+      return <>
+        <section className="am-hero" aria-label="확정 타겟 테이블">
+          <div className="am-hero-main">
+            <span className="am-hero-kicker">서버 확인 · DQ·Silver 완료 · 타겟 설계 확정</span>
+            <h2>{currentTable}</h2>
+            <p>결과 {snapshot.binding.resultVersion} · Target {snapshot.binding.targetVersion}</p>
+          </div>
+          <div className="am-hero-flow"><span className="am-hero-pill">원본 {snapshot.scope.sources.length}개</span><span className="am-hero-arrow" /><span className="am-hero-pill dark">Target {tables.length}개 · 컬럼 {snapshot.scope.targets.length}개</span></div>
+        </section>
+        <section className="am-operational-brief" aria-label="매핑 검토 진행 상태">
+          <div><small>AI 매핑 브리핑 · 서버 판본 기준</small><h2>{complete ? '모든 원본 컬럼을 결정했어요' : `현재 판본 검토 ${decisions.length} / ${snapshot.scope.sources.length}`}</h2>
+            <p>승인 {decisions.filter(d => d.status === 'approved').length}개 · 이행 제외 {decisions.filter(d => d.status === 'excluded').length}개 · 반려 {decisions.filter(d => d.status === 'rejected').length}개 · 이전 판본 {snapshot.decisions.filter(d => d.stale).length}개</p></div>
+          <progress max={snapshot.scope.sources.length} value={decisions.length} aria-label="현재 판본 결정 수" />
+          <p>연결 후보는 자동 승인이 아니며 신뢰도는 미측정입니다. 연결 후보가 없는 원본도 직접 매핑하거나 이행 제외·반려할 수 있습니다.</p>
+        </section>
+        <div className="am-operational-toolbar">
+          <label>매핑할 타겟 테이블
+            <select value={currentTable} disabled={busy} onChange={e => { setTableId(e.target.value); setPreferredTarget(undefined); }}>
+              {tables.map(t => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </label>
+          <label>검토할 원본 컬럼
+            <select value={source.columnId} disabled={busy} onChange={e => chooseSource(e.target.value)}>
+              {snapshot.scope.sources.map(s => {
+                const d = snapshot.decisions.find(item => item.sourceColumnId === s.columnId);
+                return <option key={s.columnId} value={s.columnId}>{s.name} · {d ? d.stale ? '이전 판본' : statusLabel[d.status] : '검토 전'}</option>;
+              })}
+            </select>
+          </label>
+          <button type="button" className="maps-local-button" disabled={busy || pending.length === 0}
+            onClick={() => chooseSource((pending.find(s => s.columnId !== source.columnId) ?? pending[0]).columnId)}>다음 미결정 원본</button>
+        </div>
+        <section className="am-operational-graph" aria-label="Source와 Target 연결">
+          <div className="am-operational-graph-scroll">
+            <div className="am-operational-grid" style={{ gridTemplateColumns: `minmax(180px, 1fr) ${lineWidth}px minmax(220px, 1.3fr)` }}>
+              <div><div className="am-operational-heading">Source · 원본 컬럼</div>
+                {visible.map(s => {
+                  const d = snapshot.decisions.find(item => item.sourceColumnId === s.columnId);
+                  return <button type="button" key={s.columnId} className="am-operational-node" aria-pressed={s.columnId === source.columnId}
+                    disabled={busy} onClick={() => chooseSource(s.columnId)}>
+                    <strong>{s.name}</strong><small>{s.sourceDataType} · {d ? d.stale ? '이전 판본' : statusLabel[d.status] : linked.has(s.columnId) ? '연결 후보' : '직접 검토 필요'}</small>
+                  </button>;
+                })}
+              </div>
+              <div style={{ paddingTop: 26 }}><svg width={lineWidth} height={height} viewBox={`0 0 ${lineWidth} ${height}`} aria-hidden="true">
+                {links.map((link, index) => {
+                  const si = visible.findIndex(s => s.columnId === link.sourceId);
+                  const ti = targets.findIndex(t => t.columnId === link.targetId);
+                  if (si < 0 || ti < 0) return null;
+                  const y1 = si * rowHeight + 25, y2 = ti * rowHeight + 25;
+                  return <path key={index} d={`M0 ${y1} C56 ${y1} 56 ${y2} 112 ${y2}`} fill="none"
+                    stroke={link.approved ? 'var(--f1D1D1F)' : 'var(--fAEAEB2)'} strokeWidth={link.sourceId === source.columnId ? 3 : 1.7} strokeDasharray={link.approved ? undefined : '5 4'} />;
+                })}
+              </svg></div>
+              <div><div className="am-operational-heading">Target · {currentTable}</div>
+                {targets.map(t => {
+                  const approved = decisions.some(d => d.status === 'approved' && d.targetTableId === t.tableId && d.targetColumnId === t.columnId);
+                  const hasCandidate = links.some(l => l.targetId === t.columnId && !l.approved);
+                  return <button type="button" key={targetKey(t.tableId, t.columnId)} className="am-operational-node" aria-pressed={preferredTarget === targetKey(t.tableId, t.columnId)} disabled={busy}
+                    onClick={() => chooseTarget(t.tableId, t.columnId)}>
+                    <strong>{t.name}</strong><small>{t.dataType}{t.isPrimaryKey ? ' · PK' : ''} · {approved ? '승인 완료' : hasCandidate ? '연결 후보' : '미연결'}</small>
+                  </button>;
+                })}
+              </div>
+            </div>
+          </div>
+          <div className="am-operational-legend"><span>실선 · 서버 승인</span><span>점선 · 검토 후보</span><button type="button" className="maps-local-button" disabled={busy}
+            onClick={() => setShowAll(v => !v)} aria-expanded={showAll}>{showAll ? '연결 중심 보기' : `전체 원본 펼치기 · ${snapshot.scope.sources.length}개`}</button></div>
+        </section>
+        <section className="am-operational-editor" aria-label="선택한 원본 컬럼 검토">
+          <h3>선택한 원본의 매핑 결정</h3>
+          <ReviewRow key={JSON.stringify([snapshot.binding.resultFingerprint, source.columnId, preferredTarget])}
+            source={source} snapshot={snapshot} busy={busy} preferredTarget={preferredTarget}
+            onDecide={choice => void perform(() => api.decide(snapshot, choice))}
+            onUndo={id => void perform(() => api.undo(snapshot, id))} />
+        </section>
+        <section className="am-mapping-finish" aria-label="데이터팀 전달">
+          <div><strong>{delivered ? '서버 전달 저장·검증 완료' : complete ? '데이터팀 전달 준비 완료' : '데이터팀 전달 대기'}</strong>
+            <span>{complete ? '현재 판본의 모든 원본 결정이 기록되었습니다. 전달 버튼으로 모델·매핑·Receipt 저장을 재확인하세요.' : '현재 판본의 모든 원본 컬럼을 승인, 이행 제외 또는 반려해야 전달할 수 있습니다.'}</span>
+            <span>연결되지 않은 Target의 PK 생성·상수·변환 및 Gold 실행 권한은 별도 검증이 필요합니다.</span></div>
+          <button type="button" className="maps-local-button dark" disabled={busy || !complete}
+            onClick={() => void publish()}>{delivered ? '전달 다시 확인' : '타겟 모델·매핑 데이터팀 전달'}</button>
+        </section>
+      </>;
+    })()}
   </section>;
 }
 
-function ReviewRow({ source, snapshot, busy, onDecide, onUndo }: {
-  source: ReviewSource; snapshot: OperationalReview; busy: boolean;
+function ReviewRow({ source, snapshot, busy, preferredTarget, onDecide, onUndo }: {
+  source: ReviewSource; snapshot: OperationalReview; busy: boolean; preferredTarget?: string;
   onDecide: (choice: ReviewChoice) => void; onUndo: (id: string) => void;
 }) {
   const candidates = snapshot.scope.candidates.filter(c => c.sourceColumnId === source.columnId);
   const candidateKeys = [...new Set(candidates.map(c => targetKey(c.targetTableId, c.targetColumnId)))];
-  const [selected, setSelected] = useState(candidateKeys.length === 1 ? candidateKeys[0] : '');
+  const [selected, setSelected] = useState(preferredTarget ?? (candidateKeys.length === 1 ? candidateKeys[0] : ''));
   const [operation, setOperation] = useState<ReviewChoice['operation']>('COPY');
   const [format, setFormat] = useState('');
   const [reason, setReason] = useState('');

@@ -8,7 +8,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/data/operationalMap
 }).outputText;
 const module = { exports: {} };
 new Function('exports', 'require', 'module', code)(module.exports, () => null, module);
-const { validateOperationalReview, buildReviewDecision, createOperationalMappingReviewApi } = module.exports;
+const { validateOperationalReview, buildReviewDecision, createOperationalMappingReviewApi, canPublishMapping, reviewDeliveryKey } = module.exports;
 
 const batchId = '10000000-0000-4000-8000-000000000001';
 const requestId = '20000000-0000-4000-8000-000000000001';
@@ -57,4 +57,33 @@ test('uses exact explicit batch and never calls a bulk or execution endpoint', a
   assert.equal(url, 'https://api.example.test/api/batches/' + batchId + '/mapping/target-1/decision');
   assert.equal(init.method, 'POST');
   assert.equal(JSON.parse(init.body).requestId, requestId);
+});
+
+const reviewed = { ...snapshot, decisions: [{ sourceColumnId: source.columnId, decisionId: requestId,
+  status: 'approved', targetTableId: target.tableId, targetColumnId: target.columnId, processType: 'FORMAT', stale: false }] };
+
+test('delivery requires every current source decision and is pinned to the review revision', () => {
+  assert.equal(canPublishMapping(snapshot), false);
+  assert.equal(canPublishMapping(reviewed), true);
+  assert.equal(canPublishMapping({ ...reviewed, decisions: [{ ...reviewed.decisions[0], stale: true }] }), false);
+  assert.notEqual(reviewDeliveryKey(reviewed), reviewDeliveryKey(snapshot));
+  assert.notEqual(reviewDeliveryKey(reviewed), reviewDeliveryKey({ ...reviewed, binding: { ...reviewed.binding, resultVersion: 'r2' } }));
+});
+
+test('delivery calls only the existing mapped-model publication endpoint after complete review', async t => {
+  const mock = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 204 }));
+  const api = createOperationalMappingReviewApi('https://api.example.test', async () => ({}));
+  await assert.rejects(() => api.publish(snapshot));
+  assert.equal(mock.mock.callCount(), 0);
+  await api.publish(reviewed);
+  assert.equal(mock.mock.callCount(), 1);
+  const [url, init] = mock.mock.calls[0].arguments;
+  assert.equal(url, 'https://api.example.test/api/batches/' + batchId + '/target/publish-model-with-mapping');
+  assert.equal(init.method, 'POST');
+});
+
+test('delivery rejects an unexpected success response instead of reporting stored data', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 200 }));
+  const api = createOperationalMappingReviewApi('https://api.example.test', async () => ({}));
+  await assert.rejects(() => api.publish(reviewed));
 });

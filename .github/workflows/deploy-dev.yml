@@ -20,6 +20,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: node --test tests/*.test.mjs
       # 2026-11-09(월) [개발 사이트가 개발계 API를 호출]하도록 빌드에 API 주소 전달 추가
       - run: npm run build:dev
         env:

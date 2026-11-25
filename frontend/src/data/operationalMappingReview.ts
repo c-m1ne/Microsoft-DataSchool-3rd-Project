@@ -82,7 +82,34 @@ export function buildReviewDecision(snapshot: OperationalReview, choice: ReviewC
     transformationRule: copy ? 'COPY' : JSON.stringify({ op: choice.operation, args: { format: choice.format } }) } };
 }
 
+// A completed review is not an execution release. The server still verifies every
+// active decision and all delivery bytes when the reviewer requests publication.
+export function canPublishMapping(snapshot: OperationalReview): boolean {
+  return snapshot.scope.sources.length > 0 &&
+    snapshot.decisions.length === snapshot.scope.sources.length &&
+    snapshot.scope.sources.every(s => snapshot.decisions.some(d => d.sourceColumnId === s.columnId && !d.stale));
+}
+
+export function reviewDeliveryKey(snapshot: OperationalReview): string {
+  return JSON.stringify([snapshot.batchId, snapshot.binding.resultVersion, snapshot.binding.resultFingerprint,
+    snapshot.binding.targetVersion, snapshot.binding.targetFingerprint,
+    snapshot.decisions.map(d => [d.sourceColumnId, d.decisionId, d.status, d.stale]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))]);
+}
+
 const startErrors: Record<string, string> = {
+  target_delivery_mapping_not_ready: '서버에서 현재 매핑 결정 또는 전달 판본을 확인하지 못했어요.',
+  target_delivery_design_metadata_required: '타겟의 물리 자료형과 PK 설계를 확인해 주세요.',
+  target_delivery_writes_disabled: '서버의 전달 저장 기능이 비활성화되어 있어요.',
+  target_delivery_store_unavailable: '데이터팀 전달 저장소에 연결되지 않았어요.',
+  target_delivery_store_failed: '데이터팀 전달 저장 또는 읽기 검증에 실패했어요.',
+  target_delivery_confirmation_changed: '전달 중 현재 타겟 또는 매핑 판본이 변경됐어요.',
+  target_delivery_readback_failed: '타겟 모델 저장 후 읽기 검증에 실패했어요.',
+  target_delivery_receipt_failed: '타겟 모델 전달 Receipt를 검증하지 못했어요.',
+  column_mapping_delivery_readback_failed: '컬럼 매핑 저장 후 읽기 검증에 실패했어요.',
+  column_mapping_delivery_receipt_failed: '컬럼 매핑 전달 Receipt를 검증하지 못했어요.',
+  AI_MAPPING_STALE_VERSION: '현재 추천 결과와 타겟 판본을 다시 조회해 주세요.',
+  AI_MAPPING_REVIEW_INVALID: '원본·타겟 선택, 변환 방식과 검토 사유를 확인해 주세요.',
+  AI_MAPPING_TARGET_OCCUPIED: '이미 다른 원본이 승인한 타겟이에요.',
   MAPPING_START_TARGET_NOT_CONFIRMED: '현재 배치의 타겟 설계를 먼저 확정해 주세요.',
   MAPPING_START_TARGET_UNVERIFIED: '저장된 타겟 확정 문서와 현재 판본을 확인하지 못했어요.',
   MAPPING_START_TARGET_CHANGED: '매핑 준비 중 타겟 판본이 변경됐어요. 다시 시작해 주세요.',
@@ -131,6 +158,11 @@ export function createOperationalMappingReviewApi(baseUrl: string, auth: () => P
       const { targetId, body } = buildReviewDecision(snapshot, choice);
       await request(root(snapshot.batchId) + '/mapping/' + encodeURIComponent(targetId) + '/decision',
         { method: 'POST', body: JSON.stringify(body) });
+    },
+    publish: async (snapshot: OperationalReview) => {
+      if (!canPublishMapping(snapshot)) throw new Error('현재 판본의 원본 컬럼을 모두 결정해 주세요.');
+      const response = await request(root(snapshot.batchId) + '/target/publish-model-with-mapping', { method: 'POST' });
+      if (response.status !== 204) throw new Error('서버 전달 완료 응답을 검증하지 못했어요.');
     },
     undo: async (snapshot: OperationalReview, decisionId: string) => {
       if (!guid.test(decisionId) || !snapshot.decisions.some(d => d.decisionId === decisionId))
