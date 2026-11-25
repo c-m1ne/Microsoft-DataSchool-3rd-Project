@@ -35,15 +35,12 @@ public static class TargetDesignSelectionStore
         return $"customers/{scope.CustomerId}/projects/{scope.ProjectId}/target_design_selection/{revision}.json";
     }
 
-    // Normalize equivalent decimal spellings; do not invent string lengths or numeric precision.
+    // Validate the reviewed spelling without substituting a different physical type.
+    // Existing uppercase stored documents remain valid; engine compatibility is separate.
     public static string? NormalizePhysicalType(string logical, string? physical)
     {
         if (string.IsNullOrWhiteSpace(physical) || physical.Length > 128 || physical.Any(char.IsControl)) return null;
         var type = physical.Trim().ToUpperInvariant();
-        var match = System.Text.RegularExpressions.Regex.Match(type,
-            @"\A(NUMBER|NUMERIC|DECIMAL)\(([1-9][0-9]{0,2})(?:,([0-9]{1,2}))?\)\z");
-        if (match.Success)
-            type = $"DECIMAL({match.Groups[2].Value},{(match.Groups[3].Success ? match.Groups[3].Value : "0")})";
         return Stage12PhysicalReviewStore.Compatible(logical, type) ? type : null;
     }
 

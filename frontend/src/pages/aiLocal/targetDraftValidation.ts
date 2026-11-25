@@ -8,9 +8,9 @@ export type TargetDraftValidation = { issues: TargetDraftIssue[]; selections: Di
 function serverType(type: string): string | null {
   const value = type.trim().toUpperCase();
   if (!validTargetType(value)) return null;
-  if (/^(?:VAR)?CHAR\(/.test(value)) return 'string';
+  if (/^(?:VARCHAR2?|CHAR)\(/.test(value)) return 'string';
   if (/^(?:DECIMAL|NUMERIC|NUMBER)\(/.test(value)) return 'decimal';
-  if (value === 'BIGINT' || value === 'INTEGER') return 'integer';
+  if (value === 'BIGINT' || value === 'INTEGER' || value === 'INT') return 'integer';
   if (value === 'DATE') return 'date';
   if (value === 'DATETIME') return 'datetime';
   if (value === 'BOOLEAN') return 'boolean';

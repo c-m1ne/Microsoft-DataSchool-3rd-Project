@@ -88,11 +88,7 @@ function StatusChip({ children, tone = 'neutral' }: { children: ReactNode; tone?
   return <span className={`maps-local-chip ${tone}`}>{children}</span>;
 }
 
-const LOGICAL_TYPES = [
-  { label: '문자열', preview: 'VARCHAR(100)' }, { label: '정수', preview: 'INTEGER' },
-  { label: '소수', preview: 'DECIMAL(18,2)' }, { label: '날짜', preview: 'DATE' },
-  { label: '일시', preview: 'DATETIME' }, { label: '불리언', preview: 'BOOLEAN' },
-];
+const TYPES = ['VARCHAR(10)', 'VARCHAR(20)', 'VARCHAR(40)', 'VARCHAR(100)', 'VARCHAR(200)', 'VARCHAR(400)', 'VARCHAR(4000)', 'VARCHAR2(50)', 'CHAR(1)', 'CHAR(8)', 'NUMBER(18,2)', 'DECIMAL(18,2)', 'INT', 'INTEGER', 'BIGINT', 'DATE', 'DATETIME', 'BOOLEAN'];
 
 function SourceChips({ row }: { row: TargetColumn }) {
   const sources = row.sources ?? [];
@@ -136,14 +132,11 @@ function TargetRow({ row, index, viewOnly, selected, onConfirm, onDelete, onAsk,
         <label className="maps-local-cell-label" htmlFor={`physical-${row.id}`}>물리명 · 데이터 타입</label>
         <input data-no-row-select id={`physical-${row.id}`} className="maps-local-inline-input code" value={row.physicalName} aria-invalid={!validName}
           onChange={event => updateColumn(row.id, { physicalName: event.target.value.toUpperCase(), decision: 'pending' })} readOnly={viewOnly} />
-        {row.sourceUnbound && !viewOnly ? <select data-no-row-select className="maps-local-inline-input maps-local-type-input"
-          aria-label={`${row.logicalName} 논리 자료형`} value={row.type}
-          onChange={event => updateColumn(row.id, { type: event.target.value, decision: 'pending' })}>
-          {!LOGICAL_TYPES.some(type => type.preview === row.type) && <option value={row.type}>{row.type} (기존 초안)</option>}
-          {LOGICAL_TYPES.map(type => <option key={type.preview} value={type.preview}>{type.label}</option>)}
-        </select> : <span className="maps-local-secondary">{row.type} · 설계 미리보기</span>}
-        <span className="maps-local-secondary">일반 설계의 물리 자료형은 서버 확정 시 자동 결정됩니다. 고객 제공 타겟은 기존 계약을 유지합니다.</span>
-        {!validTargetType(row.type) && <span role="alert">서버 초안의 논리 자료형을 확인하세요.</span>}
+        <input data-no-row-select className="maps-local-inline-input maps-local-type-input" list={`maps-target-types-${row.id}`} aria-label={`${row.logicalName} 데이터 타입`} value={row.type} readOnly={viewOnly} aria-invalid={!validTargetType(row.type)}
+          onChange={event => updateColumn(row.id, { type: event.target.value.toUpperCase(), decision: 'pending' })} />
+        <datalist id={`maps-target-types-${row.id}`}>{TYPES.map(type => <option key={type} value={type} />)}</datalist>
+        {!validTargetType(row.type) && <span role="alert">자료형과 길이를 확인하세요. 예: VARCHAR(10)</span>}
+        <span className="maps-local-secondary">확정한 자료형은 서버 저장 및 데이터팀 전달에 그대로 사용됩니다.</span>
         <button data-no-row-select type="button" className="maps-local-link-button" disabled={viewOnly || registered} onClick={() => { setDefinition(row.definition || ''); setStandardOpen(true); }}>{registered ? 'MAPS 표준사전 후보' : '맵스 표준사전에 추가하기'}</button>
         {standardOpen && createPortal(<div className="maps-local-modal-overlay" onMouseDown={() => setStandardOpen(false)}><section className="maps-local-modal" role="dialog" aria-modal="true" aria-label="MAPS 표준사전 추가" data-no-row-select onMouseDown={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape') setStandardOpen(false); }}>
           <strong>{row.logicalName} · {row.physicalName} · {row.type}</strong>
@@ -380,7 +373,7 @@ export function TargetDesignPage() {
         <div className="maps-local-actions wrap"><button type="button" className="maps-local-button"
           disabled={viewOnly || !flow.result || flow.busy || flow.columns.length >= 64}
           onClick={() => setNotification(flow.addManualColumn()
-            ? 'Source 미연결 Target 컬럼을 추가했습니다. 이름·물리명·논리 자료형을 확인하고 확정하세요.'
+            ? 'Source 미연결 Target 컬럼을 추가했습니다. 이름·물리명·자료형을 입력하고 확정하세요.'
             : '직접 추가할 수 없습니다. Source 연결과 컬럼 수를 확인하세요.')}>+ 직접 추가</button>
           <button type="button" className="maps-local-button dark" disabled={viewOnly || !canConfirmAll || pending.length === 0} onClick={() => confirmAll(false)}>
             {selectedRows.length ? `선택 ${selectedRows.length}개 확정하기` : `전체 컬럼 확정하기 · ${pending.length}개`}</button>
@@ -492,22 +485,20 @@ export function FinalReviewPage() {
     canMarkAllDevE2eTargets(e2eSession.drafts, flow.result, batchId);
   const supportsDesignSelection = serverTarget?.supportsDesignSelection === true;
   const supportsDesignMetadata = serverTarget?.supportsDesignMetadata === true;
-  const automaticPhysicalTypes = serverTarget?.supportsAutomaticPhysicalTypes === true &&
-    !e2eSession.drafts.some(draft => !!draft.workspace.suppliedTarget);
   const selectedPk = flow.columns.find(row => row.primaryKey);
   const currentDraft = e2eSession.drafts.find(draft => draft.preview.previewId === flow.result?.previewId);
   const savedPk = currentDraft?.preview.targetDraft?.columns.find(column => column.id === currentDraft.workspace.primaryKeyColumnId);
   const unsavedPk = (!!selectedPk || !!savedPk) &&
     (selectedPk ? physicalSqlIdentifier(selectedPk.physicalName) : undefined) !== savedPk?.name;
   const pendingKeyContract = !supportsDesignSelection && (e2eSession.drafts.some(draft => !!draft.workspace.primaryKeyColumnId) || !!selectedPk);
-  const allReviewed = !unsavedPk && canConfirmAllDrafts(e2eSession.drafts, supportsDesignSelection, supportsDesignMetadata, automaticPhysicalTypes);
+  const allReviewed = !unsavedPk && canConfirmAllDrafts(e2eSession.drafts, supportsDesignSelection, supportsDesignMetadata);
   async function confirmAll() {
     if (!targetApi || !batchId || serverBusy || pendingKeyContract || !allReviewed) return;
-    const draftKey = JSON.stringify(buildTargetConfirmBody(e2eSession.drafts, '', supportsDesignSelection, supportsDesignMetadata, automaticPhysicalTypes));
+    const draftKey = JSON.stringify(buildTargetConfirmBody(e2eSession.drafts, '', supportsDesignSelection, supportsDesignMetadata));
     if (pendingRequest.current?.key !== draftKey) pendingRequest.current = { key: draftKey, id: crypto.randomUUID() };
     setServerBusy(true); setServerError('');
     try {
-      const confirmation = await targetApi.confirm(batchId, buildTargetConfirmBody(e2eSession.drafts, pendingRequest.current.id, supportsDesignSelection, supportsDesignMetadata, automaticPhysicalTypes));
+      const confirmation = await targetApi.confirm(batchId, buildTargetConfirmBody(e2eSession.drafts, pendingRequest.current.id, supportsDesignSelection, supportsDesignMetadata));
       const latest = await targetApi.get(batchId);
       if (activeBatch.current !== batchId) return;
       if (latest.state !== 'confirmed' || latest.revision !== confirmation.revision ||
@@ -527,7 +518,7 @@ export function FinalReviewPage() {
     setServerBusy(true); setServerError('');
     try {
       await targetApi.revoke(batchId);
-      setServerTarget(previous => ({ state: 'none', supportsDesignSelection: previous?.supportsDesignSelection, supportsDesignMetadata: previous?.supportsDesignMetadata, supportsAutomaticPhysicalTypes: previous?.supportsAutomaticPhysicalTypes })); setAskRevoke(false);
+      setServerTarget(previous => ({ state: 'none', supportsDesignSelection: previous?.supportsDesignSelection, supportsDesignMetadata: previous?.supportsDesignMetadata })); setAskRevoke(false);
       setSaveNotice('타겟 확정을 취소했어요.');
     } catch (error) { setServerError(error instanceof Error ? error.message : '확정을 취소하지 못했어요.'); }
     finally { setServerBusy(false); }
@@ -576,7 +567,7 @@ export function FinalReviewPage() {
         </div>)}
         {flow.columns.length === 0 && <p className="maps-local-alert">아직 Target 컬럼이 없습니다. Target 설계에서 MAPSgent와 대화해 컬럼을 추가하세요.</p>}
       </div> : <pre className="maps-local-code" aria-label={reportTab === 'sql' ? '전체 Target SQL DDL' : '전체 Target JSON'}>{code}</pre>}
-      <p className="maps-local-secondary">세션 미리보기입니다. 일반 설계는 서버에서 물리 자료형을 결정하고 고객 제공 타겟은 기존 계약을 유지합니다. JSON·DDL 미리보기는 확정 서버 산출물이 아닙니다. 데이터베이스 실행은 하지 않습니다.</p>
+      <p className="maps-local-secondary">전체 컬럼으로 만든 결과입니다. 잘못된 물리명이나 지원하지 않는 자료형은 SQL에서 임시 이름·자료형으로 바뀝니다. 데이터베이스 실행, 저장, 발행은 하지 않습니다.</p>
     </section>
     {flow.designError && <p className="maps-local-alert" role="alert">{flow.designError}</p>}
     {!canFinish && <p className="maps-local-secondary">테이블 이름·컬럼 물리명·자료형·컬럼 확정을 확인하세요. 수정은 Target 설계 화면에서 할 수 있습니다.</p>}

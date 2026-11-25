@@ -266,7 +266,7 @@ export function mappingSpec({ customerName, targetLogical, targetPhysical, colum
   };
 }
 
-const SAFE_TYPE = /^(?:VAR)?CHAR\([1-9]\d{0,4}\)$|^(?:NUMBER|NUMERIC|DECIMAL)\([1-9]\d{0,2}(?:,\d{1,2})?\)$|^(?:DATE|DATETIME|INTEGER|BIGINT|BOOLEAN)$/;
+const SAFE_TYPE = /^(?:VARCHAR2?|CHAR)\([1-9]\d{0,4}\)$|^(?:NUMBER|NUMERIC|DECIMAL)\([1-9]\d{0,2}(?:,\d{1,2})?\)$|^(?:DATE|DATETIME|INT|INTEGER|BIGINT|BOOLEAN)$/;
 
 /** Target 1개 DDL + 원본 계보 주석. 실행하지 않는 텍스트. */
 export function mappingDdl({ targetPhysical, columns, tables, overrides }: MappingSpecInput): string {
