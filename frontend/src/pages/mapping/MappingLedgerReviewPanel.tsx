@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { Modal } from '../../components/Modal';
 import { useDataProvider } from '../../data/DataProviderContext';
+import type { CustomerTargetRow } from '../../data/targetConfirm';
+import { verifiedMappingSourceName } from './customerMappingTargets';
 import { allowsIdentity, buildReviewDecision, canPublishMapping, dateParser, overlayReviewDrafts, remainingExclusion, reviewComplete, reviewDeliveryKey, reviewTargetLinks, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
 import { AgentIcon } from '../aiLocal/AgentIcons';
 import { OperationalWorkbookButton } from './OperationalWorkbookButton';
@@ -10,9 +12,16 @@ import './mapping.css';
 import './mappingWebPreview.css';
 
 const targetKey = (table: string, column: string) => JSON.stringify([table, column]);
+function assertSelectedTarget(snapshot: OperationalReview, target?: CustomerTargetRow): void {
+  if (target && (snapshot.binding.targetVersion !== target.revision ||
+      !snapshot.scope.targets.some(item => item.tableId === target.tableId)))
+    throw new Error('선택한 타겟 판본이 변경됐어요. 이전 화면에서 다시 선택해 주세요.');
+}
 const statusLabel = { approved: '승인', excluded: '이행 제외', rejected: '반려' } as const;
 
-export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string; onExit: () => void }) {
+export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inventoryRows }: {
+  batchId: string; onExit: () => void; initialTarget?: CustomerTargetRow; inventoryRows?: readonly CustomerTargetRow[];
+}) {
   const api = useDataProvider().operationalMappingReview;
   const [serverSnapshot, setSnapshot] = useState<OperationalReview>();
   const [drafts, setDrafts] = useState<ReviewChoice[]>([]);
@@ -51,7 +60,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
     setAgentTopic('links');
     setShowAll(false);
     setExcludeReview(undefined);
-    setTableId(undefined);
+    setTableId(initialTarget?.tableId);
     setMessage('');
     setError('');
     if (!api) return;
@@ -59,6 +68,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
     locked.current = true;
     void api.start(batchId, controller.signal).then(() => api.read(batchId, controller.signal)).then(async value => {
       if (controller.signal.aborted) return;
+      assertSelectedTarget(value, initialTarget);
       if (!value.decisions.length && value.scope.recommendationKind !== 'ai_mapping_suggestions') {
         try {
           await api.recommend(batchId, controller.signal);
@@ -71,14 +81,17 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
           }
         }
       }
-      if (!controller.signal.aborted) setSnapshot(value);
+      if (!controller.signal.aborted) {
+        assertSelectedTarget(value, initialTarget);
+        setSnapshot(value);
+      }
     }).catch(e => {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '조회하지 못했어요.');
     }).finally(() => {
       if (!controller.signal.aborted) { locked.current = false; setBusy(false); }
     });
     return () => controller.abort();
-  }, [api, batchId]);
+  }, [api, batchId, initialTarget]);
 
   async function perform(write?: () => Promise<void>, prepare = false) {
     if (!api || locked.current) return;
@@ -93,6 +106,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
       if (prepare) await api.start(batchId);
       if (write) { await write(); saved = true; }
       const latest = await api.read(batchId);
+      assertSelectedTarget(latest, initialTarget);
       setSnapshot(latest);
       if (saved) {
         setReview(undefined);
@@ -105,6 +119,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
       // Re-read the authoritative ledger; if it cannot be verified, disable editing.
       try {
         const latest = await api.read(batchId);
+        assertSelectedTarget(latest, initialTarget);
         setSnapshot(latest);
         if (saved) setReview(undefined);
       } catch {
@@ -161,6 +176,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
       setDeliveryKey(undefined);
       setDeliveryProgress('저장된 DB 결정과 판본을 다시 확인하는 중입니다.');
       const latest = await api.read(batchId);
+      assertSelectedTarget(latest, initialTarget);
       setSnapshot(latest);
       if (!canPublishMapping(latest)) throw new Error('저장은 응답했지만 현재 판본을 다시 확인해 주세요.');
       setMessage('전체 컬럼의 검토 결정을 DB에 저장했어요. 데이터팀 전달은 아래 버튼으로 진행하세요.');
@@ -191,12 +207,14 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
     try {
       // Recheck the exact decisions before and after the existing server delivery endpoint.
       const before = await api.read(batchId);
+      assertSelectedTarget(before, initialTarget);
       setSnapshot(before);
       if (reviewDeliveryKey(before) !== expected) throw new Error('검토 판본이 변경됐어요. 현재 결정을 다시 확인해 주세요.');
       setDeliveryProgress('Fabric OneLake에 모델·매핑·Receipt를 저장하고 읽기 검증하는 중입니다.');
       await api.publish(before);
       setDeliveryProgress('전달 후 서버 승인 판본을 다시 확인하는 중입니다.');
       const after = await api.read(batchId);
+      assertSelectedTarget(after, initialTarget);
       setSnapshot(after);
       if (reviewDeliveryKey(after) !== expected) throw new Error('전달 후 검토 판본이 변경됐어요. 현재 판본을 다시 검토해 주세요.');
       setDeliveryKey(expected);
@@ -227,6 +245,8 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
       const pending = snapshot.scope.sources.filter(s => !snapshot.decisions.some(d => d.sourceColumnId === s.columnId));
       const tables = [...new Set(snapshot.scope.targets.map(t => t.tableId))];
       const currentTable = tables.includes(tableId ?? '') ? tableId! : tables[0];
+      const sourceName = verifiedMappingSourceName(inventoryRows ?? [], batchId,
+        snapshot.binding.targetVersion, currentTable, snapshot.scope.tableId);
       const links = reviewTargetLinks(snapshot, currentTable);
       const complete = canPublishMapping(snapshot);
       const allReviewed = reviewComplete(snapshot);
@@ -288,7 +308,8 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
         </details>
         <section className="am-operational-graph" aria-label="매핑할 고객 원본" style={{marginBottom: 12}}>
           <div className="am-target-picker-label">매핑할 고객 원본</div>
-          <div className="am-restored-source-tab">{snapshot.scope.sourceTable}</div>
+          <div className="am-restored-source-tab">{sourceName ?? snapshot.scope.sourceTable}</div>
+          {sourceName && sourceName !== snapshot.scope.sourceTable && <p className="maps-local-secondary">{snapshot.scope.sourceTable}</p>}
           <button type="button" className="maps-local-button" onClick={() => setAgentOpen(v => !v)}>{agentOpen ? 'MAPSgent 닫기' : 'MAPSgent'}</button>
           {snapshot.decisions.some(d=>d.stale) && <p role="alert">이전 판본 결정은 되돌린 후 다시 검토해 주세요.</p>}
         </section>

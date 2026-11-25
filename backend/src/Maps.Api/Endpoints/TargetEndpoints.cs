@@ -14,7 +14,8 @@ namespace Maps.Api.Endpoints;
 public record TargetColumnBody(string? ColumnId, string? Name, string? DataType, string? CandidateId, string? DictionaryVersion, bool Reviewed = false, bool IsNew = false, string? PhysicalDataType = null, string? LogicalLabel = null, string? ReviewedNewTerm = null);
 public record TargetTableBody(string? TableId, string? Name, List<TargetColumnBody>? Columns,
     string? PrimaryKeyColumnId = null, TargetKeyPolicy? KeyPolicy = null);
-public record TargetConfirmBody(string? RequestId, bool CustomerProvided, List<TargetTableBody>? Tables, Stage12TargetPolicy? Stage12Policy = null, List<TargetSourceReference>? SourceReferences = null, bool AutoPhysicalTypes = false);
+public record TargetConfirmBody(string? RequestId, bool CustomerProvided, List<TargetTableBody>? Tables, Stage12TargetPolicy? Stage12Policy = null, List<TargetSourceReference>? SourceReferences = null, bool AutoPhysicalTypes = false,
+    List<Stage12TableSourceBinding>? TableSources = null);
 
 public record TargetRevokeBody(string? ExpectedRevision, List<Guid>? MappingDecisionIds);
 
@@ -41,6 +42,7 @@ public static partial class TargetEndpoints
         g.MapPost("revoke-with-mapping", RevokeWithMappingAsync).RequireAuthorization(Policies.AdminOnly);
         g.MapPost("publish-model", PublishModelAsync).RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
         g.MapPost("publish-model-with-mapping", PublishMappedModelAsync).RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
+        MapCustomerTargetInventory(app);
     }
 
     static Task<OpenBatch?> OpenBatchAsync(MapsDbContext db, Guid batchId, CancellationToken ct) =>
@@ -162,6 +164,8 @@ public static partial class TargetEndpoints
         var fingerprint = TargetFingerprint.Compute(structure!);
         var scope = new TargetScope(batch.CompanyId.ToString("D"), batch.Id.ToString("D"));
         var policy = b.Stage12Policy;
+        if (policy?.TableSources is not null || (b.TableSources is not null && b.SourceReferences is null))
+            return Bad("타겟별 Source 연결은 검증된 Source 판본과 함께 보내 주세요.");
         if (b.SourceReferences is not null)
         {
             if (policy?.Sources is not null) return Bad("Source 식별자는 한 가지 방식으로 보내 주세요.");
@@ -176,7 +180,7 @@ public static partial class TargetEndpoints
                 return Results.Json(new { code = "TARGET_SOURCE_LOOKUP_FAILED", message = "Source 판본을 조회하지 못했어요." }, statusCode: 503);
             }
             if (sources is null) return Conflict("TARGET_SOURCE_UNVERIFIED", "현재 배치의 Bronze Source와 스키마 판본을 다시 확인해 주세요.");
-            policy = new Stage12TargetPolicy(policy?.TableOrder, policy?.Constants, sources);
+            policy = new Stage12TargetPolicy(policy?.TableOrder, policy?.Constants, sources, b.TableSources?.ToArray());
         }
         var selections = policy is not null || b.Tables!.Any(t => t.PrimaryKeyColumnId is not null ||
             t.Columns!.Any(c => c.PhysicalDataType is not null))

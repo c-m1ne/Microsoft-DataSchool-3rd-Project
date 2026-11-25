@@ -1,5 +1,5 @@
 // 2026-11-04(수) [화면설계서 SCR-009 구현]으로 AI 매핑 화면(브리핑 · 연결선 · 승인 반려 · 근거 팝업 · 매핑 도우미) 추가
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
@@ -11,7 +11,9 @@ import { stageSteps } from '../../layout/stageSteps';
 import { useSession } from '../../session/SessionContext';
 import { MappingPage } from './MappingPage';
 import { MappingLedgerReviewPanel } from './MappingLedgerReviewPanel';
-import { useSelectedBatch } from '../../session/selectedBatch';
+import { getSelectedBatch, setSelectedBatch, useSelectedBatch } from '../../session/selectedBatch';
+import type { CustomerTargetInventory, CustomerTargetRow } from '../../data/targetConfirm';
+import { activeCustomerMappingTargets, chooseCustomerMappingTarget, customerMappingTargetKey, mappingSourceLabel } from './customerMappingTargets';
 import { MappingReadinessPanel } from './MappingReadinessPanel';
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { useDevAiFlow } from '../aiLocal/DevAiFlow';
@@ -31,11 +33,112 @@ const bars = (c: number) => Math.max(1, Math.round(c * 4));
 export function OperationalMappingPage() {
   const provider = useDataProvider();
   const { session } = useSession();
-  const batchId = useSelectedBatch()?.id;
+  const batch = useSelectedBatch();
+  const batchId = batch?.id;
+  const companyId = batch?.companyId;
   const { preview, e2eTargetReady, drafts } = useDirectCsvSession();
   const flow = useDevAiFlow();
   const [enteredBatch, setEnteredBatch] = useState<string>();
   const [previewEntered, setPreviewEntered] = useState(false);
+  const targetApi = provider.targetConfirm;
+  const useInventory = session?.role === 'admin' && !!provider.operationalMappingReview && !!targetApi;
+  const [inventory, setInventory] = useState<{ companyId: string; session: typeof session; value: CustomerTargetInventory }>();
+  const [inventoryBusy, setInventoryBusy] = useState(false);
+  const [inventoryError, setInventoryError] = useState('');
+  const [selectionError, setSelectionError] = useState('');
+  const [inventoryRefresh, setInventoryRefresh] = useState(0);
+  const [selectedKey, setSelectedKey] = useState<string>();
+  const [enteredTarget, setEnteredTarget] = useState<CustomerTargetRow>();
+  const [enteredInventory, setEnteredInventory] = useState<CustomerTargetRow[]>([]);
+  const [selectionBusy, setSelectionBusy] = useState(false);
+  const visibleInventory = inventory?.companyId === companyId && inventory?.session === session ? inventory?.value : undefined;
+  const rows = activeCustomerMappingTargets(visibleInventory?.tables ?? []);
+  const selectedTarget = chooseCustomerMappingTarget(rows, batchId, selectedKey);
+  const current = useRef({ session, companyId, batchId, selectedKey, provider });
+  current.current = { session, companyId, batchId, selectedKey, provider };
+  const entryRequest = useRef<AbortController>();
+  useEffect(() => {
+    setSelectedKey(undefined);
+    setSelectionError('');
+    setEnteredTarget(undefined);
+    setEnteredInventory([]);
+  }, [companyId, session, provider]);
+  useEffect(() => {
+    return () => entryRequest.current?.abort();
+  }, [companyId, batchId, session, provider]);
+  useEffect(() => {
+    setInventory(undefined);
+    setInventoryError('');
+    if (!useInventory || !targetApi || !companyId) {
+      setInventoryBusy(false); return;
+    }
+    const controller = new AbortController();
+    setInventoryBusy(true);
+    targetApi.listCustomerTables(companyId, controller.signal).then(value => {
+      if (controller.signal.aborted) return;
+      if (value.companyId !== companyId) throw new Error('회원사 타겟 목록의 범위를 확인할 수 없어요.');
+      setInventory({ companyId, session, value });
+    }).catch(error => {
+      if (!controller.signal.aborted) setInventoryError(error instanceof Error ? error.message : '타겟 목록을 읽지 못했어요.');
+    }).finally(() => { if (!controller.signal.aborted) setInventoryBusy(false); });
+    return () => controller.abort();
+  }, [useInventory, targetApi, companyId, session, inventoryRefresh]);
+
+  function selectCustomerTarget(key: string) {
+    const row = rows.find(item => customerMappingTargetKey(item) === key);
+    if (!row || !batch || selectionBusy || inventoryBusy) return;
+    if (row.batchId !== batch.id && drafts.length &&
+        !window.confirm('다른 배치로 이동하면 현재 세션 설계 초안이 사라질 수 있어요. 이동할까요?')) return;
+    setSelectionError('');
+    setSelectedKey(key);
+    if (row.batchId !== batch.id)
+      setSelectedBatch({ id: row.batchId, runId: row.runId, companyId: batch.companyId, company: batch.company });
+  }
+
+  async function enterOperationalMapping(id: string) {
+    if (!useInventory) { setEnteredBatch(id); return; }
+    if (!targetApi || !companyId || !selectedTarget || selectedTarget.batchId !== id ||
+        inventoryBusy || selectionBusy || entryRequest.current) return;
+    const expected = customerMappingTargetKey(selectedTarget);
+    const scope = current.current;
+    const controller = new AbortController();
+    entryRequest.current = controller;
+    setSelectionBusy(true);
+    setSelectionError('');
+    try {
+      const latest = await targetApi.listCustomerTables(companyId, controller.signal);
+      const now = current.current;
+      if (controller.signal.aborted || getSelectedBatch()?.id !== id ||
+          now.companyId !== companyId || now.session !== scope.session || now.provider !== scope.provider ||
+          now.selectedKey !== scope.selectedKey) return;
+      if (latest.companyId !== companyId) throw new Error('회원사 타겟 목록의 범위를 확인할 수 없어요.');
+      setInventory({ companyId, session, value: latest });
+      const row = chooseCustomerMappingTarget(latest.tables, id, expected);
+      if (!row) {
+        setSelectionError('타겟이 삭제되었거나 판본이 변경됐어요. 새 목록에서 다시 선택해 주세요.');
+        setSelectedKey(expected);
+        return;
+      }
+      setEnteredTarget(row);
+      setEnteredInventory(activeCustomerMappingTargets(latest.tables).filter(item => item.batchId === id && item.revision === row.revision));
+      setEnteredBatch(id);
+    } catch (error) {
+      if (!controller.signal.aborted) setSelectionError(error instanceof Error ? error.message : '타겟을 다시 확인하지 못했어요.');
+    } finally {
+      if (entryRequest.current === controller) {
+        entryRequest.current = undefined;
+        setSelectionBusy(false);
+      }
+    }
+  }
+
+  function exitOperationalMapping() {
+    setEnteredBatch(undefined);
+    setEnteredTarget(undefined);
+    setEnteredInventory([]);
+    setInventoryRefresh(value => value + 1);
+  }
+
   useEffect(() => {
     setEnteredBatch(undefined);
     setPreviewEntered(false);
@@ -64,7 +167,8 @@ export function OperationalMappingPage() {
   if (batchId && enteredBatch === batchId) {
     if (session?.role === 'admin' && provider.operationalMappingReview)
       return <StageFrame steps={stageSteps(5)} current={5} kicker="4단계 · AI 추천" chip="매핑 검토" title="AI 매핑">
-        <MappingLedgerReviewPanel key={batchId} batchId={batchId} onExit={() => setEnteredBatch(undefined)} />
+        <MappingLedgerReviewPanel key={batchId} batchId={batchId} initialTarget={enteredTarget}
+          inventoryRows={enteredInventory} onExit={exitOperationalMapping} />
       </StageFrame>;
     return <MappingReview key={batchId} />;
   }
@@ -79,7 +183,32 @@ export function OperationalMappingPage() {
   // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
   return <div className="maps-mapping-gate">
     <StageFrame steps={uncheckedSteps} current={5} kicker="4단계 · 수동" chip="진입 전" title="AI 매핑">
-      <MappingReadinessPanel onEnter={setEnteredBatch} />
+      <MappingReadinessPanel
+        onEnter={id => void enterOperationalMapping(id)}
+        entryBlocked={useInventory && (!selectedTarget || inventoryBusy || selectionBusy)}
+        targetPicker={useInventory ? <>
+          <label className="am-target-picker-label">매핑할 타겟 테이블
+            <select aria-label="회원사 확정 타겟 선택" style={{ display: 'block', width: '100%' }}
+              disabled={inventoryBusy || selectionBusy || !rows.length}
+              value={selectedTarget ? customerMappingTargetKey(selectedTarget) : ''}
+              onChange={event => selectCustomerTarget(event.target.value)}>
+              <option value="" disabled>타겟 테이블 선택</option>
+              {rows.map(row => <option key={customerMappingTargetKey(row)} value={customerMappingTargetKey(row)}>
+                {row.name} · {row.tableId} · {mappingSourceLabel(row)} · {row.runId}
+              </option>)}
+            </select>
+          </label>
+          <div className="am-target-picker-label">매핑할 고객 원본</div>
+          <div className="am-restored-source-tab">{selectedTarget ? mappingSourceLabel(selectedTarget) : '타겟 선택 필요'}</div>
+          {selectedTarget && <p>선택한 배치 · {selectedTarget.runId}</p>}
+          {inventoryBusy && <p role="status">서버 확정 타겟 목록 조회 중…</p>}
+          {inventoryError && <p role="alert">{inventoryError}</p>}
+          {selectionError && <p role="alert">{selectionError}</p>}
+          {visibleInventory && visibleInventory.unavailableBatchCount > 0 && <p role="alert">일부 배치의 타겟을 확인하지 못했어요.</p>}
+          {visibleInventory && !rows.length && visibleInventory.unavailableBatchCount === 0 && <p>매핑할 활성 확정 타겟이 없습니다.</p>}
+          <button type="button" className="maps-local-button" disabled={inventoryBusy || selectionBusy || !companyId}
+            onClick={() => setInventoryRefresh(value => value + 1)}>타겟 목록 새로고침</button>
+        </> : undefined} />
       {devPreviewVisible && (
         <section className="maps-local-card" aria-label="DEV read-only mapping preview">
           <h3>DEV 전용 AI 매핑 화면</h3>

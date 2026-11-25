@@ -31,7 +31,13 @@ public sealed class MappingResultWriter(IJsonObjectStore objects, bool allowWrit
 }
 
 public sealed record ConfirmedTargetColumn(string TableId, string ColumnId, string Name, string DataType, string TermId);
-public sealed record ConfirmedTarget(string Version, string StructureFingerprint, string DocumentFingerprint, IReadOnlyList<ConfirmedTargetColumn> Columns);
+public sealed record ConfirmedTarget(string Version, string StructureFingerprint, string DocumentFingerprint, IReadOnlyList<ConfirmedTargetColumn> Columns)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public TargetStructure? Structure { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool? CustomerProvided { get; init; }
+}
 public sealed record TargetBinding(string TargetId, string TableId, string ColumnId);
 
 /// <summary>Reads the server-stored confirmed Target document and checks it against the active confirmation record.</summary>
@@ -55,11 +61,27 @@ public static class ConfirmedTargetReader
                     !root.TryGetProperty("structure", out var structure) || ResultDigest.Compute(structure) != active.Note)
                     return null;
                 var columns = new List<ConfirmedTargetColumn>();
+                var tables = new List<TargetTableDoc>();
                 foreach (var table in structure.GetProperty("tables").EnumerateArray())
+                {
+                    var tableId = table.GetProperty("table_id").GetString()!;
+                    var tableColumns = new List<TargetColumnDoc>();
                     foreach (var column in table.GetProperty("columns").EnumerateArray())
-                        columns.Add(new(table.GetProperty("table_id").GetString()!, column.GetProperty("column_id").GetString()!,
-                            column.GetProperty("name").GetString()!, column.GetProperty("data_type").GetString()!, column.GetProperty("term_id").GetString()!));
-                return new ConfirmedTarget(active.Target, active.Note!, ResultDigest.Compute(root), columns);
+                    {
+                        var item = new TargetColumnDoc(column.GetProperty("column_id").GetString()!,
+                            column.GetProperty("name").GetString()!, column.GetProperty("data_type").GetString()!,
+                            column.GetProperty("term_id").GetString()!);
+                        tableColumns.Add(item);
+                        columns.Add(new(tableId, item.ColumnId, item.Name, item.DataType, item.TermId));
+                    }
+                    tables.Add(new(tableId, table.GetProperty("name").GetString()!, tableColumns));
+                }
+                return new ConfirmedTarget(active.Target, active.Note!, ResultDigest.Compute(root), columns)
+                {
+                    Structure = new TargetStructure(structure.GetProperty("version").GetString()!, tables),
+                    CustomerProvided = root.TryGetProperty("customer_provided", out var supplied) &&
+                        (supplied.ValueKind is JsonValueKind.True or JsonValueKind.False) ? supplied.GetBoolean() : null,
+                };
             }
         }
         catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException or KeyNotFoundException or DecoderFallbackException)

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Maps.Api.Integrations;
 
@@ -6,8 +7,10 @@ namespace Maps.Api.Integrations;
 // Source labels are explicit contract labels, not a fabricated Silver location.
 public sealed record Stage12SourceBinding(string SystemId, string TableId, string FileId,
     string SchemaRevision, string SourceSystem, string SourceTable);
+public sealed record Stage12TableSourceBinding(string TargetTableId, string FileId);
 public sealed record Stage12TargetPolicy(string[]? TableOrder, Stage12ConstantRule[]? Constants,
-    Stage12SourceBinding[]? Sources);
+    Stage12SourceBinding[]? Sources,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Stage12TableSourceBinding[]? TableSources = null);
 
 public static class Stage12TargetPolicyValidator
 {
@@ -35,6 +38,11 @@ public static class Stage12TargetPolicyValidator
             sources.Select(s => (s.SystemId, s.TableId)).Distinct().Count() != sources.Length ||
             sources.Select(s => s.FileId).Distinct().Count() != sources.Length ||
             sources.Select(s => (s.SourceSystem, s.SourceTable)).Distinct().Count() != sources.Length) return false;
+        if (policy.TableSources is { } links &&
+            (links.Length != tables.Count || links.Any(link => link is null ||
+                !tables.Contains(link.TargetTableId) || !sources.Any(s => s.FileId == link.FileId)) ||
+                links.Select(link => link.TargetTableId).Distinct(StringComparer.Ordinal).Count() != links.Length))
+            return false;
         var constants = policy.Constants ?? [];
         if (constants.Length > 4096) return false;
         var targets = columns.ToDictionary(c => (c.TableId, c.ColumnId));

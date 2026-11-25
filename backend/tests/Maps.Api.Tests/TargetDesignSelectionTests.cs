@@ -395,4 +395,104 @@ public class TargetDesignSelectionTests
         Assert.Equal("TARGET_KEY_CONTRACT_NOT_READY", (await ReadJson(response)).GetProperty("code").GetString());
         Assert.Empty(app.Objects.Items);
     }
+
+    [Fact]
+    public async Task Customer_inventory_and_removal_are_scoped_to_company_and_current_revision()
+    {
+        using var app = new App();
+        using var client = await app.StartAsync();
+        var other = Guid.NewGuid();
+        var otherBatch = Guid.NewGuid();
+        var sameBatch = Guid.NewGuid();
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            db.Batches.AddRange(new Batch { Id = otherBatch, CompanyId = other, RunId = "OTHER", StartedAt = DateTime.UtcNow },
+                new Batch { Id = sameBatch, CompanyId = app.CompanyId, RunId = "SAME", StartedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+        var response = await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var revision = (await ReadJson(response)).GetProperty("revision").GetString()!;
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/batches/{otherBatch}/target/confirm", Body("c1"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/batches/{sameBatch}/target/confirm", Body("c1"))).StatusCode);
+        var route = $"/api/companies/{app.CompanyId}/target-tables";
+        var listing = await ReadJson(await client.GetAsync(route));
+        var rows = listing.GetProperty("tables").EnumerateArray().ToArray();
+        Assert.Equal(2, rows.Length);
+        Assert.DoesNotContain(rows, row => row.GetProperty("batchId").GetGuid() == otherBatch);
+        var path = $"/{app.BatchId}/ENTITY?expectedRevision={revision}";
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.DeleteAsync($"/api/companies/{other}/target-tables" + path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await client.DeleteAsync(route + $"/{app.BatchId}/ENTITY?expectedRevision=stale")).StatusCode);
+        var before = app.Objects.Items.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync(route + path)).StatusCode);
+        Assert.Equal("none", (await ReadJson(await client.GetAsync(app.Route))).GetProperty("state").GetString());
+        Assert.Single((await ReadJson(await client.GetAsync(route))).GetProperty("tables").EnumerateArray());
+        Assert.Single((await ReadJson(await client.GetAsync($"/api/companies/{other}/target-tables"))).GetProperty("tables").EnumerateArray());
+        Assert.Equal(before.Count, app.Objects.Items.Count);
+        foreach (var kv in before) Assert.Equal(kv.Value, app.Objects.Items[kv.Key]);
+    }
+
+    [Fact]
+    public async Task Removing_one_table_preserves_remaining_key_policy_and_blocks_registered_mapping()
+    {
+        using var app = new App();
+        using var client = await app.StartAsync();
+        var policy = new TargetKeyPolicy("FROM_SOURCE", "QUARANTINE_ALL");
+        var body = new { requestId = "two-tables", customerProvided = false,
+            tables = new[] { "FIRST", "SECOND" }.Select(id => new { tableId = id, name = id,
+                primaryKeyColumnId = "c1", keyPolicy = policy,
+                columns = new[] { new { columnId = "c1", name = "ENTITY_ID", dataType = "string",
+                    reviewed = true, isNew = true, physicalDataType = "VARCHAR(20)", logicalLabel = "Identifier" } } }).ToArray() };
+        var confirmation = await client.PostAsJsonAsync(app.Route + "/confirm", body);
+        Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+        var revision = (await ReadJson(confirmation)).GetProperty("revision").GetString()!;
+        var route = $"/api/companies/{app.CompanyId}/target-tables/{app.BatchId}";
+        var before = app.Objects.Items.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.DeleteAsync(route + $"/FIRST?expectedRevision={revision}")).StatusCode);
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            var batch = await db.Batches.SingleAsync(b => b.Id == app.BatchId);
+            var active = await db.Decisions.SingleAsync(d => d.BatchId == app.BatchId && d.Action == "확정" && d.RevertedByDecisionId == null);
+            Assert.NotEqual(revision, active.Target);
+            var target = await ConfirmedTargetReader.ReadAsync(batch, active, app.Objects, default);
+            Assert.NotNull(target);
+            Assert.Equal("SECOND", Assert.Single(target!.Structure!.Tables).TableId);
+            var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, app.Objects, default);
+            Assert.Equal(policy, Assert.Single(design!.Tables).KeyPolicy);
+            db.MappingResultRecords.Add(new MappingResultRecord { BatchId = app.BatchId, TargetVersion = active.Target, Sequence = 1 });
+            await db.SaveChangesAsync();
+            revision = active.Target;
+        }
+        foreach (var kv in before) Assert.Equal(kv.Value, app.Objects.Items[kv.Key]);
+        var blocked = await client.DeleteAsync(route + $"/SECOND?expectedRevision={revision}");
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Equal("TARGET_MAPPING_STARTED", (await ReadJson(blocked)).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task Existing_execution_release_blocks_removal_even_without_registered_result()
+    {
+        using var app = new App();
+        using var client = await app.StartAsync();
+        var confirmation = await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1"));
+        Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+        var revision = (await ReadJson(confirmation)).GetProperty("revision").GetString()!;
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            db.MappingExecutionReleases.Add(new MappingExecutionRelease { Id = Guid.NewGuid(), BatchId = app.BatchId,
+                CustomerId = app.CompanyId, FileId = Guid.NewGuid(), InputDigest = new string('a', 64),
+                InputJson = "{}", Version = Guid.NewGuid(), CreatedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+        var route = $"/api/companies/{app.CompanyId}/target-tables/{app.BatchId}/ENTITY?expectedRevision={revision}";
+        var blocked = await client.DeleteAsync(route);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Equal("TARGET_EXECUTION_RELEASE_EXISTS", (await ReadJson(blocked)).GetProperty("code").GetString());
+    }
 }
