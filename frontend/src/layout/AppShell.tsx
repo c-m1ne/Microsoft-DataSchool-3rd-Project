@@ -16,8 +16,10 @@ import { StatusBar, type StatusInfo } from './StatusBar';
 import { AppRail } from './AppRail';
 import { WorkAreaContext } from './WorkAreaContext';
 import { WorkAreaPane } from './WorkAreaPane';
+import { SidePane, type PaneItem } from './SidePane';
 import { inWorkArea } from './workArea';
 
+const UPLOAD_ITEMS: PaneItem[] = [{ key: 'upload', label: '파일 업로드', icon: ['M5 3h9l5 5v13H5z', 'M12 17v-6 M9.5 13.5L12 11l2.5 2.5'], active: true }];
 const NO_NOTIFICATIONS: NotificationItem[] = [];
 const NO_STATUS: StatusInfo = {};
 
@@ -34,7 +36,9 @@ export function AppShell() {
   }, [session, applyTo]);
 
   if (!session) return <Navigate to={ROUTES.landing} replace />;
-  const inWork = session.role !== 'requester' && inWorkArea(pathname);
+  // 2026-11-25(수) [요청사 업로드 화면도 같은 틀 요청]으로 요청사의 데이터 등록 화면에 데이터 등록 · 파일 업로드만 있는 왼쪽 메뉴 추가
+  const requesterUpload = session.role === 'requester' && pathname === ROUTES.dataRegistration;
+  const inWork = requesterUpload || (session.role !== 'requester' && inWorkArea(pathname));
   const squared = !pathname.startsWith(ROUTES.aiMapping) && !pathname.startsWith(ROUTES.aiTargetPreview);
 
   return (
@@ -59,7 +63,8 @@ export function AppShell() {
         <StatusBar info={NO_STATUS} />
         <div style={{ display: 'flex', alignItems: 'flex-start' }}>
           <AppRail />
-          {inWork && <WorkAreaPane />}
+          {requesterUpload && <SidePane title="데이터 등록" items={UPLOAD_ITEMS} />}
+          {inWork && !requesterUpload && <WorkAreaPane />}
           <div style={{ flex: 1, minWidth: 0 }}>
             <WorkAreaContext.Provider value={inWork}>
               <Outlet />
