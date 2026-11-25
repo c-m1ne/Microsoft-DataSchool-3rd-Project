@@ -1,4 +1,4 @@
-// 2026-11-25(수) [목업과 같게 해 달라는 요청]으로 상단 막대를 바로가기(점 9개) · 처리 중인 회원사 · 검색 · 보안 · 알림 · 설정 · 도움말 · 계정 순서로 다시 만듦
+// 2026-11-25(수) [목업과 같게 해 달라는 요청]으로 상단 막대를 바로가기(점 9개) · 처리 중인 회원사 · 검색 · 보안 · 알림 · 설정 · 계정 순서로 다시 만듦
 // 2026-11-04(수) [화면설계서 CMN-001~005 구현]로 상단 헤더(주 메뉴 · 알림 · 모드 · 계정) 추가
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -52,7 +52,6 @@ const I = {
   shield: 'M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z M9 12l2 2 4-4',
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4',
   gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
-  help: 'M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7 M12 17h.01 M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14 M20 20l-4-4',
   chevron: 'M6 9l6 6 6-6',
   logout: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10',
@@ -68,9 +67,9 @@ function Ico({ d, size = 18, sw = 1.6 }: { d: string; size?: number; sw?: number
   );
 }
 
-function IconBtn({ label, on, onClick, disabled, children }: { label: string; on?: boolean; onClick?: () => void; disabled?: boolean; children: ReactNode }) {
+function IconBtn({ label, on, onClick, children }: { label: string; on?: boolean; onClick?: () => void; children: ReactNode }) {
   return (
-    <button type="button" className="wa-btn" aria-label={label} title={label} aria-expanded={on === undefined ? undefined : on} disabled={disabled} onClick={onClick} style={{ width: 36, height: 36, borderRadius: 2, justifyContent: 'center', position: 'relative', background: on ? 'var(--bE8E8ED)' : undefined }}>
+    <button type="button" className="wa-btn" aria-label={label} title={label} aria-expanded={on === undefined ? undefined : on} onClick={onClick} style={{ width: 36, height: 36, borderRadius: 2, justifyContent: 'center', position: 'relative', background: on ? 'var(--bE8E8ED)' : undefined }}>
       {children}
     </button>
   );
@@ -150,11 +149,6 @@ export function AppHeader({ notifications, security }: Props) {
           <IconBtn label="설정" on={open === 'gear'} onClick={() => toggle('gear')}>
             <Ico d={I.gear} />
           </IconBtn>
-          {!isRequester && (
-            <IconBtn label="도움말 (준비 중)" disabled>
-              <Ico d={I.help} />
-            </IconBtn>
-          )}
           <button type="button" aria-label="계정과 권한" aria-expanded={open === 'acc'} onClick={() => toggle('acc')} className="wa-btn" style={{ marginLeft: 6, width: 32, height: 32, borderRadius: '50%', justifyContent: 'center', background: 'var(--b8E8E93)', color: '#FFFFFF' }}>
             <Ico d="M12 5.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z M5 20a7 7 0 0 1 14 0" sw={1.8} />
           </button>
@@ -190,7 +184,7 @@ export function AppHeader({ notifications, security }: Props) {
         )}
 
         {open === 'bell' && (
-          <section className="e-pop" aria-label="알림 목록" style={{ ...popStyle, right: 132, width: 340, padding: 6, gap: 0 }}>
+          <section className="e-pop" aria-label="알림 목록" style={{ ...popStyle, right: 92, width: 340, padding: 6, gap: 0 }}>
             <div style={{ padding: '10px 10px 4px', fontSize: 13, fontWeight: 600, color: 'var(--f6E6E73)' }}>알림</div>
             {notifications.length > 0 ? (
               notifications.map((a) => (
@@ -206,7 +200,7 @@ export function AppHeader({ notifications, security }: Props) {
         )}
 
         {open === 'sec' && (
-          <section className="e-pop" aria-label="보안 상태" style={{ ...popStyle, right: isRequester ? 60 : 168, width: 460 }}>
+          <section className="e-pop" aria-label="보안 상태" style={{ ...popStyle, right: isRequester ? 92 : 128, width: 460 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
               <span style={{ fontSize: 15, fontWeight: 600 }}>{security ? `보안 등급 · ${security.grade}` : '보안 상태'}</span>
               <span style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>실제 설정을 확인한 항목만 "확인됨"으로 표시해요</span>
@@ -225,7 +219,7 @@ export function AppHeader({ notifications, security }: Props) {
         )}
 
         {open === 'gear' && (
-          <div role="dialog" aria-label="설정" style={{ ...popStyle, right: isRequester ? 52 : 96, width: 280 }}>
+          <div role="dialog" aria-label="설정" style={{ ...popStyle, right: 52, width: 280 }}>
             <div style={{ fontWeight: 600, fontSize: 15 }}>설정</div>
             <div style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>화면 모드</div>
             <div role="radiogroup" aria-label="화면 모드" style={{ display: 'flex', border: '1px solid var(--fE5E5EA)', borderRadius: 2, overflow: 'hidden' }}>
