@@ -144,7 +144,7 @@ public static partial class TargetEndpoints
 
     static async Task<IResult> ConfirmAsync(Guid batchId, TargetConfirmBody b, MapsDbContext db, ITargetStore store,
         ILoggerFactory loggers, ClaimsPrincipal u, HttpResponse response, IServiceProvider services,
-        IConfiguration settings, ITargetDocumentReader targets, CancellationToken ct)
+        CancellationToken ct)
     {
         response.Headers.CacheControl = "no-store";
         var batch = await OpenBatchAsync(db, batchId, ct);
@@ -195,7 +195,7 @@ public static partial class TargetEndpoints
         if (prior is not null)
             return prior.Note == fingerprint && prior.RevertedByDecisionId is null &&
                 (selections is null ? !TargetDesignSelectionStore.IsSelectionDecision(prior.Id) : prior.Id == save.DecisionId)
-                ? await ConfirmedResponseAsync(batchId, revision, fingerprint, prior.Id, db, targets, services, settings, ct)
+                ? ConfirmedResponse(revision, fingerprint, prior.Id)
                 : Conflict("TARGET_REQUEST_CONFLICT", "같은 requestId로 다른 내용을 보냈거나 이미 되돌린 요청이에요.");
         if (await ActiveAsync(db, batchId, ct) is not null)
             return Conflict("TARGET_ALREADY_CONFIRMED", "이미 확정한 타겟이 있어요. 확정을 취소한 뒤 다시 확정해 주세요.");
@@ -221,19 +221,12 @@ public static partial class TargetEndpoints
             Actor = u.Identity?.Name ?? "", Note = fingerprint,
         });
         await db.SaveChangesAsync(ct);
-        return await ConfirmedResponseAsync(batchId, revision, fingerprint, decisionId, db, targets, services, settings, ct);
+        return ConfirmedResponse(revision, fingerprint, decisionId);
     }
 
-    // Logical confirmation remains committed even if the separate OneLake delivery needs retry.
-    static async Task<IResult> ConfirmedResponseAsync(Guid batchId, string revision, string fingerprint,
-        Guid decisionId, MapsDbContext db, ITargetDocumentReader targets, IServiceProvider services,
-        IConfiguration settings, CancellationToken ct)
-    {
-        if (!settings.GetValue<bool>("Stage12TargetDelivery:AllowWrites"))
-            return Results.Ok(new { revision, structureFingerprint = fingerprint, decisionId });
-        var delivery = await DeliverAsync(batchId, db, targets, services, settings, ct);
-        return Results.Ok(new { revision, structureFingerprint = fingerprint, decisionId, targetDelivery = delivery });
-    }
+    // Confirmation persists the design and its decision; delivery is a separate operation.
+    static IResult ConfirmedResponse(string revision, string fingerprint, Guid decisionId) =>
+        Results.Ok(new { revision, structureFingerprint = fingerprint, decisionId });
 
     internal static async Task<TargetModelDeliveryResult> DeliverAsync(Guid batchId, MapsDbContext db,
         ITargetDocumentReader targets, IServiceProvider services, IConfiguration settings, CancellationToken ct, bool includeMapping = false)

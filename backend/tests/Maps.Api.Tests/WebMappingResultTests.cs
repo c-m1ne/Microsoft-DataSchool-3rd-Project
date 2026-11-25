@@ -319,7 +319,7 @@ public class WebMappingResultTests
         app.RegisterSchema("schema-b", ["CHANGED", "CUST_SE_NM", "started_at"]);
         var stale = await Json(await admin.GetAsync(readiness));
         Assert.Equal("target_source_binding_unverified", stale.GetProperty("source").GetProperty("reason").GetString());
-        Assert.Equal(2, app.ModelDelivery.Objects.Count);
+        Assert.Empty(app.ModelDelivery.Objects);
     }
 
     [Fact]
@@ -360,11 +360,9 @@ public class WebMappingResultTests
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(route, null)).StatusCode);
         Assert.Empty(app.Delivery.Objects);
         var mappedRoute = $"/api/batches/{app.BatchId}/target/publish-model-with-mapping";
-        Assert.Equal(2, app.ModelDelivery.Objects.Count);
-        var original = app.ModelDelivery.Objects.Single(kv => kv.Key.Contains("/target_model/"));
-        var originalBytes = original.Value.ToArray();
+        Assert.Empty(app.ModelDelivery.Objects);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(mappedRoute, null)).StatusCode);
-        Assert.Equal(2, app.ModelDelivery.Objects.Count);
+        Assert.Empty(app.ModelDelivery.Objects);
 
         using (var serviceScope = app.Services.CreateScope())
         {
@@ -384,8 +382,7 @@ public class WebMappingResultTests
         var approved = await admin.PostAsJsonAsync($"/api/batches/{app.BatchId}/mapping/target-1/decision", finalDecision);
         Assert.Equal(HttpStatusCode.NoContent, approved.StatusCode);
         Assert.Equal("target_delivery_mapping_verified", approved.Headers.GetValues("X-Maps-Target-Delivery").Single());
-        Assert.Equal(6, app.ModelDelivery.Objects.Count);
-        Assert.True(originalBytes.AsSpan().SequenceEqual(app.ModelDelivery.Objects[original.Key]));
+        Assert.Equal(4, app.ModelDelivery.Objects.Count);
         var integrated = app.ModelDelivery.Objects.Single(kv => kv.Key.Contains("/target_model/") && kv.Key.Contains("/mapping-"));
         using var integratedDoc = JsonDocument.Parse(integrated.Value);
         var combined = integratedDoc.RootElement;
@@ -450,7 +447,7 @@ public class WebMappingResultTests
         var deliveryBeforeRetry = app.ModelDelivery.Objects.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
 
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(mappedRoute, null)).StatusCode);
-        Assert.Equal(6, app.ModelDelivery.Objects.Count);
+        Assert.Equal(4, app.ModelDelivery.Objects.Count);
         foreach (var entry in deliveryBeforeRetry)
             Assert.Equal(entry.Value, app.ModelDelivery.Objects[entry.Key]);
 
@@ -478,7 +475,7 @@ public class WebMappingResultTests
             Assert.Equal(LedgerOutcome.Saved, (await new MappingLedger(db).UndoAsync(app.BatchId, id, "synthetic", default)).Outcome);
         }
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(mappedRoute, null)).StatusCode);
-        Assert.Equal(6, app.ModelDelivery.Objects.Count);
+        Assert.Equal(4, app.ModelDelivery.Objects.Count);
         foreach (var entry in deliveryBeforeRetry)
             Assert.Equal(entry.Value, app.ModelDelivery.Objects[entry.Key]);
         app.Gate.Binding = null;
@@ -870,7 +867,7 @@ public class WebMappingResultTests
         var publishedDq = app.Meta.Value!;
         app.Meta.Value = new([], [publishedDq.Runs[0] with { PublishStatus = "NOT_PUBLISHED" }], []);
         Assert.False((await Check()).Allowed);
-        Assert.Equal(2, app.ModelDelivery.Objects.Count);
+        Assert.Empty(app.ModelDelivery.Objects);
         app.Meta.Value = publishedDq;
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(decisionRoute,
             body with { RequestId = "final-copy" })).StatusCode);
@@ -878,13 +875,13 @@ public class WebMappingResultTests
             TargetTableId = null, MappingType = "EXCLUDE", ProcessType = "NONE" };
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(
             $"/api/batches/{batch}/mapping/column-2/decision", excluded)).StatusCode);
-        Assert.Equal(2, app.ModelDelivery.Objects.Count);
+        Assert.Empty(app.ModelDelivery.Objects);
         var rejected = body with { Decision = "reject", RequestId = "final-reject",
             Source = new(TargetSourceBinding.SystemId, file, "column-3"), TargetTableId = null, MappingType = null, ProcessType = null };
         var final = await admin.PostAsJsonAsync($"/api/batches/{batch}/mapping/column-3/decision", rejected);
         Assert.Equal(HttpStatusCode.NoContent, final.StatusCode);
         Assert.Equal("target_delivery_mapping_verified", final.Headers.GetValues("X-Maps-Target-Delivery").Single());
-        Assert.Equal(6, app.ModelDelivery.Objects.Count);
+        Assert.Equal(4, app.ModelDelivery.Objects.Count);
         var activeDecisions = (await Json(await admin.GetAsync(reviewRoute))).GetProperty("decisions").EnumerateArray().ToArray();
         Assert.Equal(3, activeDecisions.Length);
         var rejectedDecision = Assert.Single(activeDecisions.Where(d => d.GetProperty("status").GetString() == "rejected"));
