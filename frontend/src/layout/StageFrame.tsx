@@ -69,7 +69,7 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
                 </span>
               )}
             </div>
-            <h1 style={{ margin: '6px 0 0', fontSize: 28, fontWeight: 600, letterSpacing: -0.3 }}>{inPrep ? `데이터 준비 - ${title}` : title}</h1>
+            <h1 style={{ margin: '6px 0 0', fontSize: 28, fontWeight: 600, letterSpacing: -0.3 }}>{title}</h1>
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>{actions}</div>
         </div>

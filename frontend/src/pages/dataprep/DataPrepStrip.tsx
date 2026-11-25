@@ -1,3 +1,4 @@
+// 2026-11-25(수) [Data Factory 파이프라인 활동처럼 같은 크기의 노드와 화살표 연결로 보여 달라는 요청]으로 카드를 머리줄(상태) + 본문(아이콘 · 이름) 노드로 수정
 // 2026-11-25(수) [프로파일링 · 프로파일링 리뷰만 남기고 홈처럼 격자 배경을 쓰려고] 실버 테이블 적재 카드와 자동 · 확인 · 수동 줄을 빼고 배경에 격자 추가
 // 2026-11-25(수) [완료 표시를 글자 뒤 체크로 바꿔 달라는 요청]으로 완료 카드의 앞쪽 아이콘을 빼고 뒤에 ✓ 추가
 // 2026-11-23(월) [프로파일링, 프로파일링 리뷰, 실버 테이블 적재를 한 화면에서 보려고] 데이터 준비 단계 카드 줄 추가
@@ -55,14 +56,16 @@ export function DataPrepStrip({ activeChip }: { activeChip?: string }) {
   });
 
   return (
-    <section aria-label="데이터 준비 단계" style={{ display: 'flex', alignItems: 'center', padding: '40px 44px', marginBottom: 32, border: '1px solid var(--fE5E5EA)', borderRadius: 8, backgroundColor: 'var(--bF5F5F7)', backgroundImage: 'linear-gradient(to right, rgba(var(--ink-rgb),.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(var(--ink-rgb),.07) 1px, transparent 1px)', backgroundSize: '24px 24px' }}>
+    <section aria-label="데이터 준비 단계" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', padding: '40px 44px', marginBottom: 32, border: '1px solid var(--fE5E5EA)', borderRadius: 2, backgroundColor: 'var(--bF5F5F7)', backgroundImage: 'linear-gradient(to right, rgba(var(--ink-rgb),.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(var(--ink-rgb),.07) 1px, transparent 1px)', backgroundSize: '24px 24px', overflowX: 'auto' }}>
       {CARDS.map((c, i) => {
         const info = live?.stages[c.index];
         const on = c.route === active;
         const state = states[i];
         const next = CARDS[i + 1];
         const after = states[i + 1];
-        const lineState = state === 'run' || (state === 'done' && after !== 'done' && after !== 'err') ? 'run' : state === 'done' ? 'done' : 'idle';
+        const lineOn = state === 'done';
+        const lineRun = state === 'run' || (state === 'done' && after !== 'done' && after !== 'err');
+        const sub = c.index === 3 ? '결과를 확인해요' : info?.caption;
         return (
           <span key={c.route} style={{ display: 'contents' }}>
             <button
@@ -74,36 +77,42 @@ export function DataPrepStrip({ activeChip }: { activeChip?: string }) {
                 color: 'var(--f1D1D1F)',
                 textAlign: 'left',
                 cursor: 'pointer',
-                flex: '1 1 0',
-                minWidth: 0,
+                flex: 'none',
+                width: 260,
                 padding: 0,
                 overflow: 'hidden',
-                borderRadius: 6,
+                borderRadius: 2,
                 background: 'var(--bFFFFFF)',
                 border: '1px solid var(--fE5E5EA)',
                 borderColor: on ? 'var(--f1D1D1F)' : 'var(--fE5E5EA)',
                 boxShadow: on ? '0 0 0 1px var(--f1D1D1F), 0 2px 8px rgba(0,0,0,.12)' : '0 1px 3px rgba(0,0,0,.10)',
               }}
             >
-              <span style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px 14px' }}>
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: 'none' }}>
-                  <path d={c.icon} />
-                </svg>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 6, height: 30, padding: '0 12px', fontSize: 12.5, fontWeight: 600, background: 'var(--bF2F2F4)', borderBottom: '1px solid var(--fF0F0F2)', color: state === 'done' ? 'var(--accent)' : state === 'err' ? 'var(--danger)' : 'var(--f6E6E73)' }}>
+                {state !== 'done' && <StateIcon state={state} />}
+                {STATE_TEXT[state]}
+                {state === 'done' && <span aria-hidden="true" style={{ fontSize: 14, fontWeight: 700 }}>✓</span>}
+              </span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 68, padding: '12px 14px', boxSizing: 'border-box' }}>
+                <span aria-hidden="true" style={{ width: 36, height: 36, flex: 'none', borderRadius: 2, border: '1px solid var(--fE5E5EA)', background: 'var(--bF5F5F7)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+                    <path d={c.icon} />
+                  </svg>
+                </span>
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <span style={{ display: 'block', fontSize: 15, fontWeight: 600, whiteSpace: 'nowrap' }}>{c.title}</span>
-                  {/* 2026-11-23(월) [리뷰에서 승인하지 않게 바뀌어 진행 현황의 승인 대기 문구가 맞지 않아서] 프로파일링 리뷰 카드는 고정 문구로 수정 */}
-                  {(c.index === 3 ? '결과를 확인해요' : info?.caption) ? (
-                    <span style={{ display: 'block', marginTop: 2, fontSize: 12.5, color: 'var(--f6E6E73)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.index === 3 ? '결과를 확인해요' : info?.caption}</span>
-                  ) : null}
-                </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap' }}>
-                  {state !== 'done' && <StateIcon state={state} />}
-                  {STATE_TEXT[state]}
-                  {state === 'done' && <span aria-hidden="true" style={{ color: 'var(--success)', fontSize: 15, fontWeight: 700 }}>✓</span>}
+                  {sub ? <span style={{ display: 'block', marginTop: 2, fontSize: 12.5, color: 'var(--f6E6E73)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub}</span> : null}
                 </span>
               </span>
             </button>
-            {next && <span aria-hidden="true" className={lineState === 'run' ? 'e-flow' : undefined} style={{ flex: '0 0 64px', height: 2, background: lineState === 'done' ? 'var(--f1D1D1F)' : lineState === 'idle' ? 'var(--bAEAEB2)' : undefined }} />}
+            {next && (
+              <span aria-hidden="true" style={{ flex: 'none', display: 'flex', alignItems: 'center', width: 72 }}>
+                <span className={lineRun ? 'e-flow' : undefined} style={{ flex: 1, height: 2, background: lineRun ? undefined : lineOn ? 'var(--accent)' : 'var(--fC7C7CC)' }} />
+                <span style={{ width: 14, height: 14, flex: 'none', background: lineOn ? 'var(--accent)' : 'var(--fC7C7CC)', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round"><path d="M9 5l7 7-7 7" /></svg>
+                </span>
+              </span>
+            )}
           </span>
         );
       })}
