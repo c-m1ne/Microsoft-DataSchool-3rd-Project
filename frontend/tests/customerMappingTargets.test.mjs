@@ -53,3 +53,14 @@ test('operational entry rechecks the selected row before mounting the review pan
   assert.match(page, /async function enterOperationalMapping[\s\S]*?listCustomerTables\(companyId, controller.signal\)[\s\S]*?chooseCustomerMappingTarget\(latest.tables, id, expected\)[\s\S]*?setEnteredBatch\(id\)/);
   assert.match(page, /initialTarget=\{enteredTarget\}/);
 });
+
+test('explicit target selection enables one automatic entry after server readiness verification', () => {
+  const page = readFileSync(new URL('../src/pages/mapping/OperationalMappingPage.tsx', import.meta.url), 'utf8');
+  const readiness = readFileSync(new URL('../src/pages/mapping/MappingReadinessPanel.tsx', import.meta.url), 'utf8');
+  assert.match(page, /setSelectedKey\(key\);\s*setAutoEntryKey\(key\)/);
+  assert.match(page, /current\.current\.selectedKey !== selectedKey/);
+  assert.match(page, /function exitOperationalMapping\(\) \{\s*setAutoEntryKey\(undefined\)/);
+  assert.match(readiness, /if \(!batchId \|\| !read \|\| busy \|\| entryBlocked \|\| !isComplete\(result\)\) return;/);
+  assert.match(readiness, /attemptedAutoEntry\.current = key;\s*void enter\(\);/);
+  assert.match(readiness, /const next = await read\(batchId, controller\.signal\);[\s\S]*?isComplete\(next\)\) onEnter\(batchId\)/);
+});

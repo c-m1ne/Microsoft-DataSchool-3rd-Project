@@ -145,6 +145,32 @@ export function reviewTargetLinks(snapshot: OperationalReview, tableId: string) 
   });
 }
 
+/** Only unique server-registered links can be confirmed without opening the manual editor. */
+export function confirmableRecommendationLinks(snapshot: OperationalReview, tableId: string) {
+  if (snapshot.decisions.some(d => d.stale)) return [];
+  return reviewTargetLinks(snapshot, tableId).flatMap(link =>
+    !link.decision && link.source && (link.basis === 'ai' || link.basis === 'candidate')
+      ? [{ source: link.source, target: link.target }] : []);
+}
+
+/** Explicit reviewer action; unresolved transformations remain non-executable. */
+export function buildRecommendedChoices(snapshot: OperationalReview, tableId: string,
+  requestId: () => string, selectedColumnId?: string): ReviewChoice[] {
+  const choices = confirmableRecommendationLinks(snapshot, tableId)
+    .filter(link => selectedColumnId === undefined || link.target.columnId === selectedColumnId)
+    .map(({ source, target }): ReviewChoice => {
+      const parser = dateParser(target.dataType);
+      const operation = allowsIdentity(target.dataType) ? 'COPY'
+        : parser === 'parse_date' ? 'parse_date_unresolved'
+        : parser === 'parse_timestamp' ? 'parse_timestamp_unresolved' : 'unresolved';
+      return { action: 'approve', sourceColumnId: source.columnId, target, operation,
+        format: '', reason: 'Reviewer explicitly confirmed the registered mapping recommendation.',
+        requestId: requestId() };
+    });
+  overlayReviewDrafts(snapshot, choices);
+  return choices;
+}
+
 export function reviewComplete(snapshot: OperationalReview): boolean {
   return snapshot.scope.sources.length > 0 &&
     snapshot.decisions.length === snapshot.scope.sources.length &&

@@ -4,7 +4,7 @@ import { Modal } from '../../components/Modal';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { CustomerTargetRow } from '../../data/targetConfirm';
 import { verifiedMappingSourceName } from './customerMappingTargets';
-import { allowsIdentity, buildReviewDecision, canPublishMapping, dateParser, overlayReviewDrafts, remainingExclusion, reviewComplete, reviewDeliveryKey, reviewTargetLinks, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
+import { allowsIdentity, buildRecommendedChoices, buildReviewDecision, canPublishMapping, confirmableRecommendationLinks, dateParser, overlayReviewDrafts, remainingExclusion, reviewComplete, reviewDeliveryKey, reviewTargetLinks, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
 import { AgentIcon } from '../aiLocal/AgentIcons';
 import { OperationalWorkbookButton } from './OperationalWorkbookButton';
 import '../aiLocal/aiAgent.css';
@@ -103,7 +103,13 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     let saved = false;
     setDeliveryKey(undefined);
     try {
-      if (prepare) await api.start(batchId);
+      if (prepare) {
+        await api.start(batchId);
+        const prepared = await api.read(batchId);
+        assertSelectedTarget(prepared, initialTarget);
+        if (!prepared.decisions.length && prepared.scope.recommendationKind !== 'ai_mapping_suggestions')
+          await api.recommend(batchId);
+      }
       if (write) { await write(); saved = true; }
       const latest = await api.read(batchId);
       assertSelectedTarget(latest, initialTarget);
@@ -248,6 +254,21 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
       const sourceName = verifiedMappingSourceName(inventoryRows ?? [], batchId,
         snapshot.binding.targetVersion, currentTable, snapshot.scope.tableId);
       const links = reviewTargetLinks(snapshot, currentTable);
+      const confirmable = confirmableRecommendationLinks(snapshot, currentTable);
+      const confirmableIds = new Set(confirmable.map(link => link.target.columnId));
+      const confirmRecommendations = (columnId?: string) => {
+        if (busy || asking || locked.current) return;
+        try {
+          const choices = buildRecommendedChoices(snapshot, currentTable, () => crypto.randomUUID(), columnId);
+          if (!choices.length) return;
+          const unresolved = choices.filter(choice => choice.operation !== 'COPY').length;
+          if ((columnId === undefined || unresolved > 0) && !window.confirm(
+            `추천 연결 ${choices.length}개를 확정할까요? ${unresolved ? `변환 미확정 ${unresolved}개는 연결만 확정합니다. ` : ''}미연결 원본은 유지되며 전체 컬럼 확정 전에는 DB에 저장하지 않습니다.`)) return;
+          stageChoices(choices);
+        } catch (e) {
+          setError(e instanceof Error ? e.message : '추천 연결을 확정하지 못했어요.');
+        }
+      };
       const complete = canPublishMapping(snapshot);
       const allReviewed = reviewComplete(snapshot);
       const remaining = remainingExclusion(snapshot);
@@ -316,7 +337,20 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
         <AgentSplitLayout storageKey="mapping" defaultAgentWidth={340} agentOpen={agentOpen} agent={agent}>
           <div style={{ minWidth: 0 }}>
             <section id="operational-mapping-columns" className="am-operational-graph" aria-label="Source와 Target 연결">
-              <h3>컬럼 연결 검토</h3><p className="am-operational-empty-links">컬럼별 검토는 즉시 초안에 반영돼요. 전체 컬럼 확정 시 DB에 저장합니다.</p>
+              <div className="am-operational-actions">
+                <h3>컬럼 연결 검토</h3>
+                <button type="button" className="maps-local-button dark" disabled={busy || asking || !confirmable.length}
+                  onClick={() => confirmRecommendations()}>일괄 확정 · {confirmable.length}개</button>
+              </div>
+              <p className="am-operational-empty-links">현재 Target의 서버 추천 연결을 확인하고 확정하세요. 전체 컬럼 확정 시 DB에 저장합니다.</p>
+              <p role="status">{snapshot.scope.recommendationKind === 'ai_mapping_suggestions'
+                ? snapshot.scope.modelUsed ? 'AI·규칙 추천 준비 완료' : '규칙 추천 준비 완료 · 추가 AI 호출 불필요'
+                : '규칙 추천 결과 · AI 추천 미등록'} · 확정 가능 {confirmable.length}개</p>
+              {snapshot.scope.recommendationKind !== 'ai_mapping_suggestions' && !snapshot.decisions.length &&
+                <button type="button" className="maps-local-button" disabled={busy || asking || drafts.length > 0}
+                  onClick={() => void perform(undefined, true)}>AI 추천 다시 시도</button>}
+              {snapshot.scope.recommendationKind !== 'ai_mapping_suggestions' && snapshot.decisions.length > 0 &&
+                <p>기존 검토 결정을 보존하기 위해 추천 판본을 자동 교체하지 않아요.</p>}
               <div className="am-operational-graph-scroll" tabIndex={0} role="region" aria-label="컬럼 연결도">
                 <div className="am-restored-grid">
                   <div><div className="am-operational-heading">원본 · Fabric META</div>{visible.map(s=>{
@@ -332,7 +366,9 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
                     <button type="button" className="am-restored-target-name" disabled={busy} onClick={()=>openTarget(l)}><strong>{l.target.name}</strong><small>{l.target.dataType}{l.target.isPrimaryKey?' · PK':''} · {l.decision?.local ? '검토 완료 · 미저장' : basisLabel[l.basis]}</small></button>
                     <span className="am-restored-confidence">{l.basis === 'ai' && !l.decision ? 'AI' : '—'}</span>
                     {!l.decision && l.source && <button type="button" className="maps-local-button am-restored-small" disabled={busy} onClick={()=>openTarget(l,'reject')}>반려</button>}
-                    <button type="button" className="maps-local-button dark am-restored-small" disabled={busy} onClick={()=>openTarget(l,'approve')}>{l.decision?'검토 보기':l.source?'검토 완료':'원본 지정'}</button>
+                    {confirmableIds.has(l.target.columnId) && <button type="button" className="maps-local-button dark am-restored-small" disabled={busy || asking}
+                      onClick={() => confirmRecommendations(l.target.columnId)}>확정</button>}
+                    <button type="button" className="maps-local-button am-restored-small" disabled={busy} onClick={()=>openTarget(l,'approve')}>{l.decision?'검토 보기':confirmableIds.has(l.target.columnId)?'근거 보기':l.source?'직접 검토':'원본 지정'}</button>
                   </div>)}</div>
                 </div>
               </div>

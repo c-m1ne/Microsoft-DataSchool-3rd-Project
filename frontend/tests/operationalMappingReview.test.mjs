@@ -205,3 +205,42 @@ test('recommendation and evidence chat use the current batch API', async t => {
   assert.match(mock.mock.calls[0].arguments[0],/mapping\/start\?recommend=true$/);
   assert.equal(JSON.parse(mock.mock.calls[1].arguments[1].body).resultFingerprint,snapshot.binding.resultFingerprint);
 });
+
+test('explicit recommendation confirmation stages unique registered links without guessing transformations', () => {
+  const { buildRecommendedChoices, confirmableRecommendationLinks, overlayReviewDrafts } = module.exports;
+  const extra = { ...source, columnId: 'column-2', name: 'TEXT_SOURCE' };
+  const textTarget = { ...target, columnId: 'target-2', name: 'TEXT_TARGET', dataType: 'VARCHAR(20)' };
+  const candidate = (s, t, kind) => ({ sourceColumnId: s.columnId, targetTableId: t.tableId, targetColumnId: t.columnId, kind });
+  const base = { ...snapshot, scope: { ...snapshot.scope, sources: [source, extra],
+    targets: [target, textTarget], candidates: [candidate(source, target, 'ai'), candidate(extra, textTarget, 'rule')] } };
+  let index = 0;
+  const choices = buildRecommendedChoices(base, target.tableId, () => [requestId, batchId][index++]);
+  assert.equal(choices.length, 2);
+  assert.deepEqual(choices.map(c => c.operation), ['parse_date_unresolved', 'COPY']);
+  assert.deepEqual(JSON.parse(buildReviewDecision(base, choices[0]).body.transformationRule), { op: 'parse_date', args: {} });
+  assert.equal(base.decisions.length, 0);
+  const staged = overlayReviewDrafts(base, choices);
+  assert.equal(canPublishMapping(staged), false);
+  assert.equal(confirmableRecommendationLinks(staged, target.tableId).length, 0);
+  assert.equal(buildRecommendedChoices(base, target.tableId, () => requestId, textTarget.columnId).length, 1);
+  const conflict = { ...base, scope: { ...base.scope, candidates: [...base.scope.candidates, candidate(extra, target, 'ai')] } };
+  assert.equal(confirmableRecommendationLinks(conflict, target.tableId).length, 0);
+  assert.equal(confirmableRecommendationLinks({ ...base, decisions: [{ ...reviewed.decisions[0], stale: true }] }, target.tableId).length, 0);
+  assert.equal(confirmableRecommendationLinks({ ...snapshot, scope: { ...snapshot.scope,
+    targets: [{ ...target, name: source.name }] } }, target.tableId).length, 0);
+});
+
+test('bulk confirmation is limited to the selected table and never excludes unlinked sources', () => {
+  const { buildRecommendedChoices, overlayReviewDrafts } = module.exports;
+  const extra = { ...source, columnId: 'column-2', name: 'OTHER' };
+  const otherTarget = { ...target, tableId: 'OTHER_TABLE', columnId: 'target-2', dataType: 'BOOLEAN' };
+  const base = { ...snapshot, scope: { ...snapshot.scope, sources: [source, extra], targets: [target, otherTarget],
+    candidates: [{ sourceColumnId: source.columnId, targetTableId: target.tableId, targetColumnId: target.columnId, kind: 'ai' },
+      { sourceColumnId: extra.columnId, targetTableId: otherTarget.tableId, targetColumnId: otherTarget.columnId, kind: 'rule' }] } };
+  const choices = buildRecommendedChoices(base, target.tableId, () => requestId);
+  assert.equal(choices.length, 1);
+  assert.equal(choices[0].action, 'approve');
+  assert.equal(overlayReviewDrafts(base, choices).decisions.length, 1);
+  const other = buildRecommendedChoices(base, otherTarget.tableId, () => batchId);
+  assert.equal(other[0].operation, 'unresolved');
+});
