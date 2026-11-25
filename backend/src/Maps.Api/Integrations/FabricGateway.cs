@@ -10,7 +10,7 @@ namespace Maps.Api.Integrations;
 
 // 2026-11-19(목) [적재와 프로파일링 · DQ를 두 파이프라인으로 나눠서] 두 번째 파이프라인 ID(profilingPipelineId)를 받도록 수정 (비어 있으면 두 번째 파이프라인은 시작하지 않는다)
 // 2026-11-20(금) [승인한 파일만 Silver에 반영하려고] 세 번째 파이프라인 ID(silverPipelineId)를 받도록 수정 (비어 있으면 Silver 적재는 시작하지 않는다)
-public class FabricGateway(HttpClient http, TokenCredential credential, string workspaceId, string pipelineId, string? profilingPipelineId, string? silverPipelineId, ILogger<FabricGateway> log) : IFabricGateway
+public class FabricGateway(HttpClient http, TokenCredential credential, string workspaceId, string pipelineId, string? profilingPipelineId, string? silverPipelineId, ILogger<FabricGateway> log, string? bronzeDeletePipelineId = null) : IFabricGateway
 {
     static readonly string[] Scope = ["https://api.fabric.microsoft.com/.default"];
 
@@ -100,6 +100,15 @@ public class FabricGateway(HttpClient http, TokenCredential credential, string w
         if (found.Count > 1) throw new LinkedPipelineException("AMBIGUOUS", "이름이 같은 파이프라인이 여러 개예요.");
         return found[0];
     }
+
+    // 2026-11-25(수) [Bronze 삭제 파이프라인은 file_id · batch_id · customer_id 문자열 3개만 받아서] 값을 그대로 넘기는 호출과 상태 조회 추가 (설정이 없으면 호출하지 않는다)
+    public Task<string?> StartBronzeDeleteAsync(string fileId, string batchId, string customerId, CancellationToken ct) =>
+        string.IsNullOrWhiteSpace(bronzeDeletePipelineId)
+            ? Task.FromResult<string?>(null)
+            : RunAsync(bronzeDeletePipelineId, new Dictionary<string, object> { ["file_id"] = fileId, ["batch_id"] = batchId, ["customer_id"] = customerId }, ct);
+
+    public Task<FabricRunInfo?> GetBronzeDeleteRunAsync(string runId, CancellationToken ct) =>
+        string.IsNullOrWhiteSpace(bronzeDeletePipelineId) ? Task.FromResult<FabricRunInfo?>(null) : ReadRunAsync(bronzeDeletePipelineId, runId, ct);
 
     public Task<FabricRunInfo?> GetProfilingRunAsync(string runId, CancellationToken ct) =>
         string.IsNullOrWhiteSpace(profilingPipelineId) ? Task.FromResult<FabricRunInfo?>(null) : ReadRunAsync(profilingPipelineId, runId, ct);

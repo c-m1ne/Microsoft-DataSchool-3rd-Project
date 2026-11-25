@@ -572,6 +572,16 @@ export interface RejectResult {
   files: 'deleted' | 'none' | 'failed';
 }
 
+// 2026-11-25(수) [적재 후 프로파일링 전 종료 때 Bronze 데이터까지 지우려고] 종료 후 데이터 삭제 상태 타입 추가
+/** mode: bronze = Landing과 Bronze를 지움, landing_only_load_failed = 적재가 실패한 건이라 Landing만, landing_only_not_configured = 삭제 설정이 없어 Landing만.
+ *  state: done = 끝남, running = 지우는 중, failed = 실패했거나 아직 시작하지 못해 다시 눌러야 함 */
+export interface DataDeleteState {
+  mode: 'bronze' | 'landing_only_load_failed' | 'landing_only_not_configured';
+  state: 'done' | 'running' | 'failed';
+  landing: 'deleted' | 'none' | 'failed' | null;
+  bronze: { total: number; succeeded: number; running: number; failed: number };
+}
+
 /** 관리자가 취소한 회원사 자신의 최근 제출 */
 export interface CancelledBatch {
   id: string;

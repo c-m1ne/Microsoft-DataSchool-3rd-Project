@@ -8,7 +8,7 @@ import { createMappingWebPreviewApi } from './mappingWebPreview';
 import { createOperationalMappingReviewApi } from './operationalMappingReview';
 import { createRagWebReviewApi } from './ragWebReview';
 import { entraEnabled } from '../session/entra';
-import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DqCheckResult, DqReviewResult, HistoryEntry, ImportRun, ImportStarted, IngestRun, MyCompany, ProfilingResult, RejectResult, SelectableMember, UploadSummary } from './types';
+import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DataDeleteState, DqCheckResult, DqReviewResult, HistoryEntry, ImportRun, ImportStarted, IngestRun, MyCompany, ProfilingResult, RejectResult, SelectableMember, UploadSummary } from './types';
 // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
 import { BatchCancelledError, BatchInProgressError, NoUploadedFilesError } from './batchErrors';
 import { buildProgress } from './progressFromBatch';
@@ -316,6 +316,16 @@ export function createApiProvider(
         throw new Error(messageOf(err, '종료하지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
       }
     },
+    // 2026-11-25(수) [적재 후 프로파일링 전 종료 때 Bronze 데이터까지 지우려고] 종료 후 데이터 삭제 시작 · 진행 읽기 연결
+    finishAndDeleteBatch: async (batchId) => {
+      try {
+        return await call<DataDeleteState>(`/api/batches/${batchId}/finish-delete`, { method: 'POST' });
+      } catch (err) {
+        if ((err as { status?: number }).status === undefined) throw new Error('서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+        throw new Error(messageOf(err, '종료하지 못했어요. 잠시 뒤 다시 시도해 주세요.'));
+      }
+    },
+    getDataDeleteState: async (batchId) => call<DataDeleteState>(`/api/batches/${batchId}/data-delete`),
     // 2026-11-18(수) [상태 줄이 서버 연결을 실제로 보여주도록] 인증 없이 열리는 /api/health를 5초 안에 부르는 확인 추가 (호출 기록에는 남기지 않는다)
     checkConnection: async () => {
       const ctl = new AbortController();

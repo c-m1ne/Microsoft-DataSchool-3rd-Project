@@ -71,6 +71,21 @@ public class FabricStartTests : IClassFixture<FabricStartTests.Factory>
             return Task.FromResult<LinkedRun?>(new LinkedRun("99999999-0000-0000-0000-000000000001", $"aaaaaaaa-0000-0000-0000-{LinkedStarts:000000000000}"));
         }
         public Task<FabricRunInfo?> GetLinkedRunAsync(string pipelineId, string runId, CancellationToken ct) => Task.FromResult<FabricRunInfo?>(LinkedStatus);
+        // 2026-11-25(수) [종료 후 데이터 삭제가 파일마다 Bronze 삭제 파이프라인을 부르는지 확인하려고] 삭제 시작 · 상태 흉내 추가 (실행 ID별 상태는 BronzeDeleteRuns로 정하고, 없으면 BronzeDeleteStatus)
+        public List<(string FileId, string BatchId, string CustomerId)> BronzeDeletes { get; } = new();
+        public bool BronzeDeleteFail { get; set; }
+        public bool BronzeDeleteNotConfigured { get; set; }
+        public FabricRunInfo BronzeDeleteStatus { get; set; } = new("running", null, null, null, []);
+        public Dictionary<string, FabricRunInfo> BronzeDeleteRuns { get; } = new();
+        public Task<string?> StartBronzeDeleteAsync(string fileId, string batchId, string customerId, CancellationToken ct)
+        {
+            if (BronzeDeleteNotConfigured) return Task.FromResult<string?>(null);
+            if (BronzeDeleteFail) throw new HttpRequestException("boom");
+            BronzeDeletes.Add((fileId, batchId, customerId));
+            return Task.FromResult<string?>($"del-run-{BronzeDeletes.Count}");
+        }
+        public Task<FabricRunInfo?> GetBronzeDeleteRunAsync(string runId, CancellationToken ct) =>
+            Task.FromResult<FabricRunInfo?>(BronzeDeleteRuns.TryGetValue(runId, out var r) ? r : BronzeDeleteStatus);
     }
 
     public class Factory : WebApplicationFactory<Program>

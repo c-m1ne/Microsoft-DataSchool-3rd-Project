@@ -38,6 +38,8 @@ interface Props {
   selectedCompany?: string | null;
   /** 선택한 회원사 건을 종료한다. 종료할 수 있는 상태일 때만 넘긴다 */
   onFinish?: () => void;
+  // 2026-11-25(수) [적재 후 프로파일링 전에는 종료하면서 데이터도 지워야 해서] 종료 후 데이터 삭제 버튼 연결 추가
+  onFinishDelete?: () => void;
   // 2026-11-23(월) [브론즈 적재를 관리자가 시작하게 바뀌어서] 선택한 회원사의 적재를 시작하는 버튼 연결 추가
   onStartBronze?: () => void;
   /** 누를 수 없는 단계 번호 (관리자 · 조회자는 0번 데이터 등록) */
@@ -79,7 +81,7 @@ function footIcon(state: StageState) {
   return state === 'done' ? I_CHECK : I_CLOCK;
 }
 
-export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotifyRequester, onOpenHistory, onPickMember, selectedCompany, onFinish, onStartBronze, lockedStages, importStage }: Props) {
+export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotifyRequester, onOpenHistory, onPickMember, selectedCompany, onFinish, onFinishDelete, onStartBronze, lockedStages, importStage }: Props) {
   const stages = STAGE_DEFS.map((_, i) => snapshot?.stages[i] ?? IDLE_STAGE);
   if (importStage) stages[0] = { state: importStage.state, big: '—', unit: '', caption: importStage.caption, nowCta: '연동 데이터 가져오기' };
   const allDone = !!snapshot?.allDone;
@@ -108,6 +110,11 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
           {onStartBronze && (
             <button type="button" onClick={onStartBronze} style={{ font: 'inherit', minHeight: 44, padding: '0 20px', borderRadius: 22, fontSize: 14, fontWeight: 600, cursor: 'pointer', border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>
               브론즈 적재 시작
+            </button>
+          )}
+          {onFinishDelete && (
+            <button type="button" onClick={onFinishDelete} style={{ font: 'inherit', minHeight: 44, padding: '0 20px', borderRadius: 22, fontSize: 14, fontWeight: 600, cursor: 'pointer', border: 0, background: 'var(--bE8E8ED)', color: 'var(--danger)' }}>
+              종료 후 데이터 삭제
             </button>
           )}
           {onFinish && (

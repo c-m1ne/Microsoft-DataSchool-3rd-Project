@@ -67,6 +67,11 @@ function rejectTarget(x: Item): RejectTarget {
   return { id: x.id, runId: x.runId, company: x.company, fileCount: x.fileCount, files: x.files, folder: x.folder, statusText: stageLabel(x) };
 }
 
+// 2026-11-25(수) [적재를 시작한 건은 반려 대신 종료 후 데이터 삭제를 쓰게 바뀌어서] 반려할 수 없는 이유를 단계에 맞게 안내하는 문구 추가
+function rejectHint(stage: QueueStage) {
+  return stage === 'importing' ? '가져오기가 끝난 뒤에 반려할 수 있어요' : "적재를 시작한 건은 선택한 뒤 '종료 후 데이터 삭제'를 사용해 주세요";
+}
+
 function RejectButton({ onClick, disabled, hint }: { onClick: () => void; disabled?: boolean; hint?: string }) {
   return (
     <button
@@ -105,7 +110,7 @@ function DoneRow({ x, on, onPick, grouped, isAdmin, onReject }: RowProps & { x: 
         <span style={x.stage === 'failed' || x.stage === 'importFailed' ? failChip : chip}>{STAGE_CHIP[x.stage]}</span>
       </button>
       <CopyButton value={x.id} label="배치 ID 복사" done="배치 ID를 복사했어요" />
-      {isAdmin && <RejectButton disabled={!x.canReject} hint="적재가 끝난 뒤에 반려할 수 있어요" onClick={() => onReject(rejectTarget(x))} />}
+      {isAdmin && <RejectButton disabled={!x.canReject} hint={rejectHint(x.stage)} onClick={() => onReject(rejectTarget(x))} />}
     </div>
   );
 }
@@ -125,7 +130,7 @@ function PreRow({ x, grouped, isAdmin, onReject }: RowProps & { x: PreSubmitQueu
       </span>
       <span style={x.stage === 'failed' || x.stage === 'importFailed' ? failChip : chip}>{STAGE_CHIP[x.stage]}</span>
       <CopyButton value={x.id} label="배치 ID 복사" done="배치 ID를 복사했어요" />
-      {isAdmin && <RejectButton disabled={!x.canReject} hint="적재가 끝난 뒤에 반려할 수 있어요" onClick={() => onReject(rejectTarget(x))} />}
+      {isAdmin && <RejectButton disabled={!x.canReject} hint={rejectHint(x.stage)} onClick={() => onReject(rejectTarget(x))} />}
     </div>
   );
 }

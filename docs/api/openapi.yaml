@@ -198,16 +198,17 @@ paths:
       summary: 관리자 반려 (사유 필수). 반려 기록을 먼저 남기고 저장소의 이 배치 폴더를 지운다. 2026-11-18(수) 추가
       description: |
         결정 이력에 단계 "제출" · 동작 "반려" · 메모 = 사유로 남고, 배치는 종료 처리된다 (FinishedAt · RejectedAt).
-        저장소 폴더 삭제가 실패해도 반려는 유지하고 `files: failed`로 알린다. Bronze 테이블에 이미 들어간 행은 지우지 않는다 (데이터 팀 영역).
+        저장소 폴더 삭제가 실패해도 반려는 유지하고 `files: failed`로 알린다.
+        2026-11-25(수) 변경: 적재를 시작하지 않은 건(`StartedAt` 없음)에만 쓴다. 시작한 건은 409 `LOADED`이고 `finish-delete`를 쓴다 (Bronze 삭제가 필요해서).
       x-roles: [admin]
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, maxLength: 500 } } } } } }
       responses:
         '200': { description: 반려됨, content: { application/json: { schema: { type: object, properties: { rejectedAt: { type: string, format: date-time }, files: { type: string, enum: [deleted, none, failed] } } } } } }
         '404': { description: 없음 }
-        '409': { description: "이미 끝난 건이거나 적재가 진행 중 (code LOADING)" }
+        '409': { description: "이미 끝난 건이거나 적재를 시작한 건 (code LOADED), 가져오는 중 (code LOADING)" }
         '422': { description: 사유가 비었거나 500자를 넘음 (code REASON) }
-        '502': { description: 적재 상태를 읽지 못해 반려하지 못함 }
+        '502': { description: 가져오기 상태를 읽지 못해 반려하지 못함 }
   /api/batches/{batchId}/finish:
     post:
       tags: [Gold (SCR-010 · 013)]
@@ -219,6 +220,31 @@ paths:
         '200': { description: 종료됨, content: { application/json: { schema: { type: object, properties: { finishedAt: { type: string, format: date-time } } } } } }
         '404': { description: 없음 }
         '409': { description: 이미 끝났거나 Bronze 확인 전 }
+  /api/batches/{batchId}/finish-delete:
+    post:
+      tags: [진행 현황 · 결정 이력 (SCR-003 · 011)]
+      summary: 종료 후 데이터 삭제 (시작 · 재시도 겸용). 2026-11-25(수) 추가
+      description: |
+        적재를 시작했고 프로파일링을 시작하기 전인 건을 종료하고 Landing과 Bronze 데이터를 지운다. 종료 처리(FinishedAt)를 먼저 하고, Landing 폴더를 지운 뒤(실패하면 Fabric은 부르지 않는다) 적재 때 Fabric에 보낸 파일마다 `PL_BRONZE_DELETE`(`file_id` · `batch_id` · `customer_id`)를 부른다.
+        적재 실행이 `succeeded`인 건만 Bronze까지 지운다(`mode: bronze`). 적재가 실패한 건은 Landing만(`landing_only_load_failed`), Fabric 설정이 없으면 Landing만(`landing_only_not_configured`) 지운다.
+        이미 시작한 건에 다시 부르면 못 끝낸 부분(Landing, 실패한 파일)만 이어서 하고, 삭제가 진행 중인 파일은 다시 부르지 않는다. 결정 이력에 단계 "종료" · 동작 "종료 후 데이터 삭제"로 남는다.
+        Fabric 오류 원문은 응답에 담지 않는다. 연동 계약: 웹팀 전달 문서 `bronze-delete-contract.md`(Fabric 쪽 보련님 작성).
+      x-roles: [admin]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses:
+        '200': { description: 삭제 상태, content: { application/json: { schema: { $ref: '#/components/schemas/DataDeleteState' } } } }
+        '404': { description: 없음 }
+        '409': { description: "이미 끝난 건, 적재 전(code NOT_LOADED), 프로파일링 시작 후(code PROFILING_STARTED), 적재 중(code LOADING), 적재 상태 불명(code LOAD_UNKNOWN)" }
+        '502': { description: 적재 상태를 읽지 못함 }
+  /api/batches/{batchId}/data-delete:
+    get:
+      tags: [진행 현황 · 결정 이력 (SCR-003 · 011)]
+      summary: 종료 후 데이터 삭제 진행 상태. 진행 중인 파일의 Fabric 실행 상태만 읽고 새로 시작하지 않는다. 2026-11-25(수) 추가
+      x-roles: [admin, viewer]
+      parameters: [ { $ref: '#/components/parameters/BatchId' } ]
+      responses:
+        '200': { description: 삭제 상태, content: { application/json: { schema: { $ref: '#/components/schemas/DataDeleteState' } } } }
+        '404': { description: 삭제를 요청한 적이 없음 }
   /api/batches/{batchId}/files/sas:
     post:
       tags: [데이터 등록 (SCR-004)]
@@ -592,6 +618,15 @@ components:
         reviewedAt: { type: string, format: date-time, nullable: true }
         finishedAt: { type: string, format: date-time, nullable: true }
         rejectedAt: { type: string, format: date-time, nullable: true }
+    DataDeleteState:
+      type: object
+      description: 2026-11-25(수) 추가. state = done(끝남) · running(지우는 중) · failed(실패했거나 아직 시작하지 못해 다시 눌러야 함)
+      properties:
+        mode: { type: string, enum: [bronze, landing_only_load_failed, landing_only_not_configured] }
+        state: { type: string, enum: [done, running, failed] }
+        landing: { type: string, enum: [deleted, none, failed], nullable: true, description: "finish-delete 응답에만 있다. 조회(GET)에서는 null" }
+        bronze: { type: object, properties: { total: { type: integer }, succeeded: { type: integer }, running: { type: integer }, failed: { type: integer } } }
+        finishedAt: { type: string, format: date-time }
     BatchQueueItem:
       type: object
       properties:
