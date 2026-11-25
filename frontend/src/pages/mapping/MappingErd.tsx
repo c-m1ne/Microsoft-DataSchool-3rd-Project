@@ -11,6 +11,8 @@ import { downloadTargetModelWorkbook } from '../aiLocal/targetModelWorkbook';
 import { AgentIcon } from '../aiLocal/AgentIcons';
 import { ROUTES } from '../../routes';
 import { AiWorkflowProgress } from '../../layout/AiWorkflowProgress';
+import { useSelectedBatch } from '../../session/selectedBatch';
+import { OperationalWorkbookButton } from './OperationalWorkbookButton';
 
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 type Edge = { key: string; sourceId: string; sourceColumn: string; targetId: string; targetColumnId: string; d: string; x1: number; y1: number; x2: number; y2: number };
@@ -139,8 +141,8 @@ export function MappingErd({ customerName, tasks }: { customerName: string; task
     </div>
     <div className="am-erd-card">
       <div className="am-erd-card-head"><div><strong>검토용 Target 모델 출력</strong>
-        <span>서버 후보가 있는 테이블만 포함 · Excel은 Target별 파랑/초록으로 구분 · 사용자 지정 PK 및 생성 정책 포함(세션 미리보기) · Gold 파일명은 테이블 물리명 그대로 사용 예정(미연동)</span></div>
-        <button type="button" className="maps-local-button dark" onClick={() => downloadTargetModelWorkbook(tasks)}>Target 모델 Excel 다운로드</button>
+        <span>브라우저 미리보기이며 운영 확정 결과가 아닙니다. 확정 Excel은 서버 승인 장부에서 다운로드하세요.</span></div>
+        <button type="button" className="maps-local-button dark" onClick={() => downloadTargetModelWorkbook(tasks)}>미리보기 Excel 다운로드</button>
       </div>
       <div className="am-erd-tabs" role="tablist" aria-label="매핑 결과 출력">
         <select value={outputTarget} aria-label="출력할 Target 선택" onChange={event => setOutputTarget(event.target.value)}>
@@ -162,12 +164,14 @@ export function MappingErd({ customerName, tasks }: { customerName: string; task
 export function MappingResultsPage() {
   const flow = useDevAiFlow();
   const { session } = useSession();
+  const batchId = useSelectedBatch()?.id;
   if (!session || session.role === 'requester') return <main className="maps-local-page"><section className="maps-local-card">관리자 또는 조회자 계정에서만 매핑 결과를 볼 수 있습니다.</section></main>;
   return <><AiWorkflowProgress /><main className="maps-local-page maps-demo-erd">
     <div className="maps-local-heading">
       <div><div className="maps-local-kicker">매핑 후보 · 누적 결과 · DEV</div><h1>ERD · Target 모델 결과</h1><p>서버 매핑 후보을 모아 확인합니다. 새 Target은 별도 작업으로 설계할 수 있습니다.</p></div>
       <div className="maps-local-heading-actions">
         <Link to={ROUTES.aiMapping} className="maps-local-button link">매핑 검토로</Link>
+        {session.role === 'admin' && batchId && <OperationalWorkbookButton key={batchId} batchId={batchId} />}
         <Link to={ROUTES.gold} aria-disabled="true" className="maps-local-button dark" onClick={event => event.preventDefault()}>다음 작업 · Gold로</Link>
       </div>
     </div>

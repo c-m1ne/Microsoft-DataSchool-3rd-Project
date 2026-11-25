@@ -4,6 +4,7 @@ import { Modal } from '../../components/Modal';
 import { useDataProvider } from '../../data/DataProviderContext';
 import { buildReviewDecision, canPublishMapping, reviewDeliveryKey, reviewTargetLinks, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
 import { AgentIcon } from '../aiLocal/AgentIcons';
+import { OperationalWorkbookButton } from './OperationalWorkbookButton';
 import '../aiLocal/aiAgent.css';
 import './mapping.css';
 import './mappingWebPreview.css';
@@ -229,6 +230,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
         <section className="am-mapping-finish" aria-label="데이터팀 전달">
           <div><strong>{delivered ? '서버 전달 저장·검증 완료' : complete ? '데이터팀 전달 준비 완료' : '데이터팀 전달 대기'}</strong>
             <span>{delivered ? '모델·매핑·Receipt의 저장을 확인했습니다. 데이터팀 수신은 별도로 확인해 주세요.' : complete ? '현재 판본의 Target 모델과 매핑을 전달할 수 있습니다.' : `미검토 원본 ${snapshot.scope.sources.length-decisions.length}개를 승인·이행 제외·반려한 뒤 전달할 수 있습니다.`}</span></div>
+          <OperationalWorkbookButton batchId={batchId} expected={snapshot} disabled={busy || !complete} />
           <button type="button" className="maps-local-button dark" disabled={busy || !complete}
             onClick={() => void publish()}>{delivered ? '전달 다시 확인' : '타겟 모델·매핑 데이터팀 전달'}</button>
         </section>

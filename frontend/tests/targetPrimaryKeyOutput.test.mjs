@@ -20,7 +20,8 @@ function load(path, imports = {}) {
 const flow = load('flowModel.ts');
 const model = load('targetAgentModel.ts', { './flowModel': flow, './targetOutputNames': { targetOutputNames: () => ({}) } });
 const completed = load('completedTargetModel.ts', { './flowModel': flow });
-const workbook = load('targetModelWorkbook.ts', { './flowModel': flow, './targetAgentModel': model });
+const operational = load('../../data/operationalMappingReview.ts');
+const workbook = load('targetModelWorkbook.ts', { './flowModel': flow, './targetAgentModel': model, '../../data/operationalMappingReview': operational });
 const column = (id, physicalName, primaryKey = false, domain = 'ID') => ({
   id, logicalName: physicalName, physicalName, primaryKey, domain, type: 'VARCHAR(100)', sources: [],
 });
@@ -117,4 +118,34 @@ test('Excel distinguishes approved, pending and rejected links and includes Sour
   for (const value of ['synthetic.csv', 'BRONZE_SYNTHETIC', 'fabric_bronze', 'mapped', 'pending', 'rejected', 'unmapped', 'TARGET_B', 'TARGET_C']) {
     assert.ok(inventory.includes(value), value);
   }
+});
+
+
+test('confirmed workbook reads only complete current ledger decisions', () => {
+  const batchId = '10000000-0000-4000-8000-000000000001';
+  const source = (id, name) => ({ columnId: id, name, sourceDataType: 'string', inferredType: 'STRING' });
+  const target = (id, name) => ({ tableId: 'TARGET', columnId: id, name, dataType: 'TEXT', isPrimaryKey: false });
+  const snapshot = { batchId, executionAllowed: false,
+    binding: { resultVersion: 'r1', resultFingerprint: 'a'.repeat(64), targetVersion: 't1', targetFingerprint: 'b'.repeat(64) },
+    scope: { systemId: 'fabric_bronze', tableId: 'file-1', sourceTable: 'BRONZE_SYNTHETIC',
+      sources: [source('s1', 'SRC_A'), source('s2', 'SRC_B'), source('s3', 'SRC_C')],
+      targets: [target('t1', 'DST_A'), target('t2', 'DST_B')],
+      candidates: [{ sourceColumnId: 's2', targetTableId: 'TARGET', targetColumnId: 't2', kind: 'rule' }] },
+    decisions: [
+      { sourceColumnId: 's1', decisionId: '20000000-0000-4000-8000-000000000001', status: 'approved', targetTableId: 'TARGET', targetColumnId: 't1', processType: 'COPY', stale: false },
+      { sourceColumnId: 's2', decisionId: '20000000-0000-4000-8000-000000000002', status: 'excluded', targetTableId: null, targetColumnId: null, processType: 'NONE', stale: false },
+      { sourceColumnId: 's3', decisionId: '20000000-0000-4000-8000-000000000003', status: 'rejected', targetTableId: null, targetColumnId: null, processType: null, stale: false },
+    ] };
+  const bytes = workbook.operationalModelWorkbook(snapshot, 'synthetic.csv');
+  const links = zipEntry(bytes, 'xl/worksheets/sheet3.xml');
+  const inventory = zipEntry(bytes, 'xl/worksheets/sheet4.xml');
+  const models = zipEntry(bytes, 'xl/worksheets/sheet2.xml');
+  assert.match(links, /SRC_A/);
+  assert.doesNotMatch(links, /SRC_B|SRC_C|DST_B/);
+  for (const value of ['synthetic.csv', 'file-1', 'BRONZE_SYNTHETIC', 'SRC_A', 'SRC_B', 'SRC_C', 'Mapped', 'Excluded', 'Rejected']) assert.ok(inventory.includes(value), value);
+  assert.doesNotMatch(inventory, /Pending|pending/);
+  assert.match(models, /Unmapped/);
+  assert.throws(() => workbook.operationalModelWorkbook({ ...snapshot, decisions: snapshot.decisions.slice(0, 2) }, 'synthetic.csv'));
+  assert.throws(() => workbook.operationalModelWorkbook({ ...snapshot, decisions: snapshot.decisions.map((d, i) => i ? d : { ...d, stale: true }) }, 'synthetic.csv'));
+  assert.throws(() => workbook.operationalModelWorkbook(snapshot, ''));
 });
