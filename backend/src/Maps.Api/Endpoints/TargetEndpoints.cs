@@ -287,7 +287,12 @@ public static partial class TargetEndpoints
         response.Headers.CacheControl = "no-store";
         if (await OpenBatchAsync(db, batchId, ct) is null) return Results.NotFound();
         var result = await DeliverAsync(batchId, db, targets, services, settings, ct, includeMapping: true);
-        if (result.State == "stored") return Results.NoContent();
+        if (result.State == "stored")
+        {
+            if (result.Reference is { } reference)
+                await MappingExecutionEndpoints.CaptureDeliveryAsync(reference, services, ct);
+            return Results.NoContent();
+        }
         return result.Code is "target_delivery_writes_disabled" or "target_delivery_store_unavailable" or "target_delivery_store_failed"
             ? Results.Json(new { code = result.Code }, statusCode: 503) : Results.Conflict(new { code = result.Code });
     }

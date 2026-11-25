@@ -1,0 +1,254 @@
+using System.Net;
+using Azure.Core;
+using System.Text;
+using System.Text.Json;
+using Maps.Api.Data;
+using Maps.Api.Domain;
+using Maps.Api.Integrations;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Xunit;
+
+namespace Maps.Api.Tests;
+
+public sealed class MappingExecutionReleaseTests
+{
+    static readonly Guid Customer = Guid.Parse("10000000-0000-4000-8000-000000000001");
+    static readonly Guid Batch = Guid.Parse("20000000-0000-4000-8000-000000000001");
+    static readonly Guid Release = Guid.Parse("30000000-0000-4000-8000-000000000001");
+    static readonly Guid Target = Guid.Parse("40000000-0000-4000-8000-000000000001");
+    static readonly Guid File = Guid.Parse("50000000-0000-4000-8000-000000000001");
+    static readonly string Hash = new('a', 64);
+    static readonly string Fingerprint = new('b', 64);
+
+    static MappingExecutionInput Input() => new(
+        new(Customer, Batch, File.ToString("D"), "target-1", Target, Fingerprint, Hash, Hash, "result-1", Hash,
+            "target-1.json", Hash, "mapping-1.json", Hash, "receipt-1.json", Hash, "schema-1", Hash, Hash),
+        new(Batch.ToString("D"), File.ToString("D"), "profile-1", "schema-1", Hash, Hash, "dq-1",
+            1, "rules-1", 10, Guid.NewGuid(), "load-1", 1, "snapshot-1", "silver_table", 2, 3, 3, 20));
+
+    [Fact]
+    public void Request_stays_within_the_engine_wire_contract()
+    {
+        var request = Input().Request(Release);
+        Assert.Equal(13, request.Count);
+        Assert.Equal(Batch.ToString("D"), request["batch_id"]);
+        Assert.Equal(File.ToString("D"), request["file_id"]);
+        Assert.Equal("snapshot-1", request["silver_snapshot_id"]);
+        Assert.Equal("dq-1", request["dq_run_id"]);
+        Assert.Equal("rules-1", request["dq_rule_revision"]);
+        Assert.Equal(Target.ToString("D"), request["target_model_id"]);
+        Assert.Equal(Fingerprint, request["target_model_revision"]);
+        Assert.Equal(Release.ToString("D"), request["idempotency_key"]);
+        Assert.False(request.ContainsKey("package_uri"));
+        Assert.False(request.ContainsKey("silver_delta_version"));
+    }
+
+    [Fact]
+    public void Claim_requires_exact_pinned_execution_request()
+    {
+        var expected = Input().Request(Release);
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.MatchesRequest(expected, new(expected)));
+        foreach (var key in expected.Keys)
+        {
+            var changed = new Dictionary<string, string>(expected) { [key] = "different" };
+            Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.MatchesRequest(expected, changed));
+        }
+        var extra = new Dictionary<string, string>(expected) { ["approved"] = "true" };
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.MatchesRequest(expected, extra));
+        var missing = new Dictionary<string, string>(expected);
+        missing.Remove("idempotency_key");
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.MatchesRequest(expected, missing));
+    }
+
+    [Fact]
+    public async Task Pipeline_execution_passes_only_existing_request_json_and_reads_pipeline_status()
+    {
+        var handler = new MappingJobHandler(Batch, Target, Release);
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.fabric.microsoft.com/") };
+        var jobs = new FabricMappingJobs(http, new SyntheticCredential(), Batch, File, Target);
+        var expected = Input().Request(Release);
+        Assert.Equal(Release.ToString("D"), await jobs.StartExecutionAsync(expected, default));
+        Assert.Equal($"/v1/workspaces/{Batch:D}/items/{Target:D}/jobs/instances?jobType=Pipeline", handler.Path);
+        using var doc = JsonDocument.Parse(handler.Body!);
+        var parameters = doc.RootElement.GetProperty("executionData").GetProperty("parameters");
+        Assert.Single(parameters.EnumerateObject());
+        var actual = JsonSerializer.Deserialize<Dictionary<string, string>>(parameters.GetProperty("request_json").GetString()!);
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.MatchesRequest(expected, actual));
+        Assert.Equal("Completed", await jobs.ReadStatusAsync(Release, default));
+        Assert.Equal($"/v1/workspaces/{Batch:D}/items/{Target:D}/jobs/instances/{Release:D}", handler.Path);
+    }
+
+    [Fact]
+    public async Task Preparation_uses_notebook_without_execution_dispatch()
+    {
+        var handler = new MappingJobHandler(Batch, File, Release);
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.fabric.microsoft.com/") };
+        var jobs = new FabricMappingJobs(http, new SyntheticCredential(), Batch, File, Target);
+        var expected = Input().Request(Release);
+        Assert.Equal(Release.ToString("D"), await jobs.StartPreparationAsync(expected, default));
+        Assert.Equal($"/v1/workspaces/{Batch:D}/notebooks/{File:D}/jobs/execute/instances?beta=false", handler.Path);
+        using var doc = JsonDocument.Parse(handler.Body!);
+        var parameters = doc.RootElement.GetProperty("parameters").EnumerateArray().ToDictionary(
+            item => item.GetProperty("name").GetString()!, item => item.GetProperty("value").GetString()!);
+        Assert.Equal(2, parameters.Count);
+        Assert.Equal("SQL_PREPARE", parameters["authorization_mode"]);
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.MatchesRequest(expected,
+            JsonSerializer.Deserialize<Dictionary<string, string>>(parameters["request_json"])));
+    }
+
+    sealed class SyntheticCredential : TokenCredential
+    {
+        public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken) =>
+            new("synthetic", DateTimeOffset.UtcNow.AddMinutes(5));
+        public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext requestContext, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(GetToken(requestContext, cancellationToken));
+    }
+
+    sealed class MappingJobHandler(Guid workspace, Guid item, Guid job) : HttpMessageHandler
+    {
+        public string? Path { get; private set; }
+        public string? Body { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Path = request.RequestUri!.PathAndQuery;
+            Body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
+            if (request.Method == HttpMethod.Get)
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"status\":\"Completed\"}") };
+            var response = new HttpResponseMessage(HttpStatusCode.Accepted);
+            response.Headers.Location = new Uri($"https://api.fabric.microsoft.com/v1/workspaces/{workspace:D}/items/{item:D}/jobs/instances/{job:D}");
+            return response;
+        }
+    }
+
+    [Fact]
+    public void Migration_generates_sql_server_ddl_without_connecting_and_snapshot_is_current()
+    {
+        var opts = new DbContextOptionsBuilder<MapsDbContext>()
+            .UseSqlServer("Server=localhost;Database=synthetic;Integrated Security=true").Options;
+        using var db = new MapsDbContext(opts);
+        var migrator = db.GetService<IMigrator>();
+        var sql = migrator.GenerateScript("20261125020527_AddBronzeDelete",
+            "20261125230000_AddMappingExecutionRelease");
+        Assert.Contains("CREATE TABLE [MappingExecutionReleases]", sql);
+        Assert.Contains("CREATE UNIQUE INDEX [IX_MappingExecutionReleases_BatchId_InputDigest]", sql);
+        Assert.Contains("WHERE [ActiveBatchId] IS NOT NULL", sql);
+        Assert.False(db.Database.HasPendingModelChanges());
+    }
+
+    [Fact]
+    public async Task Stale_updates_cannot_reactivate_a_revoked_release()
+    {
+        var opts = new DbContextOptionsBuilder<MapsDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var first = new MapsDbContext(opts);
+        await using var second = new MapsDbContext(opts);
+        var seed = new MappingExecutionRelease
+        {
+            Id = Release, BatchId = Batch, CustomerId = Customer, FileId = File, InputDigest = Hash,
+            InputJson = "{}", Version = Guid.NewGuid(),
+        };
+        first.Add(seed);
+        await first.SaveChangesAsync();
+        var stale = await second.MappingExecutionReleases.SingleAsync();
+        var store1 = new ExecutionReleaseStore(first, null!);
+        var store2 = new ExecutionReleaseStore(second, null!);
+        seed.RevokedAt = DateTime.UtcNow;
+        Assert.True(await store1.SaveAsync(seed, default));
+        stale.ActiveBatchId = Batch;
+        Assert.False(await store2.SaveAsync(stale, default));
+        var current = await second.MappingExecutionReleases.SingleAsync();
+        Assert.NotNull(current.RevokedAt);
+        Assert.Null(current.ActiveBatchId);
+        Assert.False(store2.IsSqlBacked);
+    }
+
+    [Fact]
+    public async Task Package_write_pins_bytes_and_returns_only_a_verified_content_addressed_uri()
+    {
+        var storage = new FakeStorage();
+        var store = new ExecutionPackageStore(storage, storage, "abfss://synthetic/Files/pipeline");
+        var input = Input();
+        var delivery = input.Delivery;
+        var targetHash = storage.Seed(delivery.TargetModelObjectKey, new
+        {
+            customerId = Customer, batchId = Batch, targetVersion = delivery.TargetVersion, targetDecisionId = Target,
+            targetFingerprint = Fingerprint, structureFingerprint = Hash, mappingRevision = Hash,
+            mappingResultVersion = delivery.MappingResultVersion, mappingResultFingerprint = Hash,
+            tables = new[] { new { tableName = "T", columns = new[] { new { columnName = "C", dataType = "VARCHAR(8)", nullable = "N", key = "PK" } } } },
+        });
+        var mappingHash = storage.Seed(delivery.ColumnMappingObjectKey, new
+        {
+            customerId = Customer, batchId = Batch,
+            mappingRef = new { mappingRevision = Hash, mappingResultVersion = delivery.MappingResultVersion, mappingResultFingerprint = Hash },
+            source = new { fileId = File, sourceSchemaId = delivery.SourceSchemaId, sourceSchemaSha256 = Hash, sourceSchemaRevision = Hash, typeProfileSha256 = Hash },
+            mappings = new[] { new { targetTable = "T", targetColumn = "C", sourceColumn = "S",
+                transform = new { operation = "identity", argumentState = "provided", args = new { } } } },
+        });
+        var receiptHash = storage.Seed(delivery.ColumnMappingReceiptObjectKey, new
+        {
+            objectKey = delivery.ColumnMappingObjectKey, sha256 = mappingHash,
+            targetModelObjectKey = delivery.TargetModelObjectKey, targetModelSha256 = targetHash,
+        });
+        input = input with { Delivery = delivery with
+        {
+            TargetModelSha256 = targetHash, ColumnMappingSha256 = mappingHash, ColumnMappingReceiptSha256 = receiptHash,
+        } };
+        string text = JsonSerializer.Serialize(new
+        {
+            package_type = "mapping_release_package", mapping_release_id = Release, mapping_revision = Hash,
+            plan_schema_version = "1.0", engine = new { min_engine_version = "0.1.0", transform_registry_version = "0.1.0" },
+            target_model = new { target_model_id = Target, revision = Fingerprint,
+                tables = new[] { new { name = "T", columns = new[] { new { name = "C", type = "STRING", nullable = false, key_role = "PK" } } } } },
+            mapping_plan = new
+            {
+                source_schema_ref = new { schema_id = "schema-1", sha256 = Hash },
+                type_inference_ref = new { type_profile_sha256 = Hash },
+                source_to_target = new[] { new { target_table = "T", target_column = "C", source_column = "S",
+                    transform = new { op = "identity", args = new { } } } },
+                validations = new[] { new { target = "T.C", rule = "max_length", args = new { max = 8 }, on_fail = "QUARANTINE_ROW" } },
+            },
+        });
+        var sha = MappingExecutionInput.Sha256(Encoding.UTF8.GetBytes(text));
+        Assert.Null(await store.WriteAsync(Release, input, text, Hash, default));
+        Assert.Equal(0, storage.Writes);
+        Assert.Null(await store.WriteAsync(Guid.NewGuid(), input, text, sha, default));
+        foreach (var changed in new[]
+        {
+            text.Replace("\"source_column\":\"S\"", "\"source_column\":\"OTHER\"", StringComparison.Ordinal),
+            text.Replace("\"max\":8", "\"max\":9", StringComparison.Ordinal),
+            text.Replace("\"nullable\":false", "\"nullable\":true", StringComparison.Ordinal),
+            text.Replace("\"op\":\"identity\"", "\"op\":\"identity\",\"op\":\"cast\"", StringComparison.Ordinal),
+        })
+        {
+            Assert.NotEqual(text, changed);
+            Assert.Null(await store.WriteAsync(Release, input, changed, MappingExecutionInput.Sha256(Encoding.UTF8.GetBytes(changed)), default));
+        }
+        Assert.Null(await store.WriteAsync(Release, input with { Silver = input.Silver with { BatchId = Guid.NewGuid().ToString("D") } }, text, sha, default));
+        Assert.Equal(0, storage.Writes);
+        Assert.Equal($"abfss://synthetic/Files/pipeline/customers/{Customer:D}/projects/{Batch:D}/mapping_release/{Release:D}/{sha}.json",
+            await store.WriteAsync(Release, input, text, sha, default));
+        storage.CorruptReadback = true;
+        Assert.Null(await store.WriteAsync(Release, input, text, sha, default));
+    }
+
+    sealed class FakeStorage : IJsonObjectReader, IJsonObjectStore
+    {
+        readonly Dictionary<string, byte[]> files = [];
+        public int Writes { get; private set; }
+        public string Seed(string key, object value)
+        {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(value);
+            files.Add(key, bytes);
+            return MappingExecutionInput.Sha256(bytes);
+        }
+        public bool CorruptReadback { get; set; }
+        public Task<bool> PutAsync(string key, byte[] content, CancellationToken ct)
+        {
+            Writes++;
+            return Task.FromResult(files.TryAdd(key, content));
+        }
+        public Task<byte[]?> GetAsync(string key, CancellationToken ct) =>
+            Task.FromResult(CorruptReadback && key.Contains("/mapping_release/", StringComparison.Ordinal) ? [0] : files.GetValueOrDefault(key));
+    }
+}

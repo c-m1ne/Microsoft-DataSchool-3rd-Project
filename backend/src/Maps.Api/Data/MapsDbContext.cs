@@ -20,6 +20,7 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
     public DbSet<MappingApproval> MappingApprovals => Set<MappingApproval>();
     // 2026-11-24(Tue) [AI recommendation results need an immutable per-batch version pin] registered MappingResultRecords table
     public DbSet<MappingResultRecord> MappingResultRecords => Set<MappingResultRecord>();
+    public DbSet<MappingExecutionRelease> MappingExecutionReleases => Set<MappingExecutionRelease>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -98,6 +99,19 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
                 e.Property(c).HasMaxLength(64).IsUnicode(false);
             e.Property(x => x.ObjectKey).HasMaxLength(512).IsUnicode(false);
             e.Property(x => x.RegisteredBy).HasMaxLength(256);
+        });
+        b.Entity<MappingExecutionRelease>(e =>
+        {
+            e.HasIndex(x => new { x.BatchId, x.InputDigest }).IsUnique();
+            e.HasIndex(x => x.ActiveBatchId).IsUnique().HasFilter("[ActiveBatchId] IS NOT NULL");
+            e.Property(x => x.Version).IsConcurrencyToken();
+            e.Property(x => x.InputDigest).HasMaxLength(64).IsUnicode(false);
+            e.Property(x => x.PackageSha256).HasMaxLength(64).IsUnicode(false);
+            e.Property(x => x.PackageUri).HasMaxLength(1024).IsUnicode(false);
+            e.Property(x => x.FabricJobId).HasMaxLength(64).IsUnicode(false);
+            e.Property(x => x.ExecutionStatus).HasMaxLength(32).IsUnicode(false);
+            e.Property(x => x.PreparationCode).HasMaxLength(512).IsUnicode(false);
+            e.Property(x => x.ExecutionCode).HasMaxLength(96).IsUnicode(false);
         });
         b.Entity<CompanyPassword>().HasKey(x => x.CompanyId);
     }
