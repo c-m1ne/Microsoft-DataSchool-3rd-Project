@@ -13,7 +13,7 @@ namespace Maps.Api.Endpoints;
 
 public record TargetColumnBody(string? ColumnId, string? Name, string? DataType, string? CandidateId, string? DictionaryVersion, bool Reviewed = false, bool IsNew = false, string? PhysicalDataType = null, string? LogicalLabel = null, string? ReviewedNewTerm = null);
 public record TargetTableBody(string? TableId, string? Name, List<TargetColumnBody>? Columns, string? PrimaryKeyColumnId = null);
-public record TargetConfirmBody(string? RequestId, bool CustomerProvided, List<TargetTableBody>? Tables, Stage12TargetPolicy? Stage12Policy = null, List<TargetSourceReference>? SourceReferences = null);
+public record TargetConfirmBody(string? RequestId, bool CustomerProvided, List<TargetTableBody>? Tables, Stage12TargetPolicy? Stage12Policy = null, List<TargetSourceReference>? SourceReferences = null, bool AutoPhysicalTypes = false);
 
 public static partial class TargetEndpoints
 {
@@ -65,9 +65,24 @@ public static partial class TargetEndpoints
     static string RevisionFor(Guid batchId, string requestId) =>
         "t-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{batchId:D}:{requestId}")))[..24];
 
+    // Existing design defaults are now resolved on the server. These are metadata
+    // defaults, not measured Source widths, precision, or execution authorization.
+    static string DefaultPhysicalType(string logical) => logical switch
+    {
+        "string" => "VARCHAR(100)",
+        "integer" => "INTEGER",
+        "decimal" => "DECIMAL(18,2)",
+        "date" => "DATE",
+        "datetime" => "DATETIME",
+        "boolean" => "BOOLEAN",
+        _ => throw new TargetStoreException("Unsupported logical type."),
+    };
+
     static (IResult? Failure, TargetStructure? Structure) Build(TargetConfirmBody b, string revision)
     {
         if (b.Tables is not { Count: > 0 and <= 64 }) return (Bad("타겟 테이블을 확인해 주세요."), null);
+        if (b.AutoPhysicalTypes && b.CustomerProvided)
+            return (Bad("고객 제공 타겟의 물리 자료형은 기존 계약을 유지해 주세요."), null);
         var tableIds = new HashSet<string>(StringComparer.Ordinal);
         var tableNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var tables = new List<TargetTableDoc>();
@@ -113,7 +128,13 @@ public static partial class TargetEndpoints
                 if (termId is null) return (Bad("표준용어 후보를 확인해 주세요."), null);
                 columns.Add(new(column.ColumnId!, column.Name!, column.DataType, termId));
             }
-            if (table.Columns.Any(c => c.PhysicalDataType is not null || c.LogicalLabel is not null) &&
+            if (b.AutoPhysicalTypes)
+            {
+                if (table.Columns.Any(c => c.PhysicalDataType is not null ||
+                    !TargetDesignSelectionStore.ValidLabel(c.LogicalLabel ?? c.Name)))
+                    return (Bad("자동 자료형 설계에는 물리 자료형을 보내지 말고 논리명을 확인해 주세요."), null);
+            }
+            else if (table.Columns.Any(c => c.PhysicalDataType is not null || c.LogicalLabel is not null) &&
                 table.Columns.Any(c => TargetDesignSelectionStore.NormalizePhysicalType(c.DataType!, c.PhysicalDataType) is null ||
                     !TargetDesignSelectionStore.ValidLabel(c.LogicalLabel)))
                 return (Bad("타겟 컬럼의 물리 자료형과 논리명을 확인해 주세요."), null);
@@ -130,8 +151,8 @@ public static partial class TargetEndpoints
         if (await OpenBatchAsync(db, batchId, ct) is null) return Results.NotFound();
         var active = await ActiveAsync(db, batchId, ct);
         return Results.Ok(active is null
-            ? (object)new { state = "none", supportsDesignSelection = store.SupportsDesignSelection, supportsDesignMetadata = store.SupportsDesignSelection }
-            : new { state = "confirmed", revision = active.Target, structureFingerprint = active.Note, confirmedAt = active.At, confirmedBy = active.Actor, supportsDesignSelection = store.SupportsDesignSelection, supportsDesignMetadata = store.SupportsDesignSelection });
+            ? (object)new { state = "none", supportsDesignSelection = store.SupportsDesignSelection, supportsDesignMetadata = store.SupportsDesignSelection, supportsAutomaticPhysicalTypes = store.SupportsDesignSelection }
+            : new { state = "confirmed", revision = active.Target, structureFingerprint = active.Note, confirmedAt = active.At, confirmedBy = active.Actor, supportsDesignSelection = store.SupportsDesignSelection, supportsDesignMetadata = store.SupportsDesignSelection, supportsAutomaticPhysicalTypes = store.SupportsDesignSelection });
     }
 
     static async Task<IResult> ConfirmAsync(Guid batchId, TargetConfirmBody b, MapsDbContext db, ITargetStore store,
@@ -165,13 +186,16 @@ public static partial class TargetEndpoints
             if (sources is null) return Conflict("TARGET_SOURCE_UNVERIFIED", "현재 배치의 Bronze Source와 스키마 판본을 다시 확인해 주세요.");
             policy = new Stage12TargetPolicy(policy?.TableOrder, policy?.Constants, sources);
         }
-        var selections = policy is not null || b.Tables!.Any(t => t.PrimaryKeyColumnId is not null ||
+        var selections = b.AutoPhysicalTypes || policy is not null || b.Tables!.Any(t => t.PrimaryKeyColumnId is not null ||
             t.Columns!.Any(c => c.PhysicalDataType is not null))
             ? b.Tables!.Select(t => new TargetKeySelection(t.TableId!, t.PrimaryKeyColumnId,
-                t.Columns!.Any(c => c.PhysicalDataType is not null)
+                b.AutoPhysicalTypes
                     ? t.Columns!.Select(c => new TargetDesignColumnSelection(c.ColumnId!,
-                        TargetDesignSelectionStore.NormalizePhysicalType(c.DataType!, c.PhysicalDataType)!, c.LogicalLabel!)).ToArray()
-                    : null)).ToArray() : null;
+                        DefaultPhysicalType(c.DataType!), c.LogicalLabel ?? c.Name!)).ToArray()
+                    : t.Columns!.Any(c => c.PhysicalDataType is not null)
+                        ? t.Columns!.Select(c => new TargetDesignColumnSelection(c.ColumnId!,
+                            TargetDesignSelectionStore.NormalizePhysicalType(c.DataType!, c.PhysicalDataType)!, c.LogicalLabel!)).ToArray()
+                        : null)).ToArray() : null;
         if (selections is not null && !store.SupportsDesignSelection)
             return Results.Json(new { code = "TARGET_KEY_CONTRACT_NOT_READY", message = "PK 저장 기능이 아직 연결되지 않았어요." }, statusCode: 503);
         var save = new TargetSaveRequest(scope, revision, b.CustomerProvided, structure!, fingerprint, Guid.NewGuid(), selections, policy);
