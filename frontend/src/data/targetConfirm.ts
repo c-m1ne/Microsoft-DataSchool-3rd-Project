@@ -19,13 +19,28 @@ export function targetKeyPolicySelectionId({ preview, workspace }: ReviewDraft):
 export interface TargetConfirmBody {
   requestId: string; customerProvided: boolean;
   sourceReferences?: Array<{ fileId: string; schemaRevision: string }>;
+  tableSources?: Array<{ targetTableId: string; fileId: string }>;
   tables: Array<{ tableId: string; name: string; columns: TargetConfirmColumn[]; primaryKeyColumnId?: string; keyPolicy?: TargetKeyPolicy }>;
 }
 export type TargetConfirmState =
   | { state: 'none'; supportsDesignSelection?: boolean; supportsDesignMetadata?: boolean; supportsKeyPolicy?: boolean }
   | { state: 'confirmed'; revision: string; structureFingerprint: string; confirmedAt: string; confirmedBy: string; mappingDecisionIds?: string[]; supportsDesignSelection?: boolean; supportsDesignMetadata?: boolean; supportsKeyPolicy?: boolean };
 
+export type CustomerTargetRow = {
+  batchId: string; runId: string; tableId: string; name: string; revision: string; confirmedAt: string;
+  columnCount: number; status: 'confirmed' | 'completed' | 'rejected';
+  sourceFiles: Array<{ fileId: string; name: string }>; sourceScope: 'table' | 'batch' | 'unknown';
+  canDelete: boolean; deleteBlocker: string | null;
+};
+export type CustomerTargetInventory = { companyId: string; tables: CustomerTargetRow[]; unavailableBatchCount: number };
+
 const messages: Record<string, string> = {
+  TARGET_SCOPE_CHANGED: '타겟 판본이 변경됐어요. 목록을 다시 확인해 주세요.',
+  TARGET_BATCH_CLOSED: '종료된 배치의 타겟은 삭제할 수 없어요.',
+  TARGET_MAPPING_STARTED: '매핑 결과 또는 검토 이력이 있는 타겟은 삭제할 수 없어요.',
+  TARGET_EXECUTION_RELEASE_EXISTS: '실행 승인 이력이 있는 배치의 타겟은 삭제할 수 없어요.',
+  TARGET_DOCUMENT_UNVERIFIED: '확정 타겟의 저장 판본을 확인할 수 없어요.',
+  TARGET_STORE_FAILED: '타겟 저장소 요청을 처리하지 못했어요.',
   INVALID_TARGET: '타겟 이름이나 자료형을 확인해 주세요.',
   INVALID_TARGET_KEY_POLICY: 'PK 컬럼과 중복 처리 정책을 확인해 주세요.',
   TARGET_PHYSICAL_TYPES_REQUIRED: '화면을 새로고침하고 설계에서 선택한 자료형으로 다시 확정해 주세요.',
@@ -92,7 +107,9 @@ export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string,
   }
   return {
     ...(references.size ? { sourceReferences: [...references].sort(([a], [b]) => a.localeCompare(b))
-      .map(([fileId, schemaRevision]) => ({ fileId, schemaRevision })) } : {}),
+      .map(([fileId, schemaRevision]) => ({ fileId, schemaRevision })),
+      tableSources: drafts.map(draft => ({ targetTableId: draft.workspace.physicalName.trim(),
+        fileId: draft.workspace.bronze!.fileId })) } : {}),
     requestId, customerProvided: drafts.some(draft => !!draft.workspace.suppliedTarget),
     tables: drafts.map(draft => {
       const { preview, workspace, reviewedAll } = draft;
@@ -142,7 +159,13 @@ export function createTargetConfirmApi(base: string, auth: () => Promise<Record<
     throw new TargetConfirmError(code, Object.prototype.hasOwnProperty.call(messages, code)
       ? messages[code] : '타겟 확정 요청을 처리하지 못했어요.');
   }
+  const inventoryPath = (companyId: string) => `${base}/api/companies/${encodeURIComponent(companyId)}/target-tables`;
   return {
+    listCustomerTables: (companyId: string, signal?: AbortSignal) =>
+      send(inventoryPath(companyId), { signal }) as Promise<CustomerTargetInventory>,
+    deleteCustomerTable: (companyId: string, row: CustomerTargetRow) =>
+      send(`${inventoryPath(companyId)}/${encodeURIComponent(row.batchId)}/${encodeURIComponent(row.tableId)}?expectedRevision=${encodeURIComponent(row.revision)}`,
+        { method: 'DELETE' }) as Promise<null>,
     get: (batchId: string, signal?: AbortSignal) => send(path(batchId), { signal }) as Promise<TargetConfirmState>,
     confirm: (batchId: string, body: TargetConfirmBody) => send(`${path(batchId)}/confirm`,
       { method: 'POST', body: JSON.stringify(body) }) as Promise<{ revision: string; structureFingerprint: string; decisionId: string }>,

@@ -9,7 +9,7 @@ import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { canMarkDevE2eTarget, canMarkAllDevE2eTargets } from '../ai/devE2eTargetGate';
 // 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 타겟 확정 호출과 변환 가져오기 추가
 import { useDataProvider } from '../../data/DataProviderContext';
-import { buildTargetConfirmBody, canConfirmAllDrafts, formatKst, sourceQuarantineKeyPolicy, targetKeyPolicySelectionId, TargetConfirmError, type TargetConfirmState, type TargetKeyPolicy } from '../../data/targetConfirm';
+import { buildTargetConfirmBody, canConfirmAllDrafts, formatKst, sourceQuarantineKeyPolicy, targetKeyPolicySelectionId, TargetConfirmError, type TargetConfirmState, type TargetKeyPolicy, type CustomerTargetInventory, type CustomerTargetRow } from '../../data/targetConfirm';
 import { useDevAiFlow } from './DevAiFlow';
 import { BronzeSourcePicker, isMetaDesignReady } from './BronzeSourcePicker';
 import { validateTargetDraft } from './targetDraftValidation';
@@ -450,7 +450,9 @@ export function FinalReviewPage() {
   const provider = useDataProvider();
   const flow = useDevAiFlow();
   const e2eSession = useDirectCsvSession();
-  const batchId = useSelectedBatch()?.id;
+  const selectedBatch = useSelectedBatch();
+  const batchId = selectedBatch?.id;
+  const companyId = selectedBatch?.companyId;
   const { session } = useSession();
   const viewOnly = session?.role !== 'admin' || !flow.admin;
   const [reportTab, setReportTab] = useState<'table' | 'json' | 'sql'>('table');
@@ -462,6 +464,31 @@ export function FinalReviewPage() {
   const targetApi = useDataProvider().targetConfirm;
   const [serverTarget, setServerTarget] = useState<TargetConfirmState>();
   const [serverBusy, setServerBusy] = useState(false);
+  const [inventory, setInventory] = useState<{ companyId: string; session: typeof session; value: CustomerTargetInventory }>();
+  const [inventoryError, setInventoryError] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [inventoryVersion, setInventoryVersion] = useState(0);
+  const [inventoryLoading, setInventoryLoading] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{ companyId: string; row: CustomerTargetRow }>();
+  const currentScope = useRef({ batchId, companyId, session });
+  currentScope.current = { batchId, companyId, session };
+  const visibleInventory = inventory?.companyId === companyId && inventory?.session === session ? inventory?.value : undefined;
+  const deleteRow = pendingDelete?.companyId === companyId ? pendingDelete?.row : undefined;
+  useEffect(() => { setDeleteError(''); setPendingDelete(undefined); }, [companyId, session]);
+  useEffect(() => {
+    setInventory(undefined); setInventoryError('');
+    if (!targetApi || !companyId || !session || session.role === 'requester') {
+      setInventoryLoading(false); return;
+    }
+    const request = new AbortController();
+    setInventoryLoading(true);
+    targetApi.listCustomerTables(companyId, request.signal).then(value => {
+      if (!request.signal.aborted && value.companyId === companyId) setInventory({ companyId, session, value });
+    }).catch(error => {
+      if (!request.signal.aborted) setInventoryError(error instanceof Error ? error.message : '타겟 목록을 읽지 못했어요.');
+    }).finally(() => { if (!request.signal.aborted) setInventoryLoading(false); });
+    return () => request.abort();
+  }, [targetApi, companyId, session, inventoryVersion]);
   const [serverError, setServerError] = useState('');
   const [askRevoke, setAskRevoke] = useState(false);
   const [keyPolicies, setKeyPolicies] = useState<Record<string, TargetKeyPolicy | undefined>>({});
@@ -511,6 +538,7 @@ export function FinalReviewPage() {
       setServerTarget(latest);
       pendingRequest.current = undefined;
       setSaveNotice('타겟 설계를 서버에 확정했어요.');
+      setInventoryVersion(version => version + 1);
       navigate(paths.mapping);
     } catch (error) {
       setServerError(error instanceof Error ? error.message : '타겟 확정에 실패했어요.');
@@ -531,6 +559,7 @@ export function FinalReviewPage() {
       setKeyPolicies({});
       setAskRevoke(false);
       setSaveNotice('타겟 확정과 관련 매핑 결정을 되돌렸어요. 기존 설계 초안과 이력은 유지됩니다.');
+      setInventoryVersion(version => version + 1);
     } catch (error) {
       if (activeBatch.current === batchId) {
         setAskRevoke(false);
@@ -538,6 +567,35 @@ export function FinalReviewPage() {
         setServerError(error instanceof Error ? error.message : '확정을 취소하지 못했어요.');
       }
     } finally { setServerBusy(false); }
+  }
+  async function deleteTarget() {
+    if (!targetApi || !companyId || !deleteRow || viewOnly || serverBusy || !visibleInventory?.tables.includes(deleteRow)) return;
+    const row = deleteRow;
+    const scope = currentScope.current;
+    setServerBusy(true); setDeleteError('');
+    try {
+      await targetApi.deleteCustomerTable(companyId, row);
+      if (currentScope.current.companyId !== companyId || currentScope.current.session !== scope.session) return;
+      setPendingDelete(undefined);
+      if (row.batchId === scope.batchId && currentScope.current.batchId === scope.batchId) {
+        e2eSession.removeTargetDraft(row.tableId);
+        if (flow.physicalName.trim() === row.tableId) flow.startNewTarget();
+        setServerTarget(undefined); setKeyPolicies({}); setAskRevoke(false);
+        pendingRequest.current = undefined;
+        const latest = await targetApi.get(row.batchId);
+        if (currentScope.current.batchId === row.batchId && currentScope.current.companyId === companyId &&
+            currentScope.current.session === scope.session) setServerTarget(latest);
+      }
+      setSaveNotice('타겟 테이블을 활성 설계에서 제거했어요. 기존 저장 판본과 이력은 유지됩니다.');
+    } catch (error) {
+      if (currentScope.current.companyId === companyId && currentScope.current.session === scope.session)
+        setDeleteError(error instanceof Error ? error.message : '타겟 삭제 상태를 확인하지 못했어요.');
+    } finally {
+      if (currentScope.current.companyId === companyId && currentScope.current.session === scope.session) {
+        setPendingDelete(undefined); setInventoryVersion(version => version + 1);
+      }
+      setServerBusy(false);
+    }
   }
   const json = JSON.stringify(targetSpec(flow.customerName, flow.tableName, flow.physicalName, flow.columns, false), null, 2);
   const sql = syntheticFullTargetDdl(flow.physicalName, flow.columns);
@@ -588,13 +646,43 @@ export function FinalReviewPage() {
     {flow.designError && <p className="maps-local-alert" role="alert">{flow.designError}</p>}
     {!canFinish && <p className="maps-local-secondary">테이블 이름·컬럼 물리명·자료형·컬럼 확정을 확인하세요. 수정은 Target 설계 화면에서 할 수 있습니다.</p>}
     {saveNotice && <p role="status">{saveNotice}</p>}
-    {serverTarget?.state === 'confirmed' && <section className="maps-local-card" aria-label="서버 타겟 설계 완료">
-      <strong>타겟 설계 완료</strong>
-      <p>서버 확정 판본을 확인했어요. 다음 화면에서 DQ·Silver 완료 여부를 확인하고 AI 매핑을 시작할 수 있습니다.</p>
-      <Link to={paths.mapping} className="maps-local-button dark">AI 매핑 시작 조건 확인</Link>
-    </section>}
-    {(currentSaved || flow.designedTargets.length > 0) && <section className="maps-local-card maps-local-design-completion"><strong>세션 초안 {flow.designedTargets.length}개</strong>
-      <div className="maps-local-saved-designs">{flow.designedTargets.map(item => <button type="button" key={item.id} className="maps-local-button" disabled={!currentSaved && flow.columns.length > 0} onClick={() => { flow.selectTargetDesign(item.id); setSaveNotice('세션 Target 초안을 열었습니다.'); }}>{item.targetLogical} · {item.targetPhysical}</button>)}</div>
+    {(companyId || currentSaved || flow.designedTargets.length > 0) && <section className="maps-local-card maps-local-design-completion" aria-label="회원사 타겟 테이블 관리">
+      <header className="maps-local-card-heading"><div><strong>타겟 테이블 관리</strong>
+        <span>{flow.customerName} · 서버 확정 타겟 {visibleInventory ? visibleInventory.tables.length : '—'}개</span></div>
+        {targetApi && companyId && <button type="button" className="maps-local-button small" disabled={inventoryLoading || serverBusy}
+          onClick={() => setInventoryVersion(version => version + 1)}>새로고침</button>}</header>
+      {inventoryLoading && <p role="status">서버 타겟 목록을 불러오는 중이에요.</p>}
+      {inventoryError && <p className="maps-local-alert" role="alert">{inventoryError}</p>}
+      {deleteError && <p className="maps-local-alert" role="alert">{deleteError}</p>}
+      {!targetApi && <p className="maps-local-secondary">서버 타겟 목록 조회가 연결되지 않았어요.</p>}
+      {visibleInventory && visibleInventory.unavailableBatchCount > 0 && <p className="maps-local-alert" role="alert">확인하지 못한 타겟 배치 {visibleInventory.unavailableBatchCount}개가 있어요. 조회 결과가 전체 목록과 다를 수 있습니다.</p>}
+      {visibleInventory && visibleInventory.tables.length === 0 && visibleInventory.unavailableBatchCount === 0 && <p>저장된 타겟 테이블이 없습니다.</p>}
+      {visibleInventory && visibleInventory.tables.length > 0 && <div className="maps-local-report-table">
+        <div className="maps-local-report-header maps-local-report-full"><span>논리명 / 물리명</span><span>Source 파일</span><span>설계 상태</span><span>컬럼 수</span><span>관리</span></div>
+        {visibleInventory.tables.map(row => {
+          const draft = row.batchId === batchId && serverTarget?.state === 'confirmed' && serverTarget.revision === row.revision
+            ? flow.designedTargets.find(item => item.targetPhysical === row.tableId) : undefined;
+          const blocked = row.deleteBlocker === 'mapping_started' ? '매핑 시작 후 삭제 불가'
+            : row.deleteBlocker === 'execution_release_exists' ? '실행 승인 이력 있음'
+            : row.deleteBlocker === 'batch_closed' ? '종료된 배치' : '삭제 조건 확인 필요';
+          return <div key={`${row.batchId}/${row.tableId}`} className="maps-local-report-item maps-local-report-full">
+            <span><strong>{row.name}</strong><code>{row.tableId}</code></span>
+            <span>{row.sourceFiles.map(file => file.name).join(', ') || '연결 정보 없음'}
+              {row.sourceScope !== 'table' && <span className="maps-local-secondary">{row.sourceScope === 'batch' ? '배치 연결 · 테이블별 미확인' : '연결 미확인'}</span>}</span>
+            <span>{row.status === 'completed' ? '종료' : row.status === 'rejected' ? '반려된 배치' : '서버 확정'}<span className="maps-local-secondary">{formatKst(row.confirmedAt)}</span></span>
+            <span>{row.columnCount}</span>
+            <span>{draft && <button type="button" className="maps-local-button small" disabled={serverBusy || (!currentSaved && flow.columns.length > 0)}
+              onClick={() => flow.selectTargetDesign(draft.id)}>보기</button>}
+              {!viewOnly && companyId && <button type="button" className="maps-local-button small" disabled={!row.canDelete || serverBusy || inventoryLoading}
+                title={row.canDelete ? '타겟 삭제' : blocked} onClick={() => setPendingDelete({ companyId, row })}>삭제</button>}
+              {!row.canDelete && <span className="maps-local-secondary">{blocked}</span>}</span>
+          </div>;
+        })}
+      </div>}
+      {serverTarget?.state !== 'confirmed' && flow.designedTargets.length > 0 && <>
+        <strong>현재 설계 초안</strong>
+        <div className="maps-local-saved-designs">{flow.designedTargets.map(item => <button type="button" key={item.id} className="maps-local-button" disabled={!currentSaved && flow.columns.length > 0} onClick={() => { flow.selectTargetDesign(item.id); setSaveNotice('세션 Target 초안을 열었습니다.'); }}>{item.targetLogical} · {item.targetPhysical}</button>)}</div>
+      </>}
       {!viewOnly && supportsKeyPolicy && serverTarget?.state === 'none' && <fieldset>
         <legend>테이블별 PK 중복 처리 정책</legend>
         {e2eSession.drafts.map(draft => {
@@ -651,5 +739,15 @@ export function FinalReviewPage() {
         ? <Link className="maps-local-button dark" to={paths.mapping}>DEV 세션 AI 매핑 미리보기로</Link>
         : <p role="status">각 타겟의 모든 컬럼을 검토하고 초안을 저장하세요. 로컬 미리보기는 서버 확정이 아닙니다.</p>)}
     </section>}
+    {deleteRow && <div className="maps-local-modal-overlay" role="presentation" onMouseDown={() => { if (!serverBusy) setPendingDelete(undefined); }}>
+      <section className="maps-local-modal" role="dialog" aria-modal="true" aria-labelledby="maps-target-delete-title"
+        onMouseDown={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape' && !serverBusy) setPendingDelete(undefined); }}>
+        <h2 id="maps-target-delete-title">타겟 테이블 삭제</h2>
+        <p><strong>{deleteRow.name}</strong> ({deleteRow.tableId}) 타겟을 활성 설계에서 제거할까요?</p>
+        <p>기존 확정 판본과 이력, Source 및 실제 DB 데이터는 삭제하지 않습니다. 매핑 또는 실행 이력이 있으면 삭제할 수 없습니다.</p>
+        <div className="maps-local-actions end"><button type="button" className="maps-local-button" autoFocus disabled={serverBusy} onClick={() => setPendingDelete(undefined)}>취소</button>
+          <button type="button" className="maps-local-button dark" disabled={serverBusy || !visibleInventory?.tables.includes(deleteRow)} onClick={() => void deleteTarget()}>{serverBusy ? '처리 중…' : '삭제'}</button></div>
+      </section>
+    </div>}
   </main></PageGuard>;
 }
