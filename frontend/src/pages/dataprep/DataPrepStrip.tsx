@@ -1,3 +1,4 @@
+// 2026-11-25(수) [프로파일링 · 프로파일링 리뷰만 남기고 홈처럼 격자 배경을 쓰려고] 실버 테이블 적재 카드와 자동 · 확인 · 수동 줄을 빼고 배경에 격자 추가
 // 2026-11-25(수) [완료 표시를 글자 뒤 체크로 바꿔 달라는 요청]으로 완료 카드의 앞쪽 아이콘을 빼고 뒤에 ✓ 추가
 // 2026-11-23(월) [프로파일링, 프로파일링 리뷰, 실버 테이블 적재를 한 화면에서 보려고] 데이터 준비 단계 카드 줄 추가
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -5,11 +6,9 @@ import { ROUTES } from '../../routes';
 import { useLiveStages } from '../../layout/useLiveStages';
 import type { StageState } from '../../data/types';
 
-// 2026-11-23(월) [승인과 반영을 실버 테이블 적재로 옮겨서] 프로파일링 리뷰는 확인, 실버 테이블 적재는 수동으로 수정
 const CARDS = [
-  { route: ROUTES.profiling, title: '프로파일링', who: '자동', index: 2, icon: 'M5 20V10M10 20V4M15 20v-7M20 20V8' },
-  { route: ROUTES.dqReview, title: '프로파일링 리뷰', who: '확인', index: 3, icon: 'M15 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM16 11l2 2 4-4' },
-  { route: ROUTES.silverLoad, title: '실버 테이블 적재', who: '수동', index: 4, icon: 'M12 3 3 8l9 5 9-5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5' },
+  { route: ROUTES.profiling, title: '프로파일링', index: 2, icon: 'M5 20V10M10 20V4M15 20v-7M20 20V8' },
+  { route: ROUTES.dqReview, title: '프로파일링 리뷰', index: 3, icon: 'M15 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM16 11l2 2 4-4' },
 ] as const;
 
 // 화면 제목줄의 상태 문구로 지금 보고 있는 단계의 상태를 안다 (진행 현황을 읽지 못해도 맞게 보이도록)
@@ -56,7 +55,7 @@ export function DataPrepStrip({ activeChip }: { activeChip?: string }) {
   });
 
   return (
-    <section aria-label="데이터 준비 단계" style={{ display: 'flex', alignItems: 'center', padding: '40px 44px', marginBottom: 32, border: '1px solid var(--fE5E5EA)', borderRadius: 8, background: 'var(--bF2F2F4)' }}>
+    <section aria-label="데이터 준비 단계" style={{ display: 'flex', alignItems: 'center', padding: '40px 44px', marginBottom: 32, border: '1px solid var(--fE5E5EA)', borderRadius: 8, backgroundColor: 'var(--bF5F5F7)', backgroundImage: 'linear-gradient(to right, rgba(var(--ink-rgb),.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(var(--ink-rgb),.07) 1px, transparent 1px)', backgroundSize: '24px 24px' }}>
       {CARDS.map((c, i) => {
         const info = live?.stages[c.index];
         const on = c.route === active;
@@ -86,7 +85,6 @@ export function DataPrepStrip({ activeChip }: { activeChip?: string }) {
                 boxShadow: on ? '0 0 0 1px var(--f1D1D1F), 0 2px 8px rgba(0,0,0,.12)' : '0 1px 3px rgba(0,0,0,.10)',
               }}
             >
-              <span style={{ display: 'flex', alignItems: 'center', minHeight: 28, padding: '0 14px', fontSize: 12.5, color: 'var(--f6E6E73)', background: 'var(--bF5F5F7)', borderBottom: '1px solid var(--fF0F0F2)' }}>{c.who}</span>
               <span style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px 14px' }}>
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: 'none' }}>
                   <path d={c.icon} />

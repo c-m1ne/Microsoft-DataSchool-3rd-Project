@@ -258,8 +258,8 @@ export function AppHeader({ notifications, security }: Props) {
                 <Ico d="M12 5.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z M5 20a7 7 0 0 1 14 0" size={24} sw={1.8} />
               </span>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 600, fontSize: 15 }}>{session.displayName}</div>
-                <div style={{ marginTop: 2, fontSize: 12, color: 'var(--f6E6E73)' }}>{ROLE_LABEL[role]} · Microsoft Entra ID</div>
+                <div style={{ fontWeight: 600, fontSize: 15, overflowWrap: 'anywhere' }}>{session.email ?? session.displayName}</div>
+                <div style={{ marginTop: 2, fontSize: 12, color: 'var(--f6E6E73)' }}>{ROLE_LABEL[role]} · {session.email ? 'Microsoft Entra ID' : '개발용 로그인'}</div>
               </div>
             </div>
             <div style={{ height: 1, background: 'var(--fE5E5EA)' }} />

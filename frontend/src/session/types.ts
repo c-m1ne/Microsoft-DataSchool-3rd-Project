@@ -12,4 +12,6 @@ export interface Session {
   role: Role;
   /** 개발계 가짜 사용자. Entra ID 연결 후에는 토큰의 사용자 정보로 바뀐다. */
   displayName: string;
+  // 2026-11-25(수) [계정 창에 로그인한 계정을 보이려고] Entra 로그인 계정의 이메일(UPN) 추가. 개발용 로그인에는 없다
+  email?: string;
 }

@@ -269,7 +269,6 @@ function StageTile({ i, s, allDone, locked, caption, agent, onOpen }: TileProps)
   const mute = on ? 'var(--fA1A1A6)' : 'var(--f6E6E73)';
   const doneFg = on ? '#5FD3B8' : 'var(--accent)';
   const foot = now ? s.nowCta ?? '' : run ? '실행 중' : er ? '오류 · 다시 실행 필요' : done ? `완료${s.completedAt ? ` · ${s.completedAt}` : ''}` : '대기 중';
-  const who = ['회원사', '자동', '자동', '수동', '수동', '수동', '수동'][i];
   return (
     <button
       type="button"
@@ -304,7 +303,6 @@ function StageTile({ i, s, allDone, locked, caption, agent, onOpen }: TileProps)
           <Icon d="M20 6L9 17l-5-5" size={14} sw={3} />
         </span>
       )}
-      <span style={{ position: 'absolute', top: 8, right: 10, fontSize: 11, color: mute }}>{who}</span>
       <span style={{ marginTop: 14, display: 'flex' }}>
         <svg style={{ stroke: on ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }} width="32" height="32" viewBox="0 0 24 24" fill="none" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d={item.icon[0]} />

@@ -5,8 +5,6 @@
 import { useContext, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { STAGE_ROUTES } from '../routes';
-import { useSelectedBatch } from '../session/selectedBatch';
-import { useSelectedLinked } from '../session/selectedLinked';
 import { useSession } from '../session/SessionContext';
 import { WorkAreaContext } from './WorkAreaContext';
 import { useLiveStages } from './useLiveStages';
@@ -39,9 +37,6 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
   const { session } = useSession();
   const inPrep = useContext(PrepContext);
   const inWork = useContext(WorkAreaContext);
-  const selectedBatch = useSelectedBatch();
-  const selectedLinked = useSelectedLinked();
-  const selected = selectedBatch ?? selectedLinked;
   // 2026-11-20(금) [프로파일링 중인데 DQ 검사 · 리뷰까지 끝난 것처럼 보여서] 단계 상태를 화면별 고정값이 아니라 실제 진행 상태로 보이도록 수정
   const live = useLiveStages(!narrow && pageSteps.length === STAGE_ROUTES.length);
   const sevenSteps: StageStep[] = live ? pageSteps.map((st, i) => ({ ...st, state: live.stages[i]?.state ?? st.state })) : pageSteps;
@@ -59,17 +54,9 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
   if (inWork) {
     return (
       <main className="e-in e-pg" style={{ padding: '20px 24px 48px 8px', minWidth: 0 }}>
-        <nav aria-label="현재 위치" style={{ fontSize: 13, color: 'var(--f6E6E73)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <span>작업 영역</span>
-          <span aria-hidden="true">/</span>
-          <span>{selected ? selected.company : '회원사 선택 전'}</span>
-          <span aria-hidden="true">/</span>
-          <span style={{ color: 'var(--f1D1D1F)', fontWeight: 500 }}>{inPrep ? `데이터 준비 - ${title}` : title}</span>
-        </nav>
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 24, flexWrap: 'wrap', margin: '10px 0 16px' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 24, flexWrap: 'wrap', margin: '0 0 16px' }}>
           <div>
             <div style={{ fontSize: 13, color: 'var(--f6E6E73)', display: 'flex', alignItems: 'center', gap: 8 }}>
-              {kicker}
               <span style={{ fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 6, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>{chip}</span>
               {doing && (
                 <span role="status" style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500, color: 'var(--f1D1D1F)' }}>
