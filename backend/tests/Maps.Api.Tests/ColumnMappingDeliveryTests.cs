@@ -131,9 +131,10 @@ public class ColumnMappingDeliveryTests
     }
 
     [Theory]
-    [InlineData("VARCHAR(20)", "COPY", null, "f577c840567e679e0851fe6088fd1e4630e3ee7b9b9f482fecd68e371a6a3374")]
-    [InlineData("DATE", "FORMAT", "yyyyMMdd", "32960ad59b9af85e06afe34322258457d2ac5b5b42ba49dec4fd2cb6adb4dcf0")]
-    [InlineData("TIMESTAMP", "FORMAT", "yyyyMMdd HH:mm:ss", "3592b87d46846dac321aaf38809267c83bcc09f956f4bc5d920d0914234d3ce8")]
+    // The existing JSON encoder escapes the plus sign in linkKey as \u002B.
+    [InlineData("VARCHAR(20)", "COPY", null, "516811d7ac18491087d1765e9055833f10f2e541275f8541efa7b90d8682bd45")]
+    [InlineData("DATE", "FORMAT", "yyyyMMdd", "49796ae279ff02bea91ebb09b310ee0f481c306da5e29b692877e626ee0a6537")]
+    [InlineData("TIMESTAMP", "FORMAT", "yyyyMMdd HH:mm:ss", "78ce33119649552557184836111449e07e4a72d40dd426b246f751877214bba0")]
     public void Provided_only_delivery_preserves_previous_bytes(string target, string process, string? format, string previousHash)
     {
         var operation = target == "DATE" ? "parse_date" : "parse_timestamp";
