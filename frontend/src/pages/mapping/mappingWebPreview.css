@@ -49,3 +49,26 @@
 @media (max-width: 1060px) {
   .am-operational-workspace { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Keep the original target-centric cards and resizable evidence panel. */
+.am-restored-brief { border-radius:20px; padding:18px 20px; background:var(--b1D1D1F); color:var(--fFFFFFF); }
+.am-restored-brief-header { display:flex; flex-wrap:wrap; align-items:flex-start; gap:10px; }
+.am-restored-brief-header>div { flex:1 1 150px; min-width:0; }
+.am-restored-brief-header h2 { font-size:20px; margin:4px 0; color:inherit; }
+.am-restored-brief small,.am-restored-brief p { color:var(--fA1A1A6); font-size:12px; }
+.am-restored-brief-list { margin-top:14px; }
+.am-restored-brief-list>button { font:inherit; display:grid; grid-template-columns:22px minmax(0,1fr) minmax(0,1.1fr) 12px; align-items:center; gap:8px; width:100%; padding:11px 0; border:0; border-top:1px solid rgba(255,255,255,.16); background:none; color:inherit; text-align:left; cursor:pointer; font-size:12px; }
+.am-restored-brief-list strong,.am-restored-brief-list small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:block; }
+.am-restored-source-tab { display:inline-flex; align-items:center; gap:8px; border-radius:999px; background:var(--b1D1D1F); color:var(--fFFFFFF); font-size:12px; padding:7px 12px; max-width:100%; overflow-wrap:anywhere; }
+.am-restored-source-tab small { font-size:11px; }
+.am-restored-grid { display:grid; grid-template-columns:minmax(100px,1fr) minmax(36px,80px) minmax(210px,1.6fr); min-width:356px; align-items:start; }
+.am-restored-source { flex-direction:row; align-items:center; justify-content:space-between; gap:6px; }
+.am-restored-target { height:50px; margin-bottom:10px; box-sizing:border-box; display:flex; align-items:center; gap:6px; padding:6px 8px; border:1px dashed var(--fC7C7CC); border-radius:12px; background:var(--bFFFFFF); }
+.am-restored-target.approved { border-style:solid; border-color:var(--f1D1D1F); }
+.am-restored-target-name { flex:1; min-width:0; display:flex; flex-direction:column; border:0; background:none; color:var(--f1D1D1F); text-align:left; font:inherit; cursor:pointer; padding:0; }
+.am-restored-target-name strong,.am-restored-target-name small { max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:12px; }
+.am-restored-target-name small,.am-restored-confidence { font-size:10px; color:var(--f6E6E73); }
+.am-restored-small { flex:none; font-size:11px!important; min-height:28px!important; padding:0 7px!important; }
+.am-restored-confidence { flex:none; white-space:nowrap; }
+.am-restored-modal-editor { border:0; padding:0; }
+.am-operational-review .maps-agent-split-editor { min-width:0; }
