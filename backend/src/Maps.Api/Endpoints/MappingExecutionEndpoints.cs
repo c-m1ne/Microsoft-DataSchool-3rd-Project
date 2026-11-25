@@ -15,6 +15,7 @@ public static class MappingExecutionEndpoints
     const string ServiceRole = "mapping.execution.fabric";
     internal const string IdentityPolicy = "target-decision-fingerprint-v1";
     const string Rejected = "mapping_execution_evidence_changed";
+    const string VerifiedPreparation = "package.content.verified.v1";
     static readonly Regex CodePattern = new(@"\A[A-Za-z0-9_]{1,96}\z", RegexOptions.CultureInvariant);
 
     internal static bool IsService(ClaimsPrincipal user, IConfiguration settings)
@@ -114,7 +115,8 @@ public static class MappingExecutionEndpoints
         var release = await store.CaptureAsync(reference, ct);
         if (release is null) return Conflict(Rejected);
         if (release.RevokedAt is not null) return Conflict("mapping_execution_revoked");
-        if (release.PreparedAt is not null) return View(release);
+        if (PackageVerified(release)) return View(release);
+        if (release.ApprovedAt is not null) return Conflict("mapping_execution_legacy_package_requires_review");
         try
         {
             var jobId = await jobs.StartAsync("prepare", batchId, release.Id, null, ct);
@@ -159,7 +161,7 @@ public static class MappingExecutionEndpoints
         if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
         var row = await store.FindAsync(batchId, releaseId, ct);
         if (row is null) return Results.NotFound();
-        if (row.RevokedAt is not null || row.PreparedAt is null || row.PackageUri is null || row.PackageSha256 is null)
+        if (row.RevokedAt is not null || !PackageVerified(row))
             return Conflict("mapping_execution_package_or_approval_unavailable");
         if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
         if (await store.CurrentAsync(row, ct) is null) return Conflict(Rejected);
@@ -176,7 +178,7 @@ public static class MappingExecutionEndpoints
         if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
         var row = await store.FindAsync(batchId, releaseId, ct);
         if (row is null) return Results.NotFound();
-        if (row.RevokedAt is not null || row.ApprovedAt is null) return Conflict("mapping_execution_approval_required");
+        if (row.RevokedAt is not null || row.ApprovedAt is null || !PackageVerified(row)) return Conflict("mapping_execution_approval_required");
         if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
         if (await store.CurrentAsync(row, ct) is null) return Conflict(Rejected);
         if (row.ActivatedAt is not null) return View(row);
@@ -204,7 +206,11 @@ public static class MappingExecutionEndpoints
 
     static bool Active(MappingExecutionRelease row) =>
         row.ApprovedAt is not null && row.ActivatedAt is not null && row.RevokedAt is null &&
-        row.ActiveBatchId == row.BatchId && row.PackageUri is not null && row.PackageSha256 is not null;
+        row.ActiveBatchId == row.BatchId && PackageVerified(row);
+
+    static bool PackageVerified(MappingExecutionRelease row) =>
+        row.PreparedAt is not null && row.PackageUri is not null && row.PackageSha256 is not null &&
+        row.PreparationCode == VerifiedPreparation;
 
     static bool CompletedSuccessfully(MappingExecutionRelease row) =>
         row.CompletedAt is not null && row.ExecutionStatus is "SUCCEEDED" or "COMPLETED_WITH_QUARANTINE";
@@ -259,7 +265,8 @@ public static class MappingExecutionEndpoints
     {
         var row = await ServiceRow(batchId, releaseId, settings, store, ct);
         if (row is null) return Results.NotFound();
-        if (row.RevokedAt is not null || row.PreparedAt is not null) return Conflict("mapping_preparation_closed");
+        if (row.RevokedAt is not null || row.ApprovedAt is not null || PackageVerified(row))
+            return Conflict("mapping_preparation_closed");
         var input = await store.CurrentAsync(row, ct);
         return input is null ? Conflict(Rejected) : Results.Ok(new { releaseId, input.Delivery, input.Silver, request = input.Request(releaseId) });
     }
@@ -272,8 +279,9 @@ public static class MappingExecutionEndpoints
         var row = await ServiceRow(batchId, releaseId, settings, store, ct);
         if (row is null) return Results.NotFound();
         if (row.RevokedAt is not null) return Conflict("mapping_execution_revoked");
-        if (row.PreparedAt is not null)
+        if (PackageVerified(row))
             return result.PackageSha256 == row.PackageSha256 ? Results.NoContent() : Conflict("mapping_preparation_closed");
+        if (row.ApprovedAt is not null) return Conflict("mapping_preparation_closed");
         var input = await store.CurrentAsync(row, ct);
         if (input is null) return Conflict(Rejected);
         if (result.Blockers is { Length: > 0 and <= 16 } blockers && result.PackageText is null &&
@@ -302,7 +310,7 @@ public static class MappingExecutionEndpoints
             row.PackageUri = uri;
             row.PackageSha256 = result.PackageSha256;
             row.PreparedAt = DateTime.UtcNow;
-            row.PreparationCode = null;
+            row.PreparationCode = VerifiedPreparation;
         }
         else return Conflict("mapping_execution_package_invalid");
         return await store.SaveAsync(row, ct) ? Results.NoContent() : Busy();

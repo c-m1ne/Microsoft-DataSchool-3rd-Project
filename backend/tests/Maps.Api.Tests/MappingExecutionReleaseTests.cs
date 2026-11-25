@@ -90,20 +90,62 @@ public sealed class MappingExecutionReleaseTests
         var storage = new FakeStorage();
         var store = new ExecutionPackageStore(storage, storage, "abfss://synthetic/Files/pipeline");
         var input = Input();
+        var delivery = input.Delivery;
+        var targetHash = storage.Seed(delivery.TargetModelObjectKey, new
+        {
+            customerId = Customer, batchId = Batch, targetVersion = delivery.TargetVersion, targetDecisionId = Target,
+            targetFingerprint = Fingerprint, structureFingerprint = Hash, mappingRevision = Hash,
+            mappingResultVersion = delivery.MappingResultVersion, mappingResultFingerprint = Hash,
+            tables = new[] { new { tableName = "T", columns = new[] { new { columnName = "C", dataType = "VARCHAR(8)", nullable = "N", key = "PK" } } } },
+        });
+        var mappingHash = storage.Seed(delivery.ColumnMappingObjectKey, new
+        {
+            customerId = Customer, batchId = Batch,
+            mappingRef = new { mappingRevision = Hash, mappingResultVersion = delivery.MappingResultVersion, mappingResultFingerprint = Hash },
+            source = new { fileId = File, sourceSchemaId = delivery.SourceSchemaId, sourceSchemaSha256 = Hash, sourceSchemaRevision = Hash, typeProfileSha256 = Hash },
+            mappings = new[] { new { targetTable = "T", targetColumn = "C", sourceColumn = "S",
+                transform = new { operation = "identity", argumentState = "provided", args = new { } } } },
+        });
+        var receiptHash = storage.Seed(delivery.ColumnMappingReceiptObjectKey, new
+        {
+            objectKey = delivery.ColumnMappingObjectKey, sha256 = mappingHash,
+            targetModelObjectKey = delivery.TargetModelObjectKey, targetModelSha256 = targetHash,
+        });
+        input = input with { Delivery = delivery with
+        {
+            TargetModelSha256 = targetHash, ColumnMappingSha256 = mappingHash, ColumnMappingReceiptSha256 = receiptHash,
+        } };
         string text = JsonSerializer.Serialize(new
         {
             package_type = "mapping_release_package", mapping_release_id = Release, mapping_revision = Hash,
-            target_model = new { target_model_id = Target, revision = Fingerprint },
+            plan_schema_version = "1.0", engine = new { min_engine_version = "0.1.0", transform_registry_version = "0.1.0" },
+            target_model = new { target_model_id = Target, revision = Fingerprint,
+                tables = new[] { new { name = "T", columns = new[] { new { name = "C", type = "STRING", nullable = false, key_role = "PK" } } } } },
             mapping_plan = new
             {
                 source_schema_ref = new { schema_id = "schema-1", sha256 = Hash },
                 type_inference_ref = new { type_profile_sha256 = Hash },
+                source_to_target = new[] { new { target_table = "T", target_column = "C", source_column = "S",
+                    transform = new { op = "identity", args = new { } } } },
+                validations = new[] { new { target = "T.C", rule = "max_length", args = new { max = 8 }, on_fail = "QUARANTINE_ROW" } },
             },
         });
         var sha = MappingExecutionInput.Sha256(Encoding.UTF8.GetBytes(text));
         Assert.Null(await store.WriteAsync(Release, input, text, Hash, default));
         Assert.Equal(0, storage.Writes);
         Assert.Null(await store.WriteAsync(Guid.NewGuid(), input, text, sha, default));
+        foreach (var changed in new[]
+        {
+            text.Replace("\"source_column\":\"S\"", "\"source_column\":\"OTHER\"", StringComparison.Ordinal),
+            text.Replace("\"max\":8", "\"max\":9", StringComparison.Ordinal),
+            text.Replace("\"nullable\":false", "\"nullable\":true", StringComparison.Ordinal),
+            text.Replace("\"op\":\"identity\"", "\"op\":\"identity\",\"op\":\"cast\"", StringComparison.Ordinal),
+        })
+        {
+            Assert.NotEqual(text, changed);
+            Assert.Null(await store.WriteAsync(Release, input, changed, MappingExecutionInput.Sha256(Encoding.UTF8.GetBytes(changed)), default));
+        }
+        Assert.Null(await store.WriteAsync(Release, input with { Silver = input.Silver with { BatchId = Guid.NewGuid().ToString("D") } }, text, sha, default));
         Assert.Equal(0, storage.Writes);
         Assert.Equal($"abfss://synthetic/Files/pipeline/customers/{Customer:D}/projects/{Batch:D}/mapping_release/{Release:D}/{sha}.json",
             await store.WriteAsync(Release, input, text, sha, default));
@@ -115,6 +157,12 @@ public sealed class MappingExecutionReleaseTests
     {
         readonly Dictionary<string, byte[]> files = [];
         public int Writes { get; private set; }
+        public string Seed(string key, object value)
+        {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(value);
+            files.Add(key, bytes);
+            return MappingExecutionInput.Sha256(bytes);
+        }
         public bool CorruptReadback { get; set; }
         public Task<bool> PutAsync(string key, byte[] content, CancellationToken ct)
         {
@@ -122,6 +170,6 @@ public sealed class MappingExecutionReleaseTests
             return Task.FromResult(files.TryAdd(key, content));
         }
         public Task<byte[]?> GetAsync(string key, CancellationToken ct) =>
-            Task.FromResult(CorruptReadback ? [0] : files.GetValueOrDefault(key));
+            Task.FromResult(CorruptReadback && key.Contains("/mapping_release/", StringComparison.Ordinal) ? [0] : files.GetValueOrDefault(key));
     }
 }

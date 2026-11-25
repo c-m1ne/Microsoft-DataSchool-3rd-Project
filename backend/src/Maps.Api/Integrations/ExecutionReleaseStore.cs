@@ -96,23 +96,26 @@ public sealed class ExecutionPackageStore(IJsonObjectStore writer, IJsonObjectRe
         if (bytes.Length > MaxBytes || MappingExecutionInput.Sha256(bytes) != sha256) return null;
 
         using var doc = JsonDocument.Parse(bytes);
-        var package = doc.RootElement;
-        var source = package.GetProperty("mapping_plan").GetProperty("source_schema_ref");
-        var profile = package.GetProperty("mapping_plan").GetProperty("type_inference_ref");
-        var model = package.GetProperty("target_model");
         var delivery = input.Delivery;
-        if (package.GetProperty("package_type").GetString() != "mapping_release_package" ||
-            package.GetProperty("mapping_release_id").GetString() != releaseId.ToString("D") ||
-            package.GetProperty("mapping_revision").GetString() != delivery.MappingRevision ||
-            model.GetProperty("target_model_id").GetString() != delivery.TargetDecisionId.ToString("D") ||
-            model.GetProperty("revision").GetString() != delivery.TargetFingerprint ||
-            source.GetProperty("schema_id").GetString() != delivery.SourceSchemaId ||
-            source.GetProperty("sha256").GetString() != delivery.SourceSchemaSha256 ||
-            profile.GetProperty("type_profile_sha256").GetString() != delivery.TypeProfileSha256) return null;
+        var targetBytes = await ReadPinnedAsync(delivery.TargetModelObjectKey, delivery.TargetModelSha256, ct);
+        var mappingBytes = await ReadPinnedAsync(delivery.ColumnMappingObjectKey, delivery.ColumnMappingSha256, ct);
+        var receiptBytes = await ReadPinnedAsync(delivery.ColumnMappingReceiptObjectKey, delivery.ColumnMappingReceiptSha256, ct);
+        if (targetBytes is null || mappingBytes is null || receiptBytes is null) return null;
+        using var target = JsonDocument.Parse(targetBytes);
+        using var mapping = JsonDocument.Parse(mappingBytes);
+        using var receipt = JsonDocument.Parse(receiptBytes);
+        if (!ExecutionPackageContent.Matches(releaseId, input, doc.RootElement, target.RootElement,
+                mapping.RootElement, receipt.RootElement)) return null;
 
         var key = $"customers/{delivery.CustomerId:D}/projects/{delivery.BatchId:D}/mapping_release/{releaseId:D}/{sha256}.json";
         await writer.PutAsync(key, bytes, ct);
         var readback = await reader.GetAsync(key, ct);
         return readback is not null && readback.AsSpan().SequenceEqual(bytes) ? $"{rootUri}/{key}" : null;
+    }
+
+    async Task<byte[]?> ReadPinnedAsync(string key, string sha256, CancellationToken ct)
+    {
+        var bytes = await reader.GetAsync(key, ct);
+        return bytes is { Length: > 0 and <= MaxBytes } && MappingExecutionInput.Sha256(bytes) == sha256 ? bytes : null;
     }
 }
