@@ -1,3 +1,5 @@
+using System.Net;
+using Azure.Core;
 using System.Text;
 using System.Text.Json;
 using Maps.Api.Data;
@@ -41,6 +43,83 @@ public sealed class MappingExecutionReleaseTests
         Assert.Equal(Release.ToString("D"), request["idempotency_key"]);
         Assert.False(request.ContainsKey("package_uri"));
         Assert.False(request.ContainsKey("silver_delta_version"));
+    }
+
+    [Fact]
+    public void Claim_requires_exact_pinned_execution_request()
+    {
+        var expected = Input().Request(Release);
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.MatchesRequest(expected, new(expected)));
+        foreach (var key in expected.Keys)
+        {
+            var changed = new Dictionary<string, string>(expected) { [key] = "different" };
+            Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.MatchesRequest(expected, changed));
+        }
+        var extra = new Dictionary<string, string>(expected) { ["approved"] = "true" };
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.MatchesRequest(expected, extra));
+        var missing = new Dictionary<string, string>(expected);
+        missing.Remove("idempotency_key");
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.MatchesRequest(expected, missing));
+    }
+
+    [Fact]
+    public async Task Pipeline_execution_passes_only_existing_request_json_and_reads_pipeline_status()
+    {
+        var handler = new MappingJobHandler(Batch, Target, Release);
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.fabric.microsoft.com/") };
+        var jobs = new FabricMappingJobs(http, new SyntheticCredential(), Batch, File, Target);
+        var expected = Input().Request(Release);
+        Assert.Equal(Release.ToString("D"), await jobs.StartExecutionAsync(expected, default));
+        Assert.Equal($"/v1/workspaces/{Batch:D}/items/{Target:D}/jobs/instances?jobType=Pipeline", handler.Path);
+        using var doc = JsonDocument.Parse(handler.Body!);
+        var parameters = doc.RootElement.GetProperty("executionData").GetProperty("parameters");
+        Assert.Single(parameters.EnumerateObject());
+        var actual = JsonSerializer.Deserialize<Dictionary<string, string>>(parameters.GetProperty("request_json").GetString()!);
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.MatchesRequest(expected, actual));
+        Assert.Equal("Completed", await jobs.ReadStatusAsync(Release, default));
+        Assert.Equal($"/v1/workspaces/{Batch:D}/items/{Target:D}/jobs/instances/{Release:D}", handler.Path);
+    }
+
+    [Fact]
+    public async Task Preparation_uses_notebook_without_execution_dispatch()
+    {
+        var handler = new MappingJobHandler(Batch, File, Release);
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.fabric.microsoft.com/") };
+        var jobs = new FabricMappingJobs(http, new SyntheticCredential(), Batch, File, Target);
+        var expected = Input().Request(Release);
+        Assert.Equal(Release.ToString("D"), await jobs.StartPreparationAsync(expected, default));
+        Assert.Equal($"/v1/workspaces/{Batch:D}/notebooks/{File:D}/jobs/execute/instances?beta=false", handler.Path);
+        using var doc = JsonDocument.Parse(handler.Body!);
+        var parameters = doc.RootElement.GetProperty("parameters").EnumerateArray().ToDictionary(
+            item => item.GetProperty("name").GetString()!, item => item.GetProperty("value").GetString()!);
+        Assert.Equal(2, parameters.Count);
+        Assert.Equal("SQL_PREPARE", parameters["authorization_mode"]);
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.MatchesRequest(expected,
+            JsonSerializer.Deserialize<Dictionary<string, string>>(parameters["request_json"])));
+    }
+
+    sealed class SyntheticCredential : TokenCredential
+    {
+        public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken) =>
+            new("synthetic", DateTimeOffset.UtcNow.AddMinutes(5));
+        public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext requestContext, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(GetToken(requestContext, cancellationToken));
+    }
+
+    sealed class MappingJobHandler(Guid workspace, Guid item, Guid job) : HttpMessageHandler
+    {
+        public string? Path { get; private set; }
+        public string? Body { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Path = request.RequestUri!.PathAndQuery;
+            Body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
+            if (request.Method == HttpMethod.Get)
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"status\":\"Completed\"}") };
+            var response = new HttpResponseMessage(HttpStatusCode.Accepted);
+            response.Headers.Location = new Uri($"https://api.fabric.microsoft.com/v1/workspaces/{workspace:D}/items/{item:D}/jobs/instances/{job:D}");
+            return response;
+        }
     }
 
     [Fact]

@@ -119,7 +119,9 @@ public static class MappingExecutionEndpoints
         if (release.ApprovedAt is not null) return Conflict("mapping_execution_legacy_package_requires_review");
         try
         {
-            var jobId = await jobs.StartAsync("prepare", batchId, release.Id, null, ct);
+            var input = await store.CurrentAsync(release, ct);
+            if (input is null) return Conflict(Rejected);
+            var jobId = await jobs.StartPreparationAsync(input.Request(release.Id), ct);
             return Results.Accepted(StatusPath(batchId, release.Id), new { releaseId = release.Id, fabricJobId = jobId });
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -226,7 +228,8 @@ public static class MappingExecutionEndpoints
         if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
         if (!Active(row)) return Conflict("mapping_execution_activation_required");
         if (row.DispatchId is not null) return View(row);
-        if (await store.CurrentAsync(row, ct) is null) return Conflict(Rejected);
+        var input = await store.CurrentAsync(row, ct);
+        if (input is null) return Conflict(Rejected);
 
         var dispatch = Guid.NewGuid();
         Actor(user, out var id);
@@ -240,7 +243,7 @@ public static class MappingExecutionEndpoints
         string jobId;
         try
         {
-            jobId = await jobs.StartAsync("execute", batchId, releaseId, dispatch, ct);
+            jobId = await jobs.StartExecutionAsync(input.Request(releaseId), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -316,7 +319,7 @@ public static class MappingExecutionEndpoints
         return await store.SaveAsync(row, ct) ? Results.NoContent() : Busy();
     }
 
-    public sealed record RunClaim(Guid DispatchId, Guid ClaimId);
+    public sealed record RunClaim(Guid ClaimId, Dictionary<string, string>? Request);
     public sealed record AuthorizationQuery(Guid DispatchId, Guid ClaimId, Dictionary<string, string>? Request);
     public sealed record RunCompletion(Guid DispatchId, Guid ClaimId, string? Status, string? Code);
 
@@ -325,18 +328,21 @@ public static class MappingExecutionEndpoints
     {
         var row = await ServiceRow(batchId, releaseId, settings, store, ct);
         if (row is null) return Results.NotFound();
-        if (!Active(row) || claim.DispatchId == Guid.Empty || row.DispatchId != claim.DispatchId ||
+        // The pipeline carries the existing ExecutionRequest only. Resolve the dispatch from the
+        // authenticated, active SQL reservation; a caller cannot select a different dispatch.
+        if (!Active(row) || row.DispatchId is not { } dispatchId || dispatchId == Guid.Empty ||
+            row.ExecutionStatus != "DISPATCH_RESERVED" || row.CompletedAt is not null ||
             claim.ClaimId == Guid.Empty || row.ClaimId is not null) return Conflict("mapping_execution_claim_denied");
         var input = await store.CurrentAsync(row, ct);
-        if (input is null) return Conflict(Rejected);
+        if (input is null || !MatchesRequest(input.Request(releaseId), claim.Request)) return Conflict(Rejected);
         row.ClaimId = claim.ClaimId;
         row.ClaimedAt = DateTime.UtcNow;
         row.ExecutionStatus = "RUNNING";
         return await store.SaveAsync(row, ct)
-            ? Results.Ok(new { request = input.Request(releaseId), input.Silver, row.CustomerId, input.Delivery.TypeProfileSha256 }) : Busy();
+            ? Results.Ok(new { dispatchId, request = input.Request(releaseId), input.Silver, row.CustomerId, input.Delivery.TypeProfileSha256 }) : Busy();
     }
 
-    internal static bool MatchesRequest(Dictionary<string, string> expected, Dictionary<string, string>? actual) =>
+    public static bool MatchesRequest(Dictionary<string, string> expected, Dictionary<string, string>? actual) =>
         actual is not null && expected.Count == actual.Count &&
         expected.All(item => actual.TryGetValue(item.Key, out var value) && value == item.Value);
 
