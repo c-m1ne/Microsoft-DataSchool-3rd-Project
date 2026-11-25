@@ -100,3 +100,19 @@ test('target-centric cards use exact identities, show name matches only as manua
   const excluded = { ...same, decisions: [{ ...reviewed.decisions[0], status: 'excluded', targetTableId: null, targetColumnId: null }] };
   assert.equal(reviewTargetLinks(excluded, target.tableId)[0].basis, 'none');
 });
+
+
+test('registration date aliases are unambiguous manual review hints only', () => {
+  const alias = { ...snapshot, scope: { ...snapshot.scope,
+    sources: [{ ...source, name: 'REG_DT' }], targets: [{ ...target, name: 'REG_DTM', dataType: 'TIMESTAMP' }] } };
+  const link = reviewTargetLinks(alias, target.tableId)[0];
+  assert.equal(link.basis, 'date-alias');
+  assert.equal(link.source.columnId, source.columnId);
+  assert.equal(link.decision, undefined);
+  const ambiguous = { ...alias, scope: { ...alias.scope,
+    sources: [...alias.scope.sources, { ...source, columnId: 'column-2', name: 'REG DTM' }] } };
+  assert.equal(reviewTargetLinks(ambiguous, target.tableId)[0].basis, 'none');
+  const conflict = { ...alias, scope: { ...alias.scope,
+    targets: [...alias.scope.targets, { ...target, columnId: 'target-2', name: 'REG_DT' }] } };
+  assert.equal(reviewTargetLinks(conflict, target.tableId)[0].basis, 'none');
+});
