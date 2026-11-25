@@ -129,3 +129,15 @@ test('confirmation preserves the reviewed physical type separately from the logi
     assert.equal(body.autoPhysicalTypes, undefined);
   }
 });
+
+test('explicit target revocation pins the current revision and mapping decision inventory', async t => {
+  const { createTargetConfirmApi } = load('../src/data/targetConfirm.ts');
+  const mock = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 204 }));
+  const api = createTargetConfirmApi('https://api.example.test', async () => ({}));
+  const state = { state: 'confirmed', revision: 't-1', mappingDecisionIds: ['10000000-0000-4000-8000-000000000001'] };
+  await api.revokeWithMapping('batch-1', state);
+  const [url, init] = mock.mock.calls[0].arguments;
+  assert.equal(url, 'https://api.example.test/api/batches/batch-1/target/revoke-with-mapping');
+  assert.deepEqual(JSON.parse(init.body), { expectedRevision: state.revision, mappingDecisionIds: state.mappingDecisionIds });
+  assert.throws(() => api.revokeWithMapping('batch-1', { ...state, mappingDecisionIds: undefined }));
+});
