@@ -317,6 +317,20 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         Assert.Contains("마치지 못했어요", proc.GetProperty("failedText").GetString());
     }
 
+    // 2026-11-25(수) [다시 시작했는데 화면이 계속 실패로 보여서] 재시도 직후 결과가 이전 실행의 실패 기록을 쓰지 않는지 확인하는 시험 추가
+    [Fact] public async Task 다시_시작한_직후에는_이전_실행의_실패_결과를_쓰지_않는다()
+    {
+        var batch = await Confirmed("결과사재시도", "failed", new([Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100")], [], []));
+        var before = (await Get("admin", $"/api/batches/{batch}/profiling")).GetProperty("processing");
+        Assert.Contains("마치지 못했어요", before.GetProperty("failedText").GetString());
+
+        Assert.Equal(HttpStatusCode.Accepted, (await As("admin").PostAsync($"/api/batches/{batch}/profiling/retry", null)).StatusCode);
+        f.Fabric.ProfilingRun = new("running", T0, null, null, []);
+
+        var after = (await Get("admin", $"/api/batches/{batch}/profiling")).GetProperty("processing");
+        Assert.Equal(JsonValueKind.Null, after.GetProperty("failedText").ValueKind);
+    }
+
     [Fact] public async Task DQ_검사는_규칙별_해당_건수를_많은_순으로_주고_정상_격리는_비운다()
     {
         var batch = await Confirmed("결과사D", "succeeded", Done());

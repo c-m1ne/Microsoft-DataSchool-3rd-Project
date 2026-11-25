@@ -31,7 +31,8 @@ public class ProfilingResultService(IFabricGateway fabric, BronzeSnapshotService
     public async Task<(ResultsLookup Status, ResultsSnapshot? Snapshot)> GetAsync(Batch b, CancellationToken ct)
     {
         if (b.ReviewedAt is null || b.ProfilingRunId is null) return (ResultsLookup.NotStarted, null);
-        var key = $"results:{b.Id}";
+        // 2026-11-25(수) [다시 시작한 직후에도 이전 실행의 실패 결과가 8초 동안 남아 화면이 실패로 멈춰서] 기억해 두는 키에 실행 ID를 넣어 수정
+        var key = $"results:{b.Id}:{b.ProfilingRunId}";
         if (cache.TryGetValue(key, out ResultsSnapshot? hit) && hit is not null) return (ResultsLookup.Ok, hit);
 
         var (status, snap) = await bronze.GetAsync(b, ct);
