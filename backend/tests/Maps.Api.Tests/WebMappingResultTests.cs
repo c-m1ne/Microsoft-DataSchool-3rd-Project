@@ -56,10 +56,11 @@ public class WebMappingResultTests
     sealed class Model(string answer) : HttpMessageHandler
     {
         public int Count;
+        public string Answer { get; set; } = answer;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Count++;
-            var body = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = answer } } } });
+            var body = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = Answer } } } });
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
         }
     }
@@ -777,7 +778,47 @@ public class WebMappingResultTests
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(startRoute, null)).StatusCode);
         Assert.Equal(1, await app.RecordCountAsync());
         Assert.Equal(allowed.Binding, (await Check()).Binding);
+        Assert.Equal(0, app.Model.Count);
+        app.Model.Answer = """{"recommendations":[{"targetId":"confirmed-2","status":"suggested","sourceId":"column-2","reason":"Synthetic semantic match"}]}""";
+        Assert.Equal(HttpStatusCode.Forbidden, (await startViewer.PostAsync(startRoute + "?recommend=true", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(startRoute + "?recommend=true", null)).StatusCode);
+        Assert.Equal(1, app.Model.Count);
+        Assert.Equal(2, await app.RecordCountAsync());
+        allowed = await Check();
+        Assert.True(allowed.Allowed);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(startRoute + "?recommend=true", null)).StatusCode);
+        Assert.Equal(1, app.Model.Count);
+        Assert.Equal(2, await app.RecordCountAsync());
         var review = await Json(await admin.GetAsync(reviewRoute));
+        var aiScope = review.GetProperty("scope");
+        Assert.Equal("ai_mapping_suggestions", aiScope.GetProperty("recommendationKind").GetString());
+        Assert.True(aiScope.GetProperty("modelUsed").GetBoolean());
+        var ai = Assert.Single(aiScope.GetProperty("candidates").EnumerateArray().Where(c => c.GetProperty("kind").GetString() == "ai"));
+        Assert.Equal("column-2", ai.GetProperty("sourceColumnId").GetString());
+        Assert.Equal("ENTITY", ai.GetProperty("targetTableId").GetString());
+        Assert.Equal("target-2", ai.GetProperty("targetColumnId").GetString());
+        Assert.Equal("Synthetic semantic match", ai.GetProperty("reason").GetString());
+        var question = new
+        {
+            resultVersion = allowed.Binding!.ResultVersion, resultFingerprint = allowed.Binding.ResultFingerprint,
+            targetVersion = allowed.Binding.TargetVersion, targetFingerprint = allowed.Binding.TargetFingerprint,
+            tableId = "ENTITY", question = "Explain the mapping", recentTurns = Array.Empty<object>()
+        };
+        var askRoute = $"/api/batches/{batch}/mapping/ask";
+        Assert.Equal(HttpStatusCode.Forbidden, (await startViewer.PostAsJsonAsync(askRoute, question)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(askRoute,
+            question with { resultVersion = "stale" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(askRoute,
+            question with { tableId = "OTHER" })).StatusCode);
+        Assert.Equal(1, app.Model.Count);
+        app.Model.Answer = "Synthetic evidence explanation";
+        var reply = await admin.PostAsJsonAsync(askRoute, question);
+        Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
+        var answer = await Json(reply);
+        Assert.Equal("Synthetic evidence explanation", answer.GetProperty("answer").GetString());
+        Assert.False(answer.GetProperty("executionAllowed").GetBoolean());
+        Assert.Equal(2, app.Model.Count);
+        Assert.Equal(2, await app.RecordCountAsync());
         Assert.False(review.GetProperty("executionAllowed").GetBoolean());
         Assert.Equal(Names.Length, review.GetProperty("scope").GetProperty("sources").GetArrayLength());
         Assert.Equal(2, review.GetProperty("scope").GetProperty("targets").GetArrayLength());

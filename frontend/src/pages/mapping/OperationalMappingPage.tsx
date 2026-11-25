@@ -63,7 +63,7 @@ export function OperationalMappingPage() {
   }
   if (batchId && enteredBatch === batchId) {
     if (session?.role === 'admin' && provider.operationalMappingReview)
-      return <StageFrame steps={stageSteps(5)} current={5} kicker="4단계 · 수동" chip="서버 검토" title="AI 매핑">
+      return <StageFrame steps={stageSteps(5)} current={5} kicker="4단계 · AI 추천" chip="매핑 검토" title="AI 매핑">
         <MappingLedgerReviewPanel key={batchId} batchId={batchId} onExit={() => setEnteredBatch(undefined)} />
       </StageFrame>;
     return <MappingReview key={batchId} />;

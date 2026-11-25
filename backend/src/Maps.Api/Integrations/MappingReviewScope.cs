@@ -6,12 +6,12 @@ namespace Maps.Api.Integrations;
 
 public sealed record MappingReviewSource(string ColumnId, string Name, string SourceDataType, string? InferredType);
 public sealed record MappingReviewTarget(string TableId, string ColumnId, string Name, string DataType, bool IsPrimaryKey);
-public sealed record MappingReviewCandidate(string SourceColumnId, string TargetTableId, string TargetColumnId, string Kind);
+public sealed record MappingReviewCandidate(string SourceColumnId, string TargetTableId, string TargetColumnId, string Kind, string? Reason = null);
 
 /// <summary>Server-derived review inventory from the exact verified result, never a release plan.</summary>
 public sealed record MappingReviewScope(string SystemId, string TableId, string SourceTable,
     IReadOnlyList<MappingReviewSource> Sources, IReadOnlyList<MappingReviewTarget> Targets,
-    IReadOnlyList<MappingReviewCandidate> Candidates)
+    IReadOnlyList<MappingReviewCandidate> Candidates, string RecommendationKind = "rule_preview", bool ModelUsed = false)
 {
     static string? Text(JsonElement row, string name) =>
         row.ValueKind == JsonValueKind.Object && row.TryGetProperty(name, out var value) &&
@@ -39,12 +39,12 @@ public sealed record MappingReviewScope(string SystemId, string TableId, string 
             b => Text(b, "target_id")!, b => (Table: Text(b, "table_id")!, Column: Text(b, "column_id")!),
             StringComparer.Ordinal);
         var candidates = new List<MappingReviewCandidate>();
-        void Add(string? sourceId, string? targetId, string kind)
+        void Add(string? sourceId, string? targetId, string kind, string? reason = null)
         {
             if (sourceId is null || targetId is null || !sourceIds.Contains(sourceId) ||
                 !bindings.TryGetValue(targetId, out var bound) ||
                 !targets.Any(t => t.TableId == bound.Table && t.ColumnId == bound.Column)) return;
-            var candidate = new MappingReviewCandidate(sourceId, bound.Table, bound.Column, kind);
+            var candidate = new MappingReviewCandidate(sourceId, bound.Table, bound.Column, kind, reason);
             if (!candidates.Contains(candidate)) candidates.Add(candidate);
         }
 
@@ -59,9 +59,12 @@ public sealed record MappingReviewScope(string SystemId, string TableId, string 
         }
         foreach (var row in Rows(Property(response, "suggestions")))
             if (Text(row, "status") == "suggested")
-                Add(Text(row, "sourceId"), Text(row, "targetId"), "ai");
+                Add(Text(row, "sourceId"), Text(row, "targetId"), "ai", Text(row, "reason"));
 
-        return new(source.SystemId, source.TableId, source.SourceTable, sources, targets, candidates);
+        var kind = Text(envelope, "kind") == MappingResultRegistrar.AiKind
+            ? MappingResultRegistrar.AiKind : MappingResultRegistrar.RuleKind;
+        var modelUsed = kind == MappingResultRegistrar.AiKind && Property(response, "modelUsed").ValueKind == JsonValueKind.True;
+        return new(source.SystemId, source.TableId, source.SourceTable, sources, targets, candidates, kind, modelUsed);
     }
 
     public bool Accepts(string targetColumnId, MappingDecisionBody body)

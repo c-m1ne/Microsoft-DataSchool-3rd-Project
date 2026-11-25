@@ -32,6 +32,10 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
   const [deliveryKey, setDeliveryKey] = useState<string>();
   const [review, setReview] = useState<{ sourceId?: string; target?: ReviewTarget; intent?: 'approve' | 'reject' }>();
   const [agentOpen, setAgentOpen] = useState(true);
+  const [question, setQuestion] = useState('');
+  const [turns, setTurns] = useState<{role: 'user' | 'assistant'; text: string}[]>([]);
+  const [asking, setAsking] = useState(false);
+  const [askError, setAskError] = useState('');
   const [agentTopic, setAgentTopic] = useState<'links' | 'pending' | 'types'>('links');
   const [showAll, setShowAll] = useState(false);
   const [excludeReview, setExcludeReview] = useState<{ key: string; reason: string }>();
@@ -53,7 +57,20 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
     if (!api) return;
     setBusy(true);
     locked.current = true;
-    void api.start(batchId, controller.signal).then(() => api.read(batchId, controller.signal)).then(value => {
+    void api.start(batchId, controller.signal).then(() => api.read(batchId, controller.signal)).then(async value => {
+      if (controller.signal.aborted) return;
+      if (!value.decisions.length && value.scope.recommendationKind !== 'ai_mapping_suggestions') {
+        try {
+          await api.recommend(batchId, controller.signal);
+          value = await api.read(batchId, controller.signal);
+        } catch (e) {
+          if (!controller.signal.aborted) {
+            setError(e instanceof Error ? e.message : 'AI 추천에 실패했어요.');
+            // A failed response may follow a successful registration; never display a stale draft.
+            value = await api.read(batchId, controller.signal);
+          }
+        }
+      }
       if (!controller.signal.aborted) setSnapshot(value);
     }).catch(e => {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '조회하지 못했어요.');
@@ -100,6 +117,19 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
       locked.current = false;
       setBusy(false);
     }
+  }
+
+  async function askAgent(table: string) {
+    if (!api || !serverSnapshot || busy || asking || !question.trim()) return;
+    if (!window.confirm('Azure AI에 질문을 전송할까요? 모델 호출 비용이 발생할 수 있으므로 개인정보나 실제 데이터 값은 입력하지 마세요.')) return;
+    const prompt = question.trim();
+    setAsking(true); setAskError('');
+    try {
+      const answer = await api.ask(serverSnapshot, table, prompt, turns.slice(-6));
+      setTurns(previous => [...previous, {role:'user', text:prompt}, {role:'assistant', text:answer}]);
+      setQuestion('');
+    } catch (e) { setAskError(e instanceof Error ? e.message : 'AI 답변을 확인하지 못했어요.'); }
+    finally { setAsking(false); }
   }
 
   function stageChoices(choices: ReviewChoice[]) {
@@ -191,7 +221,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
       {!snapshot && <button type="button" className="maps-local-button dark" disabled={busy}
         onClick={() => void perform(undefined, true)}>매핑 후보 다시 준비</button>}
     </div>}
-    {busy && !snapshot && <p role="status">서버 매핑 후보를 불러오는 중…</p>}
+    {busy && !snapshot && <p role="status">AI 매핑 후보를 준비하는 중…</p>}
     {snapshot && api && (() => {
       const decisions = snapshot.decisions.filter(d => !d.stale);
       const pending = snapshot.scope.sources.filter(s => !snapshot.decisions.some(d => d.sourceColumnId === s.columnId));
@@ -206,7 +236,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
       const visible = snapshot.scope.sources.filter(s => showAll || linked.has(s.columnId));
       const unlinked = snapshot.scope.sources.filter(s => !linked.has(s.columnId));
       const height = Math.max(visible.length, links.length) * 60;
-      const basisLabel = { approved: '서버 승인 완료', candidate: '서버 추천 후보', 'same-name': '물리명 일치 · 직접 검토', 'date-alias': '등록일시 이름 후보 · 직접 검토', none: '대응 원본 없음' } as const;
+      const basisLabel = { approved: '서버 승인 완료', candidate: '규칙 추천 후보', ai: 'AI 추천 후보', 'same-name': '물리명 일치 · 직접 검토', 'date-alias': '등록일시 이름 후보 · 직접 검토', none: '대응 원본 없음' } as const;
       const reviewSource = snapshot.scope.sources.find(s => s.columnId === review?.sourceId);
       const openSource = (sourceId: string) => {
         const link = links.find(l => l.source?.columnId === sourceId);
@@ -225,7 +255,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
         </header>
         <div className="maps-agent-context"><span>보고 있는 대상</span><span className="maps-agent-badge">{currentTable}</span></div>
         <div className="maps-agent-body">
-          <div className="maps-agent-greeting"><h2>어떤 매핑을 살펴볼까요?</h2><p>현재 Target과 연결 근거를 확인합니다. 이름이 유사한 연결은 직접 검토해 주세요. 예시 점수는 실제 신뢰도가 아닙니다.</p></div>
+          <div className="maps-agent-greeting"><h2>어떤 매핑을 살펴볼까요?</h2><p>현재 Target의 AI 추천과 연결 근거를 확인하고 질문할 수 있어요.</p></div>
           <div className="maps-agent-tasks">
             <button type="button" onClick={() => setAgentTopic('links')}><span className="maps-agent-icon">✧</span><span><strong>연결 근거 살펴보기</strong><small>Target {links.length}개 · 현재 판본</small></span></button>
             <button type="button" onClick={() => setAgentTopic('pending')}><span className="maps-agent-icon">≡</span><span><strong>미검토 원본 확인</strong><small>{pending.length}개 · 직접 검토 필요</small></span></button>
@@ -237,7 +267,14 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
           </div>)}</section>}
           {agentTopic === 'pending' && <section className="maps-agent-tasks">{pending.length === 0 ? <p>미검토 원본이 없습니다.</p> : pending.map(s => <button key={s.columnId} type="button" disabled={busy} onClick={() => openSource(s.columnId)}><span>›</span><span><strong>{s.name}</strong><small>{s.sourceDataType} · 원본 결정 필요</small></span></button>)}</section>}
           {agentTopic === 'types' && <section className="maps-agent-apply"><strong>변환 검토 안내</strong><p>COPY는 복사 의도입니다. DATE·TIMESTAMP 파싱은 실제 원본 형식을 지정해야 합니다. PK 생성·상수·코드 변환과 Gold 실행은 별도 정책이 필요합니다.</p></section>}
-          <div className="maps-agent-recents"><strong>운영 범위</strong><p>현재 서버 장부 기반 근거 보기만 지원합니다. 세션 전용 Azure AI 추가 추천·대화는 운영 판본과 연결되기 전까지 호출하지 않습니다.</p></div>
+          <section className="maps-agent-apply" aria-label="AI 매핑 대화">
+            {turns.map((turn,i) => <p key={i}><strong>{turn.role === 'user' ? '나' : 'MAPSgent'}</strong> · {turn.text}</p>)}
+            <label>매핑 질문<textarea value={question} maxLength={240} rows={2} disabled={asking || busy}
+              placeholder="추천 근거·자료형 질문 (개인정보 및 실제 데이터 값 입력 금지)" onChange={e=>setQuestion(e.target.value)}/></label>
+            <button type="button" className="maps-local-button dark" disabled={asking || busy || !question.trim()}
+              onClick={()=>void askAgent(currentTable)}>{asking?'답변 생성 중…':'질문 보내기'}</button>
+            {askError && <p role="alert">{askError}</p>}
+          </section>
         </div>
       </aside>;
       return <>
@@ -247,7 +284,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
             <span className="am-target-picker-current"><span className="am-target-picker-caption">현재 선택한 Target</span><strong>{currentTable}</strong></span>
             <span className="am-target-picker-controls"><span className="am-target-picker-status">서버 설계 확정</span>{tables.length > 1 && <span className="am-target-picker-trigger">다른 Target 선택 <span className="am-target-picker-chevron" /></span>}</span>
           </summary>
-          {tables.length > 1 && <div className="am-target-options" role="group" aria-label="매핑할 Target 선택">{tables.map(t => <button key={t} type="button" aria-pressed={t === currentTable} disabled={busy} onClick={e => { e.currentTarget.closest('details')?.removeAttribute('open'); setTableId(t); setReview(undefined); setShowAll(false); }}><strong>{t}</strong>{t === currentTable && <span>현재 선택</span>}</button>)}</div>}
+          {tables.length > 1 && <div className="am-target-options" role="group" aria-label="매핑할 Target 선택">{tables.map(t => <button key={t} type="button" aria-pressed={t === currentTable} disabled={busy || asking} onClick={e => { e.currentTarget.closest('details')?.removeAttribute('open'); setTableId(t); setReview(undefined); setShowAll(false); setTurns([]); setQuestion(''); setAskError(''); }}><strong>{t}</strong>{t === currentTable && <span>현재 선택</span>}</button>)}</div>}
         </details>
         <section className="am-operational-graph" aria-label="매핑할 고객 원본" style={{marginBottom: 12}}>
           <div className="am-target-picker-label">매핑할 고객 원본</div>
@@ -272,7 +309,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit }: { batchId: string;
                   })}</svg></div>
                   <div><div className="am-operational-heading">Target · {currentTable}</div>{links.map(l=><div className={`am-restored-target${l.decision?' approved':' pending'}`} key={targetKey(l.target.tableId,l.target.columnId)}>
                     <button type="button" className="am-restored-target-name" disabled={busy} onClick={()=>openTarget(l)}><strong>{l.target.name}</strong><small>{l.target.dataType}{l.target.isPrimaryKey?' · PK':''} · {l.decision?.local ? '검토 완료 · 미저장' : basisLabel[l.basis]}</small></button>
-                    <span className="am-restored-confidence" title="시연용 예시 점수이며 실제 측정 신뢰도 또는 승인 기준이 아닙니다">{l.source && !l.decision ? '예시 0.80' : '—'}</span>
+                    <span className="am-restored-confidence">{l.basis === 'ai' && !l.decision ? 'AI' : '—'}</span>
                     {!l.decision && l.source && <button type="button" className="maps-local-button am-restored-small" disabled={busy} onClick={()=>openTarget(l,'reject')}>반려</button>}
                     <button type="button" className="maps-local-button dark am-restored-small" disabled={busy} onClick={()=>openTarget(l,'approve')}>{l.decision?'검토 보기':l.source?'검토 완료':'원본 지정'}</button>
                   </div>)}</div>
@@ -378,6 +415,7 @@ function ReviewRow({ source, snapshot, busy, preferredTarget, onDecide, onUndo }
         const t = snapshot.scope.targets.find(item => item.tableId === c.targetTableId && item.columnId === c.targetColumnId);
         return (t?.tableId ?? c.targetTableId) + '.' + (t?.name ?? c.targetColumnId) + ' (' + (c.kind === 'ai' ? 'AI' : '규칙') + ')';
       }).join(' · ') : '없음 · 직접 검토 필요'}</p>
+      {candidates.filter(c=>c.reason).map(c=><p key={targetKey(c.targetTableId,c.targetColumnId)}><small>AI 근거: {c.reason}</small></p>)}
       <div className="am-operational-fields">
         <label>Target 컬럼
           <select style={{ display: 'block', width: '100%' }} value={selected} disabled={busy}

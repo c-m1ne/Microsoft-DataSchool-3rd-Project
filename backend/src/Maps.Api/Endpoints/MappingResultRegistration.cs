@@ -185,7 +185,7 @@ public static class MappingResultRegistrar
     // Only the server start endpoint supplies these verified inputs, not a client draft.
     internal static async Task<RegistrationOutcome> RegisterConfirmedAsync(IServiceProvider services,
         Batch batch, ConfirmedTarget target, Stage12SourceBinding source, SourceSchemaView view,
-        MappingReviewEvidence evidence, string actor, CancellationToken ct)
+        MappingReviewEvidence evidence, string actor, CancellationToken ct, HttpContext? recommendation = null)
     {
         var writer = services.GetRequiredService<IMappingResultWriter>();
         if (!writer.Writable) return RegistrationOutcome.Skipped("store_not_configured");
@@ -193,6 +193,88 @@ public static class MappingResultRegistrar
         var (response, bindings) = DirectCsvNative.BuildConfirmedMapping(view, target, ct);
         var input = new WebResultInput(RuleKind, batch.Id, null, source.FileId, view,
             default, null, response, null, actor);
+        if (recommendation is not null)
+        {
+            var initial = await TargetEndpoints.ActiveAsync(db, batch.Id, ct);
+            var initialResult = await db.MappingResultRecords.AsNoTracking().Where(r => r.BatchId == batch.Id)
+                .OrderByDescending(r => r.Sequence).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct);
+            if (initial is null || initial.Target != target.Version || initial.Note != target.StructureFingerprint)
+                return RegistrationOutcome.Skipped("MAPPING_AI_SCOPE_CHANGED");
+
+            var mapping = response.GetProperty("mapping");
+            var rows = mapping.GetProperty("targets").EnumerateArray().ToArray();
+            // Do not replace existing rule candidates, including ambiguous/type-review links.
+            var linked = rows.SelectMany(row => row.GetProperty("candidates").EnumerateArray())
+                .Select(row => row.GetProperty("sourceId").GetString()).ToHashSet(StringComparer.Ordinal);
+            var unused = view.Columns.OrderBy(c => c.Position).Select(c =>
+                new MappingAiSource($"column-{c.Position}", c.Name, c.InferredType ?? "unknown"))
+                .Where(c => !linked.Contains(c.Id)).ToArray();
+            var unmatched = rows.Where(row => row.GetProperty("status").GetString() == "unmapped" &&
+                row.GetProperty("candidates").GetArrayLength() == 0).Select(row =>
+                new MappingAiTarget(row.GetProperty("id").GetString()!, row.GetProperty("name").GetString()!,
+                    row.GetProperty("type").GetString()!)).ToArray();
+            var modelUsed = false;
+            IReadOnlyDictionary<string, MappingAiAnswer> answers = new Dictionary<string, MappingAiAnswer>();
+            if (unused.Length > 0 && unmatched.Length > 0)
+            {
+                if (unused.Length > 64 || unmatched.Length > 64)
+                    return RegistrationOutcome.Skipped("MAPPING_AI_SCOPE_LIMIT");
+                if (!AzureOpenAiEvidenceAssistant.IsEnabled(services.GetRequiredService<IConfiguration>()))
+                    return RegistrationOutcome.Skipped("AZURE_OPENAI_UNAVAILABLE");
+                try
+                {
+                    // Table-qualified names disambiguate identical column names across confirmed tables.
+                    var qualified = unmatched.Select(t => t with
+                    {
+                        Name = bindings.Single(b => b.TargetId == t.Id).TableId + "." + t.Name
+                    }).ToArray();
+                    answers = await AzureOpenAiMappingSuggestionAssistant.GenerateAsync(recommendation, unused, qualified);
+                    modelUsed = true;
+                }
+                catch (AzureEvidenceUnavailableException)
+                {
+                    return RegistrationOutcome.Skipped("AZURE_OPENAI_UNAVAILABLE");
+                }
+            }
+            var suggestions = unmatched.Select(t =>
+            {
+                var answer = answers.GetValueOrDefault(t.Id);
+                var candidate = answer?.SourceId is null ? null : unused.Single(s => s.Id == answer.SourceId);
+                return new
+                {
+                    targetId = t.Id, targetColumn = t.Name, targetType = t.Type,
+                    sourceId = candidate?.Id, sourceColumn = candidate?.Name, sourceType = candidate?.Type,
+                    status = candidate is null ? "held" : "suggested",
+                    typeReviewRequired = candidate is not null && candidate.Type != t.Type &&
+                        !(candidate.Type == "integer" && t.Type == "decimal"),
+                    reason = answer?.Reason ?? "남은 원본 컬럼이 없어 추천을 보류합니다."
+                };
+            }).ToArray();
+            var final = JsonSerializer.SerializeToElement(new
+            {
+                mode = "mapping_ai_suggestions", revision = view.Revision, modelUsed,
+                approvalEligible = false, executionAllowed = false,
+                existingRuleTargets = rows.Count(row => row.GetProperty("status").GetString() == "candidate"),
+                unmatchedTargetCount = unmatched.Length,
+                suggestedCount = suggestions.Count(s => s.status == "suggested"), suggestions
+            }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            // A recommendation cannot replace a result after a user has made a server decision.
+            var latest = await TargetEndpoints.ActiveAsync(db, batch.Id, ct);
+            var latestResult = await db.MappingResultRecords.AsNoTracking().Where(r => r.BatchId == batch.Id)
+                .OrderByDescending(r => r.Sequence).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct);
+            var latestView = await BronzeSourceEndpoints.CurrentViewAsync(batch.Id, source.FileId,
+                services.GetRequiredService<ISourceSchemaReader>(), ct);
+            var latestEvidence = latestView is null || latestView.Revision != view.Revision ||
+                latestView.SchemaId != view.SchemaId || latestView.SchemaHash != view.SchemaHash
+                ? null : await services.GetRequiredService<MappingReviewEvidenceReader>().ReadAsync(batch, source.FileId, latestView, ct);
+            if (latest is null || latest.Id != initial.Id || latest.Target != initial.Target ||
+                latest.Note != initial.Note || latestResult != initialResult || latestEvidence != evidence ||
+                await db.Decisions.AsNoTracking().AnyAsync(d => d.BatchId == batch.Id &&
+                    d.Stage == DecisionEndpoints.StageMapping && d.RevertedByDecisionId == null &&
+                    d.Action != DecisionEndpoints.Undo, ct))
+                return RegistrationOutcome.Skipped("MAPPING_AI_SCOPE_CHANGED");
+            input = input with { Kind = AiKind, Response = final, RuleMapping = mapping };
+        }
         return await StoreAsync(db, writer, batch, input, target, bindings, evidence, ct);
     }
 

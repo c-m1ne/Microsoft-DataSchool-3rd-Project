@@ -23,6 +23,8 @@ public static class MappingReadinessEndpoints
             .RequireAuthorization(Policies.AdminOrViewer);
         app.MapGet("/api/batches/{batchId:guid}/mapping/delivery-readiness", ReadDeliveryAsync)
             .RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
+        app.MapPost("/api/batches/{batchId:guid}/mapping/ask", MappingReviewEndpoints.AskAsync)
+            .RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
         app.MapPost("/api/batches/{batchId:guid}/mapping/start", MappingStartEndpoints.StartAsync)
             .RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
     }
