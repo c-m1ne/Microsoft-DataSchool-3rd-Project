@@ -123,6 +123,14 @@ public static class DecisionEndpoints
         g.MapGet("{batchId:guid}/mapping/review", MappingReviewEndpoints.ReadAsync)
             .RequireAuthorization(Policies.AdminOnly);
 
+        g.MapPost("{batchId:guid}/mapping/complete-review", async (Guid batchId, CompleteMappingReviewBody b,
+            IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, CancellationToken ct) =>
+        {
+            var auth = await authority.CheckAsync(batchId, ct);
+            if (!auth.Allowed || auth.Binding is null || auth.Scope is null) return MappingAuthorityRequired();
+            return LedgerResponse(await ledger.CompleteReviewAsync(batchId, b, auth.Scope, auth.Binding, u.Identity?.Name ?? "", ct));
+        }).RequireAuthorization(Policies.AdminOnly);
+
         g.MapPost("{batchId:guid}/mapping/{targetId}/decision", async (Guid batchId, string targetId, MappingDecisionBody b, MapsDbContext db, IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, HttpContext context, CancellationToken ct) =>
         {
             if (b.Decision is not ("approve" or "reject")) return Results.BadRequest(new { message = "결정을 확인해 주세요." });

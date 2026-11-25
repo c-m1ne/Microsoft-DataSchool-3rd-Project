@@ -1,7 +1,7 @@
 export type ReviewSource = { columnId: string; name: string; sourceDataType: string; inferredType: string | null };
 export type ReviewTarget = { tableId: string; columnId: string; name: string; dataType: string; isPrimaryKey: boolean };
 export type ReviewDecision = { sourceColumnId: string; decisionId: string; status: 'approved' | 'excluded' | 'rejected';
-  targetTableId: string | null; targetColumnId: string | null; processType: string | null; stale: boolean };
+  targetTableId: string | null; targetColumnId: string | null; processType: string | null; stale: boolean; local?: true };
 export type OperationalReview = {
   batchId: string; executionAllowed: false;
   binding: { resultVersion: string; resultFingerprint: string; targetVersion: string; targetFingerprint: string };
@@ -45,7 +45,7 @@ export function validateOperationalReview(value: unknown, batchId: string): Oper
   const decided = new Set<string>();
   for (const d of v.decisions) {
     if (!d || !sources.has(d.sourceColumnId) || !guid.test(d.decisionId) ||
-        !['approved', 'excluded', 'rejected'].includes(d.status) || typeof d.stale !== 'boolean' ||
+        !['approved', 'excluded', 'rejected'].includes(d.status) || typeof d.stale !== 'boolean' || d.local !== undefined ||
         decided.has(d.sourceColumnId)) throw new Error('서버 승인 장부를 확인할 수 없어요.');
     if (d.status === 'approved' && !d.stale &&
         (!d.targetTableId || !d.targetColumnId || !targets.has(key(d.targetTableId, d.targetColumnId))))
@@ -118,10 +118,37 @@ export function reviewTargetLinks(snapshot: OperationalReview, tableId: string) 
   });
 }
 
-export function canPublishMapping(snapshot: OperationalReview): boolean {
+export function reviewComplete(snapshot: OperationalReview): boolean {
   return snapshot.scope.sources.length > 0 &&
     snapshot.decisions.length === snapshot.scope.sources.length &&
     snapshot.scope.sources.every(s => snapshot.decisions.some(d => d.sourceColumnId === s.columnId && !d.stale));
+}
+
+export function canPublishMapping(snapshot: OperationalReview): boolean {
+  return reviewComplete(snapshot) && snapshot.decisions.every(d => !d.local);
+}
+
+/** In-memory review projection only; never used as the server ledger or publication scope. */
+export function overlayReviewDrafts(base: OperationalReview, drafts: readonly ReviewChoice[]): OperationalReview {
+  const snapshot = { ...base, decisions: [...base.decisions] };
+  for (const choice of drafts) {
+    buildReviewDecision(snapshot, choice);
+    snapshot.decisions.push({
+      sourceColumnId: choice.sourceColumnId, decisionId: choice.requestId, local: true, stale: false,
+      status: choice.action === 'approve' ? 'approved' : choice.action === 'exclude' ? 'excluded' : 'rejected',
+      targetTableId: choice.action === 'approve' ? choice.target!.tableId : null,
+      targetColumnId: choice.action === 'approve' ? choice.target!.columnId : null,
+      processType: choice.action === 'approve' ? choice.operation === 'COPY' ? 'COPY' : 'FORMAT' : choice.action === 'exclude' ? 'NONE' : null,
+    });
+  }
+  return snapshot;
+}
+
+export function buildCompleteReview(base: OperationalReview, drafts: readonly ReviewChoice[]) {
+  if (!drafts.length || base.decisions.some(d => d.local || d.stale) || !reviewComplete(overlayReviewDrafts(base, drafts)))
+    throw new Error('모든 컬럼 검토를 완료하고 현재 판본을 확인해 주세요.');
+  return { ...base.binding, expectedDecisionIds: base.decisions.map(d => d.decisionId),
+    items: drafts.map(choice => buildReviewDecision(base, choice)) };
 }
 
 export function remainingExclusion(snapshot: OperationalReview): ReviewSource[] {
@@ -142,7 +169,7 @@ export function buildRemainingExclusion(snapshot: OperationalReview, reason: str
 export function reviewDeliveryKey(snapshot: OperationalReview): string {
   return JSON.stringify([snapshot.batchId, snapshot.binding.resultVersion, snapshot.binding.resultFingerprint,
     snapshot.binding.targetVersion, snapshot.binding.targetFingerprint,
-    snapshot.decisions.map(d => [d.sourceColumnId, d.decisionId, d.status, d.stale]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))]);
+    snapshot.decisions.map(d => [d.sourceColumnId, d.decisionId, d.status, d.stale, !!d.local]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))]);
 }
 
 const startErrors: Record<string, string> = {
@@ -207,6 +234,11 @@ export function createOperationalMappingReviewApi(baseUrl: string, auth: () => P
       const { targetId, body } = buildReviewDecision(snapshot, choice);
       await request(root(snapshot.batchId) + '/mapping/' + encodeURIComponent(targetId) + '/decision',
         { method: 'POST', body: JSON.stringify(body) });
+    },
+    completeReview: async (base: OperationalReview, drafts: readonly ReviewChoice[]) => {
+      const body = buildCompleteReview(base, drafts);
+      const response = await request(root(base.batchId) + '/mapping/complete-review', { method: 'POST', body: JSON.stringify(body) });
+      if (response.status !== 204) throw new Error('전체 검토 저장 응답을 확인하지 못했어요.');
     },
     excludeRemaining: async (snapshot: OperationalReview, reason: string) => {
       const body = buildRemainingExclusion(snapshot, reason);

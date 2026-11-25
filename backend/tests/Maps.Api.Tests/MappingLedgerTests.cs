@@ -245,6 +245,39 @@ public class MappingLedgerTests
         Assert.Equal(LedgerOutcome.Stale, (await ledger.ExcludeRemainingAsync(Batch, body, scope, Bind, "admin", default)).Outcome);
     }
 
+    [Fact]
+    public async Task Complete_review_saves_all_drafts_together_without_changing_existing_decisions()
+    {
+        using var db = NewDb();
+        var ledger = new MappingLedger(db);
+        var scope = new MappingReviewScope("SYS", "T1", "SOURCE",
+            [new("c1", "A", "STRING", "STRING"), new("c2", "B", "STRING", "STRING"),
+             new("c3", "C", "STRING", "STRING")],
+            [new("TB_CUSTOMER", "A", "A", "VARCHAR(50)", true),
+             new("TB_CUSTOMER", "B", "B", "VARCHAR(50)", false)], []);
+        var first = await ledger.DecideAsync(Batch, "A", Body(), Bind, "admin", default);
+        var second = Body(requestId: Guid.NewGuid().ToString("D"), column: "c2",
+            selection: "reviewer_override", reason: "Confirmed");
+        var excluded = Body(requestId: Guid.NewGuid().ToString("D"), column: "c3", mappingType: "EXCLUDE",
+            processType: "NONE", selection: "reviewer_override", reason: "Unused", targetTable: null);
+        var body = new CompleteMappingReviewBody("r1", "rf1", "t1", "tf1", [first.DecisionId!.Value],
+            [new("B", second), new("c3", excluded)]);
+        Assert.Equal(LedgerOutcome.Stale, (await ledger.CompleteReviewAsync(Batch,
+            body with { ExpectedDecisionIds = [] }, scope, Bind, "admin", default)).Outcome);
+        Assert.Equal(LedgerOutcome.Invalid, (await ledger.CompleteReviewAsync(Batch,
+            body with { Items = [new("B", second)] }, scope, Bind, "admin", default)).Outcome);
+        Assert.Equal(LedgerOutcome.Invalid, (await ledger.CompleteReviewAsync(Batch,
+            body with { Items = [new("A", second with { MappingType = "RENAME" }), new("c3", excluded)] },
+            scope, Bind, "admin", default)).Outcome);
+        Assert.Single(db.MappingApprovals);
+        Assert.Single(db.Decisions);
+        Assert.Equal(LedgerOutcome.Saved, (await ledger.CompleteReviewAsync(Batch, body, scope, Bind, "admin", default)).Outcome);
+        Assert.Equal(3, await db.MappingApprovals.CountAsync());
+        Assert.Equal(3, await db.Decisions.CountAsync());
+        Assert.Equal("EXCLUDE", (await db.MappingApprovals.SingleAsync(a => a.SourceColumnId == "c3")).MappingType);
+        Assert.Equal(LedgerOutcome.Stale, (await ledger.CompleteReviewAsync(Batch, body, scope, Bind, "admin", default)).Outcome);
+    }
+
     public class AllowFactory : WebApplicationFactory<Program>
     {
         public class Fake : IMappingAuthority
