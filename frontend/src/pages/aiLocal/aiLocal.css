@@ -265,3 +265,55 @@ div.maps-local-agent-candidate {flex-direction:column;cursor:default;}
 .maps-target-pk-button:disabled{cursor:not-allowed;opacity:.65;}
 .maps-target-pk-hint{font-size:10px;color:var(--f6E6E73);line-height:1.35;overflow-wrap:anywhere;}
 .maps-target-pk-review{display:inline-flex;width:fit-content;border-radius:5px;background:#fff3d9;color:#825810;padding:3px 6px;font-size:10px;font-weight:650;}
+
+/* Match the final-review inventory and per-table policy controls to the existing card system. */
+.maps-local-design-completion .maps-target-management-empty {
+  margin:0; padding:14px; border:1px solid var(--fE5E5EA); border-radius:12px;
+  background:var(--bF5F5F7); color:var(--f6E6E73); font-size:13px;
+}
+.maps-local-design-completion .maps-target-management-section { margin-top:16px; min-width:0; }
+.maps-target-management-heading { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+.maps-target-management-heading strong { font-size:14px; font-weight:650; }
+.maps-target-management-heading > span { font-size:12px; color:var(--f6E6E73); }
+.maps-target-management-drafts {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:10px;
+}
+.maps-local-page .maps-target-management-draft {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  min-width:0; min-height:62px; padding:12px 14px; text-align:left;
+  background:var(--bFFFFFF); color:var(--f1D1D1F);
+  border:1px solid var(--fE5E5EA); border-radius:12px; cursor:pointer;
+}
+.maps-target-management-draft > span:first-child { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.maps-target-management-draft strong { font-size:13px; overflow-wrap:anywhere; }
+.maps-target-management-draft code { font-size:11px; color:var(--f6E6E73); overflow-wrap:anywhere; }
+.maps-local-page .maps-target-management-draft[aria-pressed="true"] {
+  border-color:var(--f1D1D1F); background:var(--bF5F5F7);
+}
+.maps-target-management-selected { font-size:11px; color:var(--f6E6E73); flex:none; }
+.maps-local-design-completion .maps-target-management-policy {
+  min-width:0; border:0; padding:0; margin:18px 0 0;
+}
+.maps-target-management-policy legend { padding:0; margin:0 0 10px; font-size:14px; font-weight:650; }
+.maps-target-management-policy-grid {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:10px;
+}
+.maps-target-management-policy-item {
+  display:flex; flex-direction:column; gap:8px; min-width:0; padding:12px 14px;
+  border:1px solid var(--fE5E5EA); border-radius:12px; background:var(--bF5F5F7);
+}
+.maps-target-management-policy-label { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.maps-target-management-policy-label strong { font-size:13px; overflow-wrap:anywhere; }
+.maps-local-page .maps-target-management-policy-select {
+  box-sizing:border-box; width:100%; min-width:0; min-height:38px;
+  padding:8px 10px; border-radius:8px; background:var(--bFFFFFF); font-size:12px;
+}
+.maps-target-management-policy-select:disabled { opacity:.55; cursor:not-allowed; }
+.maps-local-design-completion .maps-target-management-note {
+  margin:10px 0 0; font-size:12px; line-height:1.6; color:var(--f6E6E73);
+}
+.maps-local-design-completion .maps-local-report-item > span { min-width:0; overflow-wrap:anywhere; }
+.maps-local-design-completion .maps-local-report-item > span:last-child > button { margin:2px 4px 2px 0; }
+@media(max-width:720px) {
+  .maps-target-management-drafts,.maps-target-management-policy-grid { grid-template-columns:minmax(0,1fr); }
+}

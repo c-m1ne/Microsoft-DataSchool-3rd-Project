@@ -193,27 +193,58 @@ export function OperationalMappingPage() {
         autoEnterKey={useInventory && selectedTarget && customerMappingTargetKey(selectedTarget) === autoEntryKey ? autoEntryKey : undefined}
         entryBlocked={useInventory && (!selectedTarget || inventoryBusy || selectionBusy)}
         targetPicker={useInventory ? <>
-          <label className="am-target-picker-label">매핑할 타겟 테이블
-            <select aria-label="회원사 확정 타겟 선택" style={{ display: 'block', width: '100%' }}
-              disabled={inventoryBusy || selectionBusy || !rows.length}
-              value={selectedTarget ? customerMappingTargetKey(selectedTarget) : ''}
-              onChange={event => selectCustomerTarget(event.target.value)}>
-              <option value="" disabled>타겟 테이블 선택</option>
-              {rows.map(row => <option key={customerMappingTargetKey(row)} value={customerMappingTargetKey(row)}>
-                {row.name} · {row.tableId} · {mappingSourceLabel(row)} · {row.runId}
-              </option>)}
-            </select>
-          </label>
-          <div className="am-target-picker-label">매핑할 고객 원본</div>
-          <div className="am-restored-source-tab">{selectedTarget ? mappingSourceLabel(selectedTarget) : '타겟 선택 필요'}</div>
-          {selectedTarget && <p>선택한 배치 · {selectedTarget.runId}</p>}
+          <div className="am-entry-picker-layout">
+            <div className="am-entry-picker-target">
+              <div className="am-target-picker-label">매핑할 타겟 테이블</div>
+              <details className="am-target-picker am-entry-target-picker"
+                key={selectedTarget ? customerMappingTargetKey(selectedTarget) : 'unselected'}>
+                <summary aria-label="회원사 확정 타겟 선택"
+                  aria-disabled={inventoryBusy || selectionBusy || !rows.length}
+                  onClick={event => { if (inventoryBusy || selectionBusy || !rows.length) event.preventDefault(); }}>
+                  <span className="am-target-picker-current">
+                    <span className="am-target-picker-caption">현재 선택한 타겟</span>
+                    <strong>{selectedTarget?.name ?? '타겟 테이블 선택'}</strong>
+                    {selectedTarget && <code>{selectedTarget.tableId}</code>}
+                  </span>
+                  <span className="am-target-picker-controls">
+                    {selectedTarget && <span className="am-target-picker-status">서버 설계 확정</span>}
+                    <span className="am-target-picker-trigger">타겟 선택 <span className="am-target-picker-chevron" aria-hidden="true" /></span>
+                  </span>
+                </summary>
+                {rows.length > 0 && <div className="am-target-options" role="group" aria-label="매핑할 타겟 선택">
+                  {rows.map(row => {
+                    const key = customerMappingTargetKey(row);
+                    const selected = !!selectedTarget && customerMappingTargetKey(selectedTarget) === key;
+                    return <button type="button" key={key} aria-pressed={selected}
+                      disabled={inventoryBusy || selectionBusy}
+                      onClick={event => {
+                        event.currentTarget.closest('details')?.removeAttribute('open');
+                        selectCustomerTarget(key);
+                      }}>
+                      <span><strong>{row.name}</strong><code>{row.tableId}</code>
+                        <span className="am-entry-option-meta">{mappingSourceLabel(row)} · {row.runId}</span></span>
+                      <span className="am-picker-state"><span className={`am-target-option-check${selected ? ' selected' : ''}`} aria-hidden="true">{selected ? '✓' : ''}</span></span>
+                    </button>;
+                  })}
+                </div>}
+              </details>
+            </div>
+            <div className="am-entry-picker-source">
+              <div className="am-target-picker-label">매핑할 고객 원본</div>
+              <div className="am-entry-source-card">
+                <span className="am-target-picker-caption">연결된 Source</span>
+                <strong>{selectedTarget ? mappingSourceLabel(selectedTarget) : '타겟 선택 필요'}</strong>
+                {selectedTarget && <span className="am-entry-option-meta">선택한 배치 · {selectedTarget.runId}</span>}
+              </div>
+            </div>
+          </div>
           {inventoryBusy && <p role="status">서버 확정 타겟 목록 조회 중…</p>}
           {inventoryError && <p role="alert">{inventoryError}</p>}
           {selectionError && <p role="alert">{selectionError}</p>}
           {visibleInventory && visibleInventory.unavailableBatchCount > 0 && <p role="alert">일부 배치의 타겟을 확인하지 못했어요.</p>}
           {visibleInventory && !rows.length && visibleInventory.unavailableBatchCount === 0 && <p>매핑할 활성 확정 타겟이 없습니다.</p>}
-          <button type="button" className="maps-local-button" disabled={inventoryBusy || selectionBusy || !companyId}
-            onClick={() => setInventoryRefresh(value => value + 1)}>타겟 목록 새로고침</button>
+          <div className="am-entry-picker-actions"><button type="button" className="maps-local-button" disabled={inventoryBusy || selectionBusy || !companyId}
+            onClick={() => setInventoryRefresh(value => value + 1)}>타겟 목록 새로고침</button></div>
         </> : undefined} />
       {devPreviewVisible && (
         <section className="maps-local-card" aria-label="DEV read-only mapping preview">
