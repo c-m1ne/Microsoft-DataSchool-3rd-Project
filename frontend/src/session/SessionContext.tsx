@@ -1,3 +1,4 @@
+// 2026-11-25(수) [계정 창에 로그인한 계정을 보이려고] 세션에 로그인 계정 이메일 추가
 // 2026-11-04(수) [Entra ID 연결 전 개발용 역할 로그인 필요]로 세션 컨텍스트 추가
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { endEntraSession, entraEnabled, initEntra, rolesOf, startEntraLogin, storedRole } from './entra';
@@ -26,18 +27,18 @@ const Ctx = createContext<SessionValue | null>(null);
 export function SessionProvider({ children, initial = null }: { children: ReactNode; initial?: Session | null }) {
   const [session, setSession] = useState<Session | null>(initial);
   const [ready, setReady] = useState(!entraEnabled);
-  const [account, setAccount] = useState<{ name: string; roles: Role[] } | null>(null);
+  const [account, setAccount] = useState<{ name: string; email: string; roles: Role[] } | null>(null);
 
   useEffect(() => {
     if (!entraEnabled) return;
     let alive = true;
     initEntra().then((acc) => {
       if (!alive) return;
-      const info = acc ? { name: acc.name ?? acc.username, roles: rolesOf(acc) } : null;
+      const info = acc ? { name: acc.name ?? acc.username, email: acc.username, roles: rolesOf(acc) } : null;
       setAccount(info);
       // 새로고침해도 로그인 때 고른 역할로 이어가되, 계정에 그 역할이 있을 때만 복원한다
       const role = storedRole();
-      if (info && role && info.roles.includes(role)) setSession({ role, displayName: info.name });
+      if (info && role && info.roles.includes(role)) setSession({ role, displayName: info.name, email: info.email });
       setReady(true);
     });
     return () => {
@@ -48,7 +49,7 @@ export function SessionProvider({ children, initial = null }: { children: ReactN
   const value = useMemo<SessionValue>(
     () => ({
       session,
-      signInAs: (role) => setSession({ role, displayName: account?.name ?? '개발용 계정' }),
+      signInAs: (role) => setSession({ role, displayName: account?.name ?? '개발용 계정', email: account?.email }),
       signOut: () => {
         // 2026-11-18(수) [다음 로그인에서 이전에 고른 회원사가 남지 않게] 로그아웃할 때 선택한 제출을 지우도록 수정
         setSelectedBatch(null);

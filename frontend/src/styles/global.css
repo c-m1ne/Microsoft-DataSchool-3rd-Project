@@ -160,3 +160,20 @@ a{color:var(--f1D1D1F)}a:hover{color:var(--f6E6E73)}
 /* 2026-11-24(화) [로그인을 가운데 한 장으로 단순하게 하려고] 로그인 배경과 카드 스타일만 남기고 흐름 박스 스타일 제거 */
 .l6-bgwrap{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .l6-card{width:100%;max-width:420px;box-sizing:border-box;padding:38px 36px;border-radius:28px;background:var(--bFFFFFF);box-shadow:0 20px 50px rgba(0,0,0,.07)}
+/* 2026-11-25(수) [작업 영역 요청]으로 왼쪽 메뉴 · 작업 영역 목록 · 작업 화면 카드 스타일 추가 */
+.wa-btn{position:relative;display:flex;align-items:center;border:0;background:transparent;color:var(--f1D1D1F);cursor:pointer;font:inherit}
+.wa-btn:hover:not(:disabled){background:var(--bF2F2F4)}
+.wa-btn:disabled{cursor:not-allowed;opacity:.5}
+.wa-btn:focus-visible{outline:2px solid var(--f1D1D1F);outline-offset:2px}
+.wa-card section{border-radius:2px!important}
+@keyframes wapulse{50%{opacity:.3}}
+.wa-pulse{animation:wapulse 1.2s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){.wa-pulse{animation:none}}
+
+/* 2026-11-25(수) [목업과 같은 색 · 모서리를 쓰려고] 강조색(--accent)과 로그인 후 화면의 모서리 줄이기 추가 */
+:root{--accent:#117865;--accent-soft:#EEF7F4}
+:root[data-theme="light"]{--accent:#117865;--accent-soft:#EEF7F4}
+:root[data-theme="dark"]{--accent:#3FC1A5;--accent-soft:#1C2B27}
+.maps-sq [style*="border-radius: 7px"],.maps-sq [style*="border-radius: 8px"],.maps-sq [style*="border-radius: 9px"],.maps-sq [style*="border-radius: 10px"],.maps-sq [style*="border-radius: 11px"],.maps-sq [style*="border-radius: 12px"],.maps-sq [style*="border-radius: 13px"],.maps-sq [style*="border-radius: 14px"],.maps-sq [style*="border-radius: 16px"],.maps-sq [style*="border-radius: 18px"],.maps-sq [style*="border-radius: 20px"],.maps-sq [style*="border-radius: 22px"],.maps-sq [style*="border-radius: 24px"],.maps-sq [style*="border-radius: 28px"],.maps-sq [style*="border-radius: 32px"],.maps-sq [style*="border-radius: 44px"],.maps-sq [style*="border-radius: 999px"]{border-radius:2px!important}
+.maps-sq [role="switch"],.maps-sq [role="switch"] *{border-radius:999px!important}
+.maps-sq [role="dialog"]{border-radius:4px!important}

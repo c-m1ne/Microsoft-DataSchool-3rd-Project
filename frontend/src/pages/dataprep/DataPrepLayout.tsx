@@ -1,3 +1,4 @@
+// 2026-11-25(수) [실버 테이블 적재 화면에는 단계 카드 줄이 필요 없어서] 프로파일링 · 프로파일링 리뷰에서만 데이터 준비 틀을 쓰도록 수정
 // 2026-11-23(월) [프로파일링, 프로파일링 리뷰, 실버 테이블 적재를 한 화면 틀에서 보려고] 데이터 준비 화면 추가
 import { useLocation } from 'react-router-dom';
 import { PrepContext } from '../../layout/PrepContext';
@@ -10,7 +11,7 @@ import { SilverLoadPage } from '../silver/SilverLoadPage';
 export function DataPrepLayout() {
   const { pathname } = useLocation();
   return (
-    <PrepContext.Provider value>
+    <PrepContext.Provider value={pathname !== ROUTES.silverLoad}>
       {pathname === ROUTES.dqReview ? <DqReviewPage /> : pathname === ROUTES.silverLoad ? <SilverLoadPage /> : <ProfilingPage />}
     </PrepContext.Provider>
   );

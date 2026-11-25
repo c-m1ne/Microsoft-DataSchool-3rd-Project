@@ -174,11 +174,12 @@ export function ProgressPage() {
     <>
       <ProgressView
         snapshot={snapshot}
-        branch={isAdmin && provider.directSourceCsv ? {
-          columns: preview?.targetDraft?.columns.length ?? 0,
+        // 2026-11-25(수) [목업의 7칸에 타겟 모델 설계가 있어서] 타겟 모델 설계 칸을 항상 보이도록 수정
+        branch={{
+          columns: isAdmin && provider.directSourceCsv ? preview?.targetDraft?.columns.length ?? 0 : 0,
           confirmed: false,
           onOpen: () => navigate(ROUTES.aiTargetPreview),
-        } : undefined}
+        }}
         onOpenStage={(i) => navigate(STAGE_ROUTES[i])}
         onOpenHistory={() => navigate(ROUTES.history)}
         onPickMember={picking ? picker.open : undefined}

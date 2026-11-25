@@ -1,3 +1,4 @@
+// 2026-11-25(수) [작업 영역 요청]으로 작업 영역 안에서는 단계 막대 없이 경로 · 제목줄 · 흰 카드 틀로 수정
 // 2026-11-23(월) [프로파일링, 프로파일링 리뷰, 실버 테이블 적재를 데이터 준비 하나로 합쳐서] 단계 막대를 5단계로 줄이고 데이터 준비 화면에서는 단계 카드 줄과 큰 제목 추가
 // 2026-11-04(수) [단계 화면마다 같은 단계 내비와 제목줄]로 단계 화면 공통 틀 추가
 // 2026-11-19(목) [위쪽 단계 이름을 눌러도 이동하지 않았고 관리자는 데이터 등록에 갈 수 없어야 해서] 단계 이름 클릭 이동과 관리자 · 조회자의 데이터 등록 비활성 추가
@@ -5,6 +6,7 @@ import { useContext, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { STAGE_ROUTES } from '../routes';
 import { useSession } from '../session/SessionContext';
+import { WorkAreaContext } from './WorkAreaContext';
 import { useLiveStages } from './useLiveStages';
 import { PrepContext } from './PrepContext';
 import { collapseDataPrep, prepTargetIndex } from './stageSteps';
@@ -34,6 +36,7 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
   const navigate = useNavigate();
   const { session } = useSession();
   const inPrep = useContext(PrepContext);
+  const inWork = useContext(WorkAreaContext);
   // 2026-11-20(금) [프로파일링 중인데 DQ 검사 · 리뷰까지 끝난 것처럼 보여서] 단계 상태를 화면별 고정값이 아니라 실제 진행 상태로 보이도록 수정
   const live = useLiveStages(!narrow && pageSteps.length === STAGE_ROUTES.length);
   const sevenSteps: StageStep[] = live ? pageSteps.map((st, i) => ({ ...st, state: live.stages[i]?.state ?? st.state })) : pageSteps;
@@ -48,6 +51,35 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
     if (onStep) onStep(i);
     else if (moves) navigate(STAGE_ROUTES[prepTargetIndex(i, sevenSteps)]);
   };
+  if (inWork) {
+    return (
+      <main className="e-in e-pg" style={{ padding: '20px 24px 48px 8px', minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 24, flexWrap: 'wrap', margin: '0 0 16px' }}>
+          <div>
+            <div style={{ fontSize: 13, color: 'var(--f6E6E73)', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 6, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>{chip}</span>
+              {doing && (
+                <span role="status" style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500, color: 'var(--f1D1D1F)' }}>
+                  <span
+                    aria-hidden="true"
+                    className={doing.state === 'run' ? 'e-spin' : undefined}
+                    style={{ width: 11, height: 11, borderRadius: '50%', boxSizing: 'border-box', border: '2px solid var(--f1D1D1F)', borderTopColor: doing.state === 'run' ? 'transparent' : 'var(--f1D1D1F)' }}
+                  />
+                  {doing.caption}
+                </span>
+              )}
+            </div>
+            <h1 style={{ margin: '6px 0 0', fontSize: 28, fontWeight: 600, letterSpacing: -0.3 }}>{title}</h1>
+          </div>
+          <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>{actions}</div>
+        </div>
+        <div className="wa-card" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 4, padding: 24, minWidth: 0 }}>
+          {inPrep && <DataPrepStrip activeChip={chip} />}
+          {children}
+        </div>
+      </main>
+    );
+  }
   return (
     <>
       <div style={{ background: 'var(--bFFFFFF)', borderBottom: '1px solid var(--fE5E5EA)' }}>

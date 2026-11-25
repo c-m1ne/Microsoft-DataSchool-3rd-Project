@@ -1,0 +1,68 @@
+// 2026-11-25(수) [작업 영역 요청]으로 상단 주 메뉴를 왼쪽 아이콘 메뉴로 옮김
+import { useLocation, useNavigate } from 'react-router-dom';
+import { railFor, type RailKind } from '../routes';
+import { useSession } from '../session/SessionContext';
+import { CHROME_H } from './chrome';
+import { useLiveStages } from './useLiveStages';
+import { inWorkArea, workAreaEntry } from './workArea';
+
+export const RAIL_ICON: Record<RailKind, string> = {
+  home: 'M3 11l9-8 9 8 M5 10v10h14V10',
+  work: 'M12 3l9 5-9 5-9-5z M3 12.5l9 5 9-5 M3 17l9 5 9-5',
+  members: 'M16 20v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1 M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7 M20 20v-1a4 4 0 0 0-3-3.9 M16 4.2a3.5 3.5 0 0 1 0 6.6',
+  dict: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11',
+  history: 'M12 7v5l3 2 M3 12a9 9 0 1 0 3-6.7 M3 4v4h4',
+};
+
+/** 왼쪽 아이콘 메뉴 (관리자 · 조회자) */
+export function AppRail() {
+  const { session } = useSession();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const live = useLiveStages(true);
+  if (!session) return null;
+  const items = railFor(session.role);
+  if (items.length === 0) return null;
+
+  return (
+    <nav
+      aria-label="주 메뉴"
+      style={{
+        flex: 'none',
+        width: 60,
+        padding: '10px 4px',
+        boxSizing: 'border-box',
+        position: 'sticky',
+        top: CHROME_H,
+        alignSelf: 'flex-start',
+        height: `calc(100vh - ${CHROME_H}px)`,
+        borderRight: '1px solid var(--fE5E5EA)',
+        background: 'var(--bFFFFFF)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: 2,
+      }}
+    >
+      {items.map((it) => {
+        const active = it.kind === 'work' ? inWorkArea(pathname) : pathname === it.path;
+        return (
+          <button
+            key={it.kind}
+            type="button"
+            className="wa-btn"
+            aria-current={active ? 'page' : undefined}
+            onClick={() => navigate(it.kind === 'work' ? workAreaEntry(live) : it.path)}
+            style={{ flexDirection: 'column', gap: 2, width: 52, padding: '8px 0 6px', borderRadius: 2, fontSize: 10, lineHeight: 1.2, textAlign: 'center', background: active ? 'rgba(var(--ink-rgb),.07)' : undefined }}
+          >
+            <span aria-hidden="true" style={{ position: 'absolute', left: -4, top: 10, width: 3, height: 24, background: active ? 'var(--f1D1D1F)' : 'transparent' }} />
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d={RAIL_ICON[it.kind]} />
+            </svg>
+            <span>{it.label}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}

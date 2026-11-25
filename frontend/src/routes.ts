@@ -1,3 +1,4 @@
+// 2026-11-25(수) [작업 영역 요청]으로 왼쪽 메뉴 항목 정의 추가
 // 2026-11-24(화) [개인정보 처리방침 게시]로 처리방침 경로 추가
 // 2026-11-24(화) [랜딩 리뉴얼 목업 확정]으로 랜딩 하위 화면 경로 추가
 // 2026-11-22(일) [프로파일링과 DQ 검사를 한 단계로 합치고 실버 적재 단계를 나눠서] 실버 적재 경로 추가, 단계 경로와 메뉴 이름 수정
@@ -54,6 +55,27 @@ export function navFor(role: Role): NavItem[] {
     { label: '결정 이력', path: ROUTES.history },
   ];
   if (role === 'admin') items.push({ label: '회원사 관리', path: ROUTES.members });
+  return items;
+}
+
+export type RailKind = 'home' | 'work' | 'members' | 'dict' | 'history';
+
+export interface RailItem {
+  kind: RailKind;
+  label: string;
+  /** 작업 영역은 진행 상태에 따라 갈 곳이 달라서 path가 비어 있다 */
+  path: string;
+}
+
+/** 왼쪽 메뉴 (요청사는 없음, 회원사는 관리자만) */
+export function railFor(role: Role): RailItem[] {
+  if (role === 'requester') return [];
+  const items: RailItem[] = [
+    { kind: 'home', label: '홈', path: ROUTES.progress },
+    { kind: 'work', label: '작업 영역', path: '' },
+  ];
+  if (role === 'admin') items.push({ kind: 'members', label: '회원사', path: ROUTES.members });
+  items.push({ kind: 'dict', label: '표준사전', path: ROUTES.publicTermSnapshot }, { kind: 'history', label: '결정 이력', path: ROUTES.history });
   return items;
 }
 
