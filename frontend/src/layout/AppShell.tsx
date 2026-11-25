@@ -35,12 +35,15 @@ export function AppShell() {
 
   if (!session) return <Navigate to={ROUTES.landing} replace />;
   const inWork = session.role !== 'requester' && inWorkArea(pathname);
+  const squared = !pathname.startsWith(ROUTES.aiMapping) && !pathname.startsWith(ROUTES.aiTargetPreview);
 
   return (
     // 2026-11-04(수) 목업 앱 루트와 같은 글꼴 · 숫자 폭 · 스무딩을 적용
+    // 2026-11-25(수) [목업과 같게 해 달라는 요청]으로 목업 글꼴 순서를 쓰고, AI 매핑 · 타겟 설계 화면을 뺀 화면의 모서리를 줄이는 maps-sq 추가
     <div
+      className={squared ? 'maps-sq' : undefined}
       style={{
-        fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif",
+        fontFamily: "'Segoe UI', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif",
         fontVariantNumeric: 'tabular-nums',
         WebkitFontSmoothing: 'antialiased',
         color: 'var(--f1D1D1F)',
@@ -52,7 +55,7 @@ export function AppShell() {
       }}
     >
       <BatchPickerProvider>
-        <AppHeader notifications={NO_NOTIFICATIONS} />
+        <AppHeader notifications={NO_NOTIFICATIONS} security={NO_STATUS.security} />
         <StatusBar info={NO_STATUS} />
         <div style={{ display: 'flex', alignItems: 'flex-start' }}>
           <AppRail />

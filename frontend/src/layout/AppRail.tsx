@@ -2,8 +2,7 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import { railFor, type RailKind } from '../routes';
 import { useSession } from '../session/SessionContext';
-import { HEADER_H } from './AppHeader';
-import { STATUS_H } from './StatusBar';
+import { CHROME_H } from './chrome';
 import { useLiveStages } from './useLiveStages';
 import { inWorkArea, workAreaEntry } from './workArea';
 
@@ -34,9 +33,9 @@ export function AppRail() {
         padding: '10px 4px',
         boxSizing: 'border-box',
         position: 'sticky',
-        top: HEADER_H + STATUS_H + 2,
+        top: CHROME_H,
         alignSelf: 'flex-start',
-        height: `calc(100vh - ${HEADER_H + STATUS_H + 2}px)`,
+        height: `calc(100vh - ${CHROME_H}px)`,
         borderRight: '1px solid var(--fE5E5EA)',
         background: 'var(--bFFFFFF)',
         display: 'flex',

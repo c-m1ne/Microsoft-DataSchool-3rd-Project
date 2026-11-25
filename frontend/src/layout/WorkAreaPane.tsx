@@ -6,8 +6,7 @@ import type { StageState } from '../data/types';
 import { useSelectedBatch } from '../session/selectedBatch';
 import { useSelectedLinked } from '../session/selectedLinked';
 import { useSession } from '../session/SessionContext';
-import { HEADER_H } from './AppHeader';
-import { STATUS_H } from './StatusBar';
+import { CHROME_H } from './chrome';
 import { useLiveStages } from './useLiveStages';
 import { isItemActive, itemRoute, itemState, WORK_ITEMS } from './workArea';
 
@@ -42,9 +41,9 @@ export function WorkAreaPane() {
         boxSizing: 'border-box',
         padding: '20px 8px 24px 12px',
         position: 'sticky',
-        top: HEADER_H + STATUS_H + 2,
+        top: CHROME_H,
         alignSelf: 'flex-start',
-        maxHeight: `calc(100vh - ${HEADER_H + STATUS_H + 2}px)`,
+        maxHeight: `calc(100vh - ${CHROME_H}px)`,
         overflowY: 'auto',
         display: 'flex',
         flexDirection: 'column',
