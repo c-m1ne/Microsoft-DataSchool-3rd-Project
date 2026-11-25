@@ -265,7 +265,8 @@ public class MappingLedger(MapsDbContext db)
         }
         if (!inventory.SetEquals(decided))
             return Invalid("모든 원본 컬럼의 검토를 완료해 주세요.");
-        var requests = requestIds.ToArray();
+        // Use List.Contains in EF expressions to avoid the .NET 10 span overload.
+        var requests = requestIds.ToList();
         if (await db.MappingApprovals.AsNoTracking().AnyAsync(a => a.BatchId == batchId &&
             a.RequestedBy == actor && requests.Contains(a.RequestId), ct))
             return new(LedgerOutcome.RequestConflict);
