@@ -1,6 +1,6 @@
 // 2026-11-22(일) [단계 이름을 프로파일링 리뷰로 바꿔서] 이동 버튼 문구 수정
 // 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useDataProvider } from '../../data/DataProviderContext';
 import { ROUTES } from '../../routes';
@@ -41,8 +41,10 @@ const unknown = (reason: string) => ({ state: 'unknown' as const, reason });
 const isComplete = (value: MappingReadiness | null) =>
   value?.canEnter === true && value.standardization.state === 'complete' && value.dq.state === 'complete';
 
-export function MappingReadinessPanel({ targetLabel, onEnter, onPreviewEnter }: {
+export function MappingReadinessPanel({ targetLabel, targetPicker, entryBlocked = false, onEnter, onPreviewEnter }: {
   targetLabel?: string;
+  targetPicker?: ReactNode;
+  entryBlocked?: boolean;
   onEnter: (batchId: string) => void;
   onPreviewEnter?: () => void;
 }) {
@@ -74,7 +76,7 @@ export function MappingReadinessPanel({ targetLabel, onEnter, onPreviewEnter }: 
   }, [batchId, read, refreshKey]);
 
   async function enter() {
-    if (!batchId || !read || busy || !isComplete(result)) return;
+    if (!batchId || !read || busy || entryBlocked || !isComplete(result)) return;
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
@@ -95,11 +97,13 @@ export function MappingReadinessPanel({ targetLabel, onEnter, onPreviewEnter }: 
   ] as const;
   return <>
     <section className="maps-local-card" aria-label="매핑할 타겟 테이블">
-      <div className="am-target-picker-label">매핑할 타겟 테이블</div>
-      <div className="am-target-picker"><div className="am-target-picker-current">
-        <span className="am-target-picker-caption">현재 검토 대상</span>
-        <strong>{targetLabel ?? (result?.standardization.state === 'complete' ? '서버 Target 확정 완료' : '서버 Target 확인 전')}</strong>
-      </div></div>
+      {targetPicker ?? <>
+        <div className="am-target-picker-label">매핑할 타겟 테이블</div>
+        <div className="am-target-picker"><div className="am-target-picker-current">
+          <span className="am-target-picker-caption">현재 검토 대상</span>
+          <strong>{targetLabel ?? (result?.standardization.state === 'complete' ? '서버 Target 확정 완료' : '서버 Target 확인 전')}</strong>
+        </div></div>
+      </>}
       <p>서버에서 타겟 설계 확정과 DQ·Silver 완료를 확인하면 AI 매핑을 시작할 수 있습니다. 시작하면 확정 타겟을 기준으로 AI 추천을 준비합니다. Azure 모델 호출 비용이 발생할 수 있으며 원본 데이터 행은 전송하지 않습니다.</p>
     </section>
     <section className="am-gate" aria-label="매핑 시작 조건" aria-busy={busy}>
@@ -111,10 +115,10 @@ export function MappingReadinessPanel({ targetLabel, onEnter, onPreviewEnter }: 
         </div>
         <div className="am-gate-actions"><Link to={item.path}>{item.button}</Link></div>
       </div>)}
-      <div className={`am-gate-result${isComplete(result) && !busy ? ' done' : ''}`}>
-        <strong>{isComplete(result) && !busy ? '진입 가능' : '진입 제한'}</strong>
+      <div className={`am-gate-result${isComplete(result) && !busy && !entryBlocked ? ' done' : ''}`}>
+        <strong>{isComplete(result) && !busy && !entryBlocked ? '진입 가능' : '진입 제한'}</strong>
         <button type="button" disabled={busy || !batchId || !read} onClick={() => setRefreshKey(value => value + 1)}>상태 새로고침</button>
-        <button type="button" disabled={busy || !isComplete(result)} onClick={() => void enter()}>AI 매핑 시작</button>
+        <button type="button" disabled={busy || entryBlocked || !isComplete(result)} onClick={() => void enter()}>AI 매핑 시작</button>
       </div>
     </section>
     {canDemoPreview && <section className="maps-local-card" aria-label="DEV 시연용 DQ 가정" style={{ marginTop: 16 }}>
