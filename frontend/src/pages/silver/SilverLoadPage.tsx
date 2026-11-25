@@ -73,9 +73,9 @@ export function SilverLoadPage() {
   const loaded = by('Silver 반영 완료');
   const rejected = by('반려').length;
   const loadable = files.filter((f) => f.status === '승인됨' || f.status === 'Silver 반영 실패');
-  const allDone = loaded.length > 0 && files.every((f) => f.status === 'Silver 반영 완료' || f.status === '반려');
+  const allDone = !loadError && loaded.length > 0 && (result?.files ?? []).every((f) => f.status === 'Silver 반영 완료' || f.status === '반려');
   const okSum = loaded.every((f) => f.ok !== null) ? loaded.reduce((a, f) => a + (f.ok ?? 0), 0) : null;
-  const polling = provider.kind === 'api' && loading > 0;
+  const polling = provider.kind === 'api' && (loading > 0 || (result?.files ?? []).some((f) => f.status === '검사 중'));
   useEffect(() => {
     if (!polling) return;
     const t = setInterval(() => setTick((x) => x + 1), 10000);

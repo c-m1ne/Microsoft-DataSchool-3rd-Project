@@ -27,6 +27,12 @@ const descriptions: Record<string, string> = {
   dq_run_unavailable: '현재 DQ 실행 상태를 확인하지 못했어요.',
   dq_evidence_unavailable: '현재 DQ 결과 또는 Source 메타데이터를 확인하지 못했어요.',
   dq_lookup_failed: 'DQ·Silver 상태 조회에 실패했어요. 다시 확인해 주세요.',
+  dq_run_lookup_failed: 'Fabric DQ 실행 상태를 조회하지 못했어요.',
+  dq_source_lookup_failed: '현재 배치의 원본 테이블을 조회하지 못했어요.',
+  dq_history_lookup_failed: 'DQ 실행 이력을 조회하지 못했어요.',
+  silver_history_lookup_failed: 'Silver 적재 이력을 조회하지 못했어요.',
+  dq_review_lookup_failed: '현재 배치의 DQ 검토 기록을 조회하지 못했어요.',
+  unavailable: '서버 상태 조회에 실패했어요. 다시 확인하고 있어요.',
   standardization_evidence_unavailable: '현재 Source 판본에 연결된 서버 표준화 확정 증거가 없어요.',
   dq_not_started: '현재 배치의 DQ를 시작하지 않았어요.',
   dq_not_completed: '현재 배치의 DQ가 아직 끝나지 않았어요.',
@@ -62,15 +68,45 @@ export function MappingReadinessPanel({ targetLabel, onEnter, onPreviewEnter }: 
     setAssumeDqForPreview(false);
     setEntry(null);
     setRequestedBatch(batchId);
-    if (!batchId || !read) return;
-    const controller = new AbortController();
-    active.current = controller;
-    setPending(true);
-    void read(batchId, controller.signal).then(value => {
-      if (!controller.signal.aborted) setEntry(value);
-    }).catch(() => { if (!controller.signal.aborted) setEntry(null); })
-      .finally(() => { if (!controller.signal.aborted) setPending(false); });
-    return () => active.current?.abort();
+    if (!batchId || !read) {
+      setPending(false);
+      return;
+    }
+    const selectedId = batchId;
+    const readStatus = read;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+
+    async function refresh() {
+      if (disposed) return;
+      const controller = new AbortController();
+      active.current = controller;
+      setPending(true);
+      let complete = false;
+      try {
+        const value = await readStatus(selectedId, controller.signal);
+        if (disposed || controller.signal.aborted) return;
+        setEntry(value.batchId === selectedId ? value : null);
+        complete = value.batchId === selectedId && isComplete(value);
+      } catch {
+        if (!disposed && !controller.signal.aborted) setEntry(null);
+      } finally {
+        if (!disposed && !controller.signal.aborted) {
+          setPending(false);
+          // Bound background reads and avoid overlapping requests.
+          if (!complete && ++attempts < 8) {
+            timer = setTimeout(() => { void refresh(); }, 15000);
+          }
+        }
+      }
+    }
+    void refresh();
+    return () => {
+      disposed = true;
+      if (timer !== undefined) clearTimeout(timer);
+      active.current?.abort();
+    };
   }, [batchId, read, refreshKey]);
 
   async function enter() {
@@ -84,7 +120,13 @@ export function MappingReadinessPanel({ targetLabel, onEnter, onPreviewEnter }: 
       if (controller.signal.aborted) return;
       setEntry(next);
       if (next.batchId === batchId && isComplete(next)) onEnter(batchId);
-    } catch { if (!controller.signal.aborted) setEntry(null); }
+      else setRefreshKey(value => value + 1);
+    } catch {
+      if (!controller.signal.aborted) {
+        setEntry(null);
+        setRefreshKey(value => value + 1);
+      }
+    }
     finally { if (!controller.signal.aborted) setPending(false); }
   }
 

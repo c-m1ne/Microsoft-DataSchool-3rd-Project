@@ -62,6 +62,7 @@ public static class MappingReadinessEndpoints
         if (batch.ReviewedAt is null || string.IsNullOrEmpty(batch.ProfilingRunId))
             return new(Incomplete, "dq_not_started");
 
+        var lookupFailure = "dq_run_lookup_failed";
         try
         {
             var run = await fabric.GetProfilingRunAsync(batch.ProfilingRunId, ct);
@@ -72,21 +73,27 @@ public static class MappingReadinessEndpoints
                 return new(Unknown, "dq_run_unavailable");
 
             // Read the sources directly. The Results view can refresh SQL metadata and caches by batch.
+            lookupFailure = "dq_source_lookup_failed";
             var sources = await bronze.GetTablesAsync(batchId, ct);
-            var results = await meta.GetAsync(batchId, ct);
+            lookupFailure = "dq_history_lookup_failed";
+            var runs = await meta.GetDqRunsAsync(batchId, ct);
+            var results = runs is null ? null : new MetaResults([], runs, []);
+            lookupFailure = "silver_history_lookup_failed";
             var silverRows = await silver.GetAsync(batchId, ct);
+            lookupFailure = "dq_review_lookup_failed";
             var decisions = await db.Decisions.AsNoTracking()
                 .Where(row => row.BatchId == batchId && row.Stage == "DQ 리뷰" &&
                     row.Action != "되돌림" && row.RevertedByDecisionId == null).ToListAsync(ct);
             var sameRun = await db.Batches.AsNoTracking().AnyAsync(row => row.Id == batchId &&
                 row.ProfilingRunId == batch.ProfilingRunId && row.FabricRunId == batch.FabricRunId &&
                 row.FinishedAt == null && row.RejectedAt == null, ct);
+            lookupFailure = "dq_lookup_failed";
             return sameRun
                 ? EvaluateDq(run, sources, results, decisions, silverRows, batchId) : new(Unknown, "batch_revision_changed");
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
-            return new(Unknown, "dq_lookup_failed");
+            return new(Unknown, lookupFailure);
         }
     }
 

@@ -19,6 +19,9 @@ public interface IMetaReader
 {
     /// <summary>배치의 프로파일링 · DQ 결과를 읽는다. 설정이 없으면 null.</summary>
     Task<MetaResults?> GetAsync(Guid batchId, CancellationToken ct);
+
+    async Task<IReadOnlyList<DqRunRow>?> GetDqRunsAsync(Guid batchId, CancellationToken ct) =>
+        (await GetAsync(batchId, ct))?.Runs;
 }
 
 public class NotConfiguredMetaReader : IMetaReader
@@ -55,12 +58,20 @@ public class FabricMetaReader(string connectionString) : IMetaReader
 
         var columns = await Read(conn, ColumnsSql, b, r =>
             new ProfileColumnRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Long(r, 4), Long(r, 5), Long(r, 6), Long(r, 7), IntOrNull(r, 8), IntOrNull(r, 9), Str(r, 10), Str(r, 11)), ct);
-        var runs = await Read(conn, RunsSql, b, r =>
-            new DqRunRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Str(r, 4), Time(r, 5), Time(r, 6), Str(r, 7), Str(r, 8), Str(r, 9), Str(r, 10), Str(r, 11), Str(r, 12)), ct);
+        var runs = await Read(conn, RunsSql, b, ReadDqRun, ct);
         var rules = await Read(conn, RulesSql, b, r =>
             new DqRuleRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), r.GetString(4), Long(r, 5), Long(r, 6), r.IsDBNull(7) ? null : Convert.ToDouble(r.GetValue(7))), ct);
         return new MetaResults(columns, runs, rules);
     }
+
+    public async Task<IReadOnlyList<DqRunRow>?> GetDqRunsAsync(Guid batchId, CancellationToken ct)
+    {
+        await using var conn = new SqlConnection(connectionString);
+        await conn.OpenAsync(ct);
+        return await Read(conn, RunsSql, batchId.ToString(), ReadDqRun, ct);
+    }
+
+    static DqRunRow ReadDqRun(SqlDataReader r) => new(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Str(r, 4), Time(r, 5), Time(r, 6), Str(r, 7), Str(r, 8), Str(r, 9), Str(r, 10), Str(r, 11), Str(r, 12));
 
     static async Task<List<T>> Read<T>(SqlConnection conn, string sql, string batchId, Func<SqlDataReader, T> map, CancellationToken ct)
     {
