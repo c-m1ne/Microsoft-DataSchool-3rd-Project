@@ -69,11 +69,10 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
   const [helperOpen, setHelperOpen] = useState(true);
   const [helperFocus, setHelperFocus] = useState<string | null>(null);
   const openAgentFor = (targetId: string) => { setHelperFocus(targetId); setHelperOpen(true); };
-  const [showAllNeed, setShowAllNeed] = useState(false);
   const [localNotice, setLocalNotice] = useState('');
   const [showUnused, setShowUnused] = useState(false);
   const switchTarget = (id: string) => {
-    flow.selectTargetDesign(id); setTableId(null); setHover(null); setEvidence(null); setHelperFocus(null); setShowAllNeed(false); setShowUnused(false);
+    flow.selectTargetDesign(id); setTableId(null); setHover(null); setEvidence(null); setHelperFocus(null); setShowUnused(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const isAlreadyMapped = false;
@@ -90,10 +89,6 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
   const table: MappingTable | undefined = tables.find(t => t.id === tableId) ?? tables[0];
   const progress = mappingProgress(selected, columns, flow.linkOverrides);
 
-  const all = tables.flatMap(t => t.targets.filter(g => g.sourceColumn).map(g => ({ t, g })));
-  const need = all.filter(({ g }) => g.needsReview && g.decision === 'pending');
-  const done = all.filter(({ g }) => g.decision !== 'pending').length;
-  const pendingCount = all.filter(({ g }) => g.decision === 'pending').length;
 
   const decide = (g: MappingTarget, d: 'approve' | 'reject') => {
     if (!canDecide) return toast.show('세션 검토 권한이 없습니다.');
@@ -138,18 +133,15 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
     <AiWorkflowProgress />
     <div className="maps-local-page" style={{ paddingBottom: 0 }}>
       <section className="maps-local-card" role="status" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <span style={{ flex: 1, minWidth: 240 }}><strong>DEV 시연 · DQ 완료 가정</strong> · 세션 원본 연결 수정·검토 가능 (운영 저장 없음)</span>
+        <span style={{ flex: 1, minWidth: 240 }}><strong>미리보기</strong> · 운영 승인·저장 없음</span>
         <button type="button" className="maps-local-button" onClick={onExit}>완료 조건으로 돌아가기</button>
       </section>
     </div>
-    <StageFrame steps={[]} current={5} kicker="AI 매핑 · Source–Target 매핑 검토" chip="DEV 시연 · DQ 완료 가정" title="Source–Target 매핑 검토">
-      <p style={{ color: 'var(--f6E6E73)', fontSize: 13, marginTop: 0 }}>
-        DEV 서버의 매핑 후보를 세션에서 수정·검토합니다. 자동 연결은 운영 승인·저장·DQ 완료·Gold 반영을 의미하지 않습니다.
-      </p>
+    <StageFrame steps={[]} current={5} kicker="AI 매핑 · Source–Target 매핑 검토" chip="미리보기" title="Source–Target 매핑 검토">
 
       {flow.mappingTasks.length > 1 && <div className="am-completed-tasks" role="status">
         <div style={{ minWidth: 0, flex: 1 }}>
-          <strong>검토용 Target {flow.mappingTasks.length}개 · 서로 독립적인 세션 초안</strong>
+          <strong>타겟별 매핑 검토</strong>
           <div role="list" aria-label="Target별 매핑 근거 요약" style={{ display: 'grid', gap: 8, marginTop: 10 }}>
             {flow.mappingTasks.map((task, index) => {
               const review = summarizeTargetPreview(task);
@@ -193,10 +185,9 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
             })}
           </div>}
         </details>
-        <p>세션 Target {flow.designedTargets.length}개 · DEV 서버의 검토 후보</p>
         {!(flow.designedTargets.length > 0) && <p role="alert">Target 설계 화면에서 서버 검토용 초안을 만들 수 있어요.</p>}
       </section>
-      <GateCards ready={ready} columns={columns.length} />
+      {!ready && <GateCards ready={ready} columns={columns.length} />}
       {!ready ? (
         <section className="am-locked" aria-live="polite">
           <span className="am-locked-icon"><AgentIcon name="lock" size={22} /></span>
@@ -208,10 +199,9 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
           {viewer && <ViewerBanner />}
           {localNotice && <p role="status" className="am-notice">{localNotice}</p>}
 
-          <TargetHero customer={flow.customerName} logical={flow.tableName} physical={flow.physicalName} columns={columns.length} sources={selected.length} />
 
           <section className="am-sources" aria-label="매핑할 고객 원본 선택">
-            <div className="am-section-head"><div><strong>① 매핑할 고객 원본 고르기</strong><span>서버 검증 원본 {flow.sources.length}종 · 이번 작업 선택 {selected.length}개 → Target 1개</span></div></div>
+            <div className="am-section-head"><div><strong>① 매핑할 고객 원본 고르기</strong></div></div>
             <div className="am-source-grid">
               {flow.sources.map(source => {
                 const on = flow.selectedSources.includes(source.id);
@@ -239,52 +229,9 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
             <AgentSplitLayout storageKey="mapping" defaultAgentWidth={340} agentOpen={helperOpen} agent={helperOpen && <MappingAgentPanel key={flow.result?.previewId} table={table} focusId={helperFocus} canReview={canDecide}
               onApplySuggestion={applyAiSuggestion} onClose={() => { setHelperOpen(false); setHelperFocus(null); }} />}>
               <div style={{ minWidth: 0 }}>
-                <section className="am-brief" aria-label="AI 브리핑" style={{ background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', borderRadius: 20, padding: '24px 26px', marginBottom: 16 }}>
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
-                    <span style={{ flex: 'none', width: 44, height: 44, borderRadius: 12, background: 'rgba(var(--paper-rgb),.14)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <AgentIcon name="sparkle" size={22} />
-                    </span>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: 12.5, color: 'var(--fA1A1A6)' }}>② 연결 검토 · 원본 {tables.length}개 → {flow.physicalName} · 연결 후보 {all.length}개</div>
-                      <h2 style={{ margin: '2px 0 0', fontSize: 22, fontWeight: 600, letterSpacing: -0.3 }}>{need.length > 0 ? `근거 확인이 필요한 연결 ${need.length}개` : progress.complete ? '모든 연결을 결정했어요' : '연결 후보를 검토하세요'}</h2>
-                      <div style={{ fontSize: 14, color: 'var(--fA1A1A6)', marginTop: 4 }}>세션 검토 전 연결 {pendingCount}개 · 후보는 자동 승인되지 않습니다.</div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, flex: 'none' }}>
-                      <button type="button" aria-pressed={helperOpen} onClick={() => { setHelperFocus(null); setHelperOpen((v) => !v); }} style={{ font: 'inherit', border: 0, minHeight: 40, padding: '0 14px', borderRadius: 11, background: 'rgba(var(--paper-rgb),.14)', color: 'var(--fFFFFFF)', fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>{helperOpen ? 'MAPSgent 닫기' : 'MAPSgent'}</button>
-                      <button type="button" className="am-bbtn" disabled={!table || pendingCount === 0}
-                        onClick={() => document.getElementById('mapping-columns')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                        style={{ font: 'inherit', border: 0, minHeight: 40, padding: '0 16px', borderRadius: 11,
-                          background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', fontSize: 14, fontWeight: 500,
-                          cursor: pendingCount ? 'pointer' : 'not-allowed', opacity: pendingCount ? 1 : 0.5 }}>
-                        검토할 연결 보기 · {pendingCount}개
-                      </button>
-                    </div>
-                  </div>
-                  {need.length > 0 && (
-                    <div style={{ marginTop: 18, borderTop: '1px solid rgba(255,255,255,.14)' }}>
-                      {need.slice(0, showAllNeed ? need.length : 5).map(({ t, g }, i) => (
-                        <button key={g.id} type="button" aria-label={`${g.koName} MAPSgent로 확인`} onClick={() => { setTableId(t.id); setHover(g.id); openAgentFor(g.id); }} style={{ font: 'inherit', width: '100%', display: 'grid', gridTemplateColumns: '26px minmax(0, 230px) minmax(0, 1fr) 16px', gap: 12, alignItems: 'center', border: 0, borderBottom: '1px solid rgba(255,255,255,.14)', background: 'none', color: 'var(--fFFFFFF)', textAlign: 'left', padding: '11px 4px', cursor: 'pointer', fontSize: 14 }}>
-                          <span style={{ width: 22, height: 22, borderRadius: 11, border: '1px solid var(--fA1A1A6)', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{i + 1}</span>
-                          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>
-                            {g.koName}
-                            <span style={{ display: 'block', fontSize: 12, fontWeight: 400, color: 'var(--fA1A1A6)' }}>{t.name} · <span style={{ fontFamily: mono }}>{g.sourceColumn} → {g.code}</span></span>
-                          </span>
-                          <span style={{ color: 'var(--fA1A1A6)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.reviewReason}</span>
-                          <span aria-hidden="true" style={{ color: 'var(--fA1A1A6)' }}>›</span>
-                        </button>
-                      ))}
-                      {need.length > 5 && !showAllNeed && (
-                        <button type="button" onClick={() => setShowAllNeed(true)} style={{ font: 'inherit', border: 0, background: 'none', color: 'var(--fA1A1A6)', fontSize: 14, padding: '11px 42px', cursor: 'pointer' }}>나머지 {need.length - 5}개 더 보기</button>
-                      )}
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 16, fontSize: 13, color: 'var(--fA1A1A6)' }}>
-                    <span>결정 {done} / {all.length}</span>
-                    <span style={{ flex: 1, height: 6, borderRadius: 3, background: 'rgba(var(--paper-rgb),.14)', overflow: 'hidden' }}>
-                      <span className="am-bfill" style={{ display: 'block', height: '100%', width: `${all.length ? (done / all.length) * 100 : 0}%`, background: 'var(--bFFFFFF)', transition: 'width .3s' }} />
-                    </span>
-                  </div>
-                </section>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+                  <button type="button" className="maps-local-button" aria-pressed={helperOpen} onClick={() => { setHelperFocus(null); setHelperOpen(v => !v); }}>{helperOpen ? 'MAPSgent 닫기' : 'MAPSgent'}</button>
+                </div>
 
                 <section aria-label="컬럼 매핑" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '18px 24px 22px' }}>
                   <div role="tablist" aria-label="원본 테이블" style={{ display: 'flex', gap: 6, overflowX: 'auto' }}>
@@ -360,25 +307,8 @@ function GateCards({ ready, columns }: { ready: boolean; columns: number }) {
         </div>
       ))}
       <div className={`am-gate-result${ready ? ' assumed' : ''}`}>
-        <strong>{ready ? '읽기 전용 검토' : '매핑 잠김'}</strong>
+        <strong>{ready ? '미리보기' : '매핑 잠김'}</strong>
         <span>운영 승인·저장 미연동</span>
-      </div>
-    </section>
-  );
-}
-
-function TargetHero({ customer, logical, physical, columns, sources }: { customer: string; logical: string; physical: string; columns: number; sources: number }) {
-  return (
-    <section className="am-hero" aria-label="타겟 테이블">
-      <div className="am-hero-main">
-        <span className="am-hero-kicker">DEV 검토 · 작업당 원본 N개 → Target 1개 · 누적 Target 여러 개</span>
-        <h2>{customer}</h2>
-        <p>{logical} <code style={{ fontFamily: mono }}>{physical}</code></p>
-      </div>
-      <div className="am-hero-flow" aria-hidden="true">
-        <span className="am-hero-pill">원본 {sources}개</span>
-        <span className="am-hero-arrow" />
-        <span className="am-hero-pill dark">Target 1개 · 컬럼 {columns}</span>
       </div>
     </section>
   );
@@ -441,8 +371,8 @@ function Stage({ showUnused, onToggleUnused, table, hover, setHover, canDecide, 
                 <button type="button" disabled={!canDecide} onClick={() => onOpen(g)} style={{ font: 'inherit', fontSize: 12, fontWeight: 500, minHeight: 28, padding: '0 10px', borderRadius: 8, border: '1px solid var(--fC7C7CC)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: canDecide ? 'pointer' : 'not-allowed', whiteSpace: 'nowrap' }}>원본 지정</button>
               ) : (
                 <>
-                  <span title="신뢰도 미측정" style={{ flex: 'none', width: 64, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <b style={{ fontSize: 12, fontWeight: 600 }}>미측정</b>
+                  <span title="예시 점수 · 실제 신뢰도 미측정" style={{ flex: 'none', width: 64, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <b style={{ fontSize: 12, fontWeight: 600 }}>예시 0.80</b>
                     <span style={{ display: 'flex', gap: 2 }}>
                       {[0, 1, 2, 3].map((q) => <i key={q} style={{ flex: 1, height: 4, borderRadius: 2, background: 'var(--bE5E5EA)' }} />)}
                     </span>
@@ -478,9 +408,9 @@ function EvidenceBody({ target, columns, sources, onClose, onAsk, canDecide, onD
   return (
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
-        <span style={{ width: 64, height: 64, borderRadius: 32, border: '5px solid var(--f1D1D1F)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 17, fontWeight: 700 }}>{target.sourceColumn ? '미측정' : '—'}</span>
+        <span style={{ width: 64, height: 64, borderRadius: 32, border: '5px solid var(--f1D1D1F)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 17, fontWeight: 700 }}>{target.sourceColumn ? '예시 0.80' : '—'}</span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>{source?.label} → Target · 신뢰도 {target.sourceColumn ? '미측정' : '연결 없음'}</div>
+          <div style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>{source?.label} → Target · {target.sourceColumn ? '예시 점수 · 실제 신뢰도 미측정' : '연결 없음'}</div>
           <div style={{ fontSize: 20, fontWeight: 600 }}>{target.koName}</div>
           <div style={{ fontSize: 12, color: 'var(--f6E6E73)', fontFamily: mono }}>원본 {target.sourceColumn ?? '없음'} · Target {target.code}</div>
         </div>

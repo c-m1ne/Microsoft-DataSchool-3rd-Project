@@ -40,8 +40,8 @@ export function MappingWebPreviewPanel({ batchId }: { batchId?: string }) {
   const suggestions = preview?.rows.filter(row => row.status === 'candidate').length ?? 0;
   const held = (preview?.rows.length ?? 0) - suggestions;
 
-  return <section className="maps-local-card maps-mapping-web-preview" aria-label="서버 매핑 후보 읽기 전용">
-    <h3>서버 Source–Target 매핑 후보 <small>읽기 전용 · 승인 전</small></h3>
+  return <section className="maps-local-card maps-mapping-web-preview" aria-label="서버 매핑 후보 미리보기">
+    <h3>서버 Source–Target 매핑 후보 <small>미리보기 · 승인 전</small></h3>
     {error ? <p role="alert">{error}</p> : <>
       <p>규칙·사전 기준의 미검증 후보입니다. GPT·Azure RAG 추천 또는 확정 매핑이 아니며, 승인·저장·Gold 반영은 수행하지 않습니다.</p>
       <div className="maps-mapping-web-preview-summary" role="status">
