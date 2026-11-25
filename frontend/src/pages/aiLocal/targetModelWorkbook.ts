@@ -1,8 +1,9 @@
 import type { CompletedTarget } from './completedTargetModel';
+import { canPublishMapping, validateOperationalReview, type OperationalReview } from '../../data/operationalMappingReview';
 import { buildLinks, sourceColumnInventory } from './targetAgentModel';
 import { targetPrimaryKeyPreview } from './flowModel';
 
-/** Dependency-free OOXML workbook with only mapped/confirmed Target tables. */
+/** Dependency-free OOXML workbooks for preview and authoritative review results. */
 const xmlEscape = (value: unknown) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 const textEncoder = new TextEncoder();
 const tablePalette = (i: number) => i % 2 === 0 ? 2 : 3;
@@ -87,6 +88,54 @@ export function targetModelWorkbook(tasks: CompletedTarget[]): Uint8Array {
     }
     summaryRows.push({ values: [task.targetPhysical, task.targetPhysical], style: tablePalette(index) });
   });
+  return packageModelWorkbook(summaryRows, targetRows, linkRows, sourceRows);
+}
+
+/** Use only current server decisions. Candidate lists and browser overrides are never approvals. */
+export function operationalModelWorkbook(snapshot: OperationalReview, sourceFileName: string): Uint8Array {
+  const current = validateOperationalReview(snapshot, snapshot.batchId);
+  if (!canPublishMapping(current) || !sourceFileName.trim())
+    throw new Error('현재 서버의 원본 검토 결과와 파일명을 모두 확인해 주세요.');
+  const { scope, binding } = current;
+  const summaryRows: WorkbookRow[] = [
+    { values: ['MAPS Confirmed Mapping Review', 'Server review ledger; Gold execution and delivery are not asserted'], style: 1 },
+    { values: ['Source File', sourceFileName] },
+    { values: ['Source File ID', scope.tableId] },
+    { values: ['Source Table', scope.sourceTable] },
+    { values: ['Source System', scope.systemId] },
+    { values: ['Batch ID', current.batchId] },
+    { values: ['Result Version', binding.resultVersion] },
+    { values: ['Result Fingerprint', binding.resultFingerprint] },
+    { values: ['Target Version', binding.targetVersion] },
+    { values: ['Target Fingerprint', binding.targetFingerprint] },
+    { values: ['Mapped', current.decisions.filter(d => d.status === 'approved').length] },
+    { values: ['Excluded', current.decisions.filter(d => d.status === 'excluded').length] },
+    { values: ['Rejected', current.decisions.filter(d => d.status === 'rejected').length] },
+    { values: ['Review Status', 'All current Source columns have an explicit server decision. Unmapped Target columns are not approved links.'] },
+  ];
+  const targetRows: WorkbookRow[] = [{ values: ['Target Table', 'Target Column ID', 'Target Column', 'Data Type', 'KEY', 'Status'], style: 1 }];
+  const linkRows: WorkbookRow[] = [{ values: ['Source File', 'Source File ID', 'Source Table', 'Source Column', 'Target Table', 'Target Column', 'Process Type', 'Decision ID', 'Status'], style: 1 }];
+  const sourceRows: WorkbookRow[] = [{ values: ['Source File', 'Source File ID', 'Source System', 'Source Table', 'Source Column', 'Source Type', 'Target Table', 'Target Column', 'Process Type', 'Decision ID', 'Status'], style: 1 }];
+  const tableIds = [...new Set(scope.targets.map(t => t.tableId))];
+  for (const target of scope.targets) {
+    const approved = current.decisions.filter(d => d.status === 'approved' && d.targetTableId === target.tableId && d.targetColumnId === target.columnId);
+    if (approved.length > 1) throw new Error('중복 승인된 Target 컬럼을 확인해 주세요.');
+    targetRows.push({ values: [target.tableId, target.columnId, target.name, target.dataType, target.isPrimaryKey ? 'PK' : '', approved.length ? 'Mapped' : 'Unmapped'], style: tablePalette(tableIds.indexOf(target.tableId)) });
+  }
+  for (const source of scope.sources) {
+    const decision = current.decisions.find(d => d.sourceColumnId === source.columnId)!;
+    const target = decision.status === 'approved' ? scope.targets.find(t => t.tableId === decision.targetTableId && t.columnId === decision.targetColumnId) : undefined;
+    if (decision.status === 'approved' && !target) throw new Error('승인된 Target을 확인할 수 없어요.');
+    const status = decision.status === 'approved' ? 'Mapped' : decision.status === 'excluded' ? 'Excluded' : 'Rejected';
+    const style = target ? tablePalette(tableIds.indexOf(target.tableId)) : undefined;
+    sourceRows.push({ values: [sourceFileName, scope.tableId, scope.systemId, scope.sourceTable, source.name, source.sourceDataType, target?.tableId ?? '', target?.name ?? '', decision.processType ?? '', decision.decisionId, status], style });
+    if (target) linkRows.push({ values: [sourceFileName, scope.tableId, scope.sourceTable, source.name, target.tableId, target.name, decision.processType ?? '', decision.decisionId, 'Approved'], style });
+  }
+  return packageModelWorkbook(summaryRows, targetRows, linkRows, sourceRows, true);
+}
+
+type WorkbookRow = { values: Array<string | number>; style?: number };
+function packageModelWorkbook(summaryRows: WorkbookRow[], targetRows: WorkbookRow[], linkRows: WorkbookRow[], sourceRows: WorkbookRow[], operational = false): Uint8Array {
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet4.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`;
   const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Summary" sheetId="1" r:id="rId1"/><sheet name="Target Models" sheetId="2" r:id="rId2"/><sheet name="Approved Links" sheetId="3" r:id="rId3"/><sheet name="Source Columns" sheetId="4" r:id="rId5"/></sheets></workbook>`;
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet4.xml"/></Relationships>`;
@@ -98,22 +147,29 @@ export function targetModelWorkbook(tasks: CompletedTarget[]): Uint8Array {
     { name: 'xl/workbook.xml', content: workbook },
     { name: 'xl/_rels/workbook.xml.rels', content: rels },
     { name: 'xl/styles.xml', content: styles },
-    { name: 'xl/worksheets/sheet1.xml', content: sheetXml(summaryRows, [30, 64]) },
-    { name: 'xl/worksheets/sheet2.xml', content: sheetXml(targetRows, [24, 28, 24, 28, 20, 18, 28, 22, 12, 14, 22]) },
-    { name: 'xl/worksheets/sheet3.xml', content: sheetXml(linkRows, [38, 30, 30, 28, 30, 22]) },
-    { name: 'xl/worksheets/sheet4.xml', content: sheetXml(sourceRows, [38, 22, 30, 30, 18, 28, 35, 35, 35, 18]) },
+    { name: 'xl/worksheets/sheet1.xml', content: sheetXml(summaryRows, [30, 100]) },
+    { name: 'xl/worksheets/sheet2.xml', content: sheetXml(targetRows, operational ? [30, 30, 30, 22, 12, 18] : [24, 28, 24, 28, 20, 18, 28, 22, 12, 14, 22]) },
+    { name: 'xl/worksheets/sheet3.xml', content: sheetXml(linkRows, operational ? [38, 40, 36, 30, 30, 30, 20, 40, 18] : [38, 30, 30, 28, 30, 22]) },
+    { name: 'xl/worksheets/sheet4.xml', content: sheetXml(sourceRows, operational ? [38, 40, 24, 36, 30, 20, 30, 30, 20, 40, 18] : [38, 22, 30, 30, 18, 28, 35, 35, 35, 18]) },
   ]);
 }
 
 export function downloadTargetModelWorkbook(tasks: CompletedTarget[]): void {
   if (!tasks.length) return;
-  const bytes = targetModelWorkbook(tasks);
+  downloadWorkbook(targetModelWorkbook(tasks), 'MAPS_Target_Model_Preview.xlsx');
+}
+
+export function downloadOperationalModelWorkbook(snapshot: OperationalReview, sourceFileName: string): void {
+  downloadWorkbook(operationalModelWorkbook(snapshot, sourceFileName), 'MAPS_Confirmed_Mapping_Review.xlsx');
+}
+
+function downloadWorkbook(bytes: Uint8Array, fileName: string): void {
   const blob = new Blob([new Uint8Array(bytes)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const url = URL.createObjectURL(blob);
   try {
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = 'MAPS_Target_Model_Preview.xlsx';
+    anchor.download = fileName;
     document.body.append(anchor);
     anchor.click();
     anchor.remove();
