@@ -51,10 +51,12 @@ test('existing explicit DEV demo mode can select the first available saved Targe
   assert.equal(initialMappingTargetId(drafts, tasksFor(drafts), batchId, true), drafts[0].preview.previewId);
 });
 
-test('entry handler selects once rather than resetting a manual dropdown selection', () => {
+test('operational mapping has no DEV preview entry and preserves the readiness gate', () => {
   const page = readFileSync(new URL('../src/pages/mapping/OperationalMappingPage.tsx', import.meta.url), 'utf8');
-  assert.match(page, /onClick=\{enterDevPreview\}/);
-  assert.match(page, /function enterDevPreview\(\)[\s\S]*?initialMappingTargetId\(drafts, flow\.mappingTasks, batchId,[\s\S]*?flow\.selectTargetDesign\(initialId\)[\s\S]*?setPreviewEntered\(true\)/);
+  assert.doesNotMatch(page, /enterDevPreview|devPreviewReady|devPreviewVisible|previewEntered|setPreviewEntered|DEV 전용 AI 매핑 화면|DEV 매핑 화면 미리보기/);
+  assert.doesNotMatch(page, /<MappingPage\b|onPreviewEnter=|initialMappingTargetId/);
+  assert.match(page, /<MappingReadinessPanel\s+onEnter=\{id => void enterOperationalMapping\(id\)\}/);
+  assert.match(page, /<MappingLedgerReviewPanel[\s\S]*?initialTarget=\{enteredTarget\}/);
   const mapping = readFileSync(new URL('../src/pages/mapping/MappingPage.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(mapping, /initialMappingTargetId/);
 });

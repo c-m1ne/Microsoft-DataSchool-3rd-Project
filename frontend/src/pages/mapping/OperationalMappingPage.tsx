@@ -9,15 +9,12 @@ import type { HelperReply, MappingEvidence, MappingResult, MappingTable, Mapping
 import { StageFrame } from '../../layout/StageFrame';
 import { stageSteps } from '../../layout/stageSteps';
 import { useSession } from '../../session/SessionContext';
-import { MappingPage } from './MappingPage';
 import { MappingLedgerReviewPanel } from './MappingLedgerReviewPanel';
 import { getSelectedBatch, setSelectedBatch, useSelectedBatch } from '../../session/selectedBatch';
 import type { CustomerTargetInventory, CustomerTargetRow } from '../../data/targetConfirm';
 import { activeCustomerMappingTargets, chooseCustomerMappingTarget, customerMappingTargetKey, mappingSourceLabel } from './customerMappingTargets';
 import { MappingReadinessPanel } from './MappingReadinessPanel';
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
-import { useDevAiFlow } from '../aiLocal/DevAiFlow';
-import { initialMappingTargetId } from './initialMappingTarget';
 
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 const ROW = 60; // 카드 높이 50 + 간격 10 (연결선 좌표 계산에 쓴다)
@@ -36,10 +33,8 @@ export function OperationalMappingPage() {
   const batch = useSelectedBatch();
   const batchId = batch?.id;
   const companyId = batch?.companyId;
-  const { preview, e2eTargetReady, drafts } = useDirectCsvSession();
-  const flow = useDevAiFlow();
+  const { drafts } = useDirectCsvSession();
   const [enteredBatch, setEnteredBatch] = useState<string>();
-  const [previewEntered, setPreviewEntered] = useState(false);
   const targetApi = provider.targetConfirm;
   const useInventory = session?.role === 'admin' && !!provider.operationalMappingReview && !!targetApi;
   const [inventory, setInventory] = useState<{ companyId: string; session: typeof session; value: CustomerTargetInventory }>();
@@ -146,29 +141,7 @@ export function OperationalMappingPage() {
 
   useEffect(() => {
     setEnteredBatch(undefined);
-    setPreviewEntered(false);
   }, [batchId, provider]);
-  // DEV-only display; this does not change operational DQ or approval state.
-  const devPreviewVisible =
-    import.meta.env.MODE === 'development' &&
-    session?.role === 'admin' &&
-    (import.meta.env.VITE_ENABLE_DEMO === 'true' || e2eTargetReady);
-
-  // Open only the currently scoped preview; never enter with a stale or empty Target.
-  const devPreviewReady =
-    devPreviewVisible &&
-    !!batchId &&
-    !!provider.directCsvAssistant &&
-    !!preview?.mapping &&
-    flow.result?.previewId === preview.previewId &&
-    flow.mappingTasks.some(task => task.id === preview.previewId && task.columns.length > 0);
-  function enterDevPreview() {
-    if (!devPreviewReady) return;
-    const initialId = initialMappingTargetId(drafts, flow.mappingTasks, batchId,
-      import.meta.env.VITE_ENABLE_DEMO === 'true');
-    if (initialId && initialId !== flow.activeDesignId) flow.selectTargetDesign(initialId);
-    setPreviewEntered(true);
-  }
   if (batchId && enteredBatch === batchId) {
     if (session?.role === 'admin' && provider.operationalMappingReview)
       return <StageFrame steps={stageSteps(5)} current={5} kicker="4단계 · AI 추천" chip="매핑 검토" title="AI 매핑">
@@ -180,11 +153,6 @@ export function OperationalMappingPage() {
   const uncheckedSteps = stageSteps(0).map((step, index) => ({
     title: step.title, state: index === 5 ? 'now' as const : 'next' as const,
   }));
-  if (previewEntered && devPreviewReady)
-    return <MappingPage
-      key={preview?.previewId ?? batchId ?? 'local-preview'}
-      onExit={() => setPreviewEntered(false)}
-    />;
   // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
   return <div className="maps-mapping-gate">
     <StageFrame steps={uncheckedSteps} current={5} kicker="4단계 · 수동" chip="진입 전" title="AI 매핑">
@@ -246,29 +214,6 @@ export function OperationalMappingPage() {
           <div className="am-entry-picker-actions"><button type="button" className="maps-local-button" disabled={inventoryBusy || selectionBusy || !companyId}
             onClick={() => setInventoryRefresh(value => value + 1)}>타겟 목록 새로고침</button></div>
         </> : undefined} />
-      {devPreviewVisible && (
-        <section className="maps-local-card" aria-label="DEV read-only mapping preview">
-          <h3>DEV 전용 AI 매핑 화면</h3>
-          <p>
-            현재 세션의 Source–Target 초안을 읽기 전용으로 표시합니다.
-            실제 DQ 완료, 운영 Target 확정, 승인, 저장 및 Gold 반영은 수행하지 않습니다.
-          </p>
-          <button
-            type="button"
-            className="maps-local-button dark"
-            disabled={!devPreviewReady}
-            onClick={enterDevPreview}
-          >
-            DEV 매핑 화면 미리보기
-          </button>
-          {!devPreviewReady && (
-            <p role="status">
-              회원사 배치를 선택하고 AI Target 설계에서 Source CSV를 분석한 뒤,
-              현재 세션의 Target 초안을 준비해 주세요.
-            </p>
-          )}
-        </section>
-      )}
     </StageFrame>
   </div>;
 }
