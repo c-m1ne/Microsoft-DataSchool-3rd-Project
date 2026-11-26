@@ -1,0 +1,109 @@
+type ApiCall = <T>(path: string, init?: RequestInit) => Promise<T>;
+
+export interface MappingExecutionRelease {
+  releaseId: string;
+  preparedAt: string | null;
+  preparationCode: string | null;
+  preparationPending: boolean;
+  preparationJobRegistered: boolean;
+  approvedAt: string | null;
+  activatedAt: string | null;
+  revokedAt: string | null;
+  dispatchedAt: string | null;
+  executionStatus: string | null;
+  executionCode: string | null;
+  completedAt: string | null;
+  fabricStatus: string | null;
+}
+
+export function createMappingExecutionApi(call: ApiCall) {
+  const root = (batchId: string) => `/api/batches/${encodeURIComponent(batchId)}/mapping-execution/releases`;
+  const release = (batchId: string, releaseId: string) => `${root(batchId)}/${encodeURIComponent(releaseId)}`;
+  const targetQuery = (targetVersion: string) => `?targetVersion=${encodeURIComponent(targetVersion)}`;
+  return {
+    current: (batchId: string, targetVersion: string, signal?: AbortSignal) =>
+      call<MappingExecutionRelease | undefined>(`${root(batchId)}/current${targetQuery(targetVersion)}`, { signal }),
+    read: (batchId: string, releaseId: string, signal?: AbortSignal) =>
+      call<MappingExecutionRelease>(release(batchId, releaseId), { signal }),
+    prepare: (batchId: string, targetVersion: string) =>
+      call<{ releaseId: string }>(`${root(batchId)}/prepare${targetQuery(targetVersion)}`, { method: 'POST' }),
+    transition: (batchId: string, releaseId: string, action: 'approve' | 'activate' | 'start') =>
+      call(`${release(batchId, releaseId)}/${action}`, { method: 'POST' }),
+  };
+}
+
+export function isPrepared(release?: MappingExecutionRelease) {
+  return Boolean(release?.preparedAt && release.preparationCode === 'package.content.verified.v1' && !release.revokedAt);
+}
+
+function finishedFabric(status: string | null) {
+  return status === 'Completed' || status === 'Succeeded';
+}
+
+function failedFabric(status: string | null) {
+  return status === 'Failed' || status === 'Cancelled' || status === 'Deduped';
+}
+
+export function executionDisplay(release?: MappingExecutionRelease): { text: string; polling?: boolean } {
+  if (!release) return { text: '확정된 타겟과 매핑으로 실행 패키지를 준비할 수 있어요.' };
+  if (release.executionStatus === 'FAILED' || failedFabric(release.fabricStatus))
+    return { text: release.dispatchedAt ? '매핑엔진 실행 실패' : '실행 준비 실패' };
+  if (release.revokedAt) return { text: '실행 승인이 철회됐어요.' };
+  if (release.completedAt) {
+    if (release.executionStatus === 'CANDIDATE_READY' || release.executionStatus === 'CANDIDATE_READY_WITH_QUARANTINE')
+      return { text: release.executionStatus === 'CANDIDATE_READY_WITH_QUARANTINE'
+        ? '매핑엔진 완료 · Gold 후보 적재 완료 · 격리 행 있음'
+        : '매핑엔진 완료 · Gold 후보 적재 완료' };
+    if (release.executionStatus === 'SUCCEEDED' || release.executionStatus === 'COMPLETED_WITH_QUARANTINE')
+      return { text: '매핑엔진 완료 · Gold 적재 결과는 별도 조회가 필요해요.' };
+    return { text: '매핑엔진 처리 결과 확인이 필요해요.' };
+  }
+  if (release.dispatchedAt) {
+    if (finishedFabric(release.fabricStatus))
+      return { text: 'Fabric 작업 종료 · 변환 결과 보고 대기 중', polling: true };
+    return { text: release.fabricStatus === 'Unavailable'
+      ? '매핑엔진 실행 상태를 확인하는 중'
+      : '매핑엔진 실행 중', polling: true };
+  }
+  if (release.approvedAt) return { text: '실행 승인 완료' };
+  if (isPrepared(release)) return { text: '실행 준비 완료' };
+  if (release.preparationPending) {
+    if (finishedFabric(release.fabricStatus))
+      return { text: 'Fabric 준비 작업 종료 · 실행 패키지 검증 결과 대기 중', polling: true };
+    return { text: release.preparationJobRegistered ? '실행 준비 중' : '실행 준비 요청 결과를 확인하는 중', polling: true };
+  }
+  if (release.preparationCode) return { text: '실행 준비가 차단됐어요.' };
+  return { text: '기존 릴리스의 준비 결과를 확인하는 중이에요. 진행 중인 작업이 있는지 먼저 확인해 주세요.', polling: true };
+}
+
+const blockers: Record<string, string> = {
+  target_delivery_design_metadata_required: '타겟의 기본 키와 물리 자료형을 확정해 주세요.',
+  TRANSFORM_ARGUMENTS_UNRESOLVED: '변환 연산자와 필요한 인자를 확정해 주세요. 날짜 변환에는 원본 날짜 형식이 필요할 수 있어요.',
+  mapping_execution_evidence_changed: '타겟, 매핑 결정 또는 Silver 입력이 변경됐어요. 확정 상태를 다시 확인해 주세요.',
+  mapping_execution_configuration_required: '이 환경에서 매핑엔진 실행 설정을 확인해 주세요.',
+  mapping_execution_concurrent_change: '다른 요청이 실행 상태를 변경했어요. 현재 상태를 다시 확인해 주세요.',
+  mapping_preparation_dispatch_failed: 'Fabric 준비 요청의 결과가 불명확해요. 작업 상태를 확인해 주세요.',
+  mapping_execution_dispatch_outcome_unknown: 'Fabric 실행 요청의 결과가 불명확해요. 작업 상태를 확인해 주세요.',
+  mapping_execution_revoked: '실행 승인이 철회됐어요.',
+  mapping_execution_approval_required: '관리자 실행 승인이 필요해요.',
+  mapping_execution_activation_required: '승인된 릴리스를 먼저 활성화해 주세요.',
+  mapping_execution_package_or_approval_unavailable: '검증된 실행 패키지가 필요해요.',
+};
+
+export function describeExecutionCode(code: string): string {
+  return /^[a-zA-Z0-9_]{1,96}$/.test(code) ? (blockers[code] ?? `실행 상태 코드 ${code}`) : '실행 상태를 다시 확인해 주세요.';
+}
+
+export function executionError(error: unknown): string {
+  const result = error as { status?: number; message?: string };
+  if (result?.status === 401) return '관리자로 다시 로그인해 주세요.';
+  if (result?.status === 403) return '관리자 권한과 고객사 실행 허용 여부를 확인해 주세요.';
+  if (result?.status === 404) return '현재 배치의 매핑 실행 정보를 찾을 수 없어요.';
+  try {
+    const response = JSON.parse(result?.message ?? '') as { code?: string };
+    if (typeof response?.code === 'string') return describeExecutionCode(response.code);
+  } catch {
+    // HTTP errors can have an empty response body.
+  }
+  return '매핑 실행 상태를 확인하지 못했어요. 잠시 후 상태를 다시 확인해 주세요.';
+}

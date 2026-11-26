@@ -59,10 +59,11 @@ public sealed class FabricMappingJobs(HttpClient http, TokenCredential credentia
         return job.ToString("D");
     }
 
-    public async Task<string?> ReadStatusAsync(Guid job, CancellationToken ct)
+    public async Task<string?> ReadStatusAsync(Guid job, CancellationToken ct, bool preparation = false)
     {
+        var item = preparation ? notebook : pipeline;
         using var request = new HttpRequestMessage(HttpMethod.Get,
-            $"v1/workspaces/{workspace:D}/items/{pipeline:D}/jobs/instances/{job:D}");
+            $"v1/workspaces/{workspace:D}/items/{item:D}/jobs/instances/{job:D}");
         var token = await credential.GetTokenAsync(new TokenRequestContext(["https://api.fabric.microsoft.com/.default"]), ct);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
         using var response = await http.SendAsync(request, ct);

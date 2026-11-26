@@ -238,7 +238,8 @@ public static partial class TargetEndpoints
         Results.Ok(new { revision, structureFingerprint = fingerprint, decisionId });
 
     internal static async Task<TargetModelDeliveryResult> DeliverAsync(Guid batchId, MapsDbContext db,
-        ITargetDocumentReader targets, IServiceProvider services, IConfiguration settings, CancellationToken ct, bool includeMapping = false)
+        ITargetDocumentReader targets, IServiceProvider services, IConfiguration settings, CancellationToken ct,
+        bool includeMapping = false, string? expectedTargetVersion = null)
     {
         if (!settings.GetValue<bool>("Stage12TargetDelivery:AllowWrites"))
             return new("hold", "target_delivery_writes_disabled");
@@ -248,7 +249,8 @@ public static partial class TargetEndpoints
             return delivery is null ? new("hold", "target_delivery_store_unavailable")
                 : includeMapping
                     ? await delivery.PublishMappedAsync(batchId, db, targets, services.GetRequiredService<IMappingAuthority>(),
-                        services.GetRequiredService<IMappingResultReader>(), services.GetRequiredService<ISourceSchemaReader>(), ct)
+                        services.GetRequiredService<IMappingResultReader>(), services.GetRequiredService<ISourceSchemaReader>(),
+                        ct, expectedTargetVersion)
                     : await delivery.PublishAsync(batchId, db, targets, ct);
         }
         catch (Exception e) when (e is TargetStoreException or ResultStoreException or Azure.RequestFailedException

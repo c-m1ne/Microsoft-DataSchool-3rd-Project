@@ -96,6 +96,8 @@ public sealed class MappingExecutionReleaseTests
         Assert.Equal("SQL_PREPARE", parameters["authorization_mode"]);
         Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.MatchesRequest(expected,
             JsonSerializer.Deserialize<Dictionary<string, string>>(parameters["request_json"])));
+        Assert.Equal("Completed", await jobs.ReadStatusAsync(Release, default, preparation: true));
+        Assert.Equal($"/v1/workspaces/{Batch:D}/items/{File:D}/jobs/instances/{Release:D}", handler.Path);
     }
 
     sealed class SyntheticCredential : TokenCredential

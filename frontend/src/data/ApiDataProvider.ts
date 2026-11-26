@@ -6,6 +6,7 @@ import { createBronzeSourceApi } from './bronzeSource';
 import { createTargetConfirmApi } from './targetConfirm';
 import { createMappingWebPreviewApi } from './mappingWebPreview';
 import { createOperationalMappingReviewApi } from './operationalMappingReview';
+import { createMappingExecutionApi } from './mappingExecution';
 import { createRagWebReviewApi } from './ragWebReview';
 import { entraEnabled } from '../session/entra';
 import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DataDeleteState, DqCheckResult, DqReviewResult, HistoryEntry, ImportRun, ImportStarted, IngestRun, MyCompany, ProfilingResult, RejectResult, SelectableMember, UploadSummary } from './types';
@@ -141,6 +142,7 @@ export function createApiProvider(
     kind: 'api',
     getMappingWebPreview: role === 'requester' ? undefined : createMappingWebPreviewApi(baseUrl, authHeaders),
     operationalMappingReview: role === 'admin' ? createOperationalMappingReviewApi(baseUrl, authHeaders) : undefined,
+    mappingExecution: role === 'admin' ? createMappingExecutionApi(call) : undefined,
     getRagWebReview: role === 'requester' ? undefined : createRagWebReviewApi(baseUrl, authHeaders),
     getMappingReadiness: role === 'requester' ? undefined : async (batchId, signal) => {
       const result = await call<import('../pages/mapping/MappingReadinessPanel').MappingReadiness>(

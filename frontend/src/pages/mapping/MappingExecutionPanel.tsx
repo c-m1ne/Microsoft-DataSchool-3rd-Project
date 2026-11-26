@@ -1,0 +1,117 @@
+import { useEffect, useRef, useState } from 'react';
+import { useDataProvider } from '../../data/DataProviderContext';
+import { describeExecutionCode, executionDisplay, executionError, isPrepared, type MappingExecutionRelease } from '../../data/mappingExecution';
+import { canPublishMapping, reviewDeliveryKey } from '../../data/operationalMappingReview';
+
+export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, disabled }: {
+  batchId: string;
+  targetVersion: string;
+  reviewKey: string;
+  disabled: boolean;
+}) {
+  const { mappingExecution: api, operationalMappingReview } = useDataProvider();
+  const [release, setRelease] = useState<MappingExecutionRelease>();
+  const [loaded, setLoaded] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  const locked = useRef(false);
+  const display = executionDisplay(release);
+  const polling = display.polling === true;
+  const releaseId = release?.releaseId;
+
+  useEffect(() => {
+    if (!api || disabled || working) return;
+    const controller = new AbortController();
+    void api.current(batchId, targetVersion, controller.signal).then(value => {
+      if (controller.signal.aborted) return;
+      setRelease(value);
+      setLoaded(true);
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      setLoaded(false);
+      setError(executionError(error));
+    });
+    return () => controller.abort();
+  }, [api, batchId, targetVersion, disabled, working, reload]);
+
+  useEffect(() => {
+    if (!api || !releaseId || !polling || disabled || working || !loaded) return;
+    const readRelease = api.read;
+    const id = releaseId;
+    const controller = new AbortController();
+    let next: number;
+    async function read() {
+      try {
+        const latest = await readRelease(batchId, id, controller.signal);
+        if (controller.signal.aborted) return;
+        setRelease(latest);
+        if (executionDisplay(latest).polling) next = window.setTimeout(read, 5000);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setLoaded(false);
+        setError(executionError(error));
+      }
+    }
+    next = window.setTimeout(read, 5000);
+    return () => { controller.abort(); window.clearTimeout(next); };
+  }, [api, batchId, releaseId, polling, disabled, working, loaded, reload]);
+
+  if (!api) return null;
+  const prepared = isPrepared(release);
+  const blocked = Boolean(release?.revokedAt || release?.dispatchedAt || (!prepared && release?.preparationCode));
+  const codes = [release?.preparationPending || prepared ? null : release?.preparationCode, release?.executionCode]
+    .flatMap(code => code?.split(',') ?? []);
+
+  async function run() {
+    if (!api || !operationalMappingReview || locked.current || disabled || !loaded || blocked) return;
+    locked.current = true;
+    setWorking(true);
+    setError('');
+    try {
+      const review = await operationalMappingReview.read(batchId);
+      if (!canPublishMapping(review) || reviewDeliveryKey(review) !== reviewKey) {
+        setError('서버에서 확정된 타겟 또는 매핑 결정이 변경됐어요. 매핑 화면을 새로고침해 주세요.');
+        return;
+      }
+      const latest = await api.current(batchId, targetVersion);
+      setRelease(latest);
+      if (latest?.revokedAt || latest?.dispatchedAt || latest?.completedAt) return;
+      if (latest?.releaseId !== release?.releaseId || isPrepared(latest) !== prepared) return;
+      if (!latest || !prepared) {
+        if (latest?.preparationCode) return;
+        const prompt = latest
+          ? '기존 릴리스에 진행 중인 준비 작업이 없는지 확인했나요? 확인했다면 Fabric에서 실행 패키지 준비를 요청합니다.'
+          : '현재 확정된 타겟과 매핑으로 Fabric 실행 패키지를 준비할까요?';
+        if (!window.confirm(prompt)) return;
+        const requested = await api.prepare(batchId, targetVersion);
+        setRelease(await api.read(batchId, requested.releaseId));
+        return;
+      }
+      if (!window.confirm('현재 확정된 타겟과 매핑의 실행을 승인하고 Fabric 매핑엔진을 실행할까요?')) return;
+      if (!latest.approvedAt) await api.transition(batchId, latest.releaseId, 'approve');
+      if (!latest.activatedAt) await api.transition(batchId, latest.releaseId, 'activate');
+      await api.transition(batchId, latest.releaseId, 'start');
+      setRelease(await api.read(batchId, latest.releaseId));
+    } catch (error) {
+      setError(executionError(error));
+    } finally {
+      locked.current = false;
+      setWorking(false);
+    }
+  }
+
+  return <div className="am-delivery-feedback" aria-label="매핑엔진 실행" aria-busy={working}>
+    <p role="status">{working ? '매핑 실행 요청을 처리하는 중…' : loaded ? display.text : '실행 상태 조회가 필요해요.'}</p>
+    {codes.length > 0 && <p role="alert">{codes.map(describeExecutionCode).join(' · ')}</p>}
+    {error && <p role="alert">{error}</p>}
+    <div className="am-operational-actions">
+      <button type="button" className="maps-local-button dark"
+        disabled={disabled || working || !loaded || blocked} onClick={() => void run()}>
+        {prepared ? '매핑엔진 실행' : '매핑엔진 실행 준비'}
+      </button>
+      <button type="button" className="maps-local-button" disabled={disabled || working}
+        onClick={() => { setError(''); setLoaded(false); setReload(value => value + 1); }}>실행 상태 새로고침</button>
+    </div>
+  </div>;
+}

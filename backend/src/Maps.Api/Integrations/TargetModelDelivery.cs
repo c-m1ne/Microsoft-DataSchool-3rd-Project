@@ -39,14 +39,15 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
 
     public Task<TargetModelDeliveryResult> PublishMappedAsync(Guid batchId, MapsDbContext db,
         ITargetDocumentReader targets, IMappingAuthority authority, IMappingResultReader results,
-        ISourceSchemaReader schemas, CancellationToken ct) =>
+        ISourceSchemaReader schemas, CancellationToken ct, string? expectedTargetVersion = null) =>
         PublishCoreAsync(batchId, db, targets, (batch, decision, target, design) =>
-            TargetMappingDelivery.ReadAsync(db, batch, decision, target, design, authority, targets, results, schemas, ct), ct);
+            TargetMappingDelivery.ReadAsync(db, batch, decision, target, design, authority, targets, results, schemas, ct),
+            ct, expectedTargetVersion);
 
     async Task<TargetModelDeliveryResult> PublishCoreAsync(Guid batchId, MapsDbContext db,
         ITargetDocumentReader targets,
         Func<Batch, Decision, ConfirmedTarget, TargetDesignSelectionStore.StoredDesign, Task<TargetMappingSnapshot?>>? readMapping,
-        CancellationToken ct)
+        CancellationToken ct, string? expectedTargetVersion = null)
     {
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == batchId &&
             b.FinishedAt == null && b.RejectedAt == null, ct);
@@ -57,6 +58,8 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
         if (active is null) return Hold("target_delivery_not_confirmed");
         var target = await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct);
         if (target is null || !TargetEndpoints.Id(target.Version)) return Hold("target_delivery_document_unverified");
+        if (expectedTargetVersion is not null && target.Version != expectedTargetVersion)
+            return Hold("mapping_execution_evidence_changed");
         var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
         if (design is null || design.Tables.Any(t => t.Columns is null || t.PrimaryKeyColumnId is null))
             return Hold("target_delivery_design_metadata_required");
