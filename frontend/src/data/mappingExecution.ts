@@ -77,10 +77,10 @@ export function executionDisplay(release?: MappingExecutionRelease): { text: str
   if (release.preparationPending) {
     if (finishedFabric(release.fabricStatus))
       return { text: 'Fabric 준비 작업 종료 · 실행 패키지 검증 결과 대기 중', polling: true };
-    return { text: release.preparationJobRegistered ? '실행 준비 중' : '실행 준비 요청 결과를 확인하는 중', polling: true };
+    return { text: release.preparationJobRegistered ? '실행 준비 중' : 'Fabric 작업 접수 여부가 불명확해요. 중복 요청을 차단했으니 모니터링과 서버 기록을 확인해 주세요.', polling: true };
   }
   if (release.preparationCode) return { text: '실행 준비가 차단됐어요.' };
-  return { text: '기존 릴리스의 준비 결과를 확인하는 중이에요. 진행 중인 작업이 있는지 먼저 확인해 주세요.', polling: true };
+  return { text: '실행 릴리스가 등록됐어요. Fabric에 진행 중인 작업이 없는지 확인한 후 실행 패키지를 준비할 수 있어요.' };
 }
 
 const blockers: Record<string, string> = {
@@ -89,7 +89,12 @@ const blockers: Record<string, string> = {
   mapping_execution_evidence_changed: '타겟, 매핑 결정 또는 Silver 입력이 변경됐어요. 확정 상태를 다시 확인해 주세요.',
   mapping_execution_configuration_required: '이 환경에서 매핑엔진 실행 설정을 확인해 주세요.',
   mapping_execution_concurrent_change: '다른 요청이 실행 상태를 변경했어요. 현재 상태를 다시 확인해 주세요.',
-  mapping_preparation_dispatch_failed: 'Fabric 준비 요청의 결과가 불명확해요. 작업 상태를 확인해 주세요.',
+  mapping_preparation_dispatch_failed: 'Fabric 준비 요청의 결과가 불명확해요. 중복 실행을 차단했으니 Fabric 작업과 서버 기록을 확인해 주세요.',
+  mapping_preparation_fabric_bad_request: 'Fabric이 준비 요청 형식을 거부했어요. Notebook 설정과 요청 계약을 확인해 주세요.',
+  mapping_preparation_fabric_permission_required: 'Fabric이 준비 요청을 거부했어요. 백엔드 관리 ID의 실행 권한을 확인해 주세요.',
+  mapping_preparation_fabric_item_not_found: 'Fabric 준비 Notebook을 찾지 못했어요. 작업 영역과 Notebook 설정을 확인해 주세요.',
+  mapping_preparation_fabric_rate_limited: 'Fabric 요청 한도에 도달했어요. 제한이 해제된 후 다시 시도해 주세요.',
+  mapping_preparation_fabric_authentication_failed: '백엔드의 Fabric 인증에 실패했어요. 관리 ID 설정을 확인해 주세요.',
   mapping_execution_dispatch_outcome_unknown: 'Fabric 실행 요청의 결과가 불명확해요. 작업 상태를 확인해 주세요.',
   mapping_execution_revoked: '실행 승인이 철회됐어요.',
   mapping_execution_approval_required: '관리자 실행 승인이 필요해요.',
