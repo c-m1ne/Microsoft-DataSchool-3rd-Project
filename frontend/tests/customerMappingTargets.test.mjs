@@ -103,7 +103,7 @@ test('mapping recommendation uses the shared spinner only while the recommendati
   assert.match(panel, /import \{ WaitingCard \} from '\.\.\/\.\.\/components\/WaitingCard';/);
   assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId, controller\.signal\);\s*\} finally \{\s*if \(!controller\.signal\.aborted\) setRecommending\(false\);/);
   assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId\);\s*\} finally \{\s*setRecommending\(false\);/);
-  assert.match(panel, /busy && \(!snapshot \|\| recommending\) && <WaitingCard ring minHeight=\{240\} title=\{recommending \? 'AI\uAC00 \uB9E4\uD551\uC744 \uCD94\uCC9C\uC911\uC785\uB2C8\uB2E4\.\.\.\.' : '\uB9E4\uD551 \uC815\uBCF4\uB97C \uBD88\uB7EC\uC624\uB294 \uC911\uC785\uB2C8\uB2E4\u2026'\}/);
+  assert.match(panel, /busy && \(!snapshot \|\| recommending\) && <WaitingCard ring minHeight=\{240\} title=\{recommending \? 'AI\uAC00 \uB9E4\uD551\uC744 \uCD94\uCC9C\uC911\uC785\uB2C8\uB2E4\.\.\.\.' : 'AI\uAC00 \uCD94\uCC9C \uC911\uC785\uB2C8\uB2E4\.\.\.'\}/);
   const waiting = readFileSync(new URL('../src/components/WaitingCard.tsx', import.meta.url), 'utf8');
   assert.match(waiting, /ring = false/);
   assert.match(waiting, /<circle cx="12" cy="12" r="9" stroke="var\(--fE5E5EA\)"/);
