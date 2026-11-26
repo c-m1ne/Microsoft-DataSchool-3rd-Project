@@ -161,6 +161,26 @@ public static class MappingExecutionEndpoints
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
+            var status = (ex as HttpRequestException)?.StatusCode;
+            services.GetRequiredService<ILogger<ExecutionReleaseStore>>().LogWarning(
+                "Fabric preparation dispatch failed: {FailureType}, HTTP {StatusCode}", ex.GetType().Name, status);
+            if (FabricMappingJobs.IsDefinitePreparationRejection(ex))
+            {
+                // The service explicitly rejected this request or authentication failed before dispatch.
+                // Preserve optimistic concurrency; never clear an ambiguous reservation or a recorded job.
+                if (release.FabricJobId is not null || release.PreparationCode != PreparationPending) return Busy();
+                release.PreparationCode = null;
+                if (!await store.SaveAsync(release, ct)) return Busy();
+                var code = status switch
+                {
+                    System.Net.HttpStatusCode.BadRequest => "mapping_preparation_fabric_bad_request",
+                    System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden => "mapping_preparation_fabric_permission_required",
+                    System.Net.HttpStatusCode.NotFound => "mapping_preparation_fabric_item_not_found",
+                    System.Net.HttpStatusCode.TooManyRequests => "mapping_preparation_fabric_rate_limited",
+                    _ => "mapping_preparation_fabric_authentication_failed",
+                };
+                return Unavailable(code);
+            }
             return Results.Json(new { releaseId = release.Id, code = "mapping_preparation_dispatch_failed" }, statusCode: 503);
         }
     }
