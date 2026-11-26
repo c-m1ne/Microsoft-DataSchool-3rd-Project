@@ -565,6 +565,23 @@ export interface UploadSummary {
   submittedAt?: string | null;
 }
 
+// 2026-11-26(목) [회원사가 올린 업로드의 진행 상태를 보게 하려고] 내 제출 목록 항목 타입 추가
+/** waiting = 관리자가 적재를 시작하기 전, bronze = 적재 중이거나 적재 확인 대기, prep = 적재 확인 뒤 프로파일링 시작 전, profiling = 프로파일링 이후, finished = 종료, rejected = 반려 */
+export type MemberBatchPhase = 'waiting' | 'bronze' | 'prep' | 'profiling' | 'finished' | 'rejected';
+
+export interface MemberBatch {
+  id: string;
+  runId: string;
+  phase: MemberBatchPhase;
+  fileCount: number;
+  files: string[];
+  submittedAt: string | null;
+  startedAt: string | null;
+  reviewedAt: string | null;
+  finishedAt: string | null;
+  rejectedAt: string | null;
+}
+
 export interface BatchSummary {
   id: string;
   runId: string;

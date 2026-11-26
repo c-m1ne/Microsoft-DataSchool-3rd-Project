@@ -1,0 +1,105 @@
+// 2026-11-26(목) [회원사가 올린 업로드의 진행 상태를 관리자 메인과 같은 단계 카드로 보여 달라는 요청]으로 제출 기록의 단계(phase)를 7단계 카드 상태 · 처리 이력 · 안내 문구로 바꾸는 계산 추가
+import type { MemberBatch, MemberBatchPhase, StageState } from '../../data/types';
+
+export const TILE_COUNT = 7;
+
+/** 7칸 순서: 등록, 브론즈, 프로파일링, 실버, 타겟 모델 설계, AI 매핑, 골드 */
+export interface MemberTile {
+  state: StageState;
+  footText?: string;
+}
+
+const T = (state: StageState, footText?: string): MemberTile => ({ state, footText });
+
+/**
+ * 제출 기록의 시각만으로 알 수 있는 만큼만 보여 준다.
+ * 프로파일링을 시작한 뒤의 세부 단계(실버 · 타겟 설계 · AI 매핑 · 골드)는 이 기록에 없어서 대기로 둔다.
+ */
+export function memberTiles(phase: MemberBatchPhase): MemberTile[] {
+  const next = () => T('next');
+  const rest = (n: number) => Array.from({ length: n }, next);
+  switch (phase) {
+    case 'waiting':
+      return [T('done'), T('now', '관리자 확인 대기'), ...rest(5)];
+    case 'bronze':
+      return [T('done'), T('run', '관리자가 처리 중'), ...rest(5)];
+    case 'prep':
+      return [T('done'), T('done'), ...rest(5)];
+    case 'profiling':
+      return [T('done'), T('done'), T('run', '진행 중'), ...rest(4)];
+    case 'finished':
+      return Array.from({ length: TILE_COUNT }, () => T('done'));
+    case 'rejected':
+      return [T('err', '반려'), ...rest(6)];
+  }
+}
+
+export interface MemberHeadline {
+  title: string;
+  description: string;
+  /** 상태 칩 문구 (업로드 선택 목록에서도 쓴다) */
+  chip: string;
+  tone: 'wait' | 'run' | 'done' | 'rej';
+}
+
+export function memberHeadline(phase: MemberBatchPhase): MemberHeadline {
+  switch (phase) {
+    case 'waiting':
+      return { title: '업로드를 잘 받았어요', description: '관리자가 확인한 뒤 처리를 시작해요. 따로 하실 일은 없어요.', chip: '관리자 확인 대기', tone: 'wait' };
+    case 'bronze':
+      return { title: '원본 데이터를 보관하고 있어요', description: '관리자가 적재 결과를 확인하고 있어요. 따로 하실 일은 없어요.', chip: '진행 중 · 적재', tone: 'run' };
+    case 'prep':
+      return { title: '적재 확인을 마쳤어요', description: '다음 단계를 시작하기를 기다리고 있어요. 따로 하실 일은 없어요.', chip: '진행 중 · 적재 확인', tone: 'run' };
+    case 'profiling':
+      return { title: '데이터를 확인하고 정리하고 있어요', description: '프로파일링 이후 단계를 진행 중이에요. 따로 하실 일은 없어요.', chip: '진행 중 · 데이터 준비', tone: 'run' };
+    case 'finished':
+      return { title: '마이그레이션이 끝났어요', description: '모든 단계가 끝났어요.', chip: '완료', tone: 'done' };
+    case 'rejected':
+      return { title: '이 업로드는 반려됐어요', description: '자세한 내용은 관리자에게 문의해 주세요. 파일을 고쳐서 다시 올릴 수 있어요.', chip: '반려', tone: 'rej' };
+  }
+}
+
+export interface TimelineRow {
+  text: string;
+  time: string | null;
+  /** 시각이 없을 때 대신 보이는 문구 */
+  note?: string;
+  state: 'done' | 'now' | 'next' | 'bad';
+}
+
+/** 제출 기록의 시각으로 만든 처리 이력. 시각이 없는 단계는 다음 순서로 보인다 */
+export function memberTimeline(b: MemberBatch): TimelineRow[] {
+  const rows: TimelineRow[] = [{ text: '업로드 완료', time: b.submittedAt, state: 'done' }];
+  if (b.rejectedAt) {
+    if (b.startedAt) rows.push({ text: '적재 시작', time: b.startedAt, state: 'done' });
+    rows.push({ text: '반려', time: b.rejectedAt, state: 'bad' });
+    return rows;
+  }
+  const steps: [string, string | null][] = [
+    ['적재 시작', b.startedAt],
+    ['적재 확인', b.reviewedAt],
+    ['종료', b.finishedAt],
+  ];
+  let nowUsed = false;
+  for (const [text, time] of steps) {
+    if (time) rows.push({ text, time, state: 'done' });
+    else if (!nowUsed) {
+      nowUsed = true;
+      rows.push({ text, time: null, note: text === '적재 시작' ? '관리자 확인 대기' : '진행 중', state: 'now' });
+    } else rows.push({ text, time: null, state: 'next' });
+  }
+  return rows;
+}
+
+/** "N단계 중 M단계 완료" 문구. 반려는 진행하지 않은 것으로 본다 */
+export function memberProgressText(phase: MemberBatchPhase): string {
+  if (phase === 'rejected') return '진행하지 않음';
+  if (phase === 'finished') return `${TILE_COUNT}단계 모두 완료`;
+  const done = memberTiles(phase).filter((t) => t.state === 'done').length;
+  return `${TILE_COUNT}단계 중 ${done}단계 완료`;
+}
+
+/** 진행 중인 건인지 (자동으로 다시 읽을지 정할 때 쓴다) */
+export function isActivePhase(phase: MemberBatchPhase): boolean {
+  return phase !== 'finished' && phase !== 'rejected';
+}

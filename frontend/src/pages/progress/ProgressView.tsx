@@ -1,3 +1,4 @@
+// 2026-11-26(목) [회원사 진행 상황도 관리자 메인과 같은 워크플로를 보여 달라는 요청]으로 단계 카드 격자를 StageFlow로 빼고 누를 수 없는 읽기 전용(readOnly)과 하단 문구 바꾸기(footText) 추가
 // 2026-11-26(목) [잠긴 AI 매핑 카드를 완료 카드처럼 빨간색으로 보이게 해 달라는 요청]으로 잠김 표시 색을 빨강으로 수정
 // 2026-11-26(목) [타겟 모델 설계를 프로파일링 · 실버 아래 두 번째 줄로 옮기고 AI 매핑을 잠가 달라는 요청]으로 단계 카드를 6칸 2줄(작은 카드 + 전체 높이 카드)로 바꾸고 AI 매핑 잠금 표시 추가
 // 2026-11-25(수) [목업과 같게 해 달라는 요청]으로 단계 카드를 목업의 7칸 한 줄(프로파일링 하나, 타겟 모델 설계 포함, 완료 ✓ 표시)과 처리할 일 막대로 수정하고 모서리를 줄임
@@ -143,7 +144,7 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
   };
   // 2026-11-26(목) [AI 매핑이 열리면 바로 시작할 수 있게] 열렸는데 아직 대기면 지금 할 일로 보이도록 추가
   const aiInfo: StageInfo = mappingLock && !mappingLock.locked && stages[5].state === 'next' ? { ...stages[5], state: 'now', nowCta: 'AI 매핑 열기' } : stages[5];
-  const tiles: { info: StageInfo; caption: string; agent: boolean; locked: boolean; lockLabel?: string; open: () => void }[] = [
+  const tiles: FlowTile[] = [
     { info: stages[0], caption: stages[0].caption || STAGE_IDLE_CAPTION[0], agent: false, locked: !!lockedStages?.includes(0) && !importStage, open: () => (importStage ? (importStage.state === 'run' ? undefined : importStage.onStart()) : onOpenStage(0)) },
     { info: stages[1], caption: stages[1].caption || STAGE_IDLE_CAPTION[1], agent: false, locked: !!lockedStages?.includes(1), open: () => onOpenStage(1) },
     { info: profInfo, caption: profInfo.caption || '컬럼 특성과 DQ를 검사하고 결과를 확인해요', agent: true, locked: false, open: () => onOpenStage(stages[2].state === 'done' ? 3 : 2) },
@@ -213,18 +214,7 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
           </section>
         )}
 
-        <div style={{ marginTop: 14, overflowX: 'auto', padding: '28px 24px', border: '1px solid var(--fE5E5EA)', backgroundColor: 'var(--bF5F5F7)', backgroundImage: 'linear-gradient(to right, rgba(var(--ink-rgb),.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(var(--ink-rgb),.07) 1px, transparent 1px)', backgroundSize: '24px 24px' }}>
-          <nav aria-label="작업 단계" style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(132px, 1fr))', gridTemplateRows: `repeat(2, ${SM_H}px)`, columnGap: COL_GAP, rowGap: ROW_GAP, minWidth: 940 }}>
-            {tiles.map((t, i) => (
-              <div key={WORK_ITEMS[i].title} style={{ position: 'relative', display: 'flex', gridColumn: LAYOUT[i].col, gridRow: LAYOUT[i].row }}>
-                {LINKS.filter((l) => l.to === i).map((l) => (
-                  <span key={l.from} aria-hidden="true" style={{ position: 'absolute', left: -COL_GAP, width: COL_GAP, height: 2, top: l.top, marginTop: -1, background: allDone || tiles[l.from].info.state === 'done' ? 'var(--accent)' : 'var(--fC7C7CC)' }} />
-                ))}
-                <StageTile i={i} s={t.info} allDone={allDone} locked={t.locked} lockLabel={t.lockLabel} caption={t.caption} agent={t.agent} compact={LAYOUT[i].compact} onOpen={t.open} />
-              </div>
-            ))}
-          </nav>
-        </div>
+        <StageFlow tiles={tiles} allDone={allDone} />
       </section>
 
       <section style={{ borderTop: '1px solid var(--fE5E5EA)', paddingTop: 20 }}>
@@ -284,6 +274,35 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
   );
 }
 
+export interface FlowTile {
+  info: StageInfo;
+  caption: string;
+  agent: boolean;
+  locked: boolean;
+  lockLabel?: string;
+  /** 카드 아래 상태 문구를 바꾼다 (예: 회원사 화면의 "관리자 확인 대기") */
+  footText?: string;
+  open: () => void;
+}
+
+/** 7단계 카드 격자 (격자 배경 + 카드 + 연결선). 관리자 메인과 회원사 진행 상황이 함께 쓴다 */
+export function StageFlow({ tiles, allDone, readOnly, top = 14 }: { tiles: FlowTile[]; allDone: boolean; readOnly?: boolean; top?: number }) {
+  return (
+    <div style={{ marginTop: top, overflowX: 'auto', padding: '28px 24px', border: '1px solid var(--fE5E5EA)', backgroundColor: 'var(--bF5F5F7)', backgroundImage: 'linear-gradient(to right, rgba(var(--ink-rgb),.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(var(--ink-rgb),.07) 1px, transparent 1px)', backgroundSize: '24px 24px' }}>
+      <nav aria-label="작업 단계" style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(132px, 1fr))', gridTemplateRows: `repeat(2, ${SM_H}px)`, columnGap: COL_GAP, rowGap: ROW_GAP, minWidth: 940 }}>
+        {tiles.map((t, i) => (
+          <div key={WORK_ITEMS[i].title} style={{ position: 'relative', display: 'flex', gridColumn: LAYOUT[i].col, gridRow: LAYOUT[i].row }}>
+            {LINKS.filter((l) => l.to === i).map((l) => (
+              <span key={l.from} aria-hidden="true" style={{ position: 'absolute', left: -COL_GAP, width: COL_GAP, height: 2, top: l.top, marginTop: -1, background: allDone || tiles[l.from].info.state === 'done' ? 'var(--accent)' : 'var(--fC7C7CC)' }} />
+            ))}
+            <StageTile i={i} s={t.info} allDone={allDone} locked={t.locked} lockLabel={t.lockLabel} footText={t.footText} caption={t.caption} agent={t.agent} compact={LAYOUT[i].compact} readOnly={readOnly} onOpen={t.open} />
+          </div>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
 interface TileProps {
   i: number;
   s: StageInfo;
@@ -295,12 +314,15 @@ interface TileProps {
   agent: boolean;
   /** 작은 카드(윗줄 · 아랫줄). 아이콘 · 제목 · 숫자를 한 줄에 둔다 */
   compact?: boolean;
+  footText?: string;
+  /** 누를 수 없는 표시 전용 카드 */
+  readOnly?: boolean;
   onOpen: () => void;
 }
 
 const LOCK_PATH = 'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4';
 
-function StageTile({ i, s, allDone, locked, lockLabel, caption, agent, compact, onOpen }: TileProps) {
+function StageTile({ i, s, allDone, locked, lockLabel, caption, agent, compact, footText, readOnly, onOpen }: TileProps) {
   const item = WORK_ITEMS[i];
   const now = s.state === 'now';
   const run = s.state === 'run';
@@ -310,7 +332,7 @@ function StageTile({ i, s, allDone, locked, lockLabel, caption, agent, compact, 
   const on = allDone || now || run;
   const mute = on ? 'var(--fA1A1A6)' : 'var(--f6E6E73)';
   const doneFg = on ? '#5FD3B8' : 'var(--accent)';
-  const foot = lockLabel ? '잠김' : now ? s.nowCta ?? '' : run ? '실행 중' : er ? '오류 · 다시 실행 필요' : done ? `완료${s.completedAt ? ` · ${s.completedAt}` : ''}` : '대기 중';
+  const foot = footText ?? (lockLabel ? '잠김' : now ? s.nowCta ?? '' : run ? '실행 중' : er ? '오류 · 다시 실행 필요' : done ? `완료${s.completedAt ? ` · ${s.completedAt}` : ''}` : '대기 중');
   const footPath = lockLabel ? LOCK_PATH : footIcon(s.state);
   const red = !!lockLabel;
   const base: CSSProperties = {
@@ -323,16 +345,18 @@ function StageTile({ i, s, allDone, locked, lockLabel, caption, agent, compact, 
     overflow: 'hidden',
     borderRadius: 2,
     boxShadow: '0 1px 3px rgba(0,0,0,.10)',
-    cursor: locked ? 'not-allowed' : 'pointer',
+    cursor: readOnly ? 'default' : locked ? 'not-allowed' : 'pointer',
     opacity: locked && !red ? 0.5 : 1,
     background: red ? 'var(--danger-bg)' : on ? 'var(--b1D1D1F)' : done ? 'var(--accent-soft)' : 'var(--bFFFFFF)',
     color: on ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)',
     border: red ? '1.5px solid var(--danger)' : allDone ? '0' : next ? '1.5px dashed var(--fC7C7CC)' : on ? '0' : done ? '1.5px solid var(--accent)' : er ? '1.5px solid var(--f8E8E93)' : '1px solid var(--fE5E5EA)',
   };
   const title = locked ? lockLabel ?? (i === 0 ? '데이터 등록은 회원사가 하는 단계예요' : undefined) : compact ? `${item.title} · ${caption}` : undefined;
+  const Root = (readOnly ? 'div' : 'button') as 'button';
+  const rootProps = readOnly ? {} : { type: 'button' as const, onClick: () => !locked && onOpen(), disabled: locked };
   if (compact) {
     return (
-      <button type="button" onClick={() => !locked && onOpen()} disabled={locked} title={title} className="e-tile" style={{ ...base, padding: '10px 12px 8px', textAlign: 'left', alignItems: 'stretch' }}>
+      <Root {...rootProps} title={title} className="e-tile" style={{ ...base, padding: '10px 12px 8px', textAlign: 'left', alignItems: 'stretch' }}>
         {done && !allDone && (
           <span aria-hidden="true" style={{ position: 'absolute', top: 0, left: 0, width: 18, height: 18, background: 'var(--accent)', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <Icon d="M20 6L9 17l-5-5" size={12} sw={3} />
@@ -365,14 +389,12 @@ function StageTile({ i, s, allDone, locked, lockLabel, caption, agent, compact, 
           <span style={{ flex: 1, minWidth: 0, textAlign: 'left', wordBreak: 'keep-all' }}>{foot}</span>
           {!next && s.big !== '—' && <span style={{ flex: 'none', fontWeight: 600, color: 'var(--f1D1D1F)', ...(on ? { color: 'var(--fFFFFFF)' } : {}) }}>{s.big}{s.unit}</span>}
         </span>
-      </button>
+      </Root>
     );
   }
   return (
-    <button
-      type="button"
-      onClick={() => !locked && onOpen()}
-      disabled={locked}
+    <Root
+      {...rootProps}
       title={title}
       className="e-tile"
       style={{ ...base, padding: '12px 14px 10px', alignItems: 'center', gap: 4, textAlign: 'center' }}
@@ -414,6 +436,6 @@ function StageTile({ i, s, allDone, locked, lockLabel, caption, agent, compact, 
         {run ? <RunIcon size={16} /> : <Icon d={footPath} size={16} sw={2} />}
         {foot}
       </span>
-    </button>
+    </Root>
   );
 }

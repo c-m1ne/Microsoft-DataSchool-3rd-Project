@@ -1,5 +1,5 @@
 // 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
-import type { BatchQueue, ImportRun, ImportStarted, BatchSummary, BronzeResult, CancelledBatch, DataDeleteState, IngestRun, RejectResult, UploadSummary, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MyCompany, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
+import type { BatchQueue, ImportRun, ImportStarted, BatchSummary, BronzeResult, CancelledBatch, DataDeleteState, IngestRun, RejectResult, UploadSummary, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, MemberBatch, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MyCompany, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
 import type { UploadFilesFn } from './upload';
 
 /**
@@ -147,6 +147,9 @@ export interface DataProvider {
   finishAndDeleteBatch?(batchId: string): Promise<DataDeleteState>;
   /** 종료 후 데이터 삭제의 진행 상태 */
   getDataDeleteState?(batchId: string): Promise<DataDeleteState>;
+  // 2026-11-26(목) [회원사가 올린 업로드가 어디까지 진행됐는지 보게 하려고] 내 회원사의 제출 목록 조회 함수 추가. 연동 전에는 없다
+  /** 업로드를 마친 내 제출 목록 (최신순, 최근 20건) */
+  getMyBatches?(): Promise<MemberBatch[]>;
   /** 회원사의 가장 최근 제출을 관리자가 취소했다면 그 건. 아니면 null */
   getCancelledBatch?(): Promise<CancelledBatch | null>;
   // 2026-11-18(수) [상태 줄이 브라우저 인터넷 상태만 보고 "연결됨"이라고 해서] 서버에 실제로 닿는지 확인하는 함수 추가
