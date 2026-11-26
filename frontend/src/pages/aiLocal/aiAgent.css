@@ -175,3 +175,29 @@
 .maps-mapping-markdown strong{font-weight:700;color:#26262b;}
 .maps-mapping-markdown code{padding:1px 4px;border:1px solid #e8e8ee;border-radius:4px;background:#f4f4f7;color:#353545;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.95em;white-space:break-spaces;overflow-wrap:anywhere;}
 .maps-mapping-markdown .maps-mapping-answer-heading{font-weight:700;color:#26262b;}
+
+/* Target design: fill the expanded dialog with the conversation only. */
+.maps-agent-expanded.maps-agent-expanded-chat-only {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: min(900px, calc(100vh - 40px));
+}
+.maps-agent-expanded.maps-agent-expanded-chat-only > .maps-agent-panel {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: inherit;
+}
+.maps-agent-expanded-chat-only .maps-agent-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+@media (max-width: 730px) {
+  .maps-agent-expanded.maps-agent-expanded-chat-only {
+    height: min(900px, calc(100vh - 10px));
+  }
+}
