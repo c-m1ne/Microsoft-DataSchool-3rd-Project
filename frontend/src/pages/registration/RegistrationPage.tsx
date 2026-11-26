@@ -16,6 +16,7 @@ import { BusyNotice, CancelledBanner, NoCompanyNotice } from './BatchNotices';
 import { MemberPicker } from './MemberPicker';
 import { ROUTES } from '../../routes';
 import { getSelectedCompanyId, setSelectedCompanyId } from '../../session/selectedCompany';
+import { setUploadCompany } from '../../session/uploadCompany';
 
 const ICON: Record<FileKind, string> = {
   table: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M3 9h18 M3 15h18 M12 3v18',
@@ -47,6 +48,10 @@ export function RegistrationPage() {
   const toast = useToast();
   const [members, setMembers] = useState<SelectableMember[]>([]);
   const [member, setMember] = useState<SelectableMember | null>(null);
+  // 2026-11-26(목) [상단에 업로드 중인 회원사를 보여 달라는 요청]으로 고른 회원사 이름을 저장
+  useEffect(() => {
+    if (member) setUploadCompany(member.company);
+  }, [member]);
   const [files, setFiles] = useState<UploadFile[]>([]);
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [drag, setDrag] = useState(false);

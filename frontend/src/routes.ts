@@ -17,6 +17,8 @@ export const ROUTES = {
   landingDirections: '/directions',
   landingPrivacy: '/privacy',
   dataRegistration: '/data-registration',
+  // 2026-11-26(목) [회원사가 올린 파일을 확인할 페이지가 필요하다는 요청]으로 업로드 파일 확인 경로 추가
+  uploadedFiles: '/uploaded-files',
   // 2026-11-23(월) [한 계정이 여러 회원사에 속할 때 먼저 고르게] 회원사 선택 경로 추가
   selectCompany: '/select-company',
   progress: '/progress',
