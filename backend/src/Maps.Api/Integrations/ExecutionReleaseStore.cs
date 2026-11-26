@@ -38,6 +38,15 @@ public sealed class ExecutionReleaseStore(MapsDbContext db, MappingExecutionEvid
     public Task<MappingExecutionRelease?> FindAsync(Guid batchId, Guid releaseId, CancellationToken ct) =>
         db.MappingExecutionReleases.SingleOrDefaultAsync(row => row.BatchId == batchId && row.Id == releaseId, ct);
 
+    public Task<List<MappingExecutionRelease>> ListAsync(Guid batchId, Guid customerId, CancellationToken ct) =>
+        db.MappingExecutionReleases.AsNoTracking().Where(row => row.BatchId == batchId && row.CustomerId == customerId)
+            .OrderByDescending(row => row.CreatedAt).ToListAsync(ct);
+
+    public Task<int> SetPreparationJobAsync(Guid releaseId, string pendingCode, string jobId, CancellationToken ct) =>
+        db.MappingExecutionReleases.Where(row => row.Id == releaseId && row.DispatchId == null &&
+            row.PreparationCode == pendingCode)
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.FabricJobId, jobId), ct);
+
     public Task<int> SetFabricJobAsync(Guid releaseId, Guid dispatchId, string jobId, CancellationToken ct) =>
         db.MappingExecutionReleases.Where(row => row.Id == releaseId && row.DispatchId == dispatchId)
             .ExecuteUpdateAsync(update => update.SetProperty(row => row.FabricJobId, jobId), ct);

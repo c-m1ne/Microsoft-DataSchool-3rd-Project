@@ -15,6 +15,7 @@ public static class MappingExecutionEndpoints
     const string ServiceRole = "mapping.execution.fabric";
     internal const string IdentityPolicy = "target-decision-fingerprint-v1";
     const string Rejected = "mapping_execution_evidence_changed";
+    const string PreparationPending = "preparation.pending.v1";
     const string VerifiedPreparation = "package.content.verified.v1";
     static readonly Regex CodePattern = new(@"\A[A-Za-z0-9_]{1,96}\z", RegexOptions.CultureInvariant);
 
@@ -60,6 +61,7 @@ public static class MappingExecutionEndpoints
                 ctx.HttpContext.Response.Headers.CacheControl = "no-store";
                 return Actor(ctx.HttpContext.User, out _) ? await next(ctx) : Results.Forbid();
             });
+        admin.MapGet("/releases/current", CurrentReleaseAsync);
         admin.MapPost("/releases/prepare", PrepareAsync);
         admin.MapGet("/releases/{releaseId:guid}", StatusAsync);
         admin.MapPost("/releases/{releaseId:guid}/approve", ApproveAsync);
@@ -98,11 +100,32 @@ public static class MappingExecutionEndpoints
         }
     }
 
-    static async Task<IResult> PrepareAsync(Guid batchId, MapsDbContext db, ITargetDocumentReader targets,
+    static async Task<IResult> CurrentReleaseAsync(Guid batchId, string targetVersion, MapsDbContext db,
+        IConfiguration settings, ExecutionReleaseStore store, IHttpClientFactory http, CancellationToken ct)
+    {
+        if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
+        if (!TargetEndpoints.Id(targetVersion)) return Results.BadRequest();
+        var customer = await db.Batches.AsNoTracking().Where(x => x.Id == batchId)
+            .Select(x => (Guid?)x.CompanyId).SingleOrDefaultAsync(ct);
+        if (customer is null) return Results.NotFound();
+        if (!AllowsCustomer(settings, customer.Value)) return Results.Forbid();
+
+        var releases = await store.ListAsync(batchId, customer.Value, ct);
+        foreach (var release in releases)
+        {
+            var input = MappingExecutionEvidence.Deserialize(release.InputJson);
+            if (input.Delivery.TargetVersion == targetVersion && await store.CurrentAsync(release, ct) is not null)
+                return await StatusViewAsync(release, http, settings, ct);
+        }
+        return Results.NoContent();
+    }
+
+    static async Task<IResult> PrepareAsync(Guid batchId, string? targetVersion, MapsDbContext db, ITargetDocumentReader targets,
         IServiceProvider services, IConfiguration settings, ExecutionReleaseStore store, IHttpClientFactory http,
         CancellationToken ct)
     {
         if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
+        if (targetVersion is not null && !TargetEndpoints.Id(targetVersion)) return Results.BadRequest();
         var jobs = FabricMappingJobs.Create(http, settings);
         if (jobs is null || ExecutionPackageStore.Create(settings) is null)
             return Unavailable("mapping_execution_configuration_required");
@@ -110,18 +133,27 @@ public static class MappingExecutionEndpoints
             .Select(x => (Guid?)x.CompanyId).SingleOrDefaultAsync(ct);
         if (customer is null) return Results.NotFound();
         if (!AllowsCustomer(settings, customer.Value)) return Results.Forbid();
-        var delivery = await TargetEndpoints.DeliverAsync(batchId, db, targets, services, settings, ct, includeMapping: true);
+        var delivery = await TargetEndpoints.DeliverAsync(batchId, db, targets, services, settings, ct,
+            includeMapping: true, expectedTargetVersion: targetVersion);
         if (delivery.Reference is not { } reference) return Conflict(delivery.Code);
-        var release = await store.CaptureAsync(reference, ct);
-        if (release is null) return Conflict(Rejected);
+        if (targetVersion is not null && reference.TargetVersion != targetVersion) return Conflict(Rejected);
+        var captured = await store.CaptureAsync(reference, ct);
+        if (captured is null || await store.FindAsync(batchId, captured.Id, ct) is not { } release)
+            return Conflict(Rejected);
         if (release.RevokedAt is not null) return Conflict("mapping_execution_revoked");
         if (PackageVerified(release)) return View(release);
         if (release.ApprovedAt is not null) return Conflict("mapping_execution_legacy_package_requires_review");
+        if (release.PreparationCode is not null) return await StatusViewAsync(release, http, settings, ct);
+        var input = await store.CurrentAsync(release, ct);
+        if (input is null) return Conflict(Rejected);
+
+        // Reserve before calling Fabric. An ambiguous response must not launch a second preparation.
+        release.PreparationCode = PreparationPending;
+        if (!await store.SaveAsync(release, ct)) return Busy();
         try
         {
-            var input = await store.CurrentAsync(release, ct);
-            if (input is null) return Conflict(Rejected);
             var jobId = await jobs.StartPreparationAsync(input.Request(release.Id), ct);
+            await store.SetPreparationJobAsync(release.Id, PreparationPending, jobId, ct);
             return Results.Accepted(StatusPath(batchId, release.Id), new { releaseId = release.Id, fabricJobId = jobId });
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -136,6 +168,8 @@ public static class MappingExecutionEndpoints
     {
         releaseId = row.Id, row.BatchId, row.FileId, row.CreatedAt, row.PreparedAt, row.PreparationCode,
         row.ApprovedAt, row.ActivatedAt, row.RevokedAt, row.DispatchedAt, row.FabricJobId, row.ClaimedAt,
+        preparationPending = row.PreparationCode == PreparationPending,
+        preparationJobRegistered = row.DispatchId is null && row.FabricJobId is not null,
         row.ExecutionStatus, row.ExecutionCode, row.CompletedAt, fabricStatus,
     });
 
@@ -145,11 +179,19 @@ public static class MappingExecutionEndpoints
         if (!store.IsSqlBacked) return Unavailable("mapping_execution_sql_required");
         var row = await store.FindAsync(batchId, releaseId, ct);
         if (row is null) return Results.NotFound();
-        if (row.CompletedAt is not null || !Guid.TryParse(row.FabricJobId, out var jobId) ||
+        if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
+        return await StatusViewAsync(row, http, settings, ct);
+    }
+
+    static async Task<IResult> StatusViewAsync(MappingExecutionRelease row, IHttpClientFactory http,
+        IConfiguration settings, CancellationToken ct)
+    {
+        if (row.CompletedAt is not null || row.DispatchId is null && row.PreparationCode != PreparationPending ||
+            !Guid.TryParse(row.FabricJobId, out var jobId) ||
             FabricMappingJobs.Create(http, settings) is not { } jobs) return View(row);
         try
         {
-            return View(row, await jobs.ReadStatusAsync(jobId, ct) ?? "Unavailable");
+            return View(row, await jobs.ReadStatusAsync(jobId, ct, preparation: row.DispatchId is null) ?? "Unavailable");
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -215,7 +257,8 @@ public static class MappingExecutionEndpoints
         row.PreparationCode == VerifiedPreparation;
 
     static bool CompletedSuccessfully(MappingExecutionRelease row) =>
-        row.CompletedAt is not null && row.ExecutionStatus is "SUCCEEDED" or "COMPLETED_WITH_QUARANTINE";
+        row.CompletedAt is not null && row.ExecutionStatus is "SUCCEEDED" or "COMPLETED_WITH_QUARANTINE"
+            or "CANDIDATE_READY" or "CANDIDATE_READY_WITH_QUARANTINE";
 
     static async Task<IResult> StartAsync(Guid batchId, Guid releaseId, ClaimsPrincipal user, IConfiguration settings,
         ExecutionReleaseStore store, IHttpClientFactory http, CancellationToken ct)
@@ -237,6 +280,7 @@ public static class MappingExecutionEndpoints
         row.DispatchedBy = id;
         row.DispatchedAt = DateTime.UtcNow;
         row.ExecutionStatus = "DISPATCH_RESERVED";
+        row.FabricJobId = null;
         if (!await store.SaveAsync(row, ct)) return Busy();
 
         // The reservation precedes the outbound POST. An ambiguous outcome must never launch a second job.
@@ -386,7 +430,8 @@ public static class MappingExecutionEndpoints
         if (row is null) return Results.NotFound();
         if (result.DispatchId == Guid.Empty || row.DispatchId != result.DispatchId ||
             result.ClaimId == Guid.Empty || row.ClaimId != result.ClaimId ||
-            result.Status is not ("SUCCEEDED" or "COMPLETED_WITH_QUARANTINE" or "FAILED") ||
+            result.Status is not ("SUCCEEDED" or "COMPLETED_WITH_QUARANTINE"
+                or "CANDIDATE_READY" or "CANDIDATE_READY_WITH_QUARANTINE" or "FAILED") ||
             (result.Code is not null && !CodePattern.IsMatch(result.Code)))
             return Conflict("mapping_execution_completion_invalid");
         if (row.CompletedAt is not null)

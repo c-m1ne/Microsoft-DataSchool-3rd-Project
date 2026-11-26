@@ -7,6 +7,7 @@ import { verifiedMappingSourceName } from './customerMappingTargets';
 import { allowsIdentity, buildRecommendedChoices, buildReviewDecision, canPublishMapping, confirmableRecommendationLinks, dateParser, overlayReviewDrafts, remainingExclusion, reviewComplete, reviewDeliveryKey, reviewTargetLinks, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
 import { AgentIcon } from '../aiLocal/AgentIcons';
 import { OperationalWorkbookButton } from './OperationalWorkbookButton';
+import { MappingExecutionPanel } from './MappingExecutionPanel';
 import '../aiLocal/aiAgent.css';
 import './mapping.css';
 import './mappingWebPreview.css';
@@ -421,6 +422,9 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
             onClick={() => setExcludeReview({key: reviewDeliveryKey(snapshot), reason: '현재 타겟 설계에서 사용하지 않는 원본 컬럼'})}>미검토 원본 {remaining.length}개 일괄 이행 제외</button>}
           <button type="button" className={complete ? "maps-local-button dark" : "maps-local-button"} disabled={busy || !complete}
             onClick={() => void publish()}>{operation === 'publish' ? 'OneLake 전달 확인 중…' : delivered ? '전달 다시 확인' : '타겟 모델·매핑 데이터팀 전달'}</button>
+          {complete && <MappingExecutionPanel key={`${batchId}:${reviewDeliveryKey(snapshot)}`}
+            batchId={batchId} targetVersion={snapshot.binding.targetVersion}
+            reviewKey={reviewDeliveryKey(snapshot)} disabled={busy} />}
         </section>
         <details className="am-operational-versions">
           <summary>서버 판본 정보</summary>

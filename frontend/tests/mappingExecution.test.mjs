@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import ts from 'typescript';
+
+const compiled = ts.transpileModule(readFileSync(new URL('../src/data/mappingExecution.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+});
+const exports = {};
+new Function('exports', compiled.outputText)(exports);
+const { executionDisplay, isPrepared, createMappingExecutionApi } = exports;
+
+test('a finished Fabric job cannot stand in for verified preparation or candidate data', () => {
+  const notebook = { fabricStatus: 'Completed', preparationPending: true };
+  assert.equal(isPrepared(notebook), false);
+  assert.equal(executionDisplay(notebook).polling, true);
+  const pipeline = { fabricStatus: 'Completed', dispatchedAt: '2026-01-01' };
+  assert.equal(executionDisplay(pipeline).polling, true);
+  assert.notEqual(executionDisplay(pipeline).text, executionDisplay({
+    ...pipeline, completedAt: '2026-01-01', executionStatus: 'CANDIDATE_READY',
+  }).text);
+});
+
+test('the preparation gate requires an active release and verified package', () => {
+  const verified = { preparedAt: '2026-01-01', preparationCode: 'package.content.verified.v1' };
+  assert.equal(isPrepared(verified), true);
+  assert.equal(isPrepared({ ...verified, revokedAt: '2026-01-01' }), false);
+  assert.equal(isPrepared({ ...verified, preparedAt: null }), false);
+});
+
+test('existing release discovery uses a read and shares the selected batch and target scope', async () => {
+  const requests = [];
+  const api = createMappingExecutionApi(async (path, init) => {
+    requests.push([path, init?.method ?? 'GET']);
+  });
+  await api.current('batch-a', 'target-a');
+  await api.transition('batch-a', 'release-a', 'start');
+  assert.deepEqual(requests, [
+    ['/api/batches/batch-a/mapping-execution/releases/current?targetVersion=target-a', 'GET'],
+    ['/api/batches/batch-a/mapping-execution/releases/release-a/start', 'POST'],
+  ]);
+});
