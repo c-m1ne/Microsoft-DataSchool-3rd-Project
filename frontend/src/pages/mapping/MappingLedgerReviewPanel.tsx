@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { Modal } from '../../components/Modal';
+import { WaitingCard } from '../../components/WaitingCard';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { CustomerTargetRow } from '../../data/targetConfirm';
 import { verifiedMappingSourceName } from './customerMappingTargets';
@@ -35,6 +36,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     return () => window.removeEventListener('beforeunload', warn);
   }, [drafts.length]);
   const [busy, setBusy] = useState(false);
+  const [recommending, setRecommending] = useState(false);
   const [executionBusy, setExecutionBusy] = useState(false);
   const [operation, setOperation] = useState<'save' | 'publish'>();
   const [deliveryProgress, setDeliveryProgress] = useState('');
@@ -55,6 +57,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
   useEffect(() => {
     const controller = new AbortController();
     setSnapshot(undefined);
+    setRecommending(false);
     setDrafts([]);
     setOperation(undefined);
     setDeliveryProgress('');
@@ -74,7 +77,12 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
       assertSelectedTarget(value, initialTarget);
       if (!value.decisions.length && value.scope.recommendationKind !== 'ai_mapping_suggestions') {
         try {
-          await api.recommend(batchId, controller.signal);
+          setRecommending(true);
+          try {
+            await api.recommend(batchId, controller.signal);
+          } finally {
+            if (!controller.signal.aborted) setRecommending(false);
+          }
           value = await api.read(batchId, controller.signal);
         } catch (e) {
           if (!controller.signal.aborted) {
@@ -110,8 +118,14 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
         await api.start(batchId);
         const prepared = await api.read(batchId);
         assertSelectedTarget(prepared, initialTarget);
-        if (!prepared.decisions.length && prepared.scope.recommendationKind !== 'ai_mapping_suggestions')
-          await api.recommend(batchId);
+        if (!prepared.decisions.length && prepared.scope.recommendationKind !== 'ai_mapping_suggestions') {
+          setRecommending(true);
+          try {
+            await api.recommend(batchId);
+          } finally {
+            setRecommending(false);
+          }
+        }
       }
       if (write) { await write(); saved = true; }
       const latest = await api.read(batchId);
@@ -249,7 +263,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
       {!snapshot && <button type="button" className="maps-local-button dark" disabled={busy}
         onClick={() => void perform(undefined, true)}>매핑 후보 다시 준비</button>}
     </div>}
-    {busy && !snapshot && <p role="status">AI 매핑 후보를 준비하는 중…</p>}
+    {busy && (!snapshot || recommending) && <WaitingCard ring minHeight={240} title={recommending ? 'AI가 매핑을 추천중입니다....' : '매핑 정보를 불러오는 중입니다…'} />}
     {snapshot && api && (() => {
       const decisions = snapshot.decisions.filter(d => !d.stale);
       const pending = snapshot.scope.sources.filter(s => !snapshot.decisions.some(d => d.sourceColumnId === s.columnId));
