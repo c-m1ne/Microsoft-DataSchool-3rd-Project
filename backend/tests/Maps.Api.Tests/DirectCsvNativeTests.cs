@@ -72,6 +72,26 @@ public sealed class DirectCsvNativeTests
     }
 
     [Fact]
+    public async Task Public_candidates_return_dictionary_physical_name_and_domain_type()
+    {
+        await using var factory = new WebApplicationFactory<Program>();
+        using var app = Enabled(factory, allowDevelopment: true);
+        using var client = Client(app, "admin");
+        var csv = Convert.ToBase64String("ID,CUST_NM\nSYNTHETIC_ID,SYNTHETIC_NAME\n"u8);
+        var result = await Analyze(client, new { csv });
+        var columns = result.GetProperty("standardization");
+        var id = columns[0].GetProperty("candidates").EnumerateArray().Single(c => c.GetProperty("logicalName").GetString() == "아이디").GetProperty("standard");
+        Assert.Equal("ID", id.GetProperty("physicalName").GetString());
+        Assert.Equal("명V20", id.GetProperty("domainName").GetString());
+        Assert.Equal("VARCHAR(20)", id.GetProperty("sqlType").GetString());
+        var name = columns[1].GetProperty("candidates").EnumerateArray().Single(c => c.GetProperty("logicalName").GetString() == "고객명").GetProperty("standard");
+        Assert.Equal("CUST_NM", name.GetProperty("physicalName").GetString());
+        Assert.Equal("VARCHAR(100)", name.GetProperty("sqlType").GetString());
+        Assert.False(result.GetProperty("approvalEligible").GetBoolean());
+        Assert.False(result.GetProperty("executionAllowed").GetBoolean());
+    }
+
+    [Fact]
     public async Task Reviewed_ai_target_draft_retains_three_source_bindings_without_auto_approval()
     {
         await using var factory = new WebApplicationFactory<Program>();

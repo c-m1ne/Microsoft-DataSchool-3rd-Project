@@ -7,7 +7,7 @@ import { useDirectCsvSession, type ReviewDraft } from '../ai/DirectCsvSession';
 import { codePhysicalName, recommendTargetPhysicalType, physicalSqlIdentifier, canSelectTargetPrimaryKey, toggleTargetPrimaryKey, removePreviewColumn, restorePreviewColumn, type RemovedTargetColumn, type TargetColumn } from './flowModel';
 import type { CompletedTarget } from './completedTargetModel';
 import type { SourceTable } from './schemaMetadata';
-import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggestionQuestion, isSequentialTargetSuggestionQuestion, orderedNextTargetContext, recordTargetSuggestionAttempt, provisionalUnboundPhysicalName, requestedUnboundTargetConcept, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, selectTargetRecommendationPair, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
+import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggestionQuestion, isSequentialTargetSuggestionQuestion, orderedNextTargetContext, recordTargetSuggestionAttempt, provisionalUnboundPhysicalName, requestedUnboundTargetConcept, proposeTargetPhysicalName, publicStandardProposalFields, selectApplicableTargetProposals, selectSingleDictionaryProposal, selectTargetRecommendationPair, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
 import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind, type CustomerContextUpload } from './customerContext';
 import { validateTargetDraft } from './targetDraftValidation';
 import type { BronzeSourceRef } from '../../data/bronzeSource';
@@ -48,14 +48,14 @@ function targetFor(draft: ReviewDraft): CompletedTarget {
     }) : [];
     return { id: target.id, sourceId, sourceUnbound, primaryKey: !!original && workspace.primaryKeyColumnId === original.id && canSelectTargetPrimaryKey({ physicalName: original.name }), candidateId: chosen?.id, logicalName: workspace.physicalColumns?.[target.id]?.logicalLabel ?? (chosen?.logicalName || original?.logicalName || target.name),
       physicalName: target.name,
-      type: workspace.physicalColumns?.[target.id]?.dataType ?? (types[target.type] ?? target.type), domain: '—', score: null, dictionary: chosen?.basis ?? 'unregistered', words: [],
-      definition: target.candidates.map(hit => {
+      type: workspace.physicalColumns?.[target.id]?.dataType ?? (types[target.type] ?? target.type), domain: chosen?.standard?.domainName ?? '—', standard: chosen?.standard, score: null, dictionary: chosen?.basis ?? 'unregistered', words: [],
+      definition: chosen?.standard?.definition ?? (target.candidates.map(hit => {
         const col = preview.standardization.find(item => item.id === hit.sourceId);
         return [col?.sourceName, hit.evidence === 'dictionary_term' ? '표준 용어 일치'
             : hit.evidence === 'reviewed_source_binding' ? 'Target 설계에서 검토한 원본' : '컬럼 이름 일치',
           hit.transform === 'integer_to_decimal' ? '정수 → 소수 변환 후보' : hit.transform === 'identity' ? '같은 자료형' : '자료형 검토',
           hit.termVersion].filter(Boolean).join(' · ');
-      }).join('\n') || '연결 후보 없음',
+      }).join('\n') || '연결 후보 없음'),
       decision: draft.reviewedAll && (verifiedSource || sourceUnbound) ? 'approved-preview' : 'pending',
       excluded: false, requiresRevalidation: true, required: true, sources, mappingStatus: target.status };
   });
@@ -106,8 +106,11 @@ function useFlowState() {
     const inferred = result.inferredColumns.find(item => item.id === col.id);
     const key = [col.id, candidate.id].join('|');
     return { key, sourceId: col.id, candidateId: candidate.id, term: candidate.logicalName, logicalName: candidate.logicalName,
-      aliases: [col.sourceName], basis: candidate.basis, physicalName: codePhysicalName(candidate.logicalName, physicalSqlIdentifier(col.sourceName) ?? ''),
-      type: recommendTargetPhysicalType(candidate.logicalName, inferred?.type), domain: '—', definition: candidate.matchEvidence.join(' · '),
+      aliases: [col.sourceName], basis: candidate.basis,
+      ...(candidate.basis === 'public' ? publicStandardProposalFields(candidate.standard) : {
+        physicalName: codePhysicalName(candidate.logicalName, physicalSqlIdentifier(col.sourceName) ?? ''),
+        type: recommendTargetPhysicalType(candidate.logicalName, inferred?.type), domain: '—', definition: candidate.matchEvidence.join(' · '),
+      }),
       sources: [{ tableId: result.revision, column: col.sourceName }], matched: true };
   })) ?? [];
   const activeChat = (scope: Scope) => chats.find(chat => chat.scope === scope && chat.id === active[scope] && chat.previewId === result?.previewId) ?? null;
@@ -216,7 +219,7 @@ function useFlowState() {
       !columns.some(row => row.logicalName === proposal.logicalName && row.sourceUnbound));
     const accepted = [...bound, ...unbound].slice(0, 64 - columns.length);
     if (accepted.length) setColumns(rows => [...rows, ...accepted.map((proposal): TargetColumn => ({
-      ...proposal, physicalName: codePhysicalName(proposal.logicalName, proposal.physicalName), id: proposal.sourceId ?? `target-only-${crypto.randomUUID()}`,
+      ...proposal, physicalName: proposal.basis === 'public' && proposal.standard ? proposal.standard.physicalName : codePhysicalName(proposal.logicalName, proposal.physicalName), id: proposal.sourceId ?? `target-only-${crypto.randomUUID()}`,
       sourceUnbound: proposal.sourceUnbound === true,
       score: null, dictionary: proposal.basis ?? 'unregistered', words: [],
       decision: 'pending', excluded: false, requiresRevalidation: true, required: true,

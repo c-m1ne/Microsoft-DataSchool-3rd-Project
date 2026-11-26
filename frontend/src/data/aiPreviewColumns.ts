@@ -5,11 +5,35 @@ export interface AiPreviewScore {
   validated: boolean;
 }
 
+export interface PublicStandardMetadata {
+  definition: string | null;
+  domainReferenceId: string;
+  domainName: string;
+  dataType: string;
+  dataLength: string | null;
+  decimalLength: string | null;
+  domainGroup: string | null;
+  domainCategory: string | null;
+  domainDefinition: string | null;
+  domainStorageFormat: string | null;
+  domainDisplayFormat: string | null;
+  domainAllowedValues: string | null;
+  unit: string | null;
+  storageFormat: string | null;
+  displayFormat: string | null;
+  allowedValues: string | null;
+  administrativeCodeName: string | null;
+  owningAgency: string | null;
+  physicalName: string;
+  sqlType: string;
+}
+
 export interface AiPreviewCandidate {
   id: string;
   basis: 'public' | 'project';
   logicalName: string;
   version: string;
+  standard?: PublicStandardMetadata;
   matchEvidence: string[];
   reviewReasons: string[];
   confidence: {
@@ -65,6 +89,34 @@ function evidenceCodes(value: unknown): string[] {
   return value.map(code => string(code, 512));
 }
 
+function parsePublicStandard(value: unknown): PublicStandardMetadata | undefined {
+  if (value === undefined || value === null) return undefined;
+  const entry = object(value);
+  const optional = (key: string) => entry[key] == null ? null : string(entry[key], 20000);
+  return {
+    definition: optional('definition'),
+    domainReferenceId: string(entry.domainReferenceId, 20000),
+    domainName: string(entry.domainName, 20000),
+    dataType: string(entry.dataType, 20000),
+    dataLength: optional('dataLength'),
+    decimalLength: optional('decimalLength'),
+    domainGroup: optional('domainGroup'),
+    domainCategory: optional('domainCategory'),
+    domainDefinition: optional('domainDefinition'),
+    domainStorageFormat: optional('domainStorageFormat'),
+    domainDisplayFormat: optional('domainDisplayFormat'),
+    domainAllowedValues: optional('domainAllowedValues'),
+    unit: optional('unit'),
+    storageFormat: optional('storageFormat'),
+    displayFormat: optional('displayFormat'),
+    allowedValues: optional('allowedValues'),
+    administrativeCodeName: optional('administrativeCodeName'),
+    owningAgency: optional('owningAgency'),
+    physicalName: string(entry.physicalName, 20000),
+    sqlType: string(entry.sqlType, 20000),
+  };
+}
+
 export function parseAiReviewColumns(value: unknown): AiPreviewColumn[] {
   if (!Array.isArray(value) || value.length > 10000) {
     throw new Error('Invalid AI review snapshot');
@@ -86,6 +138,7 @@ export function parseAiReviewColumns(value: unknown): AiPreviewColumn[] {
         basis: c.basis,
         logicalName: string(c.logicalName),
         version: string(c.version, 256),
+        ...(c.standard == null ? {} : { standard: parsePublicStandard(c.standard) }),
         matchEvidence: evidenceCodes(c.matchEvidence),
         reviewReasons: evidenceCodes(c.evidence),
         confidence: {

@@ -1,4 +1,5 @@
 import type { SourceRef } from './schemaMetadata';
+import type { PublicStandardMetadata } from '../../data/aiPreviewColumns';
 export type PreviewDecision = 'pending' | 'approved-preview' | 'rejected-preview';
 export type PreviewDictionary = 'public' | 'project' | 'unregistered';
 
@@ -10,6 +11,7 @@ export interface TargetColumn {
   /** Explicit user selection in the Target design preview; never inferred from a name. */
   primaryKey?: boolean;
   candidateId?: string;
+  standard?: PublicStandardMetadata;
   needsPhysicalNameReview?: boolean;
   mappingStatus?: 'unmapped' | 'ambiguous' | 'candidate' | 'type_review';
   logicalName: string;
@@ -96,6 +98,13 @@ export function codePhysicalName(logicalName: string, physicalName: string): str
   const name = physicalSqlIdentifier(physicalName);
   if (!name || name.endsWith('_CD')) return physicalName;
   return name.replace(/_CODE$/, '') + '_CD';
+}
+
+/** Preserve the actual registered name; apply the code suffix rule to other names. */
+export function targetColumnPhysicalName(row: Pick<TargetColumn, 'dictionary' | 'standard' | 'logicalName' | 'physicalName'>,
+  logicalName = row.logicalName, physicalName = row.physicalName): string {
+  return row.dictionary === 'public' && row.standard?.physicalName === physicalName
+    ? physicalName : codePhysicalName(logicalName, physicalName);
 }
 
 /** Metadata-based fallback; the reviewer may change the type before confirmation. */

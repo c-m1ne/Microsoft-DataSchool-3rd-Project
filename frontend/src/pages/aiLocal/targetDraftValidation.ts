@@ -45,7 +45,9 @@ export function validateTargetDraft(input: {
     let allowed = true;
     const fail = (reason: string) => { issue(row.id, label, reason); allowed = false; };
     if (!name) fail('물리명이 비어 있거나 SQL 식별자 규칙에 맞지 않습니다.');
-    if (name && codePhysicalName(row.logicalName, name) !== name) fail('코드 용어의 물리명은 _CD로 끝나야 합니다.');
+    if (name && codePhysicalName(row.logicalName, name) !== name &&
+        !(row.dictionary === 'public' && row.candidateId && sources.get(row.sourceId ?? '')?.candidates.some(c => c.id === row.candidateId && c.basis === 'public' && c.standard?.physicalName === name)))
+      fail('코드 용어의 물리명은 _CD로 끝나야 합니다.');
     if (name && seenNames.has(name)) fail('같은 Target 안에서 물리명이 중복됩니다.');
     if (name) seenNames.add(name);
     if (row.needsPhysicalNameReview) fail('자동 생성된 임시 물리명을 수정해야 합니다.');
