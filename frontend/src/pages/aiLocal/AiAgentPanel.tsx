@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useDevAiFlow, type ChatTurn } from './DevAiFlow';
 import { syntheticFullTargetDdl } from './flowModel';
-import { targetExampleQuestion, targetPriorityPrompt, type ColumnProposal } from './targetAgentModel';
+import { targetExampleQuestion, targetPriorityPrompt, toggleTargetProposalSelection, type ColumnProposal } from './targetAgentModel';
 import { sourceRefLabel } from './schemaMetadata';
 import { AgentIcon } from './AgentIcons';
 import { useSession } from '../../session/SessionContext';
@@ -144,11 +144,9 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
       ? `MAPSgent 제안 ${appliedKeys.length}개를 Target 표에 추가했어요. 표에서 이름·자료형을 검토하세요.`
       : '선택한 후보를 추가하지 못했습니다. 이미 추가됐거나 최신 추천 결과와 다를 수 있습니다.');
   };
-  const togglePick = (turnIdValue: string, key: string) =>
-    setPicked(prev => {
-      const current = prev[turnIdValue] ?? [];
-      return { ...prev, [turnIdValue]: current.includes(key) ? current.filter(item => item !== key) : [...current, key] };
-    });
+  const togglePick = (turn: ChatTurn, key: string) =>
+    setPicked(prev => ({ ...prev, [turn.id]: toggleTargetProposalSelection(
+      turn.proposals ?? [], prev[turn.id] ?? [], key) }));
   const editProposal = (turn: ChatTurn, key: string, changes: Partial<ColumnProposal>) =>
     flow.updateTurn('target', turn.id, { proposals: turn.proposals?.map(p => p.key === key ? { ...p, ...changes } : p) });
 
@@ -228,7 +226,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
               {turn.code && <pre className="maps-agent-ddl">{turn.code}</pre>}
               {!!turn.proposals?.length && <ProposalCard turn={turn} picked={picked[turn.id] ?? []} viewOnly={isViewer}
                 existing={flow.columns.flatMap(c => c.sourceId ? [c.sourceId] : [])}
-                onToggle={key => togglePick(turn.id, key)} onEdit={(key, changes) => editProposal(turn, key, changes)} onApply={() => applyProposals(turn)}
+                onToggle={key => togglePick(turn, key)} onEdit={(key, changes) => editProposal(turn, key, changes)} onApply={() => applyProposals(turn)}
                 onRetry={() => send(turn.recommendationMode === 'all' ? '전체 컬럼 추천해줘'
                    : turn.proposals?.[0] ? `${turn.proposals[0].logicalName} 추천해줘` : '추천해줘')} />}
             </>}
@@ -290,8 +288,11 @@ function ProposalCard({ turn, picked, viewOnly, existing, onToggle, onEdit, onAp
       const done = applied.includes(p.key) || !!(p.sourceId && existing.includes(p.sourceId));
       return <div key={p.key} className={`maps-agent-proposal${done ? ' done' : ''}`}>
         <label className="maps-agent-proposal-check">
-          <input type="checkbox" checked={done || picked.includes(p.key)} disabled={done || viewOnly} onChange={() => onToggle(p.key)} aria-label={`${p.logicalName} 선택`} />
-          <span><strong>{p.logicalName}</strong>{p.basis === 'unregistered' && <em>GPT 독립 후보 · 표준 등록 미확인</em>}
+          <input type="checkbox" checked={done || picked.includes(p.key)} disabled={done || viewOnly} onChange={() => onToggle(p.key)} aria-label={`${p.basis === 'public' ? '공공표준 추천' : p.basis === 'project' ? '프로젝트표준 추천' : 'AI 자율 추천'} ${p.logicalName} 선택`} />
+          <span><strong>{p.logicalName}</strong>
+            {p.basis === 'public' && <em>공공표준 추천 · 내장 사전</em>}
+            {p.basis === 'project' && <em>프로젝트표준 추천</em>}
+            {p.basis === 'unregistered' && <em>AI 자율 추천 · 표준 등록 미확인</em>}
             {done && <em>표에 있음</em>}</span>
         </label>
         <div className="maps-agent-proposal-fields">

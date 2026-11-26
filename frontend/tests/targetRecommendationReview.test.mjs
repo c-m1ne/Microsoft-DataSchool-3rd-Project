@@ -59,6 +59,32 @@ const candidate = (key, sourceId, logicalName, basis = 'unregistered') => ({
   domain: '—', definition: '', matched: true, sources: []
 });
 
+test('one verified Source exposes independent public and AI alternatives', () => {
+  const standard = { ...candidate('public-1', 'column-1', '고객명', 'public'), candidateId: 'term-1' };
+  const ai = candidate('ai-1', 'column-1', '고객 이름');
+  const other = candidate('ai-2', 'column-2', '다른 컬럼');
+  const select = model.exports.selectTargetRecommendationPair;
+  assert.deepEqual(select([standard], [ai, other], 'column-1', null), [standard, ai]);
+  assert.deepEqual(select([], [ai], 'column-1', null), [ai]);
+  assert.deepEqual(select([standard], [], 'column-1', null), [standard]);
+  assert.deepEqual(select([standard], [ai], 'unknown', null), []);
+  const ambiguous = { ...standard, key: 'public-2', candidateId: 'term-2' };
+  assert.deepEqual(select([standard, ambiguous], [ai], 'column-1', null), [ai]);
+  assert.deepEqual(select([standard, ambiguous], [ai], 'column-1', 'term-2'), [ambiguous, ai]);
+});
+
+test('alternative selection keeps one choice per Source without affecting other columns', () => {
+  const standard = candidate('public-1', 'column-1', '고객명', 'public');
+  const ai = candidate('ai-1', 'column-1', '고객 이름');
+  const other = candidate('ai-2', 'column-2', '다른 컬럼');
+  const options = [standard, ai, other];
+  const toggle = model.exports.toggleTargetProposalSelection;
+  assert.deepEqual(toggle(options, [standard.key, other.key], ai.key), [other.key, ai.key]);
+  assert.deepEqual(toggle(options, [other.key, ai.key], ai.key), [other.key]);
+  assert.deepEqual(toggle(options, [other.key], 'unknown'), [other.key]);
+  assert.deepEqual(selectApplicableTargetProposals([standard, ai], [], [standard], [ai]), [standard]);
+});
+
 test('only current eligible proposals count as applied, with one proposal per Source', () => {
   const dictionary = [candidate('dict-1', 'column-1', '고객명', 'public')];
   const currentAi = [candidate('ai-1', 'column-1', '고객 이름'), candidate('ai-2', 'column-2', '상담 구분')];

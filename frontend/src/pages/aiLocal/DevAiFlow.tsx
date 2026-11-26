@@ -7,7 +7,7 @@ import { useDirectCsvSession, type ReviewDraft } from '../ai/DirectCsvSession';
 import { codePhysicalName, recommendTargetPhysicalType, physicalSqlIdentifier, canSelectTargetPrimaryKey, toggleTargetPrimaryKey, removePreviewColumn, restorePreviewColumn, type RemovedTargetColumn, type TargetColumn } from './flowModel';
 import type { CompletedTarget } from './completedTargetModel';
 import type { SourceTable } from './schemaMetadata';
-import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggestionQuestion, isSequentialTargetSuggestionQuestion, orderedNextTargetContext, recordTargetSuggestionAttempt, provisionalUnboundPhysicalName, requestedUnboundTargetConcept, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
+import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggestionQuestion, isSequentialTargetSuggestionQuestion, orderedNextTargetContext, recordTargetSuggestionAttempt, provisionalUnboundPhysicalName, requestedUnboundTargetConcept, proposeTargetPhysicalName, selectApplicableTargetProposals, selectSingleDictionaryProposal, selectTargetRecommendationPair, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
 import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind, type CustomerContextUpload } from './customerContext';
 import { validateTargetDraft } from './targetDraftValidation';
 import type { BronzeSourceRef } from '../../data/bronzeSource';
@@ -455,20 +455,28 @@ function useFlowState() {
         scopedAiProposals.current = { previewId: result.previewId,
           proposals: [...previous.filter(item => item.sourceId !== source?.id), ...aiProposals] };
       }
-      const termMatches = source && answer.recommendationSource === 'existing_standard'
-        ? recommended.filter(item => item.sourceId === source.id && item.logicalName === answer.suggestedTerm)
+      // Only compare candidates for a verified or explicitly identified Source.
+      const comparisonSourceId = source?.id ?? (answer.recommendationSource === 'held'
+        ? orderedNext?.preferredSourceId ?? ((col || boundSourceId || named) ? preferredSourceId : null)
+        : null);
+      const explicitCandidateId = named && named.sourceId === comparisonSourceId ? named.candidateId : null;
+      const proposals = comparisonSourceId
+        ? selectTargetRecommendationPair(recommended, aiProposals, comparisonSourceId, explicitCandidateId)
         : [];
-      const dictionaryProposals = source && answer.recommendationSource === 'existing_standard'
-        ? termMatches.length === 1 ? termMatches
-          : selectSingleDictionaryProposal(recommended, source.id, null)
-        : [];
-      const responseText = orderedNext && answer.recommendationSource === 'held'
+      const publicCount = recommended.filter(item => item.sourceId === comparisonSourceId && item.basis === 'public').length;
+      const standard = proposals.find(item => item.basis === 'public');
+      const independent = proposals.find(item => item.basis === 'unregistered');
+      const comparisonText = comparisonSourceId ? [
+        `공공표준 추천: ${standard?.logicalName ?? (publicCount > 1 ? '복수 일치 · 표준용어를 지정해 검토해 주세요.' : '이름·별칭 정확 일치 후보 없음')}`,
+        `AI 자율 추천: ${independent?.logicalName ?? '추천 보류 또는 생성 후보 없음'}`,
+      ].join('\n') : '';
+      const responseText = (orderedNext && answer.recommendationSource === 'held'
         ? answer.answer + '\n\n이번 Source는 추천 보류로 기록했습니다. 다음 요청에서는 원본의 다음 컬럼을 검토합니다.'
-        : answer.answer;
+        : answer.answer) + (comparisonText ? `\n\n${comparisonText}` : '');
       return { text: responseText, modelUsed: answer.modelUsed,
         recommendationSource: answer.recommendationSource, recommendationMode: 'single' as const,
-        steps: ['선택한 업무 개념 분석', 'Source 컬럼 1개 이하 검증', '검토 전 후보 확인'],
-        proposals: [...dictionaryProposals, ...aiProposals].slice(0, 1) };
+        steps: ['선택한 업무 개념 분석', 'Source 컬럼 1개 이하 검증', '공공표준과 AI 자율 후보 비교'],
+        proposals };
     }
     const sourceId = col?.id ?? boundSourceId ?? named?.sourceId ??
       (last?.preview === result.previewId ? last.sourceId : result.standardization[0]?.id);
