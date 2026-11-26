@@ -28,6 +28,8 @@ import { GoldPage } from './pages/gold/GoldPage';
 import { FinishedPage } from './pages/finished/FinishedPage';
 import { MappingResultsPage } from './pages/mapping/MappingErd';
 import { OperationalMappingPage } from './pages/mapping/OperationalMappingPage';
+// 2026-11-26(목) [실버 테이블 적재와 타겟 모델 설계 전에는 AI 매핑을 잠그려고] AI 매핑 화면 가드 추가
+import { MappingGuard } from './pages/mapping/MappingGuard';
 import { DataPrepLayout } from './pages/dataprep/DataPrepLayout';
 import { DqCheckPage } from './pages/dq/DqCheckPage';
 import { MaskingProvider } from './masking/MaskingContext';
@@ -104,7 +106,7 @@ export function App() {
               <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
               <Route path={ROUTES.aiTargetPreview} element={<TargetDesignPage />} />
               <Route path={ROUTES.aiTargetFinal} element={<FinalReviewPage />} />
-              <Route path={ROUTES.aiMapping} element={<OperationalMappingPage />} />
+              <Route path={ROUTES.aiMapping} element={<MappingGuard><OperationalMappingPage /></MappingGuard>} />
               <Route path={ROUTES.aiMappingErd} element={<MappingResultsPage />} />
               <Route path={ROUTES.publicTermSnapshot} element={<PublicTermSnapshotPage />} />
               <Route path={ROUTES.gold} element={<GoldPage />} />

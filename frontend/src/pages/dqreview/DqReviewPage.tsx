@@ -1,3 +1,4 @@
+// 2026-11-26(목) [DQ 검사 결과는 승인 · 반영을 하는 실버 테이블 적재에서 보려고] 프로파일링 리뷰에서 DQ 검사 결과 전환 버튼과 화면을 빼도록 수정
 // 2026-11-23(월) [버튼 하나로 프로파일링 리뷰와 DQ 검사 결과 화면을 오가려고] 탭을 지우고 DQ 검사 결과 화면 전환 추가
 // 2026-11-23(월) [리뷰는 결과를 확인하는 화면으로 두려고] 승인 · 반려 · 되돌리기 · 실버 테이블 적재 시작을 실버 테이블 적재 화면으로 옮기고 프로파일링 결과 탭 추가
 // 2026-11-22(일) [프로파일링과 DQ 검사를 한 단계로 합치고 실버 적재를 나눠서] 화면 이름을 프로파일링 리뷰로 바꾸고 실버 적재 시작 후 실버 적재 단계로 이동하도록 수정
@@ -10,7 +11,6 @@ import { ViewerBanner } from '../../components/ViewerBanner';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { DqReviewFile, DqReviewResult, ProfilingResult } from '../../data/types';
 import { ProfileColumns } from '../profiling/ProfileColumns';
-import { DqCheckView } from '../dq/DqCheckPage';
 import { StageFrame } from '../../layout/StageFrame';
 import { stageSteps } from '../../layout/stageSteps';
 import { ROUTES } from '../../routes';
@@ -28,7 +28,6 @@ export function DqReviewPage() {
   const [result, setResult] = useState<DqReviewResult | null | undefined>(undefined);
   const [profiling, setProfiling] = useState<ProfilingResult | null>(null);
   const [fileId, setFileId] = useState<string | null>(null);
-  const [view, setView] = useState<'review' | 'dq'>('review');
 
   // 2026-11-19(목) [DQ 검사가 끝나는 대로 리뷰할 수 있게] 읽기 실패 안내 · 결과가 없거나 검사 중인 파일이 있으면 10초 간격 다시 읽기 추가
   const [loadError, setLoadError] = useState(false);
@@ -66,9 +65,6 @@ export function DqReviewPage() {
   const btn = { font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, cursor: 'pointer', whiteSpace: 'nowrap' } as const;
   const actions = file && !notReady ? (
     <>
-      <button type="button" onClick={() => setView(view === 'review' ? 'dq' : 'review')} style={{ ...btn, background: 'var(--bE8E8ED)', color: 'var(--f1D1D1F)' }}>
-        {view === 'review' ? 'DQ 검사 결과 보기' : '프로파일링 리뷰 보기'}
-      </button>
       <button type="button" onClick={() => navigate(ROUTES.silverLoad)} style={{ ...btn, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>
         실버 테이블 적재로 이동하기
       </button>
@@ -103,7 +99,6 @@ export function DqReviewPage() {
               <span style={{ flex: 1 }}>{result.waitingText}</span>
             </div>
           )}
-          {view === 'dq' ? <DqCheckView /> : (<>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 12, marginBottom: 20 }}>
             {files.map((b) => {
               const on = b.id === file?.id;
@@ -123,7 +118,6 @@ export function DqReviewPage() {
           {file && (profiling ? <ProfileColumns result={profiling} label={file.label} /> : (
             <section style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '28px 24px', fontSize: 14, color: 'var(--f6E6E73)' }}>데이터 없음 · 프로파일링 결과를 아직 받지 못했어요</section>
           ))}
-          </>)}
         </>
       )}
     </StageFrame>
