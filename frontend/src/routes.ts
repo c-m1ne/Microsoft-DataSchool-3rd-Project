@@ -40,6 +40,9 @@ export const ROUTES = {
   members: '/members',
 } as const;
 
+// 2026-11-26(목) [업로드 확인을 왼쪽 메뉴에서도 열 수 있게] 데이터 등록 화면 안에서 업로드 확인을 구분하는 쿼리 값 추가
+export const CONFIRM_VIEW = 'confirm';
+
 export interface NavItem {
   label: string;
   path: string;

@@ -5,6 +5,7 @@ import { endEntraSession, entraEnabled, initEntra, rolesOf, startEntraLogin, sto
 import { setMyBatchesOwner } from './myBatches';
 import { setSelectedBatch } from './selectedBatch';
 import { setSelectedCompanyId } from './selectedCompany';
+import { setUploadCompany } from './uploadCompany';
 import type { Role, Session } from './types';
 
 interface SessionValue {
@@ -62,6 +63,8 @@ export function SessionProvider({ children, initial = null }: { children: ReactN
         setSelectedBatch(null);
         // 2026-11-23(월) [다음 로그인에서 이전에 고른 회원사가 남지 않게] 고른 회원사도 지우도록 추가
         setSelectedCompanyId(null);
+        // 2026-11-26(목) [다음 로그인에서 이전 회원사 이름이 상단에 남지 않게] 업로드 중인 회원사 이름도 지우도록 추가
+        setUploadCompany(null);
         setSession(null);
         if (entraEnabled) void endEntraSession();
       },

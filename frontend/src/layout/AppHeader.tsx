@@ -8,8 +8,10 @@ import { useMasking } from '../masking/MaskingContext';
 import { railFor, ROUTES } from '../routes';
 import { useSelectedBatch } from '../session/selectedBatch';
 import { useSelectedLinked } from '../session/selectedLinked';
+import { useUploadCompany } from '../session/uploadCompany';
 import { useSession } from '../session/SessionContext';
 import { ROLE_LABEL } from '../session/types';
+import { Logo } from '../pages/landing/LandingLayout';
 import { THEME_OPTIONS, useTheme } from '../theme/ThemeContext';
 import { HEADER_H } from './chrome';
 import { RAIL_ICON } from './AppRail';
@@ -83,6 +85,7 @@ export function AppHeader({ notifications, security }: Props) {
   const selectedBatch = useSelectedBatch();
   const selectedLinked = useSelectedLinked();
   const selected = selectedBatch ?? selectedLinked;
+  const uploadCompany = useUploadCompany();
   const live = useLiveStages(true);
   const navigate = useNavigate();
   const [open, setOpen] = useState<Open>('');
@@ -109,7 +112,16 @@ export function AppHeader({ notifications, security }: Props) {
           </IconBtn>
         )}
         <button type="button" aria-label="MAPS 홈" onClick={() => navigate(isRequester ? ROUTES.landing : ROUTES.progress)} style={{ font: 'inherit', border: 0, background: 'transparent', padding: '0 4px', cursor: 'pointer', fontWeight: 700, fontSize: 15, color: 'var(--f1D1D1F)' }}>
-          MAPS
+          {/* 2026-11-26(목) [회원사 화면 로고를 소개 문구로 바꿔 달라는 요청]으로 회원사에게는 문구를 표시 */}
+          {/* 2026-11-26(목) [문구 앞에 A가 회색인 MAPS 로고가 있어야 한다는 요청]으로 로고 추가 */}
+          {isRequester ? (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+              <Logo size={20} />
+              <span>흩어진 데이터를, 하나의 표준으로</span>
+            </span>
+          ) : (
+            'MAPS'
+          )}
         </button>
         {!isRequester && (
           <button type="button" aria-label={selected ? `처리 중인 회원사 ${selected.company}, 눌러서 변경` : '처리할 회원사 선택'} onClick={picker.open} className="wa-btn" style={{ height: 32, padding: '0 12px', borderRadius: 4, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', gap: 8, fontSize: 13, whiteSpace: 'nowrap' }}>
@@ -126,6 +138,14 @@ export function AppHeader({ notifications, security }: Props) {
           </button>
         )}
         <div style={{ flex: '1 1 0' }} />
+        {/* 2026-11-26(목) [어떤 회원사로 업로드 중인지 우측에 보여 달라는 요청]으로 초록 점 · 회원사 이름 · 업로드 중 표시 추가 */}
+        {isRequester && uploadCompany && (
+          <div role="status" aria-label={`${uploadCompany} 업로드 중`} style={{ height: 32, padding: '0 12px', borderRadius: 4, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, whiteSpace: 'nowrap', flex: 'none' }}>
+            <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: 'var(--success)' }} />
+            <b style={{ fontWeight: 600 }}>{uploadCompany}</b>
+            <span style={{ color: 'var(--f6E6E73)' }}>업로드 중</span>
+          </div>
+        )}
         {!isRequester && (
           <label style={{ position: 'relative', display: 'block', flex: '0 1 300px', minWidth: 120 }}>
             <span style={{ position: 'absolute', left: 10, top: 8, color: 'var(--f6E6E73)', display: 'flex' }}>
