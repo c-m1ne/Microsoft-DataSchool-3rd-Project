@@ -14,8 +14,6 @@ import { RegistrationPage } from './pages/registration/RegistrationPage';
 import { SelectCompanyPage } from './pages/selectCompany/SelectCompanyPage';
 import { BronzePage } from './pages/bronze/BronzePage';
 import { SubmittedPage } from './pages/submitted/SubmittedPage';
-// 2026-11-26(목) [업로드 파일 확인 페이지 요청]으로 화면 추가
-import { UploadedFilesPage } from './pages/uploadedFiles/UploadedFilesPage';
 // 2026-11-04(수) [SCR-007 구현]으로 DQ 검사 화면 · 가림 설정 제공자 연결 추가
 // 2026-11-04(수) [SCR-008 구현]으로 DQ 리뷰 화면 연결 추가
 // 2026-11-04(수) [SCR-009 구현]으로 AI 매핑 화면 연결 추가
@@ -94,7 +92,6 @@ export function App() {
             <Route path={ROUTES.login} element={<LoginPage />} />
             <Route element={<AppShell />}>
               <Route path={ROUTES.dataRegistration} element={<RegistrationPage />} />
-              <Route path={ROUTES.uploadedFiles} element={<UploadedFilesPage />} />
               <Route path={ROUTES.selectCompany} element={<SelectCompanyPage />} />
               <Route path={ROUTES.progress} element={<ProgressPage />} />
               <Route path={ROUTES.bronze} element={<BronzePage />} />

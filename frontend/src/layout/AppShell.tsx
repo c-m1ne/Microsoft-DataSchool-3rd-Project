@@ -2,7 +2,7 @@
 // 2026-11-04(수) [로그인 후 모든 화면의 공통 틀 필요]로 헤더 · 상태 줄 · 본문 틀 추가
 import { useEffect } from 'react';
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ROUTES } from '../routes';
+import { CONFIRM_VIEW, ROUTES } from '../routes';
 import { useSession } from '../session/SessionContext';
 // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 회원사 선택 팝업 제공자와 선택한 제출 확인 추가
 import { BatchPickerProvider } from '../components/BatchPicker';
@@ -26,7 +26,7 @@ const NO_STATUS: StatusInfo = {};
 export function AppShell() {
   const { session } = useSession();
   const { applyTo } = useTheme();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
   useSelectedBatchGuard();
 
@@ -38,10 +38,11 @@ export function AppShell() {
   if (!session) return <Navigate to={ROUTES.landing} replace />;
   // 2026-11-25(수) [요청사 업로드 화면도 같은 틀 요청]으로 요청사의 데이터 등록 화면에 데이터 등록 · 파일 업로드만 있는 왼쪽 메뉴 추가
   // 2026-11-26(목) [업로드 파일 확인 페이지를 파일 업로드 아래에 추가하라는 요청]으로 업로드 파일 확인 화면에도 같은 왼쪽 메뉴를 쓰고 항목을 현재 경로로 표시
-  const requesterUpload = session.role === 'requester' && (pathname === ROUTES.dataRegistration || pathname === ROUTES.uploadedFiles);
+  const requesterUpload = session.role === 'requester' && pathname === ROUTES.dataRegistration;
+  const confirming = new URLSearchParams(search).get('view') === CONFIRM_VIEW;
   const uploadItems: PaneItem[] = [
-    { key: 'upload', label: '파일 업로드', icon: ['M5 3h9l5 5v13H5z', 'M12 17v-6 M9.5 13.5L12 11l2.5 2.5'], active: pathname === ROUTES.dataRegistration, onClick: () => navigate(ROUTES.dataRegistration) },
-    { key: 'uploaded', label: '업로드 파일 확인', icon: ['M5 3h9l5 5v13H5z', 'M9 14l2 2 4-4'], active: pathname === ROUTES.uploadedFiles, onClick: () => navigate(ROUTES.uploadedFiles) },
+    { key: 'upload', label: '파일 업로드', icon: ['M5 3h9l5 5v13H5z', 'M12 17v-6 M9.5 13.5L12 11l2.5 2.5'], active: !confirming, onClick: () => navigate(ROUTES.dataRegistration) },
+    { key: 'uploaded', label: '업로드 파일 확인', icon: ['M5 3h9l5 5v13H5z', 'M9 14l2 2 4-4'], active: confirming, onClick: () => navigate(`${ROUTES.dataRegistration}?view=${CONFIRM_VIEW}`) },
   ];
   const inWork = requesterUpload || (session.role !== 'requester' && inWorkArea(pathname));
   const squared = !pathname.startsWith(ROUTES.aiMapping) && !pathname.startsWith(ROUTES.aiTargetPreview);

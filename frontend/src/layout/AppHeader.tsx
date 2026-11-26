@@ -11,6 +11,7 @@ import { useSelectedLinked } from '../session/selectedLinked';
 import { useUploadCompany } from '../session/uploadCompany';
 import { useSession } from '../session/SessionContext';
 import { ROLE_LABEL } from '../session/types';
+import { Logo } from '../pages/landing/LandingLayout';
 import { THEME_OPTIONS, useTheme } from '../theme/ThemeContext';
 import { HEADER_H } from './chrome';
 import { RAIL_ICON } from './AppRail';
@@ -112,7 +113,15 @@ export function AppHeader({ notifications, security }: Props) {
         )}
         <button type="button" aria-label="MAPS 홈" onClick={() => navigate(isRequester ? ROUTES.landing : ROUTES.progress)} style={{ font: 'inherit', border: 0, background: 'transparent', padding: '0 4px', cursor: 'pointer', fontWeight: 700, fontSize: 15, color: 'var(--f1D1D1F)' }}>
           {/* 2026-11-26(목) [회원사 화면 로고를 소개 문구로 바꿔 달라는 요청]으로 회원사에게는 문구를 표시 */}
-          {isRequester ? '흩어진 데이터를, 하나의 표준으로' : 'MAPS'}
+          {/* 2026-11-26(목) [문구 앞에 A가 회색인 MAPS 로고가 있어야 한다는 요청]으로 로고 추가 */}
+          {isRequester ? (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+              <Logo size={20} />
+              <span>흩어진 데이터를, 하나의 표준으로</span>
+            </span>
+          ) : (
+            'MAPS'
+          )}
         </button>
         {!isRequester && (
           <button type="button" aria-label={selected ? `처리 중인 회원사 ${selected.company}, 눌러서 변경` : '처리할 회원사 선택'} onClick={picker.open} className="wa-btn" style={{ height: 32, padding: '0 12px', borderRadius: 4, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', gap: 8, fontSize: 13, whiteSpace: 'nowrap' }}>

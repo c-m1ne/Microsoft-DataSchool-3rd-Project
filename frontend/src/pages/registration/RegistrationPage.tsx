@@ -1,6 +1,6 @@
 // 2026-11-04(수) [화면설계서 SCR-004 구현]로 데이터 등록 화면(파일 올리기 · 오류 위치) 추가
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { BatchCancelledError, BatchInProgressError, type BusyBatch } from '../../data/batchErrors';
@@ -14,7 +14,9 @@ import { classifyFile, KIND_LABEL, type FileKind, type UploadFile } from './clas
 import { CsvIssueList } from './CsvIssueList';
 import { BusyNotice, CancelledBanner, NoCompanyNotice } from './BatchNotices';
 import { MemberPicker } from './MemberPicker';
-import { ROUTES } from '../../routes';
+import { CONFIRM_VIEW, ROUTES } from '../../routes';
+import { UploadedSummary } from '../uploadedFiles/UploadedSummary';
+import { ConfirmSection } from './ConfirmSection';
 import { getSelectedCompanyId, setSelectedCompanyId } from '../../session/selectedCompany';
 import { setUploadCompany } from '../../session/uploadCompany';
 
@@ -55,7 +57,10 @@ export function RegistrationPage() {
   const [files, setFiles] = useState<UploadFile[]>([]);
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [drag, setDrag] = useState(false);
-  const [reviewing, setReviewing] = useState(false);
+  // 2026-11-26(목) [업로드 확인을 왼쪽 메뉴에서도 열 수 있게] 업로드 확인을 화면 상태 대신 주소 쿼리로 구분 (같은 화면이라 고른 파일이 유지된다)
+  const [params, setParams] = useSearchParams();
+  const reviewing = params.get('view') === CONFIRM_VIEW;
+  const setReviewing = (v: boolean) => setParams(v ? { view: CONFIRM_VIEW } : {});
   // 2026-11-10(화) [업로드를 저장소로 연결]하려고 올리는 중 · 중복 팝업 · 배치 번호 상태 추가
   const [uploading, setUploading] = useState(false);
   const [dupOpen, setDupOpen] = useState(false);
@@ -211,6 +216,8 @@ export function RegistrationPage() {
   const names = files.filter((f) => f.kind !== 'error').map((f) => f.name.toLowerCase());
   const sameName = new Set(names).size !== names.length;
   const canStart = !!member && files.length > 0 && errCount === 0 && !sameName && !uploading && checking === 0;
+  // 2026-11-26(목) [파일 업로드에서는 고르기만 하고 제출에서 올리게 해 달라는 요청]으로 업로드 확인으로 가는 조건 추가
+  const goodFiles = files.filter((f) => f.kind !== 'error');
   const preview = files.find((f) => f.id === previewId) ?? null;
 
   const addFiles = useCallback(
@@ -276,13 +283,13 @@ export function RegistrationPage() {
             ? '같은 이름의 파일이 있어요. 하나만 남겨 주세요'
             : uploading
               ? '업로드하는 중이에요. 잠시만 기다려 주세요'
-              : '준비됐어요. 오른쪽 위의 데이터 업로드하기를 누르세요';
+              : '준비됐어요. 오른쪽 위의 업로드 파일 확인하기를 누르세요';
 
   // 2026-11-10(화) [업로드를 저장소로 연결]하려고 데이터 업로드하기를 누르면 실제로 올리도록 수정
   const startUpload = async () => {
     if (!member) return;
     if (!provider.uploadFiles) {
-      setReviewing(true);
+      toast.show('백엔드 연동 후 제출할 수 있어요');
       return;
     }
     const todo = files.filter((f) => f.kind !== 'error' && f.upload?.state !== 'done');
@@ -298,6 +305,10 @@ export function RegistrationPage() {
         ),
       );
     };
+    if (todo.length === 0) {
+      await completeUpload();
+      return;
+    }
     setUploading(true);
     setFiles((p) => p.map((f) => (ids.has(f.id) ? { ...f, upload: { state: 'uploading', ratio: 0 } } : f)));
     try {
@@ -323,40 +334,41 @@ export function RegistrationPage() {
     const states = [...last.values()].map((e) => e.state);
     if (states.includes('exists')) setDupOpen(true);
     else if (states.includes('failed')) toast.show(`${states.filter((s) => s === 'failed').length}개 파일을 업로드하지 못했어요. 파일 옆 안내를 확인해 주세요`);
-    else {
-      toast.show('파일 업로드를 완료했어요');
-      setReviewing(true);
-    }
+    // 2026-11-26(목) [제출은 업로드와 같은 기능이라는 요청]으로 올리기를 마치면 이어서 제출까지 하도록 수정
+    else await completeUpload();
   };
 
   // 2026-11-16(월) [적재 시작을 Fabric 파이프라인 실행으로 연결]하려고 적재 시작 버튼을 활성화하고 진행 중 · 완료 · 실패 버튼으로 바꾸도록 수정
   const ghost = { font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: '1px solid var(--fC7C7CC)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' } as const;
   const solid = { font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer', whiteSpace: 'nowrap' } as const;
-  const canComplete = !!provider.completeUpload && !!batchRef.current && !completing;
+  // 2026-11-26(목) [업로드 > 업로드 확인 > 제출 흐름으로 바꿔 달라는 요청]으로 버튼을 업로드 확인하러 가기 · 제출하기로 수정
+  const canSubmit = !!provider.uploadFiles && !!provider.completeUpload && goodFiles.length > 0 && !!member && !uploading && !completing && errCount === 0 && !sameName;
   // 2026-11-18(수) [실패해도 회원사가 스스로 되돌릴 수 없어서] 제출 실패 · 확인 필요 화면에서 새로 올리기 버튼을 제거 (직접 취소는 다음 작업)
   const actions = busy || blocked ? null : reviewing ? (
     <>
-      <button type="button" disabled={completing} onClick={() => setReviewing(false)} style={ghost}>
+      <button type="button" disabled={uploading || completing} onClick={() => setReviewing(false)} style={ghost}>
         이전
       </button>
-      <button
-        type="button"
-        disabled={!canComplete}
-        onClick={() => void completeUpload()}
-        title={provider.completeUpload ? undefined : '백엔드 연동 후 사용할 수 있어요'}
-        style={canComplete ? solid : { ...solid, background: 'var(--bAEAEB2)', cursor: 'not-allowed' }}
-      >
-        {completing ? '업로드를 마치는 중…' : '업로드 완료'}
-      </button>
+      {goodFiles.length > 0 && (
+        <button
+          type="button"
+          disabled={!canSubmit}
+          onClick={() => void startUpload()}
+          title={provider.uploadFiles && provider.completeUpload ? undefined : '백엔드 연동 후 사용할 수 있어요'}
+          style={canSubmit ? solid : { ...solid, background: 'var(--bAEAEB2)', cursor: 'not-allowed' }}
+        >
+          {uploading ? '업로드하는 중…' : completing ? '제출하는 중…' : '제출하기'}
+        </button>
+      )}
     </>
   ) : (
     <button
       type="button"
       disabled={!canStart}
-      onClick={() => void startUpload()}
+      onClick={() => setReviewing(true)}
       style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: canStart ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: canStart ? 'pointer' : 'not-allowed', whiteSpace: 'nowrap' }}
     >
-      {uploading ? '업로드하는 중…' : '데이터 업로드하기'}
+      업로드 파일 확인하기
     </button>
   );
 
@@ -365,21 +377,32 @@ export function RegistrationPage() {
       steps={reviewing ? [{ title: '업로드', state: 'done' }] : STEPS}
       current={0}
       narrow
-      kicker="1단계 · 파일 업로드"
+      kicker={reviewing ? '2단계 · 업로드 파일 확인' : '1단계 · 파일 업로드'}
       chip="지금 할 일"
-      title={reviewing ? '업로드 확인' : '데이터 업로드'}
+      title={reviewing ? '업로드 파일 확인' : '데이터 업로드'}
       actions={actions}
     >
       {blocked ? (
         <NoCompanyNotice code={blocked} />
       ) : busy ? (
         <BusyNotice company={member?.company ?? '해당 회원사'} batch={busy} onView={() => navigate(ROUTES.submitted)} onBack={() => setBusy(null)} />
-      ) : reviewing && member ? (
-        <ReviewSection member={member} files={files.filter((f) => f.kind !== 'error')} />
+      ) : reviewing ? (
+        member && goodFiles.length > 0 ? <ConfirmSection member={member} files={goodFiles} uploading={uploading || completing} /> : <UploadedSummary />
       ) : (
         <>
           {cancelled && files.length === 0 && <CancelledBanner runId={cancelled.runId} noticeSent={cancelled.noticeSent} onClose={dismissCancelled} />}
-          <MemberPicker members={members} selected={member} fileCount={files.length} fixed={fixedMember} onSwitch={canSwitch ? () => navigate(ROUTES.selectCompany) : undefined} onSelect={selectMember} />
+          {/* 2026-11-26(목) [회원사는 로그인할 때 정해져서 선택 칸을 없애 달라는 요청]으로 계정에 연결된 회원사가 있으면 회원사 선택 칸을 숨김 */}
+          {fixedMember ? (
+            canSwitch && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+                <button type="button" onClick={() => navigate(ROUTES.selectCompany)} style={{ font: 'inherit', fontSize: 13, border: 0, background: 'none', color: 'var(--f6E6E73)', textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer' }}>
+                  회원사 바꾸기
+                </button>
+              </div>
+            )
+          ) : (
+            <MemberPicker members={members} selected={member} fileCount={files.length} fixed={fixedMember} onSwitch={undefined} onSelect={selectMember} />
+          )}
           <section
             aria-disabled={!member}
             aria-label="파일 업로드"
@@ -408,7 +431,7 @@ export function RegistrationPage() {
               <Svg d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12" size={26} sw={1.75} stroke="var(--f1D1D1F)" />
             </span>
             <div style={{ fontSize: 17, fontWeight: 600, marginTop: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ width: 24, height: 24, borderRadius: 12, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', fontSize: 13, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>2</span>
+              <span style={{ width: 24, height: 24, borderRadius: 12, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', fontSize: 13, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{fixedMember ? 1 : 2}</span>
               {/* 2026-11-09(월) [문구가 더 자연스럽도록] 안내 문구를 "~ 회원사의 파일을 업로드해 주세요"로 수정 */}
               {member ? `${member.company} 회원사의 파일을 업로드해 주세요` : '회원사를 먼저 선택해 주세요'}
             </div>
@@ -620,39 +643,6 @@ function ErrorPreview({ file, onClose }: { file: UploadFile; onClose: () => void
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, fontSize: 14 }}>
         <Svg d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 8v4 M12 16h.01" size={16} />
         {file.issues && file.issues.length > 0 ? '고친 파일을 다시 업로드해 주세요.' : `${file.note}. 고친 파일을 다시 업로드해 주세요.`}
-      </div>
-    </section>
-  );
-}
-
-// 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 적재 전 확인 카드를 업로드 완료 안내와 업로드한 파일 목록으로 다시 구성 (화면설계서 SCR-004와 다름)
-/** 업로드 확인 (SCR-004). 업로드를 마친 파일을 보여주고 업로드 완료를 안내한다. */
-function ReviewSection({ member, files }: { member: SelectableMember; files: UploadFile[] }) {
-  return (
-    <section aria-label="업로드 확인" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '24px 28px', marginBottom: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
-        <span style={{ width: 52, height: 52, borderRadius: 16, background: 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
-          <Svg d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M9 15l2 2 4-4" size={24} sw={1.8} stroke="var(--f1D1D1F)" />
-        </span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>
-            {member.company} · 파일 {files.length}개
-          </div>
-          <div style={{ fontSize: 25, fontWeight: 700, letterSpacing: -0.4, marginTop: 2 }}>파일을 모두 올렸어요</div>
-        </div>
-      </div>
-      <ul style={{ listStyle: 'none', margin: '20px 0 0', padding: 0, display: 'grid', gap: 8 }}>
-        {files.map((f) => (
-          <li key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--bF5F5F7)', borderRadius: 14, padding: '12px 16px', fontSize: 15 }}>
-            <Svg d={ICON[f.kind]} size={18} sw={1.75} />
-            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
-            <span style={{ fontSize: 13, color: 'var(--f6E6E73)', whiteSpace: 'nowrap' }}>{f.size}</span>
-          </li>
-        ))}
-      </ul>
-      <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 18, padding: '12px 16px', borderRadius: 12, background: 'var(--bF5F5F7)', fontSize: 14 }}>
-        <Svg d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 8v4 M12 16h.01" size={16} sw={2.2} />
-        <span>파일을 모두 올렸어요. 맞는지 확인한 뒤 업로드 완료 버튼을 눌러 주세요.</span>
       </div>
     </section>
   );

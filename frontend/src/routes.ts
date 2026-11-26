@@ -17,8 +17,6 @@ export const ROUTES = {
   landingDirections: '/directions',
   landingPrivacy: '/privacy',
   dataRegistration: '/data-registration',
-  // 2026-11-26(목) [회원사가 올린 파일을 확인할 페이지가 필요하다는 요청]으로 업로드 파일 확인 경로 추가
-  uploadedFiles: '/uploaded-files',
   // 2026-11-23(월) [한 계정이 여러 회원사에 속할 때 먼저 고르게] 회원사 선택 경로 추가
   selectCompany: '/select-company',
   progress: '/progress',
@@ -41,6 +39,9 @@ export const ROUTES = {
   publicTermSnapshot: '/standard-dictionary',
   members: '/members',
 } as const;
+
+// 2026-11-26(목) [업로드 확인을 왼쪽 메뉴에서도 열 수 있게] 데이터 등록 화면 안에서 업로드 확인을 구분하는 쿼리 값 추가
+export const CONFIRM_VIEW = 'confirm';
 
 export interface NavItem {
   label: string;

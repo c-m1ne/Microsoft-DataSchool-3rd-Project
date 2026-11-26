@@ -1,4 +1,4 @@
-// 2026-11-26(목) [회원사가 올린 파일을 확인할 페이지가 필요하다는 요청]으로 업로드 파일 확인 화면 추가
+// 2026-11-26(목) [회원사가 올린 파일을 확인할 페이지가 필요하다는 요청]으로 서버에 올라간 파일 요약 추가
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDataProvider } from '../../data/DataProviderContext';
@@ -10,8 +10,8 @@ function kindOf(name: string): string {
   return dot > 0 ? name.slice(dot + 1).toUpperCase() : '-';
 }
 
-/** 회원사가 이번에 올린 파일 목록 (요청사) */
-export function UploadedFilesPage() {
+/** 서버에 올라간 이번 건의 파일 요약 (요청사). 제출 전에 고른 파일이 없을 때 업로드 확인 화면에서 보여 준다 */
+export function UploadedSummary() {
   const provider = useDataProvider();
   const navigate = useNavigate();
   const [summary, setSummary] = useState<UploadSummary | null | undefined>(undefined);
@@ -39,13 +39,7 @@ export function UploadedFilesPage() {
   const files = summary?.files ?? [];
 
   return (
-    <main className="e-in e-pg" style={{ padding: '20px 24px 48px 8px', minWidth: 0 }}>
-      <div style={{ margin: '0 0 16px' }}>
-        <span style={{ fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 6, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>확인</span>
-        <h1 style={{ margin: '6px 0 0', fontSize: 28, fontWeight: 600, letterSpacing: -0.3 }}>업로드 파일 확인</h1>
-        <p style={{ margin: '4px 0 0', fontSize: 14, color: 'var(--f6E6E73)' }}>이번에 올린 파일을 확인해요</p>
-      </div>
-      <div className="wa-card" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 4, padding: 24, minWidth: 0 }}>
+    <div>
         {summary === undefined ? (
           <div role="status" style={{ fontSize: 14, color: 'var(--f6E6E73)' }}>불러오는 중이에요</div>
         ) : files.length === 0 ? (
@@ -90,7 +84,6 @@ export function UploadedFilesPage() {
             </table>
           </>
         )}
-      </div>
-    </main>
+    </div>
   );
 }
