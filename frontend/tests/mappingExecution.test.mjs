@@ -51,6 +51,14 @@ test('current release read is not restarted by transient busy controls', () => {
   assert.match(ledger, /setDeliveryRefresh\(value => value \+ 1\)/);
 });
 
+test('failed preparation shows retry only when the server confirms eligibility', () => {
+  const release = { fabricStatus: 'Failed', preparationPending: false, preparationCode: 'preparation.failed.v1' };
+  assert.equal(executionDisplay(release).text, '실행 준비 실패');
+  assert.match(executionDisplay({ ...release, preparationRetryAllowed: true }).text, /재시도 가능/);
+  assert.doesNotMatch(executionDisplay({ ...release, preparationRetryAllowed: true, dispatchedAt: '2026-01-01' }).text, /재시도 가능/);
+  assert.match(executionDisplay({ ...release, fabricStatus: 'Cancelled', preparationRetryAllowed: true }).text, /취소/);
+});
+
 test('client cancellation is distinct from network failure', () => {
   const source = readFileSync(new URL('../src/data/apiLog.ts', import.meta.url), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;

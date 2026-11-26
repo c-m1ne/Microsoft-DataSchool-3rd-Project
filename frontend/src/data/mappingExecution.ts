@@ -7,6 +7,8 @@ export interface MappingExecutionRelease {
   preparationCode: string | null;
   preparationPending: boolean;
   preparationJobRegistered: boolean;
+  preparationRetryAllowed?: boolean;
+  fabricJobId?: string | null;
   approvedAt: string | null;
   activatedAt: string | null;
   revokedAt: string | null;
@@ -53,6 +55,8 @@ function failedFabric(status: string | null) {
 
 export function executionDisplay(release?: MappingExecutionRelease): { text: string; polling?: boolean } {
   if (!release) return { text: '확정된 타겟과 매핑으로 실행 패키지를 준비할 수 있어요.' };
+  if (release.preparationRetryAllowed && !release.revokedAt && !release.dispatchedAt)
+    return { text: release.fabricStatus === 'Cancelled' ? '실행 준비 취소 · 재시도 가능' : '실행 준비 실패 · 재시도 가능' };
   if (release.executionStatus === 'FAILED' || failedFabric(release.fabricStatus))
     return { text: release.dispatchedAt ? '매핑엔진 실행 실패' : '실행 준비 실패' };
   if (release.revokedAt) return { text: '실행 승인이 철회됐어요.' };

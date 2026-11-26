@@ -44,8 +44,18 @@ public sealed class ExecutionReleaseStore(MapsDbContext db, MappingExecutionEvid
 
     public Task<int> SetPreparationJobAsync(Guid releaseId, string pendingCode, string jobId, CancellationToken ct) =>
         db.MappingExecutionReleases.Where(row => row.Id == releaseId && row.DispatchId == null &&
-            row.PreparationCode == pendingCode)
+            row.FabricJobId == null && row.PreparationCode == pendingCode)
             .ExecuteUpdateAsync(update => update.SetProperty(row => row.FabricJobId, jobId), ct);
+
+    public Task<int> RecordPreparationFailureAsync(MappingExecutionRelease release, string pendingCode,
+        string terminalCode, CancellationToken ct) =>
+        db.MappingExecutionReleases.Where(row => row.Id == release.Id && row.Version == release.Version &&
+            row.FabricJobId == release.FabricJobId && row.PreparationCode == pendingCode &&
+            row.RevokedAt == null && row.PreparedAt == null && row.PackageUri == null && row.PackageSha256 == null &&
+            row.ApprovedAt == null && row.ActivatedAt == null && row.DispatchId == null &&
+            row.DispatchedAt == null && row.ClaimId == null && row.CompletedAt == null)
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.PreparationCode, terminalCode)
+                .SetProperty(row => row.Version, Guid.NewGuid()), ct);
 
     public Task<int> SetFabricJobAsync(Guid releaseId, Guid dispatchId, string jobId, CancellationToken ct) =>
         db.MappingExecutionReleases.Where(row => row.Id == releaseId && row.DispatchId == dispatchId)
