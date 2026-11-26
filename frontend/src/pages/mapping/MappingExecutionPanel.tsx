@@ -14,6 +14,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, disab
   const [release, setRelease] = useState<MappingExecutionRelease>();
   const [loaded, setLoaded] = useState(false);
   const [working, setWorking] = useState(false);
+  const [progress, setProgress] = useState('');
   useEffect(() => {
     onWorkingChange?.(working);
     return () => onWorkingChange?.(false);
@@ -72,6 +73,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, disab
     if (!api || !operationalMappingReview || locked.current || disabled || !loaded || blocked) return;
     locked.current = true;
     setWorking(true);
+    setProgress('확정된 타겟과 매핑 판본을 확인하는 중…');
     setError('');
     try {
       const review = await operationalMappingReview.read(batchId);
@@ -79,21 +81,36 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, disab
         setError('서버에서 확정된 타겟 또는 매핑 결정이 변경됐어요. 매핑 화면을 새로고침해 주세요.');
         return;
       }
+      setProgress('현재 실행 릴리스를 확인하는 중…');
       const latest = await api.current(batchId, targetVersion);
       setRelease(latest);
-      if (latest?.revokedAt || latest?.dispatchedAt || latest?.completedAt) return;
-      if (latest?.releaseId !== release?.releaseId || isPrepared(latest) !== prepared) return;
+      if (latest?.revokedAt || latest?.dispatchedAt || latest?.completedAt) {
+        setError('실행 상태가 변경됐어요. 현재 상태를 확인해 주세요.');
+        return;
+      }
+      // Preparing the current verified review may use a newly captured unprepared release.
+      // Never approve or dispatch a different release from the one shown to the reviewer.
+      if (isPrepared(latest) !== prepared || (prepared && latest?.releaseId !== release?.releaseId)) {
+        setError('실행 릴리스가 변경됐어요. 현재 상태를 확인하고 버튼을 다시 눌러 주세요.');
+        return;
+      }
       if (!latest || !prepared) {
-        if (latest?.preparationCode) return;
+        if (latest?.preparationCode) {
+          setError('기존 준비 요청의 상태를 먼저 확인해 주세요. 중복 요청은 보내지 않았어요.');
+          return;
+        }
         const prompt = latest
           ? '기존 릴리스에 진행 중인 준비 작업이 없는지 확인했나요? 확인했다면 Fabric에서 실행 패키지 준비를 요청합니다.'
           : '현재 확정된 타겟과 매핑으로 Fabric 실행 패키지를 준비할까요?';
         if (!window.confirm(prompt)) return;
+        setProgress('서버 입력 검증 및 Fabric 준비 작업 접수 요청 중…');
         const requested = await api.prepare(batchId, targetVersion);
+        setProgress('접수된 실행 릴리스 상태를 확인하는 중…');
         setRelease(await api.read(batchId, requested.releaseId));
         return;
       }
       if (!window.confirm('현재 확정된 타겟과 매핑의 실행을 승인하고 Fabric 매핑엔진을 실행할까요?')) return;
+      setProgress('실행 승인 및 Fabric 매핑엔진 요청 중…');
       if (!latest.approvedAt) await api.transition(batchId, latest.releaseId, 'approve');
       if (!latest.activatedAt) await api.transition(batchId, latest.releaseId, 'activate');
       await api.transition(batchId, latest.releaseId, 'start');
@@ -103,11 +120,12 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, disab
     } finally {
       locked.current = false;
       setWorking(false);
+      setProgress('');
     }
   }
 
   return <div className="am-delivery-feedback" aria-label="매핑엔진 실행" aria-busy={working}>
-    <p role="status">{working ? '매핑 실행 요청을 처리하는 중…' : loaded ? display.text : '실행 상태 조회가 필요해요.'}</p>
+    <p role="status">{working ? progress || '매핑 실행 요청을 처리하는 중…' : loaded ? display.text : '실행 상태 조회가 필요해요.'}</p>
     {codes.length > 0 && <p role="alert">{codes.map(describeExecutionCode).join(' · ')}</p>}
     {error && <p role="alert">{error}</p>}
     <div className="am-operational-actions">

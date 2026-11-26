@@ -64,14 +64,24 @@ public sealed class FabricMappingJobs(HttpClient http, TokenCredential credentia
         request.Content = JsonContent.Create(body);
         using var response = await http.SendAsync(request, ct);
         var prefix = $"/v1/workspaces/{workspace:D}/items/{itemId:D}/jobs/instances/";
-        if (response.StatusCode != HttpStatusCode.Accepted ||
-            response.Headers.Location is not { IsAbsoluteUri: true } location ||
+        if (response.StatusCode != HttpStatusCode.Accepted)
+            throw new HttpRequestException("Fabric job request was not accepted.", null, response.StatusCode);
+        if (response.Headers.Location is not { IsAbsoluteUri: true } location ||
             location.Scheme != Uri.UriSchemeHttps || location.Host != "api.fabric.microsoft.com" ||
             !location.AbsolutePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
             !Guid.TryParseExact(location.AbsolutePath[prefix.Length..], "D", out var job))
             throw new HttpRequestException("Fabric did not return a verified job identifier.");
         return job.ToString("D");
     }
+
+    // Only explicit rejection or pre-request authentication failure can release a preparation reservation.
+    // Network errors, server errors, and malformed acceptance responses may hide an accepted job.
+    internal static bool IsDefinitePreparationRejection(Exception error) =>
+        error is AuthenticationFailedException || error is HttpRequestException
+        {
+            StatusCode: HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests
+        };
 
     public Task<string?> ReadStatusAsync(Guid job, CancellationToken ct, bool preparation = false) =>
         ReadJobStatusAsync(preparation ? notebook : pipeline, job, ct);

@@ -9,7 +9,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/data/mappingExecuti
 }).outputText;
 const mod = { exports: {} };
 new Function('exports', 'require', 'module', code)(mod.exports, () => null, mod);
-const { isCandidateReady, goldLoadDisplay, describeExecutionCode } = mod.exports;
+const { isCandidateReady, goldLoadDisplay, describeExecutionCode, executionDisplay, executionError } = mod.exports;
 
 const release = (over) => ({ completedAt: '2026-11-26T08:00:00Z', revokedAt: null, executionStatus: 'CANDIDATE_READY', ...over });
 
@@ -35,4 +35,21 @@ test('Fabric 상태별 안내와 폴링 여부', () => {
 test('골드 적재 오류 코드는 안내 문구로 바뀐다', () => {
   assert.match(describeExecutionCode('gold_load_mapping_run_unconfirmed'), /매핑 실행 ID/);
   assert.match(describeExecutionCode('gold_load_configuration_required'), /GoldPipelineId/);
+});
+
+test('Unprepared release is ready for explicit preparation rather than indefinite polling', () => {
+  const state = { preparedAt: null, preparationCode: null, preparationPending: false };
+  assert.match(executionDisplay(state).text, /준비할 수 있어요/);
+  assert.notEqual(executionDisplay(state).polling, true);
+});
+
+test('Unknown preparation acceptance remains blocked and displays a reconciliation message', () => {
+  const state = { preparationCode: 'preparation.pending.v1', preparationPending: true, preparationJobRegistered: false };
+  assert.match(executionDisplay(state).text, /중복 요청을 차단/);
+  assert.equal(executionDisplay(state).polling, true);
+});
+
+test('Definite Fabric rejection has an actionable sanitized error', () => {
+  assert.match(executionError({ status: 503, message: JSON.stringify({ code: 'mapping_preparation_fabric_permission_required' }) }), /실행 권한/);
+  assert.match(describeExecutionCode('mapping_preparation_fabric_item_not_found'), /Notebook/);
 });

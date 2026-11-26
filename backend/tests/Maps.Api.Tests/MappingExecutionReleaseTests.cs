@@ -100,6 +100,31 @@ public sealed class MappingExecutionReleaseTests
         Assert.Equal($"/v1/workspaces/{Batch:D}/items/{File:D}/jobs/instances/{Release:D}", handler.Path);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, true)]
+    [InlineData(HttpStatusCode.Unauthorized, true)]
+    [InlineData(HttpStatusCode.Forbidden, true)]
+    [InlineData(HttpStatusCode.NotFound, true)]
+    [InlineData(HttpStatusCode.TooManyRequests, true)]
+    [InlineData(HttpStatusCode.InternalServerError, false)]
+    [InlineData(HttpStatusCode.RequestTimeout, false)]
+    public async Task Preparation_distinguishes_explicit_rejection_from_unknown_dispatch(HttpStatusCode status, bool definite)
+    {
+        var handler = new MappingJobHandler(Batch, File, Release) { ResponseStatus = status };
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.fabric.microsoft.com/") };
+        var jobs = new FabricMappingJobs(http, new SyntheticCredential(), Batch, File, Target);
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => jobs.StartPreparationAsync(Input().Request(Release), default));
+        Assert.Equal(status, error.StatusCode);
+        Assert.Equal(definite, FabricMappingJobs.IsDefinitePreparationRejection(error));
+    }
+
+    [Fact]
+    public void Ambiguous_preparation_failure_must_not_release_reservation()
+    {
+        Assert.False(FabricMappingJobs.IsDefinitePreparationRejection(new HttpRequestException("Unverified acceptance")));
+        Assert.False(FabricMappingJobs.IsDefinitePreparationRejection(new TaskCanceledException()));
+    }
+
     sealed class SyntheticCredential : TokenCredential
     {
         public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken) =>
@@ -112,13 +137,14 @@ public sealed class MappingExecutionReleaseTests
     {
         public string? Path { get; private set; }
         public string? Body { get; private set; }
+        public HttpStatusCode ResponseStatus { get; init; } = HttpStatusCode.Accepted;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Path = request.RequestUri!.PathAndQuery;
             Body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
             if (request.Method == HttpMethod.Get)
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"status\":\"Completed\"}") };
-            var response = new HttpResponseMessage(HttpStatusCode.Accepted);
+            var response = new HttpResponseMessage(ResponseStatus);
             response.Headers.Location = new Uri($"https://api.fabric.microsoft.com/v1/workspaces/{workspace:D}/items/{item:D}/jobs/instances/{job:D}");
             return response;
         }
