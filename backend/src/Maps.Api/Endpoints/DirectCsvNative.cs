@@ -22,7 +22,10 @@ internal static partial class DirectCsvNative
     internal sealed record Draft(string SourceRevision, Selection[] Selections);
     internal sealed record Selection(string? SourceId, string? CandidateId, string Name, string Type,
         string? Version, string? AiTerm = null, bool ReviewAcknowledged = false);
-    sealed record Term(string Id, string Label, string[] Aliases);
+    // Public reference fields: MOIS common standard terms and domains, 2025-11 edition.
+    // https://www.data.go.kr/data/15156379/fileData.do
+    // https://www.data.go.kr/data/15156442/fileData.do
+    sealed record Term(string Id, string Label, string[] Aliases, JsonElement Standard);
     static readonly Lazy<Term[]> CatalogTerms = new(() => Terms.Value.SelectMany(group => group)
         .DistinctBy(term => term.Id).OrderBy(term => term.Label, StringComparer.Ordinal).ThenBy(term => term.Id, StringComparer.Ordinal).ToArray());
 
@@ -48,7 +51,7 @@ internal static partial class DirectCsvNative
     }
     sealed record Inferred(string Id, string Type, string Status, bool Nullable);
     sealed record Candidate(string Id, string Basis, string LogicalName, string Version,
-        string[] MatchEvidence, string[] Evidence, object Confidence);
+        string[] MatchEvidence, string[] Evidence, object Confidence, JsonElement Standard);
     sealed record Review(string Id, string TableId, string SourceName, string State,
         string? SelectedCandidateId, Candidate[] Candidates);
     sealed record Target(string Id, string Name, string Type, string? SourceId, string? CandidateId, string? Term, bool ExplicitlyUnbound = false);
@@ -126,12 +129,12 @@ internal static partial class DirectCsvNative
         var matches = Terms.Value[name].Take(11).ToArray();
         return new Review(id, tableId, name, "held", null, matches.Take(10).Select(term =>
         {
-            var evidence = new List<string> { "business_meaning_not_validated", "domain_type_unresolved" };
+            var evidence = new List<string> { "business_meaning_not_validated", "source_domain_compatibility_not_validated" };
             if (matches.Length > 1) evidence.Add("ambiguous_public_term");
             if (kind is "integer" or "decimal") evidence.Add("numeric_precision_not_verified");
             if (string.IsNullOrWhiteSpace(businessContext)) evidence.Add("business_context_missing");
             return new Candidate("public-" + term.Id, "public", term.Label, Edition,
-                ["source_name_alias_match"], [.. evidence], new { publicStandard = score, businessConcept = score });
+                ["source_name_alias_match"], [.. evidence], new { publicStandard = score, businessConcept = score }, term.Standard);
         }).ToArray());
     }
 
@@ -382,7 +385,11 @@ internal static partial class DirectCsvNative
             root.GetProperty("terms").GetArrayLength() != 13159) throw new InvalidDataException("Wrong public dictionary edition.");
         return root.GetProperty("terms").EnumerateArray().SelectMany(row =>
         {
-            var term = new Term(row[0].GetString()!, row[1].GetString()!, row[2].EnumerateArray().Select(alias => alias.GetString()!).ToArray());
+            if (row.GetArrayLength() != 4 || row[3].ValueKind != JsonValueKind.Object ||
+                new[] { "physicalName", "domainName", "dataType", "sqlType", "domainReferenceId" }.Any(key =>
+                    !row[3].TryGetProperty(key, out var field) || field.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(field.GetString())))
+                throw new InvalidDataException("Public standard metadata is incomplete.");
+            var term = new Term(row[0].GetString()!, row[1].GetString()!, row[2].EnumerateArray().Select(alias => alias.GetString()!).ToArray(), row[3].Clone());
             return term.Aliases.Select(Normalize).Append(Normalize(term.Label))
                 .Where(alias => alias.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Select(alias => (alias, term));
         }).ToLookup(pair => pair.alias, pair => pair.term, StringComparer.OrdinalIgnoreCase);

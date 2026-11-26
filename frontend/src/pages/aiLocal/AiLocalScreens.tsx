@@ -15,7 +15,7 @@ import { useDevAiFlow } from './DevAiFlow';
 import { BronzeSourcePicker, isMetaDesignReady } from './BronzeSourcePicker';
 import { validateTargetDraft } from './targetDraftValidation';
 import { targetPriorityPrompt } from './targetAgentModel';
-import { codePhysicalName, physicalSqlIdentifier, canSelectTargetPrimaryKey, isPrimaryKeyCandidate, syntheticFullTargetDdl, targetPrimaryKeyPreview, type TargetColumn } from './flowModel';
+import { targetColumnPhysicalName, physicalSqlIdentifier, canSelectTargetPrimaryKey, isPrimaryKeyCandidate, syntheticFullTargetDdl, targetPrimaryKeyPreview, type TargetColumn } from './flowModel';
 import { downloadPreviewText, targetOutputNames } from './targetOutputNames';
 import { sourceRefLabel } from './schemaMetadata';
 import './aiLocal.css';
@@ -112,7 +112,7 @@ function useTargetSteps(viewOnly: boolean) {
     columns: flow.columns, standardization: flow.result.standardization,
   }) : null;
   const pending = flow.columns.filter(row => row.decision !== 'approved-preview' && physicalSqlIdentifier(row.physicalName));
-  const invalidNames = flow.columns.filter(row => !physicalSqlIdentifier(row.physicalName) || codePhysicalName(row.logicalName, row.physicalName) !== row.physicalName);
+  const invalidNames = flow.columns.filter(row => !physicalSqlIdentifier(row.physicalName) || targetColumnPhysicalName(row) !== row.physicalName);
   const duplicateNames = new Set(flow.columns.map(row => physicalSqlIdentifier(row.physicalName))).size !== flow.columns.length;
   const canConfirmAll = flow.columns.length > 0 && invalidNames.length === 0 && !duplicateNames &&
     flow.columns.every(row => validTargetType(row.type) && !row.needsPhysicalNameReview);
@@ -189,7 +189,7 @@ function TargetTableRow({ row, index, viewOnly, selected, onSelect, onConfirm, o
   const confirmed = row.decision === 'approved-preview';
   const validName = !!physicalSqlIdentifier(row.physicalName);
   const typeOk = validTargetType(row.type);
-  const canReview = validName && codePhysicalName(row.logicalName, row.physicalName) === row.physicalName && !row.needsPhysicalNameReview;
+  const canReview = validName && targetColumnPhysicalName(row) === row.physicalName && !row.needsPhysicalNameReview;
   return <tr className={selected ? 'selected' : undefined}>
     <td><input type="checkbox" checked={selected} aria-label={`${row.logicalName || index + 1} 행 선택`} onChange={event => onSelect(row.id, event.target.checked)} /></td>
     <td className="num">{index + 1}</td>
@@ -197,7 +197,7 @@ function TargetTableRow({ row, index, viewOnly, selected, onSelect, onConfirm, o
       <div className="mt-cell">
         <input className="mt-cell-input" aria-label={`${index + 1}번 요청 용어`} value={row.logicalName} readOnly={viewOnly}
           onChange={event => updateColumn(row.id, { logicalName: event.target.value, decision: 'pending' })}
-          onBlur={event => { const name = codePhysicalName(event.currentTarget.value, row.physicalName); if (!viewOnly && name !== row.physicalName) updateColumn(row.id, { physicalName: name, decision: 'pending' }); }} />
+          onBlur={event => { const name = targetColumnPhysicalName(row, event.currentTarget.value); if (!viewOnly && name !== row.physicalName) updateColumn(row.id, { physicalName: name, decision: 'pending' }); }} />
         {row.primaryKey && <span className="mt-pk"><AgentIcon name="key" size={11} />PK</span>}
       </div>
       {row.definition && <span className="mt-cell-note">{row.definition}</span>}
@@ -206,7 +206,7 @@ function TargetTableRow({ row, index, viewOnly, selected, onSelect, onConfirm, o
     <td>
       <input className="mt-cell-input mono" aria-label={`${row.logicalName} 물리명`} value={row.physicalName} readOnly={viewOnly} aria-invalid={!validName}
         onChange={event => updateColumn(row.id, { physicalName: event.target.value.toUpperCase(), decision: 'pending' })}
-        onBlur={event => { const name = codePhysicalName(row.logicalName, event.currentTarget.value); if (!viewOnly && name !== row.physicalName) updateColumn(row.id, { physicalName: name, decision: 'pending' }); }} />
+        onBlur={event => { const name = targetColumnPhysicalName(row, row.logicalName, event.currentTarget.value); if (!viewOnly && name !== row.physicalName) updateColumn(row.id, { physicalName: name, decision: 'pending' }); }} />
       {!validName && <span className="mt-cell-error">A-Z, 숫자, _ 만 쓸 수 있어요</span>}
       {validName && row.needsPhysicalNameReview && <span className="mt-cell-warn">임시 물리명이에요. 고친 뒤 확정해 주세요</span>}
     </td>

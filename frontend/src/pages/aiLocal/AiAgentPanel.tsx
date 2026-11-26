@@ -125,9 +125,9 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
       send(input);
     }
   };
-  const applyProposals = (turn: ChatTurn) => {
+  const applyProposals = (turn: ChatTurn, explicitKeys?: string[]) => {
     if (isViewer || !turn.proposals) return;
-    const keys = picked[turn.id] ?? [];
+    const keys = explicitKeys ?? picked[turn.id] ?? [];
     const usedSources = new Set<string>();
     const chosen = turn.proposals.filter(p => {
       if (!keys.includes(p.key)) return false;
@@ -226,7 +226,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
               {turn.code && <pre className="maps-agent-ddl">{turn.code}</pre>}
               {!!turn.proposals?.length && <ProposalCard turn={turn} picked={picked[turn.id] ?? []} viewOnly={isViewer}
                 existing={flow.columns.flatMap(c => c.sourceId ? [c.sourceId] : [])}
-                onToggle={key => togglePick(turn, key)} onEdit={(key, changes) => editProposal(turn, key, changes)} onApply={() => applyProposals(turn)}
+                onToggle={key => togglePick(turn, key)} onEdit={(key, changes) => editProposal(turn, key, changes)} onApply={keys => applyProposals(turn, keys)}
                 onRetry={() => send(turn.recommendationMode === 'all' ? '전체 컬럼 추천해줘'
                    : turn.proposals?.[0] ? `${turn.proposals[0].logicalName} 추천해줘` : '추천해줘')} />}
             </>}
@@ -276,38 +276,62 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
 
 function ProposalCard({ turn, picked, viewOnly, existing, onToggle, onEdit, onApply, onRetry }: {
   turn: ChatTurn; picked: string[]; viewOnly: boolean; existing: string[];
-  onToggle: (key: string) => void; onEdit: (key: string, changes: Partial<ColumnProposal>) => void; onApply: () => void; onRetry: () => void;
+  onToggle: (key: string) => void; onEdit: (key: string, changes: Partial<ColumnProposal>) => void; onApply: (keys?: string[]) => void; onRetry: () => void;
 }) {
   const proposals = turn.proposals ?? [];
   const applied = turn.appliedKeys ?? [];
-  const selectable = proposals.filter(p => !applied.includes(p.key) && !(p.sourceId && existing.includes(p.sourceId)));
+  const selectable = proposals.filter(p => !p.standardUnavailable && !applied.includes(p.key) && !(p.sourceId && existing.includes(p.sourceId)));
   const count = selectable.filter(p => picked.includes(p.key)).length;
+  const separate = turn.recommendationMode === 'single' && proposals.some(p => p.basis === 'public' || p.basis === 'unregistered');
   return <div className="maps-agent-apply maps-agent-proposals">
     <div className="maps-agent-apply-head"><strong>표에 추가할 컬럼</strong><span className="maps-agent-badge">{proposals.length}개 제안 · 검토 전 후보</span></div>
+    {separate && proposals.some(p => p.sourceId) && !proposals.some(p => p.basis === 'public') &&
+      <div className="maps-agent-proposal"><strong>공공표준 추천</strong><p>선택 가능한 정확 일치 표준 후보 없음 · 상세 근거 확인 필요</p><div className="maps-agent-apply-actions"><button type="button" disabled>공공표준 추천 표에 추가</button></div></div>}
     {proposals.map(p => {
-      const done = applied.includes(p.key) || !!(p.sourceId && existing.includes(p.sourceId));
+      const done = applied.includes(p.key);
+      const sourceUsed = !!(p.sourceId && existing.includes(p.sourceId));
+      const blocked = done || sourceUsed;
       return <div key={p.key} className={`maps-agent-proposal${done ? ' done' : ''}`}>
         <label className="maps-agent-proposal-check">
-          <input type="checkbox" checked={done || picked.includes(p.key)} disabled={done || viewOnly} onChange={() => onToggle(p.key)} aria-label={`${p.basis === 'public' ? '공공표준 추천' : p.basis === 'project' ? '프로젝트표준 추천' : 'AI 자율 추천'} ${p.logicalName} 선택`} />
+          <input type="checkbox" hidden={separate} checked={done || (!sourceUsed && picked.includes(p.key))} disabled={blocked || viewOnly || !!p.standardUnavailable || separate} onChange={() => onToggle(p.key)} aria-label={`${p.basis === 'public' ? '공공표준 추천' : p.basis === 'project' ? '프로젝트표준 추천' : 'AI 자율 추천'} ${p.logicalName} 선택`} />
           <span><strong>{p.logicalName}</strong>
             {p.basis === 'public' && <em>공공표준 추천 · 내장 사전</em>}
             {p.basis === 'project' && <em>프로젝트표준 추천</em>}
             {p.basis === 'unregistered' && <em>AI 자율 추천 · 표준 등록 미확인</em>}
-            {done && <em>표에 있음</em>}</span>
+            {done ? <em>표에 추가됨</em> : sourceUsed ? <em>해당 Source 사용됨</em> : null}</span>
         </label>
         <div className="maps-agent-proposal-fields">
-          {p.matched || done ? <code>{p.physicalName}</code> : <input aria-label={`${p.logicalName} 물리명`} value={p.physicalName} disabled={viewOnly}
+          {p.matched || done ? <code>{p.physicalName || '미확인'}</code> : <input aria-label={`${p.logicalName} 물리명`} value={p.physicalName} disabled={viewOnly}
             onChange={event => onEdit(p.key, { physicalName: event.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') })} />}
-          <span>{p.type}</span>
+          <span>{p.type || '미확인'}</span>
         </div>
         <div className="maps-agent-proposal-sources">{p.sources.length
           ? p.sources.slice(0, 4).map(ref => <span key={`${ref.tableId}-${ref.column}`} className="maps-agent-badge">{sourceRefLabel(ref)}</span>)
           : <span className="maps-agent-badge warning">원본 없음 · 명명 초안</span>}
           {p.sources.length > 4 && <span className="maps-agent-badge">+{p.sources.length - 4}</span>}</div>
+        {p.basis === 'public' && (p.standard ? <div className="maps-agent-proposal-sources">
+          <span>표준도메인: {p.standard.domainName}</span>
+          <span>자료형: {p.standard.dataType}{p.standard.dataLength ? ` · 길이 ${p.standard.dataLength}` : ''}{p.standard.decimalLength ? ` · 소수점 ${p.standard.decimalLength}` : ''}</span>
+          {p.standard.definition && <span>정의: {p.standard.definition}</span>}
+          {p.standard.domainGroup && <span>도메인 그룹: {p.standard.domainGroup}</span>}
+          {p.standard.domainCategory && <span>도메인 분류: {p.standard.domainCategory}</span>}
+          {p.standard.domainDefinition && <span>도메인 정의: {p.standard.domainDefinition}</span>}
+          {(p.standard.storageFormat ?? p.standard.domainStorageFormat) && <span>저장 형식: {p.standard.storageFormat ?? p.standard.domainStorageFormat}</span>}
+          {(p.standard.displayFormat ?? p.standard.domainDisplayFormat) && <span>표현 형식: {p.standard.displayFormat ?? p.standard.domainDisplayFormat}</span>}
+          {(p.standard.allowedValues ?? p.standard.domainAllowedValues) && <span>허용값: {p.standard.allowedValues ?? p.standard.domainAllowedValues}</span>}
+          {p.standard.unit && <span>단위: {p.standard.unit}</span>}
+          {p.standard.administrativeCodeName && <span>행정표준코드: {p.standard.administrativeCodeName}</span>}
+          {p.standard.owningAgency && <span>소관기관: {p.standard.owningAgency}</span>}
+        </div> : <p>표준 물리명·도메인 자료형을 확인하지 못했습니다. Source를 다시 분석해 주세요.</p>)}
+        {separate && <div className="maps-agent-apply-actions"><button type="button"
+          disabled={viewOnly || blocked || !!p.standardUnavailable}
+          onClick={() => onApply([p.key])}>{done ? '표에 추가됨' : sourceUsed ? '해당 Source 사용됨' : `${p.basis === 'public' ? '공공표준 추천' : p.basis === 'project' ? '프로젝트표준 추천' : 'AI 자율 추천'} 표에 추가`}</button></div>}
       </div>;
     })}
+    {separate && proposals.some(p => p.sourceId) && !proposals.some(p => p.basis === 'unregistered') &&
+      <div className="maps-agent-proposal"><strong>AI 자율 추천</strong><p>생성 후보 없음 또는 추천 보류</p><div className="maps-agent-apply-actions"><button type="button" disabled>AI 자율 추천 표에 추가</button></div></div>}
     <div className="maps-agent-apply-actions">
-      <button type="button" disabled={viewOnly || count === 0} onClick={onApply}>{selectable.length === 0 ? '모두 표에 추가됨' : `선택한 ${count}개 표에 추가`}</button>
+      {!separate && <button type="button" disabled={viewOnly || count === 0} onClick={() => onApply()}>{selectable.length === 0 ? '추가 가능한 후보 없음' : `선택한 ${count}개 표에 추가`}</button>}
       <button type="button" onClick={onRetry}>다시 찾기</button>
     </div>
     <p>표에 추가해도 확정은 아닙니다. GPT 후보는 확정하기 버튼으로 명시적으로 확인해야 세션 초안을 만들 수 있습니다. 표준사전 등록이나 DB 저장은 하지 않습니다.</p>

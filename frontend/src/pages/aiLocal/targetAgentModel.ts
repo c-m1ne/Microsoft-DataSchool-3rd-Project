@@ -1,6 +1,7 @@
 import { physicalSqlIdentifier, targetPrimaryKeyPreview, selectedPrimaryKeyDdlColumn, type TargetColumn } from './flowModel';
 import { targetOutputNames } from './targetOutputNames';
 import type { SourceRef, SourceTable, SourceTableId } from './schemaMetadata';
+import type { PublicStandardMetadata } from '../../data/aiPreviewColumns';
 
 export interface ColumnProposal {
   key: string;
@@ -9,6 +10,8 @@ export interface ColumnProposal {
   basis?: 'public' | 'project' | 'unregistered';
   candidateId?: string;
   needsPhysicalNameReview?: boolean;
+  standard?: PublicStandardMetadata;
+  standardUnavailable?: boolean;
   logicalName: string;
   physicalName: string;
   type: string;
@@ -172,6 +175,16 @@ export function toggleTargetProposalSelection(
     proposal.key === item && proposal.sourceId === next.sourceId)), key];
 }
 
+/** Public candidates never substitute Source-based names or inferred SQL types. */
+export function publicStandardProposalFields(standard?: PublicStandardMetadata) {
+  return {
+    standard, standardUnavailable: !standard,
+    physicalName: standard?.physicalName ?? '', type: standard?.sqlType ?? '',
+    domain: standard?.domainName ?? '—', definition: standard?.definition ?? '공공표준 상세정보 조회 필요',
+    needsPhysicalNameReview: !standard || !physicalSqlIdentifier(standard.physicalName),
+  };
+}
+
 export function selectApplicableTargetProposals(
   selected: ReadonlyArray<ColumnProposal>,
   existingSourceIds: Iterable<string>,
@@ -184,7 +197,9 @@ export function selectApplicableTargetProposals(
     if (!proposal.sourceId || seen.has(proposal.sourceId)) return false;
     const current = allowed.some(item => item.key === proposal.key &&
       item.sourceId === proposal.sourceId && item.logicalName === proposal.logicalName &&
-      item.basis === proposal.basis);
+      item.basis === proposal.basis && !item.standardUnavailable &&
+      (!item.standard || (item.physicalName === proposal.physicalName && item.type === proposal.type &&
+        item.domain === proposal.domain)));
     if (!current) return false;
     seen.add(proposal.sourceId);
     return true;

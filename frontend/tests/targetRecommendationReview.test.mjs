@@ -233,3 +233,27 @@ test('a named Target-only request is parsed without fabricating a Source identit
   assert.equal(provisional([{ physicalName: 'PENDING_COLUMN_1' }]), 'PENDING_COLUMN_2');
   assert.equal(provisional([]), 'PENDING_COLUMN_1');
 });
+
+test('public proposal fields preserve the reference SQL type and physical name', () => {
+  const standard = { physicalName: 'STD_ID', sqlType: 'VARCHAR(20)', domainName: 'Synthetic domain', definition: 'Synthetic description' };
+  const fields = model.exports.publicStandardProposalFields(standard);
+  assert.equal(fields.physicalName, 'STD_ID');
+  assert.equal(fields.type, 'VARCHAR(20)');
+  assert.equal(fields.domain, 'Synthetic domain');
+  assert.equal(fields.standardUnavailable, false);
+  const unavailable = model.exports.publicStandardProposalFields(undefined);
+  assert.equal(unavailable.type, '');
+  assert.equal(unavailable.physicalName, '');
+  assert.equal(unavailable.standardUnavailable, true);
+  const reference = { ...candidate('public-1', 'column-1', '합성 식별자', 'public'), ...fields };
+  assert.deepEqual(selectApplicableTargetProposals([reference], [], [reference], []), [reference]);
+  assert.deepEqual(selectApplicableTargetProposals([{ ...reference, type: 'TEXT' }], [], [reference], []), []);
+  const missing = { ...reference, ...unavailable };
+  assert.deepEqual(selectApplicableTargetProposals([missing], [], [missing], []), []);
+});
+
+test('a registered physical name is not changed by the code suffix fallback', () => {
+  const row = { dictionary: 'public', logicalName: '합성코드', physicalName: 'STD_CODE', standard: { physicalName: 'STD_CODE' } };
+  assert.equal(flow.exports.targetColumnPhysicalName(row), 'STD_CODE');
+  assert.equal(flow.exports.targetColumnPhysicalName({ ...row, dictionary: 'unregistered' }), 'STD_CD');
+});

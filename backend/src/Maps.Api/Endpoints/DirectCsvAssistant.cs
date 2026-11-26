@@ -622,6 +622,7 @@ internal static class DirectCsvAssistant
         "ambiguous_project_term" => "복수 프로젝트표준 용어 일치",
         "numeric_precision_not_verified" => "숫자 정밀도 미확인",
         "domain_type_unresolved" => "도메인 자료형 미확인",
+        "source_domain_compatibility_not_validated" => "Source와 표준도메인 자료형의 호환성 미검증",
         "domain_type_conflict" or "source_domain_type_conflict" => "도메인 자료형 불일치",
         _ => "추가 검토 필요"
     };
