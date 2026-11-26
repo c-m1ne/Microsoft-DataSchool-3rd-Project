@@ -3,16 +3,21 @@ import { useDataProvider } from '../../data/DataProviderContext';
 import { describeExecutionCode, executionDisplay, executionError, isPrepared, type MappingExecutionRelease } from '../../data/mappingExecution';
 import { canPublishMapping, reviewDeliveryKey } from '../../data/operationalMappingReview';
 
-export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, disabled }: {
+export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, disabled, onWorkingChange }: {
   batchId: string;
   targetVersion: string;
   reviewKey: string;
   disabled: boolean;
+  onWorkingChange?: (working: boolean) => void;
 }) {
   const { mappingExecution: api, operationalMappingReview } = useDataProvider();
   const [release, setRelease] = useState<MappingExecutionRelease>();
   const [loaded, setLoaded] = useState(false);
   const [working, setWorking] = useState(false);
+  useEffect(() => {
+    onWorkingChange?.(working);
+    return () => onWorkingChange?.(false);
+  }, [working, onWorkingChange]);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const locked = useRef(false);

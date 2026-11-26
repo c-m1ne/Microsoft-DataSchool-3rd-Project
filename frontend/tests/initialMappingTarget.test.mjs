@@ -55,7 +55,7 @@ test('operational mapping has no DEV preview entry and preserves the readiness g
   const page = readFileSync(new URL('../src/pages/mapping/OperationalMappingPage.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(page, /enterDevPreview|devPreviewReady|devPreviewVisible|previewEntered|setPreviewEntered|DEV 전용 AI 매핑 화면|DEV 매핑 화면 미리보기/);
   assert.doesNotMatch(page, /<MappingPage\b|onPreviewEnter=|initialMappingTargetId/);
-  assert.match(page, /<MappingReadinessPanel\s+onEnter=\{id => void enterOperationalMapping\(id\)\}/);
+  assert.match(page, /<MappingReadinessPanel\s+compact\s+onEnter=\{id => void enterOperationalMapping\(id\)\}/);
   assert.match(page, /<MappingLedgerReviewPanel[\s\S]*?initialTarget=\{enteredTarget\}/);
   const mapping = readFileSync(new URL('../src/pages/mapping/MappingPage.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(mapping, /initialMappingTargetId/);

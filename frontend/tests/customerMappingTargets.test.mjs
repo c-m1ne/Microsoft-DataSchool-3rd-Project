@@ -65,17 +65,35 @@ test('explicit target selection enables one automatic entry after server readine
   assert.match(readiness, /const next = await read\(batchId, controller\.signal\);[\s\S]*?isComplete\(next\)\) onEnter\(batchId\)/);
 });
 
-test('entry target picker reuses the operational disclosure styles and keeps selection scoped', () => {
+test('unified mapping workspace keeps target and source selection scoped and preserves server readiness', () => {
   const page = readFileSync(new URL('../src/pages/mapping/OperationalMappingPage.tsx', import.meta.url), 'utf8');
   const gate = readFileSync(new URL('../src/pages/mapping/MappingReadinessPanel.tsx', import.meta.url), 'utf8');
-  const css = readFileSync(new URL('../src/pages/mapping/mappingReadiness.css', import.meta.url), 'utf8');
-  assert.match(page, /<details className="am-target-picker am-entry-target-picker"/);
-  assert.match(page, /className="am-target-options" role="group"/);
-  assert.match(page, /aria-pressed=\{selected\}/);
-  assert.match(page, /selectCustomerTarget\(key\)/);
-  assert.doesNotMatch(page, /<select aria-label="회원사 확정 타겟 선택"/);
-  assert.match(page, /entryBlocked=\{useInventory && \(!selectedTarget \|\| inventoryBusy \|\| selectionBusy\)\}/);
-  assert.match(gate, /className="maps-local-card am-entry-picker-card"/);
-  assert.match(css, /\.am-entry-picker-layout\s*\{[\s\S]*?grid-template-columns:minmax/);
-  assert.match(css, /@media\(max-width:850px\)\s*\{\s*\.am-entry-picker-layout/);
+  const css = readFileSync(new URL('../src/pages/mapping/mappingWebPreview.css', import.meta.url), 'utf8');
+  assert.match(page, /<main className="maps-local-page maps-unified-mapping">/);
+  assert.match(page, /<select aria-label="\uB9E4\uD551\uD560 \uD0C0\uAC9F \uD14C\uC774\uBE14"/);
+  assert.match(page, /<select aria-label="\uB9E4\uD551\uD560 \uACE0\uAC1D \uC6D0\uBCF8"/);
+  assert.match(page, /onChange=\{event => selectCustomerTarget\(event.target.value\)\}/);
+  assert.match(page, /onChange=\{event => selectCustomerSource\(event.target.value\)\}/);
+  assert.match(page, /disabled=\{blocked \|\| !targets.length\}/);
+  assert.match(page, /disabled=\{blocked \|\| !sourceGroups.size\}/);
+  assert.match(page, /row.sourceScope === 'unknown' \|\| !row.sourceFiles.length/);
+  assert.match(page, /JSON.stringify\(\[row.batchId, row.sourceFiles.map\(file => file.fileId\).sort\(\)\]\)/);
+  assert.match(page, /sourceFilterKey \? rows.filter\(row => sourceBindingKey\(row\) === sourceFilterKey\)/);
+  assert.match(page, /renderScopePicker=\{renderScopePicker\}/);
+  assert.match(page, /\{renderScopePicker\(false\)\}/);
+  assert.doesNotMatch(page, /<details className="am-target-picker am-entry-target-picker"/);
+  assert.match(page, /<MappingReadinessPanel compact onEnter=\{id => void enterOperationalMapping\(id\)\}/);
+  assert.match(page, /entryBlocked=\{!selectedTarget \|\| inventoryBusy \|\| selectionBusy\}/);
+  assert.match(gate, /if \(compact\) return <div className="am-inline-readiness"/);
+  assert.match(gate, /disabled=\{busy \|\| entryBlocked \|\| !isComplete\(result\)\}/);
+  assert.match(css, /\.am-unified-fields\s*\{[\s\S]*?grid-template-columns:/);
+  assert.match(css, /@media \(max-width: 850px\)\s*\{\s*\.am-unified-fields/);
+});
+
+test('mapping scope selectors are blocked during unsaved review and active operations', () => {
+  const panel = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
+  const execution = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /renderScopePicker\?\.\(busy \|\| asking \|\| executionBusy \|\| drafts.length > 0\)/);
+  assert.match(panel, /onWorkingChange=\{setExecutionBusy\}/);
+  assert.match(execution, /onWorkingChange\?\.\(working\)/);
 });
