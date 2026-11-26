@@ -1,3 +1,4 @@
+// 2026-11-26(목) [골드 테이블 적재 화면에서 적재를 시작하려고] 골드 적재 시작 · 상태 조회와 안내 문구 추가
 type ApiCall = <T>(path: string, init?: RequestInit) => Promise<T>;
 
 export interface MappingExecutionRelease {
@@ -29,6 +30,12 @@ export function createMappingExecutionApi(call: ApiCall) {
       call<{ releaseId: string }>(`${root(batchId)}/prepare${targetQuery(targetVersion)}`, { method: 'POST' }),
     transition: (batchId: string, releaseId: string, action: 'approve' | 'activate' | 'start') =>
       call(`${release(batchId, releaseId)}/${action}`, { method: 'POST' }),
+    goldLoad: {
+      start: (batchId: string, releaseId: string) =>
+        call<{ releaseId: string; fabricJobId: string }>(`${release(batchId, releaseId)}/gold-load`, { method: 'POST' }),
+      read: (batchId: string, releaseId: string, jobId: string, signal?: AbortSignal) =>
+        call<{ fabricStatus: string }>(`${release(batchId, releaseId)}/gold-load/${encodeURIComponent(jobId)}`, { signal }),
+    },
   };
 }
 
@@ -88,7 +95,23 @@ const blockers: Record<string, string> = {
   mapping_execution_approval_required: '관리자 실행 승인이 필요해요.',
   mapping_execution_activation_required: '승인된 릴리스를 먼저 활성화해 주세요.',
   mapping_execution_package_or_approval_unavailable: '검증된 실행 패키지가 필요해요.',
+  gold_load_configuration_required: '골드 적재 파이프라인 설정이 아직 없어요. 서버 설정(Fabric:GoldPipelineId)을 확인해 주세요.',
+  gold_load_mapping_run_unconfirmed: '골드 적재에 넘길 매핑 실행 ID의 출처가 아직 정해지지 않았어요. 데이터 팀 확인 후 연결돼요.',
+  gold_load_mapping_not_ready: '매핑엔진 실행이 끝나고 Gold 후보가 준비돼야 적재할 수 있어요.',
+  gold_load_dispatch_outcome_unknown: '골드 적재 요청의 결과가 불명확해요. Fabric에서 작업 상태를 먼저 확인해 주세요.',
 };
+
+export function isCandidateReady(release?: MappingExecutionRelease) {
+  return Boolean(release?.completedAt && !release.revokedAt &&
+    (release.executionStatus === 'CANDIDATE_READY' || release.executionStatus === 'CANDIDATE_READY_WITH_QUARANTINE'));
+}
+
+export function goldLoadDisplay(status: string | null): { text: string; polling: boolean; failed: boolean } {
+  if (status === null) return { text: '아직 적재를 시작하지 않았어요.', polling: false, failed: false };
+  if (status === 'Completed' || status === 'Succeeded') return { text: '골드 테이블 적재가 끝났어요.', polling: false, failed: false };
+  if (failedFabric(status)) return { text: '골드 테이블 적재가 실패했어요. Fabric에서 실행 기록을 확인해 주세요.', polling: false, failed: true };
+  return { text: status === 'Unavailable' ? '골드 적재 상태를 확인하는 중이에요.' : '골드 테이블에 적재하는 중이에요.', polling: true, failed: false };
+}
 
 export function describeExecutionCode(code: string): string {
   return /^[a-zA-Z0-9_]{1,96}$/.test(code) ? (blockers[code] ?? `실행 상태 코드 ${code}`) : '실행 상태를 다시 확인해 주세요.';
