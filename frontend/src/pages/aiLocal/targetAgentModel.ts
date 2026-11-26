@@ -150,6 +150,28 @@ export function selectSingleDictionaryProposal<T extends { sourceId?: string; ca
   return scoped.length === 1 ? scoped : [];
 }
 
+/** Keep independent recommendations separate while binding both to the same Source. */
+export function selectTargetRecommendationPair(
+  dictionary: readonly ColumnProposal[], ai: readonly ColumnProposal[],
+  sourceId: string, candidateId: string | null,
+): ColumnProposal[] {
+  const standards = dictionary.filter(item => item.basis === 'public');
+  const standard = selectSingleDictionaryProposal(standards, sourceId, candidateId);
+  const independent = ai.filter(item => item.sourceId === sourceId && item.basis === 'unregistered').slice(0, 1);
+  return [...standard, ...independent];
+}
+
+/** Selecting an alternative replaces the previous choice for that Source only. */
+export function toggleTargetProposalSelection(
+  proposals: readonly ColumnProposal[], picked: readonly string[], key: string,
+): string[] {
+  if (picked.includes(key)) return picked.filter(item => item !== key);
+  const next = proposals.find(item => item.key === key);
+  if (!next) return [...picked];
+  return [...picked.filter(item => !next.sourceId || !proposals.some(proposal =>
+    proposal.key === item && proposal.sourceId === next.sourceId)), key];
+}
+
 export function selectApplicableTargetProposals(
   selected: ReadonlyArray<ColumnProposal>,
   existingSourceIds: Iterable<string>,
