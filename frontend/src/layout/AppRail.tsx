@@ -19,6 +19,8 @@ export const RAIL_ICON: Record<RailKind, string> = {
   history: 'M12 7v5l3 2 M3 12a9 9 0 1 0 3-6.7 M3 4v4h4',
 };
 
+const MEMBER_ONE_ICON = 'M16 20v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1 M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7';
+
 /** 왼쪽 아이콘 메뉴 (관리자 · 조회자) */
 export function AppRail() {
   const { session } = useSession();
@@ -121,12 +123,13 @@ export function AppRail() {
                     setSelectedBatch(b);
                     navigate(ROUTES.progress);
                   }}
-                  style={{ flexDirection: 'column', gap: 4, width: 52, padding: '6px 0', borderRadius: 2, fontSize: 10, lineHeight: 1.2, textAlign: 'center', background: active ? 'rgba(var(--ink-rgb),.07)' : undefined }}
+                  style={{ flexDirection: 'column', gap: 2, width: 52, padding: '8px 0 6px', borderRadius: 2, fontSize: 10, lineHeight: 1.2, textAlign: 'center', background: active ? 'rgba(var(--ink-rgb),.07)' : undefined }}
                 >
                   <span aria-hidden="true" style={{ position: 'absolute', left: -4, top: 10, width: 3, height: 24, background: active ? 'var(--f1D1D1F)' : 'transparent' }} />
-                  <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 2, background: active ? 'var(--b1D1D1F)' : 'var(--bF2F2F4)', color: active ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, fontWeight: 600 }}>
-                    {Array.from(b.company)[0] ?? '?'}
-                  </span>
+                  {/* 2026-11-26(목) [회원사 이름 첫 글자 대신 사람 한 명 아이콘을 쓰라는 요청]으로 타일 내용 수정 */}
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d={MEMBER_ONE_ICON} />
+                  </svg>
                   <span style={{ width: 48, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-all' }}>{b.company}</span>
                 </button>
               );
