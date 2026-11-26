@@ -199,14 +199,16 @@ public class RejectTests : IClassFixture<RejectTests.Factory>
         Assert.Equal(HttpStatusCode.Conflict, (await Notify()).StatusCode);
     }
 
-    [Fact] public async Task 종료는_Bronze_확인_뒤에만_되고_목록에서_빠진다()
+    // 2026-11-26(목) [데이터는 남기고 종료만 하는 버튼이 프로파일링 전에도 필요해서] 종료 조건을 Bronze 확인 이후에서 적재를 시작한 건이면 되도록 시험 수정
+    [Fact] public async Task 종료는_적재를_시작한_뒤에만_되고_목록에서_빠진다()
     {
+        var waitingCo = await MakeCompany("종료대기사");
+        var waiting = await Uploaded(waitingCo);
+        Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{waiting}/finish", null)).StatusCode);
+
         var co = await MakeCompany("종료사A");
         var id = await Started(co);
         Run("succeeded");
-        Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{id}/finish", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{id}/finish", null)).StatusCode);
-        await As("admin").PostAsync($"/api/batches/{id}/bronze/confirm", null);
         Assert.Equal(HttpStatusCode.Forbidden, (await As("requester").PostAsync($"/api/batches/{id}/finish", null)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await As("admin").PostAsync($"/api/batches/{id}/finish", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await As("admin").PostAsync($"/api/batches/{id}/finish", null)).StatusCode);

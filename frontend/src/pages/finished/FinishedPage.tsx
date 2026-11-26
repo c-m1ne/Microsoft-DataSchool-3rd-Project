@@ -48,7 +48,8 @@ export function FinishedPage() {
   );
   return (
     <main className="e-in" style={{ maxWidth: 460, margin: '0 auto', padding: '80px 24px 64px', textAlign: 'center' }}>
-      <span style={{ width: 56, height: 56, borderRadius: 28, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+      {/* 2026-11-26(목) [체크 배경을 동그라미로 해 달라는 요청]으로 모서리 수정 */}
+      <span style={{ width: 56, height: 56, borderRadius: '50%', background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
         <svg className="e-draw" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
       </span>
       <h1 style={{ margin: '20px 0 6px', fontSize: 28, fontWeight: 700, letterSpacing: -0.4 }}>마이그레이션을 마쳤어요</h1>

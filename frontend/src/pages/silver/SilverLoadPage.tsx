@@ -170,7 +170,8 @@ export function SilverLoadPage() {
           )}
           <section aria-label="실버 테이블 적재 요약" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '24px 28px', marginBottom: 16 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
-              <span style={{ width: 56, height: 56, borderRadius: 28, background: allDone ? 'var(--b1D1D1F)' : 'var(--bF2F2F4)', color: allDone ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+              {/* 2026-11-26(목) [체크 배경을 동그라미로 해 달라는 요청]으로 모서리 수정 */}
+              <span style={{ width: 56, height: 56, borderRadius: '50%', background: allDone ? 'var(--b1D1D1F)' : 'var(--bF2F2F4)', color: allDone ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
                 {allDone ? (
                   <svg className="e-draw" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
                 ) : failed > 0 && loading === 0 ? (

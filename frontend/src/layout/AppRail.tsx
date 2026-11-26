@@ -1,6 +1,11 @@
 // 2026-11-25(수) [작업 영역 요청]으로 상단 주 메뉴를 왼쪽 아이콘 메뉴로 옮김
+import { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { railFor, type RailKind } from '../routes';
+import { useDataProvider } from '../data/DataProviderContext';
+import { railFor, ROUTES, type RailKind } from '../routes';
+import { addMyBatch, removeMyBatches, useMyBatches } from '../session/myBatches';
+import { setSelectedBatch, useSelectedBatch } from '../session/selectedBatch';
+import { setSelectedLinked } from '../session/selectedLinked';
 import { useSession } from '../session/SessionContext';
 import { CHROME_H } from './chrome';
 import { useLiveStages } from './useLiveStages';
@@ -20,6 +25,39 @@ export function AppRail() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const live = useLiveStages(true);
+  const provider = useDataProvider();
+  const mine = useMyBatches();
+  const selected = useSelectedBatch();
+  const isAdmin = session?.role === 'admin';
+
+  // 2026-11-26(목) [이미 골라 둔 회원사도 그 관리자의 진행 중 목록에 들어가도록] 현재 선택한 건을 목록에 추가
+  useEffect(() => {
+    if (isAdmin && selected) addMyBatch(selected);
+  }, [isAdmin, selected]);
+
+  // 2026-11-26(목) [종료 · 반려된 회원사가 왼쪽 막대에 남지 않게] 처리 목록에 없는 건은 목록에서 빼도록 주기적으로 확인
+  useEffect(() => {
+    if (!isAdmin || !provider.getBatchQueue) return;
+    let alive = true;
+    const prune = async () => {
+      try {
+        const q = await provider.getBatchQueue!();
+        if (!alive) return;
+        const open = new Set([...q.submitted, ...q.notSubmitted].map((x) => x.id));
+        removeMyBatches(mine.filter((x) => !open.has(x.id)).map((x) => x.id));
+      } catch {
+        /* 목록을 못 읽으면 그대로 두고 다음에 다시 확인한다 */
+      }
+    };
+    void prune();
+    const t = setInterval(() => void prune(), 30000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin, provider, pathname, mine.length]);
+
   if (!session) return null;
   const items = railFor(session.role);
   if (items.length === 0) return null;
@@ -42,6 +80,7 @@ export function AppRail() {
         flexDirection: 'column',
         alignItems: 'center',
         gap: 2,
+        overflowY: 'auto',
       }}
     >
       {items.map((it) => {
@@ -63,6 +102,38 @@ export function AppRail() {
           </button>
         );
       })}
+      {isAdmin && mine.length > 0 && (
+        <>
+          <div role="separator" style={{ width: 32, height: 1, background: 'var(--fE5E5EA)', margin: '8px 0 6px', flex: 'none' }} />
+          <div role="group" aria-label="내가 진행 중인 회원사" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+            {mine.map((b) => {
+              const active = selected?.id === b.id;
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  className="wa-btn"
+                  title={`${b.company} · ${b.runId}`}
+                  aria-label={`${b.company} 진행 중인 건 열기`}
+                  aria-current={active ? 'true' : undefined}
+                  onClick={() => {
+                    setSelectedLinked(null);
+                    setSelectedBatch(b);
+                    navigate(ROUTES.progress);
+                  }}
+                  style={{ flexDirection: 'column', gap: 4, width: 52, padding: '6px 0', borderRadius: 2, fontSize: 10, lineHeight: 1.2, textAlign: 'center', background: active ? 'rgba(var(--ink-rgb),.07)' : undefined }}
+                >
+                  <span aria-hidden="true" style={{ position: 'absolute', left: -4, top: 10, width: 3, height: 24, background: active ? 'var(--f1D1D1F)' : 'transparent' }} />
+                  <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 2, background: active ? 'var(--b1D1D1F)' : 'var(--bF2F2F4)', color: active ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, fontWeight: 600 }}>
+                    {Array.from(b.company)[0] ?? '?'}
+                  </span>
+                  <span style={{ width: 48, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-all' }}>{b.company}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
     </nav>
   );
 }
