@@ -193,15 +193,16 @@ function BronzeBody({ result, hold }: { result: BronzeResult; hold: boolean }) {
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>{kicker}</div>
             <div style={{ fontSize: 26, fontWeight: 700, letterSpacing: -0.4, marginTop: 2 }}>
-              {`원본 ${result.originalRows.toLocaleString('ko-KR')}건이 모두 적재됐어요`}
+              {/* 2026-11-26(목) [원본 건수가 파일 수로 오해돼 파일 수로 보여 달라는 요청]으로 제목과 통계를 파일 수로 수정 */}
+              {`파일 ${result.fileCount.toLocaleString('ko-KR')}개가 모두 적재됐어요`}
             </div>
             <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 2 }}>
-              {`파일 ${result.fileCount}개 → Bronze 테이블 ${result.tableCount}개 · 오류 ${result.errorCount}건 · ${result.elapsed}`}
+              {`Bronze 테이블 ${result.tableCount}개 · 오류 ${result.errorCount}건 · ${result.elapsed}`}
             </div>
           </div>
           <div style={{ display: 'flex', gap: 28, flex: 'none' }}>
             {[
-              { l: '원본', v: `${result.originalRows.toLocaleString('ko-KR')}건` },
+              { l: '파일', v: `${result.fileCount.toLocaleString('ko-KR')}개` },
               { l: 'Bronze 테이블', v: `${result.tableCount}개` },
               { l: '적재 오류', v: `${result.errorCount}건` },
             ].map((s) => (
