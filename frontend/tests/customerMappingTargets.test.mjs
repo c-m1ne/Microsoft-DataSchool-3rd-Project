@@ -97,3 +97,17 @@ test('mapping scope selectors are blocked during unsaved review and active opera
   assert.match(panel, /onWorkingChange=\{setExecutionBusy\}/);
   assert.match(execution, /onWorkingChange\?\.\(working\)/);
 });
+
+test('mapping recommendation uses the shared spinner only while the recommendation request is active', () => {
+  const panel = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /import \{ WaitingCard \} from '\.\.\/\.\.\/components\/WaitingCard';/);
+  assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId, controller\.signal\);\s*\} finally \{\s*if \(!controller\.signal\.aborted\) setRecommending\(false\);/);
+  assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId\);\s*\} finally \{\s*setRecommending\(false\);/);
+  assert.match(panel, /busy && \(!snapshot \|\| recommending\) && <WaitingCard ring minHeight=\{240\} title=\{recommending \? 'AI\uAC00 \uB9E4\uD551\uC744 \uCD94\uCC9C\uC911\uC785\uB2C8\uB2E4\.\.\.\.' : '\uB9E4\uD551 \uC815\uBCF4\uB97C \uBD88\uB7EC\uC624\uB294 \uC911\uC785\uB2C8\uB2E4\u2026'\}/);
+  const waiting = readFileSync(new URL('../src/components/WaitingCard.tsx', import.meta.url), 'utf8');
+  assert.match(waiting, /ring = false/);
+  assert.match(waiting, /<circle cx="12" cy="12" r="9" stroke="var\(--fE5E5EA\)"/);
+  assert.match(waiting, /<path d="M12 3a9 9 0 0 1 0 18"/);
+  assert.match(waiting, /<Spinner size=\{56\} stroke=\{1.8\} ring=\{ring\}/);
+  assert.doesNotMatch(panel, /AI \uB9E4\uD551 \uD6C4\uBCF4\uB97C \uC900\uBE44\uD558\uB294 \uC911\u2026/);
+});
