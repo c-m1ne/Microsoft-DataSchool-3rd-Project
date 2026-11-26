@@ -73,8 +73,9 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
 
   if (!api) return null;
   const prepared = isPrepared(release);
-  const blocked = Boolean(release?.revokedAt || release?.dispatchedAt || (!prepared && release?.preparationCode));
-  const codes = [release?.preparationPending || prepared ? null : release?.preparationCode, release?.executionCode]
+  const retryable = release?.preparationRetryAllowed === true;
+  const blocked = Boolean(release?.revokedAt || release?.dispatchedAt || (!prepared && release?.preparationCode && !retryable));
+  const codes = [release?.preparationPending || prepared || retryable ? null : release?.preparationCode, release?.executionCode]
     .flatMap(code => code?.split(',') ?? []);
 
   async function run() {
@@ -103,11 +104,13 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
         return;
       }
       if (!latest || !prepared) {
-        if (latest?.preparationCode) {
+        if (latest?.preparationCode && !latest.preparationRetryAllowed) {
           setError('기존 준비 요청의 상태를 먼저 확인해 주세요. 중복 요청은 보내지 않았어요.');
           return;
         }
-        const prompt = latest
+        const prompt = latest?.preparationRetryAllowed
+          ? '이전 Fabric 준비 작업의 종료가 확인됐어요. 현재 확정된 판본으로 실행 준비를 다시 요청할까요?'
+          : latest
           ? '기존 릴리스에 진행 중인 준비 작업이 없는지 확인했나요? 확인했다면 Fabric에서 실행 패키지 준비를 요청합니다.'
           : '현재 확정된 타겟과 매핑으로 Fabric 실행 패키지를 준비할까요?';
         if (!window.confirm(prompt)) return;
@@ -139,11 +142,12 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
   return <div className="am-delivery-feedback" aria-label="매핑엔진 실행" aria-busy={working || loading}>
     <p role="status">{working ? progress || '매핑 실행 요청을 처리하는 중…' : loading ? '실행 릴리스와 입력 판본을 확인하는 중…' : loaded ? display.text : '실행 상태 조회가 필요해요.'}</p>
     {codes.length > 0 && <p role="alert">{codes.map(describeExecutionCode).join(' · ')}</p>}
+    {retryable && release?.fabricJobId && <p>이전 Fabric 준비 작업 ID: {release.fabricJobId}</p>}
     {error && <p role="alert">{error}</p>}
     <div className="am-operational-actions">
       <button type="button" className="maps-local-button dark"
         disabled={disabled || working || loading || !loaded || blocked} onClick={() => void run()}>
-        {prepared ? '매핑엔진 실행' : '매핑엔진 실행 준비'}
+        {prepared ? '매핑엔진 실행' : retryable ? '매핑엔진 실행 준비 재시도' : '매핑엔진 실행 준비'}
       </button>
       <button type="button" className="maps-local-button" disabled={disabled || working}
         onClick={() => { setError(''); setLoaded(false); setLoading(true); setReload(value => value + 1); }}>{loading ? '실행 상태 다시 조회' : '실행 상태 새로고침'}</button>

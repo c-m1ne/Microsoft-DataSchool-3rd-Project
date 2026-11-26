@@ -16,6 +16,8 @@ public static class MappingExecutionEndpoints
     internal const string IdentityPolicy = "target-decision-fingerprint-v1";
     const string Rejected = "mapping_execution_evidence_changed";
     const string PreparationPending = "preparation.pending.v1";
+    const string PreparationFailed = "preparation.failed.v1";
+    const string PreparationCancelled = "preparation.cancelled.v1";
     const string VerifiedPreparation = "package.content.verified.v1";
     static readonly Regex CodePattern = new(@"\A[A-Za-z0-9_]{1,96}\z", RegexOptions.CultureInvariant);
 
@@ -41,6 +43,22 @@ public static class MappingExecutionEndpoints
 
     static bool Ready(IConfiguration settings, ExecutionReleaseStore store) =>
         CaptureEnabled(settings, store) && settings["MappingExecution:TargetIdentityPolicy"] == IdentityPolicy;
+
+    static string? TerminalPreparationCode(string? status) => status switch
+    {
+        "Failed" => PreparationFailed,
+        "Cancelled" => PreparationCancelled,
+        _ => null,
+    };
+
+    // Only a known terminal preparation job on an unapproved, undispatched release may be retried.
+    public static bool CanRetryPreparation(MappingExecutionRelease row, string? fabricStatus) =>
+        TerminalPreparationCode(fabricStatus) is not null &&
+        (row.PreparationCode == PreparationPending || row.PreparationCode == TerminalPreparationCode(fabricStatus)) &&
+        Guid.TryParseExact(row.FabricJobId, "D", out var jobId) && jobId != Guid.Empty &&
+        row.RevokedAt is null && row.PreparedAt is null && row.PackageUri is null && row.PackageSha256 is null &&
+        row.ApprovedAt is null && row.ActivatedAt is null && row.DispatchId is null &&
+        row.DispatchedAt is null && row.ClaimId is null && row.CompletedAt is null;
 
     static IResult Busy() => Results.Conflict(new { code = "mapping_execution_concurrent_change" });
     static IResult Conflict(string code) => Results.Conflict(new { code });
@@ -118,7 +136,7 @@ public static class MappingExecutionEndpoints
         {
             var input = MappingExecutionEvidence.Deserialize(release.InputJson);
             if (input.Delivery.TargetVersion == targetVersion && await store.CurrentAsync(release, ct) is not null)
-                return await StatusViewAsync(release, http, settings, ct);
+                return await StatusViewAsync(release, store, http, settings, ct);
         }
         return Results.NoContent();
     }
@@ -146,13 +164,36 @@ public static class MappingExecutionEndpoints
         if (release.RevokedAt is not null) return Conflict("mapping_execution_revoked");
         if (PackageVerified(release)) return View(release);
         if (release.ApprovedAt is not null) return Conflict("mapping_execution_legacy_package_requires_review");
-        if (release.PreparationCode is not null) return await StatusViewAsync(release, http, settings, ct);
+        string? previousJobId = null;
+        string? previousStatus = null;
+        if (release.PreparationCode is not null)
+        {
+            if (release.PreparationCode is not (PreparationPending or PreparationFailed or PreparationCancelled) ||
+                !Guid.TryParseExact(release.FabricJobId, "D", out var previousJob))
+                return View(release);
+            // Recheck Fabric on the server. A stale client status cannot unlock a new job.
+            try
+            {
+                previousStatus = await jobs.ReadStatusAsync(previousJob, ct, preparation: true);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                return View(release, "Unavailable");
+            }
+            if (!CanRetryPreparation(release, previousStatus)) return View(release, previousStatus ?? "Unavailable");
+            previousJobId = release.FabricJobId;
+        }
         var input = await store.CurrentAsync(release, ct);
         if (input is null) return Conflict(Rejected);
 
         // Reserve before calling Fabric. An ambiguous response must not launch a second preparation.
         release.PreparationCode = PreparationPending;
+        release.FabricJobId = null;
         if (!await store.SaveAsync(release, ct)) return Busy();
+        if (previousJobId is not null)
+            services.GetRequiredService<ILogger<ExecutionReleaseStore>>().LogInformation(
+                "Retrying terminal Fabric preparation: release {ReleaseId}, previous job {JobId}, status {Status}",
+                release.Id, previousJobId, previousStatus);
         string jobId;
         try
         {
@@ -199,11 +240,12 @@ public static class MappingExecutionEndpoints
 
     static string StatusPath(Guid batch, Guid release) => $"/api/batches/{batch:D}/mapping-execution/releases/{release:D}";
 
-    static IResult View(MappingExecutionRelease row, string? fabricStatus = null) => Results.Ok(new
+    static IResult View(MappingExecutionRelease row, string? fabricStatus = null, string? terminalCode = null) => Results.Ok(new
     {
-        releaseId = row.Id, row.BatchId, row.FileId, row.CreatedAt, row.PreparedAt, row.PreparationCode,
+        releaseId = row.Id, row.BatchId, row.FileId, row.CreatedAt, row.PreparedAt, preparationCode = terminalCode ?? row.PreparationCode,
         row.ApprovedAt, row.ActivatedAt, row.RevokedAt, row.DispatchedAt, row.FabricJobId, row.ClaimedAt,
-        preparationPending = row.PreparationCode == PreparationPending,
+        preparationPending = terminalCode is null && row.PreparationCode == PreparationPending,
+        preparationRetryAllowed = CanRetryPreparation(row, fabricStatus),
         preparationJobRegistered = row.DispatchId is null && row.FabricJobId is not null,
         row.ExecutionStatus, row.ExecutionCode, row.CompletedAt, fabricStatus,
     });
@@ -215,18 +257,28 @@ public static class MappingExecutionEndpoints
         var row = await store.FindAsync(batchId, releaseId, ct);
         if (row is null) return Results.NotFound();
         if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
-        return await StatusViewAsync(row, http, settings, ct);
+        return await StatusViewAsync(row, store, http, settings, ct);
     }
 
-    static async Task<IResult> StatusViewAsync(MappingExecutionRelease row, IHttpClientFactory http,
+    static async Task<IResult> StatusViewAsync(MappingExecutionRelease row, ExecutionReleaseStore store, IHttpClientFactory http,
         IConfiguration settings, CancellationToken ct)
     {
+        if (row.DispatchId is null && row.PreparationCode is PreparationFailed or PreparationCancelled)
+            return View(row, row.PreparationCode == PreparationFailed ? "Failed" : "Cancelled");
         if (row.CompletedAt is not null || row.DispatchId is null && row.PreparationCode != PreparationPending ||
             !Guid.TryParse(row.FabricJobId, out var jobId) ||
             FabricMappingJobs.Create(http, settings) is not { } jobs) return View(row);
         try
         {
-            return View(row, await jobs.ReadStatusAsync(jobId, ct, preparation: row.DispatchId is null) ?? "Unavailable");
+            var status = await jobs.ReadStatusAsync(jobId, ct, preparation: row.DispatchId is null) ?? "Unavailable";
+            if (CanRetryPreparation(row, status) && TerminalPreparationCode(status) is { } terminal)
+            {
+                // Retain the failed job reference until an explicit retry reserves the next attempt.
+                if (await store.RecordPreparationFailureAsync(row, PreparationPending, terminal, ct) != 1)
+                    return Busy();
+                return View(row, status, terminal);
+            }
+            return View(row, status);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {

@@ -125,6 +125,42 @@ public sealed class MappingExecutionReleaseTests
         Assert.False(FabricMappingJobs.IsDefinitePreparationRejection(new TaskCanceledException()));
     }
 
+    [Theory]
+    [InlineData("Failed", true)]
+    [InlineData("Cancelled", true)]
+    [InlineData("Deduped", false)]
+    [InlineData("Completed", false)]
+    [InlineData("InProgress", false)]
+    [InlineData("NotStarted", false)]
+    [InlineData("Unavailable", false)]
+    [InlineData(null, false)]
+    public void Only_terminal_failed_preparation_with_registered_job_can_be_retried(string? status, bool allowed)
+    {
+        var row = new MappingExecutionRelease { PreparationCode = "preparation.pending.v1", FabricJobId = Release.ToString("D") };
+        Assert.Equal(allowed, Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryPreparation(row, status));
+        row.FabricJobId = null;
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryPreparation(row, status));
+    }
+
+    [Fact]
+    public void Retry_preserves_prepared_approved_dispatched_and_blocked_releases()
+    {
+        var row = new MappingExecutionRelease { PreparationCode = "preparation.failed.v1", FabricJobId = Release.ToString("D") };
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryPreparation(row, "Failed"));
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryPreparation(row, "Cancelled"));
+        row.ApprovedAt = DateTime.UtcNow;
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryPreparation(row, "Failed"));
+        row.ApprovedAt = null;
+        row.DispatchId = Guid.NewGuid();
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryPreparation(row, "Failed"));
+        row.DispatchId = null;
+        row.PreparedAt = DateTime.UtcNow;
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryPreparation(row, "Failed"));
+        row.PreparedAt = null;
+        row.PreparationCode = "TRANSFORM_ARGUMENTS_UNRESOLVED";
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryPreparation(row, "Failed"));
+    }
+
     sealed class SyntheticCredential : TokenCredential
     {
         public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken) =>
