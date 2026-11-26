@@ -478,6 +478,37 @@ public static partial class BatchEndpoints
             return Results.Ok(new { id = last.Id, runId = last.RunId, rejectedAt = last.RejectedAt, noticeSent });
         }).RequireAuthorization(Policies.RequesterOnly);
 
+        // 2026-11-26(목) [회원사가 올린 업로드가 어디까지 진행됐는지 보게 하려고] 내 회원사의 제출 목록(최근 20건)과 현재 단계(phase) 조회 추가. Fabric은 읽지 않고 제출 기록의 시각만으로 단계를 정한다
+        g.MapGet("mine", async (Guid? companyId, MapsDbContext db, ClaimsPrincipal u, CancellationToken ct) =>
+        {
+            var me = u.Identity?.Name ?? "";
+            var (access, mine) = await CompanyAccess.ResolveAsync(u, db, ct);
+            if (access is CompanyLookup.NoCompany or CompanyLookup.Inactive) return CompanyAccess.Denied(access);
+            var q = db.Batches.AsNoTracking().Include(b => b.Files).Where(b => b.SubmittedAt != null);
+            if (access == CompanyLookup.Found)
+            {
+                if (CompanyAccess.Scope(mine, companyId) is not { } ids) return Results.NotFound();
+                q = q.Where(b => ids.Contains(b.CompanyId));
+            }
+            else q = q.Where(b => b.CreatedBy == me);
+            var rows = await q.OrderByDescending(b => b.SubmittedAt).Take(20).ToListAsync(ct);
+            static string? Time(DateTime? t) => t is { } v ? v.AddHours(9).ToString("yyyy-MM-dd HH:mm") : null;
+            // waiting = 관리자가 적재를 시작하기 전, bronze = 적재 중이거나 적재 확인 대기, prep = 적재 확인 뒤 프로파일링 시작 전, profiling = 프로파일링 이후, finished = 종료, rejected = 반려
+            static string Phase(Batch b) =>
+                b.RejectedAt is not null ? "rejected"
+                : b.FinishedAt is not null ? "finished"
+                : b.ProfilingRunId is not null ? "profiling"
+                : b.ReviewedAt is not null ? "prep"
+                : b.StartedAt is not null ? "bronze"
+                : "waiting";
+            return Results.Ok(rows.Select(b => new
+            {
+                id = b.Id, runId = b.RunId, phase = Phase(b), fileCount = b.Files.Count,
+                files = b.Files.Select(f => f.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray(),
+                submittedAt = Time(b.SubmittedAt), startedAt = Time(b.StartedAt), reviewedAt = Time(b.ReviewedAt), finishedAt = Time(b.FinishedAt), rejectedAt = Time(b.RejectedAt),
+            }));
+        }).RequireAuthorization(Policies.RequesterOnly);
+
         // 2026-11-18(수) [새로고침해도 선택한 회원사를 이어서 보여주려고] 선택한 배치의 현재 상태 조회 추가
         g.MapGet("{batchId:guid}/summary", async (Guid batchId, MapsDbContext db, CancellationToken ct) =>
         {

@@ -1,3 +1,4 @@
+// 2026-11-26(목) [회원사 진행 상황 화면 추가]로 요청사 왼쪽 메뉴에 진행 상황 항목과 화면 추가
 // 2026-11-25(수) [작업 영역 요청]으로 왼쪽 메뉴와 작업 영역 목록을 본문 옆에 추가
 // 2026-11-04(수) [로그인 후 모든 화면의 공통 틀 필요]로 헤더 · 상태 줄 · 본문 틀 추가
 import { useEffect } from 'react';
@@ -38,11 +39,14 @@ export function AppShell() {
   if (!session) return <Navigate to={ROUTES.landing} replace />;
   // 2026-11-25(수) [요청사 업로드 화면도 같은 틀 요청]으로 요청사의 데이터 등록 화면에 데이터 등록 · 파일 업로드만 있는 왼쪽 메뉴 추가
   // 2026-11-26(목) [업로드 파일 확인 페이지를 파일 업로드 아래에 추가하라는 요청]으로 업로드 파일 확인 화면에도 같은 왼쪽 메뉴를 쓰고 항목을 현재 경로로 표시
-  const requesterUpload = session.role === 'requester' && pathname === ROUTES.dataRegistration;
+  const onUploadProgress = pathname === ROUTES.uploadProgress;
+  const requesterUpload = session.role === 'requester' && (pathname === ROUTES.dataRegistration || onUploadProgress);
   const confirming = new URLSearchParams(search).get('view') === CONFIRM_VIEW;
   const uploadItems: PaneItem[] = [
-    { key: 'upload', label: '파일 업로드', icon: ['M5 3h9l5 5v13H5z', 'M12 17v-6 M9.5 13.5L12 11l2.5 2.5'], active: !confirming, onClick: () => navigate(ROUTES.dataRegistration) },
-    { key: 'uploaded', label: '업로드 파일 확인', icon: ['M5 3h9l5 5v13H5z', 'M9 14l2 2 4-4'], active: confirming, onClick: () => navigate(`${ROUTES.dataRegistration}?view=${CONFIRM_VIEW}`) },
+    { key: 'upload', label: '파일 업로드', icon: ['M5 3h9l5 5v13H5z', 'M12 17v-6 M9.5 13.5L12 11l2.5 2.5'], active: !confirming && !onUploadProgress, onClick: () => navigate(ROUTES.dataRegistration) },
+    { key: 'uploaded', label: '업로드 파일 확인', icon: ['M5 3h9l5 5v13H5z', 'M9 14l2 2 4-4'], active: confirming && !onUploadProgress, onClick: () => navigate(`${ROUTES.dataRegistration}?view=${CONFIRM_VIEW}`) },
+    // 2026-11-26(목) [회원사 진행 상황 화면 추가]로 진행 상황 항목 추가
+    { key: 'progress', label: '진행 상황', icon: ['M3 12h4l3-8 4 16 3-8h4', ''], active: onUploadProgress, onClick: () => navigate(ROUTES.uploadProgress) },
   ];
   const inWork = requesterUpload || (session.role !== 'requester' && inWorkArea(pathname));
   // 2026-11-26(목) [타겟 모델 설계도 목업처럼 각지게 요청]으로 타겟 설계 화면도 모서리를 줄이는 대상에 포함

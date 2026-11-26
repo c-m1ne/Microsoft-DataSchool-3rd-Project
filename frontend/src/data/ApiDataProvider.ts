@@ -9,7 +9,7 @@ import { createOperationalMappingReviewApi } from './operationalMappingReview';
 import { createMappingExecutionApi } from './mappingExecution';
 import { createRagWebReviewApi } from './ragWebReview';
 import { entraEnabled } from '../session/entra';
-import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DataDeleteState, DqCheckResult, DqReviewResult, HistoryEntry, ImportRun, ImportStarted, IngestRun, MyCompany, ProfilingResult, RejectResult, SelectableMember, UploadSummary } from './types';
+import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DataDeleteState, DqCheckResult, DqReviewResult, HistoryEntry, ImportRun, ImportStarted, IngestRun, MemberBatch, MyCompany, ProfilingResult, RejectResult, SelectableMember, UploadSummary } from './types';
 // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
 import { BatchCancelledError, BatchInProgressError, NoUploadedFilesError } from './batchErrors';
 import { buildProgress } from './progressFromBatch';
@@ -349,6 +349,11 @@ export function createApiProvider(
       } finally {
         clearTimeout(timer);
       }
+    },
+    // 2026-11-26(목) [회원사가 올린 업로드가 어디까지 진행됐는지 보게 하려고] 고른 회원사의 제출 목록을 서버에서 읽도록 추가
+    getMyBatches: () => {
+      const picked = getSelectedCompanyId();
+      return call<MemberBatch[]>('/api/batches/mine' + (picked ? `?companyId=${encodeURIComponent(picked)}` : ''));
     },
     getCancelledBatch: async () => {
       try {

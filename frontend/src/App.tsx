@@ -34,6 +34,7 @@ import { MappingGuard } from './pages/mapping/MappingGuard';
 import { DataPrepLayout } from './pages/dataprep/DataPrepLayout';
 import { DqCheckPage } from './pages/dq/DqCheckPage';
 import { MaskingProvider } from './masking/MaskingContext';
+import { MemberProgressPage } from './pages/memberProgress/MemberProgressPage';
 import { ProgressPage } from './pages/progress/ProgressPage';
 // 2026-11-24(화) [랜딩 리뉴얼 목업 확정]으로 랜딩 7화면 가져오기 추가
 import { LandingLayout } from './pages/landing/LandingLayout';
@@ -95,6 +96,8 @@ export function App() {
             <Route path={ROUTES.login} element={<LoginPage />} />
             <Route element={<AppShell />}>
               <Route path={ROUTES.dataRegistration} element={<RegistrationPage />} />
+              {/* 2026-11-26(목) [회원사가 올린 데이터의 진행 상태를 보게 하려고] 회원사 진행 상황 경로 추가 */}
+              <Route path={ROUTES.uploadProgress} element={<MemberProgressPage />} />
               <Route path={ROUTES.selectCompany} element={<SelectCompanyPage />} />
               <Route path={ROUTES.progress} element={<ProgressPage />} />
               <Route path={ROUTES.bronze} element={<BronzePage />} />

@@ -1,0 +1,54 @@
+// 2026-11-26(목) [회원사 진행 상황의 단계 카드 계산이 규칙대로인지 확인하려고] 제출 단계별 카드 상태 · 처리 이력 · 진행 문구 테스트 추가
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import ts from 'typescript';
+
+const code = ts.transpileModule(readFileSync(new URL('../src/pages/memberProgress/memberFlow.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText;
+const mod = { exports: {} };
+new Function('exports', 'require', 'module', code)(mod.exports, () => null, mod);
+const { memberTiles, memberTimeline, memberProgressText, memberHeadline, isActivePhase } = mod.exports;
+
+const batch = (over) => ({ id: 'b', runId: 'r', phase: 'waiting', fileCount: 1, files: ['a.csv'], submittedAt: '2026-11-26 15:48', startedAt: null, reviewedAt: null, finishedAt: null, rejectedAt: null, ...over });
+const states = (phase) => memberTiles(phase).map((t) => t.state);
+
+test('모든 단계에서 카드는 7칸이다', () => {
+  for (const p of ['waiting', 'bronze', 'prep', 'profiling', 'finished', 'rejected']) assert.equal(memberTiles(p).length, 7, p);
+});
+
+test('관리자 확인 전에는 등록만 완료이고 브론즈가 지금 단계다', () => {
+  assert.deepEqual(states('waiting'), ['done', 'now', 'next', 'next', 'next', 'next', 'next']);
+  assert.equal(memberTiles('waiting')[1].footText, '관리자 확인 대기');
+});
+
+test('프로파일링을 시작한 뒤의 세부 단계는 대기로 둔다', () => {
+  assert.deepEqual(states('profiling'), ['done', 'done', 'run', 'next', 'next', 'next', 'next']);
+});
+
+test('종료하면 모두 완료이고 반려는 등록 카드에 반려를 표시한다', () => {
+  assert.ok(states('finished').every((s) => s === 'done'));
+  assert.deepEqual(states('rejected').slice(0, 2), ['err', 'next']);
+  assert.equal(memberTiles('rejected')[0].footText, '반려');
+});
+
+test('처리 이력은 시각이 있는 단계를 완료로, 첫 빈 단계를 지금으로 둔다', () => {
+  const rows = memberTimeline(batch({ startedAt: '2026-11-26 16:00' }));
+  assert.deepEqual(rows.map((r) => [r.text, r.state]), [['업로드 완료', 'done'], ['적재 시작', 'done'], ['적재 확인', 'now'], ['종료', 'next']]);
+});
+
+test('반려한 건의 처리 이력은 반려로 끝난다', () => {
+  const rows = memberTimeline(batch({ rejectedAt: '2026-11-27 09:10', finishedAt: '2026-11-27 09:10' }));
+  assert.deepEqual(rows.map((r) => [r.text, r.state]), [['업로드 완료', 'done'], ['반려', 'bad']]);
+});
+
+test('진행 문구와 진행 중 여부', () => {
+  assert.equal(memberProgressText('waiting'), '7단계 중 1단계 완료');
+  assert.equal(memberProgressText('profiling'), '7단계 중 2단계 완료');
+  assert.equal(memberProgressText('finished'), '7단계 모두 완료');
+  assert.equal(memberProgressText('rejected'), '진행하지 않음');
+  assert.equal(isActivePhase('bronze'), true);
+  assert.equal(isActivePhase('finished'), false);
+  assert.equal(memberHeadline('rejected').tone, 'rej');
+});
