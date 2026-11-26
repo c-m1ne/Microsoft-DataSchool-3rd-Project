@@ -3,16 +3,18 @@ import { useDataProvider } from '../../data/DataProviderContext';
 import { describeExecutionCode, executionDisplay, executionError, isPrepared, type MappingExecutionRelease } from '../../data/mappingExecution';
 import { canPublishMapping, reviewDeliveryKey } from '../../data/operationalMappingReview';
 
-export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, disabled, onWorkingChange }: {
+export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliveryRefresh, disabled, onWorkingChange }: {
   batchId: string;
   targetVersion: string;
   reviewKey: string;
+  deliveryRefresh: number;
   disabled: boolean;
   onWorkingChange?: (working: boolean) => void;
 }) {
   const { mappingExecution: api, operationalMappingReview } = useDataProvider();
   const [release, setRelease] = useState<MappingExecutionRelease>();
   const [loaded, setLoaded] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
   const [progress, setProgress] = useState('');
   useEffect(() => {
@@ -26,9 +28,13 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, disab
   const polling = display.polling === true;
   const releaseId = release?.releaseId;
 
+  // Keep a read alive when only the surrounding controls become busy.
+  // Refresh after delivery, scope changes or an explicit reload instead.
   useEffect(() => {
-    if (!api || disabled || working) return;
+    if (!api) return;
     const controller = new AbortController();
+    setLoaded(false);
+    setLoading(true);
     void api.current(batchId, targetVersion, controller.signal).then(value => {
       if (controller.signal.aborted) return;
       setRelease(value);
@@ -37,9 +43,11 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, disab
       if (controller.signal.aborted) return;
       setLoaded(false);
       setError(executionError(error));
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [api, batchId, targetVersion, disabled, working, reload]);
+  }, [api, batchId, targetVersion, reviewKey, deliveryRefresh, reload]);
 
   useEffect(() => {
     if (!api || !releaseId || !polling || disabled || working || !loaded) return;
@@ -70,7 +78,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, disab
     .flatMap(code => code?.split(',') ?? []);
 
   async function run() {
-    if (!api || !operationalMappingReview || locked.current || disabled || !loaded || blocked) return;
+    if (!api || !operationalMappingReview || locked.current || disabled || loading || !loaded || blocked) return;
     locked.current = true;
     setWorking(true);
     setProgress('확정된 타겟과 매핑 판본을 확인하는 중…');
@@ -121,20 +129,24 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, disab
       locked.current = false;
       setWorking(false);
       setProgress('');
+      // Reconcile the authoritative state before another transition is allowed.
+      setLoaded(false);
+      setLoading(true);
+      setReload(value => value + 1);
     }
   }
 
-  return <div className="am-delivery-feedback" aria-label="매핑엔진 실행" aria-busy={working}>
-    <p role="status">{working ? progress || '매핑 실행 요청을 처리하는 중…' : loaded ? display.text : '실행 상태 조회가 필요해요.'}</p>
+  return <div className="am-delivery-feedback" aria-label="매핑엔진 실행" aria-busy={working || loading}>
+    <p role="status">{working ? progress || '매핑 실행 요청을 처리하는 중…' : loading ? '실행 릴리스와 입력 판본을 확인하는 중…' : loaded ? display.text : '실행 상태 조회가 필요해요.'}</p>
     {codes.length > 0 && <p role="alert">{codes.map(describeExecutionCode).join(' · ')}</p>}
     {error && <p role="alert">{error}</p>}
     <div className="am-operational-actions">
       <button type="button" className="maps-local-button dark"
-        disabled={disabled || working || !loaded || blocked} onClick={() => void run()}>
+        disabled={disabled || working || loading || !loaded || blocked} onClick={() => void run()}>
         {prepared ? '매핑엔진 실행' : '매핑엔진 실행 준비'}
       </button>
       <button type="button" className="maps-local-button" disabled={disabled || working}
-        onClick={() => { setError(''); setLoaded(false); setReload(value => value + 1); }}>실행 상태 새로고침</button>
+        onClick={() => { setError(''); setLoaded(false); setLoading(true); setReload(value => value + 1); }}>{loading ? '실행 상태 다시 조회' : '실행 상태 새로고침'}</button>
     </div>
   </div>;
 }

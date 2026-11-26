@@ -6,6 +6,7 @@ export interface ApiLogEntry {
   method: string;
   path: string;
   status: number | null;
+  cancelled?: boolean;
   ms: number;
   request?: string;
   response: string;
@@ -32,6 +33,11 @@ export const apiLog = {
     listeners.forEach((f) => f());
   },
 };
+
+/** Distinguish client cancellation from a connectivity failure. */
+export function isRequestCancelled(error: unknown, signal?: AbortSignal | null): boolean {
+  return signal?.aborted === true || (error instanceof Error && error.name === 'AbortError');
+}
 
 /** 비밀번호 값은 기록하지 않는다 */
 export function redact(body?: string): string | undefined {

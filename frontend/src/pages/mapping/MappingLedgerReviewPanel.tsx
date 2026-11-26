@@ -44,6 +44,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
   const [error, setError] = useState('');
   const locked = useRef(false);
   const [deliveryKey, setDeliveryKey] = useState<string>();
+  const [deliveryRefresh, setDeliveryRefresh] = useState(0);
   const [review, setReview] = useState<{ sourceId?: string; target?: ReviewTarget; intent?: 'approve' | 'reject' }>();
   const [agentOpen, setAgentOpen] = useState(true);
   const [question, setQuestion] = useState('');
@@ -218,7 +219,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
   }
 
   async function publish() {
-    if (!api || !snapshot || drafts.length || locked.current || !canPublishMapping(snapshot)) return;
+    if (!api || !snapshot || drafts.length || locked.current || executionBusy || !canPublishMapping(snapshot)) return;
     locked.current = true;
     setOperation('publish');
     setDeliveryProgress('현재 서버 승인 장부와 판본을 확인하는 중입니다.');
@@ -249,6 +250,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
       setBusy(false);
       setOperation(undefined);
       setDeliveryProgress('');
+      setDeliveryRefresh(value => value + 1);
     }
   }
 
@@ -440,11 +442,11 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
             disabled={busy || !allReviewed || !drafts.length} onClick={() => void completeReview()}>{operation === 'save' ? 'DB 저장 중…' : complete ? '전체 컬럼 DB 저장 완료' : '전체 컬럼 확정 · DB 저장'}</button>
           {remaining.length > 0 && <button type="button" className="maps-local-button" disabled={busy}
             onClick={() => setExcludeReview({key: reviewDeliveryKey(snapshot), reason: '현재 타겟 설계에서 사용하지 않는 원본 컬럼'})}>미검토 원본 {remaining.length}개 일괄 이행 제외</button>}
-          <button type="button" className={complete ? "maps-local-button dark" : "maps-local-button"} disabled={busy || !complete}
+          <button type="button" className={complete ? "maps-local-button dark" : "maps-local-button"} disabled={busy || executionBusy || !complete}
             onClick={() => void publish()}>{operation === 'publish' ? 'OneLake 전달 확인 중…' : delivered ? '전달 다시 확인' : '타겟 모델·매핑 데이터팀 전달'}</button>
           {complete && <MappingExecutionPanel key={`${batchId}:${reviewDeliveryKey(snapshot)}`}
             batchId={batchId} targetVersion={snapshot.binding.targetVersion}
-            reviewKey={reviewDeliveryKey(snapshot)} disabled={busy} onWorkingChange={setExecutionBusy} />}
+            reviewKey={reviewDeliveryKey(snapshot)} deliveryRefresh={deliveryRefresh} disabled={busy} onWorkingChange={setExecutionBusy} />}
         </section>
         <details className="am-operational-versions">
           <summary>서버 판본 정보</summary>

@@ -40,3 +40,25 @@ test('existing release discovery uses a read and shares the selected batch and t
     ['/api/batches/batch-a/mapping-execution/releases/release-a/start', 'POST'],
   ]);
 });
+
+test('current release read is not restarted by transient busy controls', () => {
+  const panel = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
+  const ledger = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /\[api, batchId, targetVersion, reviewKey, deliveryRefresh, reload\]/);
+  assert.doesNotMatch(panel, /\[api, batchId, targetVersion, disabled, working, reload\]/);
+  assert.match(panel, /disabled \|\| working \|\| loading \|\| !loaded \|\| blocked/);
+  assert.match(ledger, /deliveryRefresh=\{deliveryRefresh\}/);
+  assert.match(ledger, /setDeliveryRefresh\(value => value \+ 1\)/);
+});
+
+test('client cancellation is distinct from network failure', () => {
+  const source = readFileSync(new URL('../src/data/apiLog.ts', import.meta.url), 'utf8');
+  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const log = {};
+  new Function('exports', code)(log);
+  const controller = new AbortController();
+  assert.equal(log.isRequestCancelled(new TypeError('Failed to fetch'), controller.signal), false);
+  assert.equal(log.isRequestCancelled(new DOMException('Aborted', 'AbortError')), true);
+  controller.abort();
+  assert.equal(log.isRequestCancelled(new Error('Aborted'), controller.signal), true);
+});
