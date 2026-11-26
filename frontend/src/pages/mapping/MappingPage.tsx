@@ -264,10 +264,11 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
             <span>서버 제안 {progress.total}개 · 운영 확정 없음</span>
             <Link className="maps-local-button dark" to={ROUTES.aiMappingErd}>ERD 보기</Link>
             {flow.admin && e2eAllTargetsReady && flow.allMappingReviewsComplete &&
-              <Link className="maps-local-button dark" to={ROUTES.gold}>Gold 화면 미리보기</Link>}
+              // 2026-11-26(목) [매핑 검토 다음 단계로 골드 테이블 적재 화면에 가려고] Gold 화면 미리보기 버튼 문구를 골드 테이블 적재로 이동하기로 수정
+              <Link className="maps-local-button dark" to={ROUTES.gold}>골드 테이블 적재로 이동하기</Link>}
             {flow.admin && e2eAllTargetsReady && !flow.allMappingReviewsComplete &&
               <span role="status">미연결 또는 검토 미완료 Target이 있어요. 모든 매핑 검토를 완료한 뒤 다음 화면으로 이동하세요. 실제 적재에는 서버 승인 규칙이 필요합니다.</span>}
-            <span>DEV 화면 이동만 지원합니다. Gold 적재·Fabric Pipeline 실행·운영 매핑 승인은 수행하지 않습니다.</span>
+            <span>이 화면에서는 이동만 해요. 골드 테이블 적재는 다음 화면에서 시작해요.</span>
           </section>
 
           {evidence && (

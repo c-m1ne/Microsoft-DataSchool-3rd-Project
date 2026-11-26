@@ -7,6 +7,7 @@ import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { ViewerBanner } from '../../components/ViewerBanner';
 import { DataProviderRoot, useDataProvider } from '../../data/DataProviderContext';
+import { GoldLoadPanel } from './GoldLoadPanel';
 import { createGoldPreview, type GoldPreviewControl } from '../../data/goldPreview';
 import type { ExportTarget, GoldResult } from '../../data/types';
 import { StageFrame } from '../../layout/StageFrame';
@@ -120,6 +121,8 @@ function GoldView({ preview, onPreview, onExit }: ViewProps) {
     // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
     <StageFrame steps={stageSteps(gold?.reflected ? 7 : 6)} current={6} kicker="5단계 · 수동" chip={gold?.reflected ? '완료' : '지금 할 일'} title="골드 테이블 적재" actions={actions}>
       {previewBar}
+      {/* 2026-11-26(목) [AI 매핑 다음 단계에서 골드 테이블로 적재하려고] 골드 적재 패널을 결과 영역 위에 추가 */}
+      <GoldLoadPanel />
       {!!previewNames.length && <aside style={{ ...card, marginBottom: 16 }} aria-label="예상 Gold 이름">
         <strong>예상 Gold 이름</strong>
         <p>Target 검토 세션의 출력 예시입니다. Gold 반영 상태는 아래 서버 결과를 따릅니다.</p>

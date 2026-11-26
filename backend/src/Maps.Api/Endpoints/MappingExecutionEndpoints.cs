@@ -68,6 +68,9 @@ public static class MappingExecutionEndpoints
         admin.MapPost("/releases/{releaseId:guid}/activate", ActivateAsync);
         admin.MapPost("/releases/{releaseId:guid}/revoke", RevokeAsync);
         admin.MapPost("/releases/{releaseId:guid}/start", StartAsync);
+        // 2026-11-26(목) [AI 매핑 다음 단계인 골드 테이블 적재 화면에서 적재를 시작하려고] 골드 적재 시작 · 상태 조회 추가
+        admin.MapPost("/releases/{releaseId:guid}/gold-load", StartGoldLoadAsync);
+        admin.MapGet("/releases/{releaseId:guid}/gold-load/{jobId:guid}", GoldLoadStatusAsync);
 
         var service = app.MapGroup("/api/internal/mapping-execution/{batchId:guid}/{releaseId:guid}")
             .RequireAuthorization(ServicePolicy).ExcludeFromDescription()
@@ -297,6 +300,54 @@ public static class MappingExecutionEndpoints
         // authorization uses the release revision of the claim and subsequent approval state.
         await store.SetFabricJobAsync(releaseId, dispatch, jobId, ct);
         return Results.Accepted(StatusPath(batchId, releaseId), new { releaseId, fabricJobId = jobId });
+    }
+
+    static bool CandidateReady(MappingExecutionRelease row) =>
+        row.CompletedAt is not null && row.RevokedAt is null &&
+        row.ExecutionStatus is "CANDIDATE_READY" or "CANDIDATE_READY_WITH_QUARANTINE";
+
+    // 2026-11-26(목) [골드 적재 시작 기록을 DB에 남기는 방식이 정해지지 않아서] 기록 없이 Fabric 작업 ID만 돌려주는 골드 적재 시작 추가
+    static async Task<IResult> StartGoldLoadAsync(Guid batchId, Guid releaseId, IConfiguration settings,
+        ExecutionReleaseStore store, IGoldMappingRunResolver resolver, IHttpClientFactory http, CancellationToken ct)
+    {
+        if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
+        if (FabricMappingJobs.Create(http, settings) is not { GoldConfigured: true } jobs)
+            return Unavailable("gold_load_configuration_required");
+        var row = await store.FindAsync(batchId, releaseId, ct);
+        if (row is null) return Results.NotFound();
+        if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
+        if (!CandidateReady(row)) return Conflict("gold_load_mapping_not_ready");
+        var input = await store.CurrentAsync(row, ct);
+        if (input is null) return Conflict(Rejected);
+        if (resolver.Resolve(row) is not { Length: > 0 } mappingRunId) return Unavailable("gold_load_mapping_run_unconfirmed");
+        try
+        {
+            var jobId = await jobs.StartGoldLoadAsync(input.Request(releaseId), mappingRunId, ct);
+            return Results.Accepted($"{StatusPath(batchId, releaseId)}/gold-load/{jobId}", new { releaseId, fabricJobId = jobId });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return Unavailable("gold_load_dispatch_outcome_unknown");
+        }
+    }
+
+    static async Task<IResult> GoldLoadStatusAsync(Guid batchId, Guid releaseId, Guid jobId, IConfiguration settings,
+        ExecutionReleaseStore store, IHttpClientFactory http, CancellationToken ct)
+    {
+        if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
+        if (FabricMappingJobs.Create(http, settings) is not { GoldConfigured: true } jobs)
+            return Unavailable("gold_load_configuration_required");
+        var row = await store.FindAsync(batchId, releaseId, ct);
+        if (row is null) return Results.NotFound();
+        if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
+        try
+        {
+            return Results.Ok(new { releaseId, fabricJobId = jobId, fabricStatus = await jobs.ReadGoldStatusAsync(jobId, ct) ?? "Unavailable" });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return Results.Ok(new { releaseId, fabricJobId = jobId, fabricStatus = "Unavailable" });
+        }
     }
 
     static async Task<MappingExecutionRelease?> ServiceRow(Guid batchId, Guid releaseId, IConfiguration settings,

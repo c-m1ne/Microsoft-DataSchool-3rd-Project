@@ -1,3 +1,4 @@
+// 2026-11-26(목) [AI 매핑 다음 단계인 골드 테이블 적재를 Fabric 파이프라인으로 시작하려고] 골드 적재 시작 · 상태 조회와 Fabric:GoldPipelineId 설정 추가
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -7,15 +8,19 @@ using Azure.Identity;
 
 namespace Maps.Api.Integrations;
 
-public sealed class FabricMappingJobs(HttpClient http, TokenCredential credential, Guid workspace, Guid notebook, Guid pipeline)
+public sealed class FabricMappingJobs(HttpClient http, TokenCredential credential, Guid workspace, Guid notebook, Guid pipeline, Guid goldPipeline = default)
 {
+    public bool GoldConfigured => goldPipeline != Guid.Empty;
+
     public static FabricMappingJobs? Create(IHttpClientFactory factory, IConfiguration settings)
     {
         if (!Guid.TryParse(settings["Fabric:MappingWorkspaceId"], out var workspace) || workspace == Guid.Empty ||
             !Guid.TryParse(settings["Fabric:MappingNotebookId"], out var notebook) || notebook == Guid.Empty ||
             !Guid.TryParse(settings["Fabric:MappingPipelineId"], out var pipeline) || pipeline == Guid.Empty ||
             notebook == pipeline) return null;
-        return new(factory.CreateClient("mapping-fabric"), new DefaultAzureCredential(), workspace, notebook, pipeline);
+        // 2026-11-26(목) [골드 적재 연결 전에도 매핑 실행은 그대로 쓰도록] 골드 파이프라인 ID는 없어도 만들어지게 선택 설정으로 둠
+        _ = Guid.TryParse(settings["Fabric:GoldPipelineId"], out var gold);
+        return new(factory.CreateClient("mapping-fabric"), new DefaultAzureCredential(), workspace, notebook, pipeline, gold == pipeline ? default : gold);
     }
 
     public Task<string> StartPreparationAsync(Dictionary<string, string> executionRequest, CancellationToken ct)
@@ -42,6 +47,15 @@ public sealed class FabricMappingJobs(HttpClient http, TokenCredential credentia
                 ["request_json"] = JsonSerializer.Serialize(executionRequest),
             } } }, ct);
 
+    // 2026-11-26(목) [골드 파이프라인이 요청 원문과 매핑 실행 ID를 둘 다 받아서] 두 값을 pipeline 매개변수로 넘기는 골드 적재 시작 추가
+    public Task<string> StartGoldLoadAsync(Dictionary<string, string> executionRequest, string mappingRunId, CancellationToken ct) =>
+        StartAsync(goldPipeline, $"v1/workspaces/{workspace:D}/items/{goldPipeline:D}/jobs/instances?jobType=Pipeline",
+            new { executionData = new { parameters = new Dictionary<string, string>
+            {
+                ["request_json"] = JsonSerializer.Serialize(executionRequest),
+                ["mapping_run_id"] = mappingRunId,
+            } } }, ct);
+
     async Task<string> StartAsync(Guid itemId, string path, object body, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, path);
@@ -59,9 +73,13 @@ public sealed class FabricMappingJobs(HttpClient http, TokenCredential credentia
         return job.ToString("D");
     }
 
-    public async Task<string?> ReadStatusAsync(Guid job, CancellationToken ct, bool preparation = false)
+    public Task<string?> ReadStatusAsync(Guid job, CancellationToken ct, bool preparation = false) =>
+        ReadJobStatusAsync(preparation ? notebook : pipeline, job, ct);
+
+    public Task<string?> ReadGoldStatusAsync(Guid job, CancellationToken ct) => ReadJobStatusAsync(goldPipeline, job, ct);
+
+    async Task<string?> ReadJobStatusAsync(Guid item, Guid job, CancellationToken ct)
     {
-        var item = preparation ? notebook : pipeline;
         using var request = new HttpRequestMessage(HttpMethod.Get,
             $"v1/workspaces/{workspace:D}/items/{item:D}/jobs/instances/{job:D}");
         var token = await credential.GetTokenAsync(new TokenRequestContext(["https://api.fabric.microsoft.com/.default"]), ct);

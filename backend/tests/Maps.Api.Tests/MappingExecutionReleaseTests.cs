@@ -124,6 +124,36 @@ public sealed class MappingExecutionReleaseTests
         }
     }
 
+    // 2026-11-26(목) [골드 적재 파이프라인 연결]을 검증하려고 골드 시작 요청과 상태 조회 경로 테스트 추가
+    [Fact]
+    public async Task Gold_load_passes_request_json_and_mapping_run_id_and_reads_gold_pipeline_status()
+    {
+        var gold = Guid.Parse("60000000-0000-4000-8000-000000000001");
+        var handler = new MappingJobHandler(Batch, gold, Release);
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.fabric.microsoft.com/") };
+        var jobs = new FabricMappingJobs(http, new SyntheticCredential(), Batch, File, Target, gold);
+        Assert.True(jobs.GoldConfigured);
+        var expected = Input().Request(Release);
+        Assert.Equal(Release.ToString("D"), await jobs.StartGoldLoadAsync(expected, "run-1", default));
+        Assert.Equal($"/v1/workspaces/{Batch:D}/items/{gold:D}/jobs/instances?jobType=Pipeline", handler.Path);
+        using var doc = JsonDocument.Parse(handler.Body!);
+        var parameters = doc.RootElement.GetProperty("executionData").GetProperty("parameters");
+        Assert.Equal(2, parameters.EnumerateObject().Count());
+        Assert.Equal("run-1", parameters.GetProperty("mapping_run_id").GetString());
+        var actual = JsonSerializer.Deserialize<Dictionary<string, string>>(parameters.GetProperty("request_json").GetString()!);
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.MatchesRequest(expected, actual));
+        Assert.Equal("Completed", await jobs.ReadGoldStatusAsync(Release, default));
+        Assert.Equal($"/v1/workspaces/{Batch:D}/items/{gold:D}/jobs/instances/{Release:D}", handler.Path);
+    }
+
+    [Fact]
+    public void Gold_load_is_not_configured_without_a_gold_pipeline()
+    {
+        using var http = new HttpClient { BaseAddress = new Uri("https://api.fabric.microsoft.com/") };
+        Assert.False(new FabricMappingJobs(http, new SyntheticCredential(), Batch, File, Target).GoldConfigured);
+        Assert.Null(new NotConfirmedGoldMappingRunResolver().Resolve(new MappingExecutionRelease()));
+    }
+
     [Fact]
     public void Migration_generates_sql_server_ddl_without_connecting_and_snapshot_is_current()
     {

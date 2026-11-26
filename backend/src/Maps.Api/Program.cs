@@ -145,6 +145,8 @@ builder.Services.AddScoped<MappingReviewEvidenceReader>();
 builder.Services.AddScoped<MappingExecutionEvidence>();
 builder.Services.AddScoped<ExecutionReleaseStore>();
 builder.Services.AddScoped<IMappingAuthority, VerifiedMappingReviewAuthority>();
+// 2026-11-26(목) [골드 적재의 mapping_run_id 출처가 미정이라] 확정 전까지 값을 주지 않는 빈 구현 등록
+builder.Services.AddSingleton<IGoldMappingRunResolver, NotConfirmedGoldMappingRunResolver>();
 builder.Services.AddSingleton<IMappingCandidateSource, NotConfiguredMappingCandidateSource>();
 builder.Services.AddScoped<MappingLedger>();
 // 2026-11-23(월) [타겟 확정 판본을 저장할 자리가 필요해서] ITargetStore 등록 (기본: 미연결)
