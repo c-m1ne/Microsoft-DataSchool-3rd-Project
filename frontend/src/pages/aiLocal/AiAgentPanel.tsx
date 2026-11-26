@@ -64,7 +64,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
   const paletteCount = commandOpen ? filteredCommands.length : mentionOpen ? mentionItems.length : 0;
 
   useEffect(() => () => { request.current?.abort(); request.current = undefined; }, [flow.result?.previewId]);
-  useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' }); }, [turns.length, running?.id]);
+  useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' }); }, [turns.length, running?.id, expanded]);
   useEffect(() => {
     if (!externalPrompt || externalPrompt.nonce === lastNonce.current) return;
     lastNonce.current = externalPrompt.nonce;
@@ -264,13 +264,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
   </aside>;
 
   return expanded ? <div className="maps-agent-overlay" role="dialog" aria-modal="true" aria-label="MAPSgent 확대 모드">
-    <div className="maps-agent-expanded">
-      <div className="maps-agent-expanded-table"><div className="maps-agent-expanded-heading"><strong>{flow.tableName}</strong><code>{flow.physicalName}</code><span>서버 근거 · 저장되지 않음</span></div>
-        <div className="maps-agent-expanded-grid head"><span>요청 용어</span><span>물리명 · 자료형</span><span>원본 근거</span><span>상태</span></div>
-        {flow.columns.map(item => <div key={item.id} className="maps-agent-expanded-grid"><span>{item.logicalName}</span><code>{item.physicalName} · {item.type}</code>
-          <span>{item.sources?.length ? `${item.sources.length}개 원본` : '원본 없음'}</span><span>{item.decision === 'approved-preview' ? '확정' : '확인 전'}</span></div>)}
-        {flow.columns.length === 0 && <p className="maps-agent-expanded-empty">아직 컬럼이 없어요. 오른쪽에서 용어를 입력해 보세요.</p>}
-      </div>{panel}</div>
+    <div className="maps-agent-expanded maps-agent-expanded-chat-only">{panel}</div>
   </div> : panel;
 }
 
