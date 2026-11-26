@@ -2,7 +2,8 @@
 // 2026-11-22(일) [실버 적재를 단계로 나눠서] 실버 적재 화면 경로 추가
 // 2026-11-04(수) [화면 이동과 공통 제공자 구성 필요]로 앱 라우팅 · 제공자 묶음 추가
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { FinalReviewPage, TargetDesignPage } from './pages/aiLocal/AiLocalScreens';
+// 2026-11-26(목) [타겟 설계를 3탭으로 나누려고] 타겟 검토 화면 가져오기 추가
+import { FinalReviewPage, TargetDesignPage, TargetReviewPage } from './pages/aiLocal/AiLocalScreens';
 import { DevAiFlowProvider } from './pages/aiLocal/DevAiFlow';
 import { DirectCsvSessionProvider } from './pages/ai/DirectCsvSession';
 import { PublicTermSnapshotPage } from './pages/ai/PublicTermSnapshotPage';
@@ -105,6 +106,7 @@ export function App() {
               </Route>
               <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
               <Route path={ROUTES.aiTargetPreview} element={<TargetDesignPage />} />
+              <Route path={ROUTES.aiTargetReview} element={<TargetReviewPage />} />
               <Route path={ROUTES.aiTargetFinal} element={<FinalReviewPage />} />
               <Route path={ROUTES.aiMapping} element={<MappingGuard><OperationalMappingPage /></MappingGuard>} />
               <Route path={ROUTES.aiMappingErd} element={<MappingResultsPage />} />

@@ -175,15 +175,14 @@ test('explicit target revocation pins the current revision and mapping decision 
   assert.throws(() => api.revokeWithMapping('batch-1', { ...state, mappingDecisionIds: undefined }));
 });
 
-test('final target management styles the draft list and PK policy without changing the policy selection', () => {
+// 2026-11-26(목) [타겟 확정 탭으로 화면을 바꾸면서 클래스 이름이 mt-*로 바뀌어서] 초안 목록과 PK 정책 확인 항목 수정
+test('final target management keeps the draft list and PK policy selection behavior', () => {
   const page = readFileSync(new URL('../src/pages/aiLocal/AiLocalScreens.tsx', import.meta.url), 'utf8');
-  const css = readFileSync(new URL('../src/pages/aiLocal/aiLocal.css', import.meta.url), 'utf8');
-  assert.match(page, /className="maps-target-management-drafts"/);
+  const css = readFileSync(new URL('../src/pages/aiLocal/targetTabs.css', import.meta.url), 'utf8');
+  assert.match(page, /className="mt-drafts"/);
   assert.match(page, /aria-pressed=\{item.id === flow.activeDesignId\}/);
-  assert.match(page, /<fieldset className="maps-target-management-policy"/);
-  assert.match(page, /className="maps-target-management-policy-select"/);
+  assert.match(page, /className="mt-policy-grid"/);
   assert.match(page, /disabled=\{serverBusy \|\| !workspace.primaryKeyColumnId\}/);
   assert.match(page, /setKeyPolicies\(previous => \(\{ \.\.\.previous, \[selectionId\]: choice \}\)\)/);
-  assert.match(css, /\.maps-local-design-completion \.maps-target-management-policy\s*\{[^}]*border:0/);
-  assert.match(css, /\.maps-target-management-policy-grid\s*\{[^}]*display:grid/);
+  assert.match(css, /\.mt-policy-grid\s*\{[^}]*display:\s*grid/);
 });

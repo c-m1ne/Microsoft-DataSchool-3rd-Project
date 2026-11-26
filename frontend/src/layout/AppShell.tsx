@@ -45,7 +45,8 @@ export function AppShell() {
     { key: 'uploaded', label: '업로드 파일 확인', icon: ['M5 3h9l5 5v13H5z', 'M9 14l2 2 4-4'], active: confirming, onClick: () => navigate(`${ROUTES.dataRegistration}?view=${CONFIRM_VIEW}`) },
   ];
   const inWork = requesterUpload || (session.role !== 'requester' && inWorkArea(pathname));
-  const squared = !pathname.startsWith(ROUTES.aiMapping) && !pathname.startsWith(ROUTES.aiTargetPreview);
+  // 2026-11-26(목) [타겟 모델 설계도 목업처럼 각지게 요청]으로 타겟 설계 화면도 모서리를 줄이는 대상에 포함
+  const squared = !pathname.startsWith(ROUTES.aiMapping);
 
   return (
     // 2026-11-04(수) 목업 앱 루트와 같은 글꼴 · 숫자 폭 · 스무딩을 적용
