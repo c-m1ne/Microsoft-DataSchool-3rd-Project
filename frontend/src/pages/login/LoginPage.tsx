@@ -1,3 +1,4 @@
+// 2026-11-26(목) [Microsoft 계정 선택 화면처럼 각지게 해 달라는 요청]으로 로그인 · 이동 중 화면의 모서리를 각지게 수정
 // 2026-11-24(화) [로그인을 가운데 한 장으로 단순하게 하려고] 제목과 흐름 박스를 없애고 가운데 로그인 카드로 수정, Microsoft 로고 추가, 소개로 돌아가기를 메인화면으로 돌아가기로 변경, 역할 버튼 설명 문구 제거, 배경 선 배치를 메인 화면과 같게 수정
 // 2026-11-24(화) [화면에 보이는 멘트를 없애려고] 오늘의 흐름 제목 줄 제거
 // 2026-11-24(화) [로그인 안내를 Microsoft 계정 기준으로 줄이려고] 안내 문구 수정, Entra ID 권한 안내 제거
@@ -125,7 +126,7 @@ export function LoginPage() {
                           alignItems: 'center',
                           minHeight: 64,
                           padding: '12px 16px',
-                          borderRadius: 14,
+                          borderRadius: 2,
                           border: '1px solid var(--fC7C7CC)',
                           background: 'var(--bFFFFFF)',
                           color: 'var(--f1D1D1F)',
@@ -133,7 +134,7 @@ export function LoginPage() {
                           textAlign: 'left',
                         }}
                       >
-                        <span style={{ width: 40, height: 40, borderRadius: 10, background: 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <span style={{ width: 40, height: 40, borderRadius: 2, background: 'var(--bF2F2F4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                           <svg style={{ stroke: 'var(--f1D1D1F)' }} width="20" height="20" viewBox="0 0 24 24" fill="none" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                             <path d={c.icon} />
                           </svg>
@@ -174,14 +175,14 @@ export function LoginPage() {
                     type="button"
                     className="l6-btn"
                     onClick={() => setStage('select')}
-                    style={{ font: 'inherit', width: '100%', fontSize: 17, minHeight: 50, borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}
+                    style={{ font: 'inherit', width: '100%', fontSize: 17, minHeight: 50, borderRadius: 2, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}
                   >
                     다른 역할로 로그인
                   </button>
                   <button
                     type="button"
                     onClick={signOut}
-                    style={{ font: 'inherit', width: '100%', fontSize: 15, minHeight: 44, marginTop: 8, borderRadius: 12, border: 0, background: 'none', color: 'var(--f6E6E73)', cursor: 'pointer' }}
+                    style={{ font: 'inherit', width: '100%', fontSize: 15, minHeight: 44, marginTop: 8, borderRadius: 2, border: 0, background: 'none', color: 'var(--f6E6E73)', cursor: 'pointer' }}
                   >
                     다른 계정으로 로그인
                   </button>
@@ -200,7 +201,7 @@ export function LoginPage() {
                     type="button"
                     className="l6-btn"
                     onClick={enter}
-                    style={{ font: 'inherit', width: '100%', fontSize: 17, minHeight: 50, borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}
+                    style={{ font: 'inherit', width: '100%', fontSize: 17, minHeight: 50, borderRadius: 2, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}
                   >
                     {role === 'requester' ? '데이터 업로드하러 가기' : '마이그레이션 진행 현황으로'}
                   </button>
