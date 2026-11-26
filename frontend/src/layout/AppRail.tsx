@@ -111,27 +111,46 @@ export function AppRail() {
             {mine.map((b) => {
               const active = selected?.id === b.id;
               return (
-                <button
-                  key={b.id}
-                  type="button"
-                  className="wa-btn"
-                  title={`${b.company} · ${b.runId}`}
-                  aria-label={`${b.company} 진행 중인 건 열기`}
-                  aria-current={active ? 'true' : undefined}
-                  onClick={() => {
-                    setSelectedLinked(null);
-                    setSelectedBatch(b);
-                    navigate(ROUTES.progress);
-                  }}
-                  style={{ flexDirection: 'column', gap: 2, width: 52, padding: '8px 0 6px', borderRadius: 2, fontSize: 10, lineHeight: 1.2, textAlign: 'center', background: active ? 'rgba(var(--ink-rgb),.07)' : undefined }}
-                >
-                  <span aria-hidden="true" style={{ position: 'absolute', left: -4, top: 10, width: 3, height: 24, background: active ? 'var(--f1D1D1F)' : 'transparent' }} />
-                  {/* 2026-11-26(목) [회원사 이름 첫 글자 대신 사람 한 명 아이콘을 쓰라는 요청]으로 타일 내용 수정 */}
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d={MEMBER_ONE_ICON} />
-                  </svg>
-                  <span style={{ width: 48, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-all' }}>{b.company}</span>
-                </button>
+                <div key={b.id} className="rail-co">
+                  <button
+                    type="button"
+                    className="wa-btn"
+                    title={`${b.company} · ${b.runId}`}
+                    aria-label={`${b.company} 진행 중인 건 열기`}
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => {
+                      setSelectedLinked(null);
+                      setSelectedBatch(b);
+                      navigate(ROUTES.progress);
+                    }}
+                    style={{ flexDirection: 'column', gap: 2, width: 52, padding: '8px 0 6px', borderRadius: 2, fontSize: 10, lineHeight: 1.2, textAlign: 'center', background: active ? 'rgba(var(--ink-rgb),.07)' : undefined }}
+                  >
+                    <span aria-hidden="true" style={{ position: 'absolute', left: -4, top: 10, width: 3, height: 24, background: active ? 'var(--f1D1D1F)' : 'transparent' }} />
+                    {/* 2026-11-26(목) [회원사 이름 첫 글자 대신 사람 한 명 아이콘을 쓰라는 요청]으로 타일 내용 수정 */}
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d={MEMBER_ONE_ICON} />
+                    </svg>
+                    <span style={{ width: 48, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-all' }}>{b.company}</span>
+                  </button>
+                  {/* 2026-11-26(목) [목록에서 회원사를 뺄 수 있게 해 달라는 요청]으로 우측 상단 X 버튼 추가 */}
+                  <button
+                    type="button"
+                    className="rail-co-x"
+                    title="목록에서 빼기"
+                    aria-label={`${b.company} 목록에서 빼기`}
+                    onClick={() => {
+                      removeMyBatches([b.id]);
+                      if (active) {
+                        setSelectedBatch(null);
+                        if (pathname !== ROUTES.progress) navigate(ROUTES.progress);
+                      }
+                    }}
+                  >
+                    <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" aria-hidden="true">
+                      <path d="M2 2l6 6M8 2l-6 6" />
+                    </svg>
+                  </button>
+                </div>
               );
             })}
           </div>
