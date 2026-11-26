@@ -98,7 +98,8 @@ function DoneRow({ x, on, onPick, grouped, isAdmin, onReject }: RowProps & { x: 
   return (
     <div style={{ ...rowBox, border: on ? '1.5px solid var(--f1D1D1F)' : '1px solid var(--fE5E5EA)', background: on ? 'var(--bFAFAFA)' : 'var(--bFFFFFF)' }}>
       <button type="button" role="radio" aria-checked={on} onClick={onPick} style={{ font: 'inherit', flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 14, border: 0, background: 'transparent', padding: 0, minHeight: 70, color: 'var(--f1D1D1F)', textAlign: 'left', cursor: 'pointer' }}>
-        <span aria-hidden="true" style={{ flex: 'none', width: 22, height: 22, boxSizing: 'border-box', borderRadius: 11, display: 'flex', alignItems: 'center', justifyContent: 'center', background: on ? 'var(--b1D1D1F)' : 'transparent', border: on ? 0 : '1.5px solid var(--fC7C7CC)', color: 'var(--fFFFFFF)' }}>
+        {/* 2026-11-26(목) [체크 배경을 동그라미로 해 달라는 요청]으로 모서리 수정 */}
+        <span aria-hidden="true" style={{ flex: 'none', width: 22, height: 22, boxSizing: 'border-box', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: on ? 'var(--b1D1D1F)' : 'transparent', border: on ? 0 : '1.5px solid var(--fC7C7CC)', color: 'var(--fFFFFFF)' }}>
           {on && <CheckIcon size={14} strokeWidth={3} />}
         </span>
         <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -162,7 +163,8 @@ function LinkedRow({ x, on, onPick }: { x: LinkedCompany; on: boolean; onPick: (
   return (
     <div style={{ ...rowBox, border: on ? '1.5px solid var(--f1D1D1F)' : '1px solid var(--fE5E5EA)', background: on ? 'var(--bFAFAFA)' : 'var(--bFFFFFF)' }}>
       <button type="button" role="radio" aria-checked={on} onClick={onPick} style={{ font: 'inherit', flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 14, border: 0, background: 'transparent', padding: 0, minHeight: 70, color: 'var(--f1D1D1F)', textAlign: 'left', cursor: 'pointer' }}>
-        <span aria-hidden="true" style={{ flex: 'none', width: 22, height: 22, boxSizing: 'border-box', borderRadius: 11, display: 'flex', alignItems: 'center', justifyContent: 'center', background: on ? 'var(--b1D1D1F)' : 'transparent', border: on ? 0 : '1.5px solid var(--fC7C7CC)', color: 'var(--fFFFFFF)' }}>
+        {/* 2026-11-26(목) [체크 배경을 동그라미로 해 달라는 요청]으로 모서리 수정 */}
+        <span aria-hidden="true" style={{ flex: 'none', width: 22, height: 22, boxSizing: 'border-box', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: on ? 'var(--b1D1D1F)' : 'transparent', border: on ? 0 : '1.5px solid var(--fC7C7CC)', color: 'var(--fFFFFFF)' }}>
           {on && <CheckIcon size={14} strokeWidth={3} />}
         </span>
         <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>

@@ -1,7 +1,8 @@
 // 2026-11-25(수) [계정 창에 로그인한 계정을 보이려고] 세션에 로그인 계정 이메일 추가
 // 2026-11-04(수) [Entra ID 연결 전 개발용 역할 로그인 필요]로 세션 컨텍스트 추가
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { endEntraSession, entraEnabled, initEntra, rolesOf, startEntraLogin, storedRole } from './entra';
+import { setMyBatchesOwner } from './myBatches';
 import { setSelectedBatch } from './selectedBatch';
 import { setSelectedCompanyId } from './selectedCompany';
 import type { Role, Session } from './types';
@@ -26,6 +27,12 @@ const Ctx = createContext<SessionValue | null>(null);
 /** initial은 테스트 하네스에서 로그인된 상태로 시작할 때만 쓴다 */
 export function SessionProvider({ children, initial = null }: { children: ReactNode; initial?: Session | null }) {
   const [session, setSession] = useState<Session | null>(initial);
+
+  // 2026-11-26(목) [관리자마다 자기가 진행 중인 회원사만 왼쪽 막대에 보이게] 로그인한 관리자 계정을 진행 중 목록의 주인으로 지정
+  const myOwner = session?.role === 'admin' ? `admin:${session.email ?? 'dev'}` : null;
+  useLayoutEffect(() => {
+    setMyBatchesOwner(myOwner);
+  }, [myOwner]);
   const [ready, setReady] = useState(!entraEnabled);
   const [account, setAccount] = useState<{ name: string; email: string; roles: Role[] } | null>(null);
 

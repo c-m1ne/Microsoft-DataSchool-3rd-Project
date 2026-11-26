@@ -136,9 +136,10 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
               종료 후 데이터 삭제
             </button>
           )}
+          {/* 2026-11-26(목) [데이터는 지우지 않고 그냥 종료하는 버튼도 필요해서] 종료 후 데이터 삭제와 함께 보일 때는 흰 버튼으로, 이름은 종료하기로 수정 */}
           {onFinish && (
-            <button type="button" onClick={onFinish} style={{ ...btn, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>
-              마이그레이션 종료
+            <button type="button" onClick={onFinish} style={onFinishDelete ? { ...btn, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' } : { ...btn, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>
+              종료하기
             </button>
           )}
           {onPickMember && (

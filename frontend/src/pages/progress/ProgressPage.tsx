@@ -140,8 +140,8 @@ export function ProgressPage() {
     }
   };
 
-  // 2026-11-25(수) [프로파일링 전에는 종료 후 데이터 삭제를 쓰게 바뀌어서] 일반 종료는 프로파일링을 시작한 건에만 보이도록 수정
-  const canFinish = isAdmin && !!selected && !!provider.finishBatch && !!summary?.reviewedAt && !summary.finishedAt && !!summary.profilingStarted;
+  // 2026-11-26(목) [데이터는 남기고 종료만 하는 버튼도 필요해서] 종료하기를 적재를 시작한 건이면 프로파일링 전에도 보이도록 수정
+  const canFinish = isAdmin && !!selected && !!provider.finishBatch && !!summary?.startedAt && !summary.finishedAt;
   const canFinishDelete = isAdmin && !!selected && !!provider.finishAndDeleteBatch && !!summary?.startedAt && !summary.profilingStarted && !summary.finishedAt;
 
   // 2026-11-25(수) [삭제 창을 공용 컴포넌트로 옮기면서] 닫을 때 종료가 시작된 건만 선택을 풀고 알리도록 수정
@@ -221,7 +221,7 @@ export function ProgressPage() {
         <Modal label="제출 종료 확인" width={440} onClose={() => !finishing && setConfirmFinish(false)}>
           <div style={{ fontSize: 17, fontWeight: 600 }}>{selected.company} 건을 종료할까요?</div>
           <p style={{ margin: '8px 0 0', fontSize: 14, lineHeight: 1.6, color: 'var(--f3A3A3C)' }}>
-            종료하면 처리 중 목록에서 빠지고, 해당 회원사가 새로 업로드할 수 있어요. 되돌릴 수 없어요.
+            종료하면 처리 중 목록에서 빠지고, 해당 회원사가 새로 업로드할 수 있어요. 적재한 데이터는 지우지 않고 그대로 남아요. 되돌릴 수 없어요.
           </p>
           {finishError && (
             <div role="alert" style={{ marginTop: 10, fontSize: 13, color: 'var(--danger)' }}>

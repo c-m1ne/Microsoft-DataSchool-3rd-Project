@@ -376,9 +376,10 @@ public static partial class BatchEndpoints
             return Results.Accepted($"/api/batches/{batchId}", new { profilingRunId = b.ProfilingRunId });
         }).RequireAuthorization(Policies.AdminOnly);
 
+        // 2026-11-26(목) [데이터는 남기고 종료만 하는 버튼이 프로파일링 전에도 필요해서] 종료 조건을 Bronze 확인 이후에서 적재를 시작한 건이면 되도록 수정
         // 2026-11-18(수) [종료(SCR-013)로 FinishedAt을 채워 처리 중 목록에서 빼려고] 관리자 종료 추가 (Gold · 내보내기는 아직 연동 전이라 Bronze 확인 이후면 종료할 수 있다)
         g.MapPost("{batchId:guid}/finish", (Guid batchId, MapsDbContext db, ClaimsPrincipal u) =>
-            Advance(db, batchId, u, "종료", "종료", b => Finished(b) ?? (b.ReviewedAt is null ? "Bronze 확인을 먼저 해 주세요." : null),
+            Advance(db, batchId, u, "종료", "종료", b => Finished(b) ?? (b.StartedAt is null && b.ReviewedAt is null ? "적재를 시작한 뒤에 종료할 수 있어요." : null),
                 b => b.FinishedAt = DateTime.UtcNow, b => new { finishedAt = b.FinishedAt }, accepted: false))
             .RequireAuthorization(Policies.AdminOnly);
 

@@ -136,7 +136,8 @@ export function ProfilingPage() {
         <>
           <section aria-label="프로파일링 완료" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '40px 28px' }}>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
-              <span style={{ width: 88, height: 88, borderRadius: 44, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              {/* 2026-11-26(목) [체크 배경을 동그라미로 해 달라는 요청]으로 모서리 수정 */}
+              <span style={{ width: 88, height: 88, borderRadius: '50%', background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <svg className="e-draw" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
               </span>
               <span style={{ fontSize: 28, fontWeight: 700, letterSpacing: -0.6 }}>프로파일링이 완료되었어요</span>
