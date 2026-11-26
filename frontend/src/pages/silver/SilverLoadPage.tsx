@@ -1,3 +1,4 @@
+// 2026-11-26(목) [DQ 검사 결과를 승인 · 반영하는 화면에서 보려고] 프로파일링 리뷰에 있던 DQ 검사 결과 화면과 전환 버튼 추가
 // 2026-11-23(월) [승인과 반영을 실버 테이블 적재에서 하려고] 승인 · 반려 · 되돌리기 · 반영하기 확인 창을 이 화면으로 옮기고 반영이 끝나면 브론즈처럼 반영 완료 요약을 보이도록 수정
 // 2026-11-22(일) [프로파일링 리뷰에서 승인한 파일의 실버 적재 진행을 따로 보여주려고] 실버 적재 화면(파일별 적재 상태 · 다시 시도 · AI 매핑 이동) 추가
 import { useEffect, useState } from 'react';
@@ -7,9 +8,11 @@ import { LoadErrorNote } from '../../components/LoadErrorNote';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { ViewerBanner } from '../../components/ViewerBanner';
+import { DqCheckView } from '../dq/DqCheckPage';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { DqReviewFile, DqReviewResult, DqReviewStatus } from '../../data/types';
 import { StageFrame } from '../../layout/StageFrame';
+import { MAPPING_LOCK_HINT, useMappingGate } from '../../layout/useMappingGate';
 import { stageSteps } from '../../layout/stageSteps';
 import { ROUTES } from '../../routes';
 import { useSession } from '../../session/SessionContext';
@@ -48,6 +51,8 @@ export function SilverLoadPage() {
   const [retrying, setRetrying] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [view, setView] = useState<'load' | 'dq'>('load');
+  const gate = useMappingGate();
 
   const load = () => provider.getDqReview().then(setResult);
   useEffect(() => {
@@ -125,11 +130,22 @@ export function SilverLoadPage() {
   const dis = (on: boolean) => ({ cursor: on ? 'pointer' : 'not-allowed', opacity: on ? 1 : 0.5 });
   const tip = viewer ? '조회 권한으로는 할 수 없어요' : !provider.decideDqReview ? '백엔드 연동 후 사용할 수 있어요' : undefined;
   const canLoad = canDecide && !!provider.startSilverLoad && loadable.length > 0 && loading === 0;
+  const viewToggle = (
+    <button type="button" onClick={() => setView(view === 'load' ? 'dq' : 'load')} style={softBtn}>
+      {view === 'load' ? 'DQ 검사 결과 보기' : '실버 테이블 적재 보기'}
+    </button>
+  );
   const actions = files.length > 0 ? (
-    allDone ? (
-      <button type="button" onClick={() => navigate(ROUTES.aiMapping)} style={primaryBtn}>AI 매핑으로 이동하기</button>
+    view === 'dq' ? (
+      viewToggle
+    ) : allDone ? (
+      <>
+        {viewToggle}
+        <button type="button" disabled={gate.locked} title={gate.locked ? MAPPING_LOCK_HINT : undefined} onClick={() => navigate(ROUTES.aiMapping)} style={{ ...primaryBtn, ...dis(!gate.locked) }}>AI 매핑으로 이동하기</button>
+      </>
     ) : (
       <>
+        {viewToggle}
         <button type="button" disabled={!canDecide || pending.length === 0} title={tip} onClick={() => void decide(pending.map((f) => f.id), 'silver', `${pending.length}개 파일을 승인했어요`)} style={{ ...softBtn, ...dis(canDecide && pending.length > 0) }}>모두 승인하기</button>
         <button type="button" disabled={!canLoad} title={tip} onClick={() => setConfirming(true)} style={{ ...primaryBtn, background: canLoad ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', ...dis(canLoad) }}>
           {loadable.length > 0 ? `실버 테이블에 반영하기 · ${loadable.length}` : '실버 테이블에 반영하기'}
@@ -153,6 +169,7 @@ export function SilverLoadPage() {
       ) : (
         <>
           {viewer && <ViewerBanner />}
+          {view === 'dq' ? <DqCheckView /> : (<>
           {confirming && (
             <Modal label="실버 테이블 반영 확인" width={420} onClose={() => !starting && setConfirming(false)}>
               <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>실버 테이블에 반영할까요?</h2>
@@ -245,11 +262,12 @@ export function SilverLoadPage() {
             </div>
           </section>
 
-          {!allDone && (
+          {(!allDone || gate.locked) && (
             <div role="note" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderRadius: 12, background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', fontSize: 14, color: 'var(--f3A3A3C)' }}>
               AI 매핑은 실버 테이블 반영과 타겟 테이블 설계가 모두 끝나야 열려요
             </div>
           )}
+          </>)}
         </>
       )}
     </StageFrame>

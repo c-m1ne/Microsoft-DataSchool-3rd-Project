@@ -1,3 +1,4 @@
+// 2026-11-26(목) [실버 테이블 적재와 타겟 모델 설계 전에는 AI 매핑을 잠그려고] AI 매핑 항목에 잠금 표시 추가
 // 2026-11-25(수) [작업 영역 요청]으로 단계 목록을 왼쪽에 두고 누르면 오른쪽에 그 화면이 뜨는 작업 영역 추가
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -6,11 +7,21 @@ import type { StageState } from '../data/types';
 import { useSelectedBatch } from '../session/selectedBatch';
 import { useSelectedLinked } from '../session/selectedLinked';
 import { useSession } from '../session/SessionContext';
+import { ROUTES } from '../routes';
 import { CHROME_H } from './chrome';
+import { MAPPING_LOCK_HINT, useMappingGate } from './useMappingGate';
 import { useLiveStages } from './useLiveStages';
 import { isItemActive, itemRoute, itemState, WORK_ITEMS } from './workArea';
 
 const STATE_TEXT: Record<StageState, string> = { done: '완료', run: '실행 중', err: '오류', now: '지금 할 일', next: '대기 중' };
+
+function LockMark() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--f6E6E73)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
+  );
+}
 
 function Marker({ state }: { state: StageState | undefined }) {
   if (!state || state === 'next') return null;
@@ -31,6 +42,7 @@ export function WorkAreaPane() {
   const live = useLiveStages(true);
   const [collapsed, setCollapsed] = useState(false);
   const lockRegistration = !!session && session.role !== 'requester';
+  const gate = useMappingGate();
 
   return (
     <aside
@@ -91,8 +103,9 @@ export function WorkAreaPane() {
         {WORK_ITEMS.map((it) => {
           const active = isItemActive(it, pathname);
           const state = itemState(it, live);
-          const locked = lockRegistration && it.route === '/data-registration';
-          const label = state ? `${it.title}, ${STATE_TEXT[state]}` : it.title;
+          const mappingLocked = it.route === ROUTES.aiMapping && gate.locked;
+          const locked = (lockRegistration && it.route === '/data-registration') || mappingLocked;
+          const label = mappingLocked ? `${it.title}, 잠김` : state ? `${it.title}, ${STATE_TEXT[state]}` : it.title;
           return (
             <button
               key={it.title}
@@ -100,7 +113,7 @@ export function WorkAreaPane() {
               role="listitem"
               className="wa-btn"
               disabled={locked}
-              title={locked ? '데이터 등록은 회원사가 하는 단계예요' : label}
+              title={mappingLocked ? MAPPING_LOCK_HINT : locked ? '데이터 등록은 회원사가 하는 단계예요' : label}
               aria-label={label}
               aria-current={active ? 'page' : undefined}
               onClick={() => navigate(itemRoute(it, live))}
@@ -117,7 +130,7 @@ export function WorkAreaPane() {
                 <>
                   <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.title}</span>
                   <span aria-hidden="true" style={{ width: 14, flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Marker state={state} />
+                    {mappingLocked ? <LockMark /> : <Marker state={state} />}
                   </span>
                 </>
               )}

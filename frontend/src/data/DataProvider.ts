@@ -21,6 +21,9 @@ export interface DataProvider {
   getAiMappingSuggestions?: ReturnType<typeof import('./directSourceCsv').createAiMappingSuggestionsApi>;
   // 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 타겟 확정 · 조회 · 취소 호출 자리 추가. 관리자만 쓴다
   targetConfirm?: ReturnType<typeof import('./targetConfirm').createTargetConfirmApi>;
+  // 2026-11-26(목) [타겟 설계가 끝나기 전에는 AI 매핑을 잠그려고] 관리자 · 조회자가 타겟 확정 여부만 읽는 함수 추가
+  /** 이 건의 타겟 설계가 서버에 확정됐는지 */
+  readTargetConfirmed?: (batchId: string, signal?: AbortSignal) => Promise<boolean>;
   /** 진행 현황 (SCR-003). 데이터가 아직 없으면 null */
   getProgress(): Promise<ProgressSnapshot | null>;
   // 2026-11-04(수) [SCR-004 구현]으로 회원사 선택 목록 조회 추가

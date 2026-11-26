@@ -154,6 +154,16 @@ export function createApiProvider(
     getAiMappingSuggestions: allowDirectCsv ? createAiMappingSuggestionsApi(baseUrl, authHeaders) : undefined,
     // 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 타겟 확정 · 조회 · 취소 연결 추가
     targetConfirm: role === 'admin' ? createTargetConfirmApi(baseUrl, authHeaders) : undefined,
+    // 2026-11-26(목) [타겟 설계가 끝나기 전에는 AI 매핑을 잠그려고] 조회자도 읽을 수 있는 타겟 확정 여부 조회 추가
+    readTargetConfirmed: role === 'requester' ? undefined : async (batchId, signal) => {
+      try {
+        const r = await call<{ state: string }>(`/api/batches/${encodeURIComponent(batchId)}/target`, { signal, cache: 'no-store' });
+        return r.state === 'confirmed';
+      } catch (err) {
+        if ((err as { status?: number }).status === 404) return false;
+        throw err;
+      }
+    },
     publicTermSnapshot: role === 'requester' ? undefined : createPublicTermSnapshotApi(baseUrl, authHeaders),
     getSelectableMembers: () => call<SelectableMember[]>('/api/members/selectable'),
     // 2026-11-18(수) [회원사 계정으로 로그인하면 회원사를 자동으로 정하려고] 로그인한 계정의 회원사 조회 추가

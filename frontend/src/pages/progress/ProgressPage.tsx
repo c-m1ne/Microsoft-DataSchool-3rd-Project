@@ -1,3 +1,4 @@
+// 2026-11-26(목) [실버 테이블 적재와 타겟 모델 설계 전에는 AI 매핑을 잠그려고] AI 매핑 잠금과 타겟 설계 완료 표시 연결 추가
 // 2026-11-24(화) [시스템 연동 회원사는 업로드 대신 파이프라인으로 가져와서] 연동 회원사 선택 · 연동 데이터 가져오기 시작 · 진행 상태 확인 추가
 // 2026-11-22(일) [진행 현황을 A안 레이아웃으로 바꾸면서] 타겟 설계 카드의 다음 단계 선택(onSetBronzeNext) 연결 제거
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
@@ -15,6 +16,7 @@ import { useBronzeStart } from '../../components/BronzeStart';
 import { DataDeleteDialog } from '../../components/DataDeleteDialog';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
+import { MAPPING_LOCK_HINT, useMappingGate } from '../../layout/useMappingGate';
 import { setSelectedBatch, useSelectedBatch } from '../../session/selectedBatch';
 import { setSelectedLinked, useSelectedLinked } from '../../session/selectedLinked';
 import { useSession } from '../../session/SessionContext';
@@ -28,6 +30,7 @@ export function ProgressPage() {
   const { session } = useSession();
   const { preview } = useDirectCsvSession();
   const picker = useBatchPicker();
+  const gate = useMappingGate();
   const selected = useSelectedBatch();
   const linked = useSelectedLinked();
   const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(null);
@@ -177,7 +180,7 @@ export function ProgressPage() {
         // 2026-11-25(수) [목업의 7칸에 타겟 모델 설계가 있어서] 타겟 모델 설계 칸을 항상 보이도록 수정
         branch={{
           columns: isAdmin && provider.directSourceCsv ? preview?.targetDraft?.columns.length ?? 0 : 0,
-          confirmed: false,
+          confirmed: gate.targetDone,
           onOpen: () => navigate(ROUTES.aiTargetPreview),
         }}
         onOpenStage={(i) => navigate(STAGE_ROUTES[i])}
@@ -189,6 +192,7 @@ export function ProgressPage() {
         onStartBronze={bronze.canStart ? bronze.open : undefined}
         lockedStages={picking ? [0] : undefined}
         importStage={importStage}
+        mappingLock={gate.applies ? { locked: gate.locked, hint: MAPPING_LOCK_HINT } : undefined}
       />
       {/* 2026-11-22(일) [진행 현황의 타겟 설계 카드와 위쪽 메뉴로 갈 수 있어서] 왼쪽 아래 "AI Target 설계" 버튼 삭제 */}
       {isAdmin && provider.directSourceCsv && preview?.targetDraft && <nav className="maps-target-progress-link maps-target-operation" aria-label="최종 Target 검토 이동">
