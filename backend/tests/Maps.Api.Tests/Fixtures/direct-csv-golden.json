@@ -65,7 +65,7 @@
             ],
             "evidence": [
               "business_meaning_not_validated",
-              "domain_type_unresolved",
+              "source_domain_compatibility_not_validated",
               "numeric_precision_not_verified"
             ],
             "confidence": {
@@ -79,6 +79,28 @@
                 "status": "not_measured",
                 "validated": false
               }
+            },
+            "standard": {
+              "definition": "\uC0C1\uC810 \uB530\uC704\uC5D0 \uBB3C\uAC74\uC744 \uC0AC\uB7EC \uC624\uB294 \uC190\uB2D8\uC758 \uC218",
+              "domainReferenceId": "domain-00099",
+              "domainName": "\uC218N10",
+              "dataType": "NUMERIC",
+              "dataLength": "10",
+              "decimalLength": null,
+              "domainGroup": "\uC218\uB7C9",
+              "domainCategory": "\uC218",
+              "domainDefinition": "\uC140 \uC218 \uC788\uB294 \uC0AC\uBB3C\uC744 \uC138\uC5B4\uC11C \uB098\uD0C0\uB0B8 \uAC12",
+              "domainStorageFormat": "9999999999",
+              "domainDisplayFormat": "9999999999",
+              "domainAllowedValues": null,
+              "unit": null,
+              "storageFormat": "9999999999",
+              "displayFormat": "9,999,999,999",
+              "allowedValues": null,
+              "administrativeCodeName": null,
+              "owningAgency": null,
+              "physicalName": "CUST_CNT",
+              "sqlType": "NUMERIC(10)"
             }
           }
         ]
@@ -100,7 +122,7 @@
             ],
             "evidence": [
               "business_meaning_not_validated",
-              "domain_type_unresolved"
+              "source_domain_compatibility_not_validated"
             ],
             "confidence": {
               "publicStandard": {
@@ -113,6 +135,28 @@
                 "status": "not_measured",
                 "validated": false
               }
+            },
+            "standard": {
+              "definition": "\uC0C1\uC810 \uB4F1\uC5D0 \uBB3C\uAC74\uC744 \uC0AC\uB7EC \uC624\uB294 \uC190\uB2D8\uC774\uB098 \uB2E8\uACE8\uB85C \uC624\uB294 \uC190\uB2D8\uC744 \uC77C\uC815\uD55C \uAE30\uC900\uC5D0 \uB530\uB77C \uBA87 \uAC1C\uB85C \uAC00\uB978 \uAC83\uC758 \uC774\uB984\uC744 \uAD6C\uBD84\uD558\uB294 \uC774\uB984",
+              "domainReferenceId": "domain-00029",
+              "domainName": "\uBA85V200",
+              "dataType": "VARCHAR",
+              "dataLength": "200",
+              "decimalLength": null,
+              "domainGroup": "\uBA85\uCE6D",
+              "domainCategory": "\uBA85",
+              "domainDefinition": "\uB2E4\uB978 \uAC83\uACFC \uAD6C\uBCC4\uD558\uAE30 \uC704\uD558\uC5EC \uC0AC\uBB3C, \uB2E8\uCCB4, \uD604\uC0C1 \uB530\uC704\uC5D0 \uBD99\uC5EC\uC11C \uBD80\uB974\uB294 \uB9D0. \u0027\uC774\uB984\u0027\uC758 \uB73B\uC744 \uB098\uD0C0\uB0B4\uB294 \uB9D0",
+              "domainStorageFormat": "200\uC790\uB9AC \uC774\uB0B4 \uBB38\uC790",
+              "domainDisplayFormat": null,
+              "domainAllowedValues": null,
+              "unit": null,
+              "storageFormat": "200\uC790\uB9AC \uC774\uB0B4 \uBB38\uC790",
+              "displayFormat": null,
+              "allowedValues": null,
+              "administrativeCodeName": null,
+              "owningAgency": null,
+              "physicalName": "CUST_SE_NM",
+              "sqlType": "VARCHAR(200)"
             }
           }
         ]
@@ -220,7 +264,7 @@
             ],
             "evidence": [
               "business_meaning_not_validated",
-              "domain_type_unresolved",
+              "source_domain_compatibility_not_validated",
               "numeric_precision_not_verified",
               "business_context_missing"
             ],
@@ -235,6 +279,28 @@
                 "status": "not_measured",
                 "validated": false
               }
+            },
+            "standard": {
+              "definition": "\uC0C1\uC810 \uB530\uC704\uC5D0 \uBB3C\uAC74\uC744 \uC0AC\uB7EC \uC624\uB294 \uC190\uB2D8\uC758 \uC218",
+              "domainReferenceId": "domain-00099",
+              "domainName": "\uC218N10",
+              "dataType": "NUMERIC",
+              "dataLength": "10",
+              "decimalLength": null,
+              "domainGroup": "\uC218\uB7C9",
+              "domainCategory": "\uC218",
+              "domainDefinition": "\uC140 \uC218 \uC788\uB294 \uC0AC\uBB3C\uC744 \uC138\uC5B4\uC11C \uB098\uD0C0\uB0B8 \uAC12",
+              "domainStorageFormat": "9999999999",
+              "domainDisplayFormat": "9999999999",
+              "domainAllowedValues": null,
+              "unit": null,
+              "storageFormat": "9999999999",
+              "displayFormat": "9,999,999,999",
+              "allowedValues": null,
+              "administrativeCodeName": null,
+              "owningAgency": null,
+              "physicalName": "CUST_CNT",
+              "sqlType": "NUMERIC(10)"
             }
           }
         ]
@@ -256,7 +322,7 @@
             ],
             "evidence": [
               "business_meaning_not_validated",
-              "domain_type_unresolved",
+              "source_domain_compatibility_not_validated",
               "business_context_missing"
             ],
             "confidence": {
@@ -270,6 +336,28 @@
                 "status": "not_measured",
                 "validated": false
               }
+            },
+            "standard": {
+              "definition": "\uC0C1\uC810 \uB4F1\uC5D0 \uBB3C\uAC74\uC744 \uC0AC\uB7EC \uC624\uB294 \uC190\uB2D8\uC774\uB098 \uB2E8\uACE8\uB85C \uC624\uB294 \uC190\uB2D8\uC744 \uC77C\uC815\uD55C \uAE30\uC900\uC5D0 \uB530\uB77C \uBA87 \uAC1C\uB85C \uAC00\uB978 \uAC83\uC758 \uC774\uB984\uC744 \uAD6C\uBD84\uD558\uB294 \uC774\uB984",
+              "domainReferenceId": "domain-00029",
+              "domainName": "\uBA85V200",
+              "dataType": "VARCHAR",
+              "dataLength": "200",
+              "decimalLength": null,
+              "domainGroup": "\uBA85\uCE6D",
+              "domainCategory": "\uBA85",
+              "domainDefinition": "\uB2E4\uB978 \uAC83\uACFC \uAD6C\uBCC4\uD558\uAE30 \uC704\uD558\uC5EC \uC0AC\uBB3C, \uB2E8\uCCB4, \uD604\uC0C1 \uB530\uC704\uC5D0 \uBD99\uC5EC\uC11C \uBD80\uB974\uB294 \uB9D0. \u0027\uC774\uB984\u0027\uC758 \uB73B\uC744 \uB098\uD0C0\uB0B4\uB294 \uB9D0",
+              "domainStorageFormat": "200\uC790\uB9AC \uC774\uB0B4 \uBB38\uC790",
+              "domainDisplayFormat": null,
+              "domainAllowedValues": null,
+              "unit": null,
+              "storageFormat": "200\uC790\uB9AC \uC774\uB0B4 \uBB38\uC790",
+              "displayFormat": null,
+              "allowedValues": null,
+              "administrativeCodeName": null,
+              "owningAgency": null,
+              "physicalName": "CUST_SE_NM",
+              "sqlType": "VARCHAR(200)"
             }
           }
         ]
@@ -435,7 +523,7 @@
             ],
             "evidence": [
               "business_meaning_not_validated",
-              "domain_type_unresolved",
+              "source_domain_compatibility_not_validated",
               "numeric_precision_not_verified",
               "business_context_missing"
             ],
@@ -450,6 +538,28 @@
                 "status": "not_measured",
                 "validated": false
               }
+            },
+            "standard": {
+              "definition": "\uC0C1\uC810 \uB530\uC704\uC5D0 \uBB3C\uAC74\uC744 \uC0AC\uB7EC \uC624\uB294 \uC190\uB2D8\uC758 \uC218",
+              "domainReferenceId": "domain-00099",
+              "domainName": "\uC218N10",
+              "dataType": "NUMERIC",
+              "dataLength": "10",
+              "decimalLength": null,
+              "domainGroup": "\uC218\uB7C9",
+              "domainCategory": "\uC218",
+              "domainDefinition": "\uC140 \uC218 \uC788\uB294 \uC0AC\uBB3C\uC744 \uC138\uC5B4\uC11C \uB098\uD0C0\uB0B8 \uAC12",
+              "domainStorageFormat": "9999999999",
+              "domainDisplayFormat": "9999999999",
+              "domainAllowedValues": null,
+              "unit": null,
+              "storageFormat": "9999999999",
+              "displayFormat": "9,999,999,999",
+              "allowedValues": null,
+              "administrativeCodeName": null,
+              "owningAgency": null,
+              "physicalName": "CUST_CNT",
+              "sqlType": "NUMERIC(10)"
             }
           }
         ]
@@ -471,7 +581,7 @@
             ],
             "evidence": [
               "business_meaning_not_validated",
-              "domain_type_unresolved",
+              "source_domain_compatibility_not_validated",
               "business_context_missing"
             ],
             "confidence": {
@@ -485,6 +595,28 @@
                 "status": "not_measured",
                 "validated": false
               }
+            },
+            "standard": {
+              "definition": "\uC0C1\uC810 \uB4F1\uC5D0 \uBB3C\uAC74\uC744 \uC0AC\uB7EC \uC624\uB294 \uC190\uB2D8\uC774\uB098 \uB2E8\uACE8\uB85C \uC624\uB294 \uC190\uB2D8\uC744 \uC77C\uC815\uD55C \uAE30\uC900\uC5D0 \uB530\uB77C \uBA87 \uAC1C\uB85C \uAC00\uB978 \uAC83\uC758 \uC774\uB984\uC744 \uAD6C\uBD84\uD558\uB294 \uC774\uB984",
+              "domainReferenceId": "domain-00029",
+              "domainName": "\uBA85V200",
+              "dataType": "VARCHAR",
+              "dataLength": "200",
+              "decimalLength": null,
+              "domainGroup": "\uBA85\uCE6D",
+              "domainCategory": "\uBA85",
+              "domainDefinition": "\uB2E4\uB978 \uAC83\uACFC \uAD6C\uBCC4\uD558\uAE30 \uC704\uD558\uC5EC \uC0AC\uBB3C, \uB2E8\uCCB4, \uD604\uC0C1 \uB530\uC704\uC5D0 \uBD99\uC5EC\uC11C \uBD80\uB974\uB294 \uB9D0. \u0027\uC774\uB984\u0027\uC758 \uB73B\uC744 \uB098\uD0C0\uB0B4\uB294 \uB9D0",
+              "domainStorageFormat": "200\uC790\uB9AC \uC774\uB0B4 \uBB38\uC790",
+              "domainDisplayFormat": null,
+              "domainAllowedValues": null,
+              "unit": null,
+              "storageFormat": "200\uC790\uB9AC \uC774\uB0B4 \uBB38\uC790",
+              "displayFormat": null,
+              "allowedValues": null,
+              "administrativeCodeName": null,
+              "owningAgency": null,
+              "physicalName": "CUST_SE_NM",
+              "sqlType": "VARCHAR(200)"
             }
           }
         ]
