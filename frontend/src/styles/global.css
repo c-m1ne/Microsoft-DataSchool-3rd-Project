@@ -165,6 +165,13 @@ a{color:var(--f1D1D1F)}a:hover{color:var(--f6E6E73)}
 .wa-btn:hover:not(:disabled){background:var(--bF2F2F4)}
 .wa-btn:disabled{cursor:not-allowed;opacity:.5}
 .wa-btn:focus-visible{outline:2px solid var(--f1D1D1F);outline-offset:2px}
+.rail-co{position:relative}
+/* 2026-11-26(목) [목록에서 회원사를 뺄 수 있게 해 달라는 요청]으로 X 버튼 스타일 추가 */
+.rail-co-x{position:absolute;top:2px;right:2px;width:16px;height:16px;display:flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:transparent;color:var(--f6E6E73);cursor:pointer;opacity:0;padding:0}
+.rail-co:hover .rail-co-x,.rail-co:focus-within .rail-co-x{opacity:1}
+.rail-co-x:hover{background:rgba(var(--ink-rgb),.1);color:var(--f1D1D1F)}
+.rail-co-x:focus-visible{outline:2px solid var(--f1D1D1F);outline-offset:1px}
+@media (hover:none){.rail-co-x{opacity:1}}
 .wa-card section{border-radius:2px!important}
 @keyframes wapulse{50%{opacity:.3}}
 .wa-pulse{animation:wapulse 1.2s ease-in-out infinite}
