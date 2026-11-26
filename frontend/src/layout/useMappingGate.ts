@@ -19,13 +19,13 @@ export interface MappingGate {
 export const MAPPING_LOCK_HINT = '실버 테이블 적재와 타겟 모델 설계가 끝나면 열려요';
 
 /** 관리자 · 조회자가 선택한 건의 AI 매핑 열림 여부 */
-export function useMappingGate(): MappingGate {
+export function useMappingGate(stopAfterSilverDone = false): MappingGate {
   const provider = useDataProvider();
   const { session } = useSession();
   const batchId = useSelectedBatch()?.id ?? '';
   const { pathname } = useLocation();
   const applies = provider.kind === 'api' && !!batchId && !!session && session.role !== 'requester';
-  const live = useLiveStages(applies);
+  const live = useLiveStages(applies, stopAfterSilverDone);
   const [target, setTarget] = useState<{ id: string; done: boolean } | null>(null);
 
   // 타겟 확정은 다른 화면에서 하므로 화면을 옮길 때마다 다시 읽는다

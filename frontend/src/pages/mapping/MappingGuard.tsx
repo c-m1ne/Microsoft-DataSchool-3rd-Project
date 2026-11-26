@@ -22,7 +22,7 @@ function Row({ done, label }: { done: boolean; label: string }) {
 
 /** 실버 테이블 적재와 타겟 모델 설계가 모두 끝난 건만 AI 매핑 화면을 연다 */
 export function MappingGuard({ children }: { children: ReactNode }) {
-  const gate = useMappingGate();
+  const gate = useMappingGate(true);
   const navigate = useNavigate();
   // 상태를 읽지 못해 계속 기다리게 되지 않도록 4초가 지나면 잠금 안내를 보인다
   const [waited, setWaited] = useState(false);
