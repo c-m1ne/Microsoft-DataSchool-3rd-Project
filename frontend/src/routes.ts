@@ -34,6 +34,8 @@ export const ROUTES = {
   aiTargetPreview: '/ai-target-design',
   aiMappingErd: '/ai-mapping/erd',
   aiTargetFinal: '/ai-target-design/final-review',
+  // 2026-11-26(목) [타겟 설계를 설계 · 검토 · 확정 3탭으로 나누려고] 타겟 검토 탭 주소 추가
+  aiTargetReview: '/ai-target-design/review',
   gold: '/gold',
   history: '/history',
   publicTermSnapshot: '/standard-dictionary',
