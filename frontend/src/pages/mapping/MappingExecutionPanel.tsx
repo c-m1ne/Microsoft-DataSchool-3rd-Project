@@ -145,8 +145,8 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
         disabled={disabled || working || loading || !loaded || blocked} onClick={() => void run()}>
         {prepared ? '매핑엔진 실행' : '매핑엔진 실행 준비'}
       </button>
-      <button type="button" className="maps-local-button" disabled={disabled || working || loading}
-        onClick={() => { setError(''); setLoaded(false); setLoading(true); setReload(value => value + 1); }}>{loading ? '실행 상태 조회 중…' : '실행 상태 새로고침'}</button>
+      <button type="button" className="maps-local-button" disabled={disabled || working}
+        onClick={() => { setError(''); setLoaded(false); setLoading(true); setReload(value => value + 1); }}>{loading ? '실행 상태 다시 조회' : '실행 상태 새로고침'}</button>
     </div>
   </div>;
 }
