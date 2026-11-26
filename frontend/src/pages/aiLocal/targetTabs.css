@@ -138,14 +138,10 @@
 .mt-modal ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.8; }
 .mt-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
-.mt-agent-launch { position: fixed; right: 24px; bottom: 24px; z-index: 30; height: 40px; padding: 0 16px; border: 0; border-radius: 0; background: var(--b1D1D1F); color: var(--on-strong); display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; font-family: inherit; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
-.mt-agent-float { position: fixed; right: 24px; bottom: 24px; z-index: 40; width: min(400px, 92vw); border: 1px solid var(--fC7C7CC); border-radius: 2px; background: #fff; box-shadow: 0 10px 32px rgba(0,0,0,.2); overflow: hidden; touch-action: none; }
-.mt-agent-float[hidden] { display: none; }
-.mt-agent-float .maps-agent-panel { height: min(640px, calc(100vh - 140px)); min-height: 0; border-radius: 0; border: 0; box-shadow: none; }
-.mt-agent-float .maps-agent-header { cursor: move; user-select: none; background: var(--bF5F5F7); }
-.mt-agent-float .maps-agent-header button { cursor: pointer; }
-
-.maps-sq .mt-modal, .maps-sq .mt-agent-float { border-radius: 2px !important; }
+/* 2026-11-26(목) [에이전트를 작업 영역 오른쪽에 붙이려고] 떠 있는 창 스타일을 붙박이 패널 스타일로 수정 */
+.mt-page .maps-agent-split { column-gap: 4px; }
+.mt-page .maps-agent-panel { border-radius: 2px; top: 16px; height: min(780px, calc(100vh - 130px)); }
+.mt-page .maps-agent-header { background: var(--bF5F5F7); }
 
 .mt-cell-note { display: block; padding: 2px 8px 0; font-size: 12px; color: var(--f6E6E73); line-height: 1.4; }
 .mt-summary { border: 1px solid var(--fE5E5EA); border-left: 3px solid var(--success); border-radius: 2px; background: var(--bFFFFFF); padding: 16px 20px; }

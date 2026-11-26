@@ -19,10 +19,8 @@ let turnSeq = 0;
 const turnId = () => `turn-${Date.now().toString(36)}-${++turnSeq}`;
 
 /** The original Agent presentation uses DEV's scoped evidence endpoint. */
-// 2026-11-26(목) [에이전트를 떠 있는 창으로 쓰려고] 창을 접는 onClose 추가
-export function AiAgentPanel({ viewOnly, onNotice, externalPrompt, onClose }: {
+export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
   viewOnly: boolean;
-  onClose?: () => void;
   onNotice: (message: string) => void;
   /** 표의 빈 화면에서 고른 용어처럼, 바깥에서 보내는 메시지 */
   externalPrompt?: { text: string; nonce: number } | null;
@@ -172,7 +170,6 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt, onClose }: {
         <button type="button" className="maps-agent-tool icon-only" aria-label={expanded ? '작게 보기' : '크게 보기'} title={expanded ? '작게 보기' : '크게 보기'} onClick={() => setExpanded(v => !v)}>
           <AgentIcon name={expanded ? 'collapse' : 'expand'} />
         </button>
-        {onClose && <button type="button" className="maps-agent-tool icon-only" aria-label="접기" title="접기" onClick={onClose}><AgentIcon name="close" /></button>}
       </>}
     </header>
     <div className="maps-agent-context">

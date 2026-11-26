@@ -22,8 +22,9 @@ import './aiLocal.css';
 import './devTargetUpload.css';
 import { AiWorkflowProgress } from '../../layout/AiWorkflowProgress';
 import { AgentIcon } from './AgentIcons';
+import { AiAgentPanel } from './AiAgentPanel';
 import { ROUTES } from '../../routes';
-import { FloatingAgent, StepFooter, TARGET_TAB_ROUTE, TargetFrame, type TargetStep } from './TargetTabs';
+import { StepFooter, TARGET_TAB_ROUTE, TargetFrame, type TargetStep } from './TargetTabs';
 
 const paths = {
   dictionary: ROUTES.publicTermSnapshot,
@@ -339,6 +340,7 @@ export function TargetDesignPage() {
 
   return <PageGuard><TargetFrame title="타겟 모델 설계" subtitle="요청 용어를 컬럼으로 정리하고, 하나씩 확정해 주세요."
     active="design" meta={meta} done={done} locked={locked} lockHint="컬럼을 하나 이상 추가하면 열려요" onGo={step => void steps.go(step)}
+    agent={<AiAgentPanel viewOnly={!!viewOnly} onNotice={setNotification} externalPrompt={prompt} />}
     footer={<StepFooter hint={flow.busy ? '처리 중이에요…' : `확정 ${confirmed} / ${flow.columns.length}`}
       right={<button type="button" className="mt-btn primary" disabled={steps.empty || flow.busy} onClick={() => void steps.go('review')}>다음 · 타겟 검토</button>} />}>
     <BronzeSourcePicker disabled={viewOnly} />
@@ -397,7 +399,7 @@ export function TargetDesignPage() {
         </table> : <div className="mt-empty">
           <span className="mt-empty-icon"><AgentIcon name="table" size={26} /></span>
           <strong>아직 컬럼이 없어요</strong>
-          <p>오른쪽 아래 MAPS 에이전트에 필요한 업무 용어를 입력하면, 연결된 META 스키마에서 찾아 컬럼으로 추가해요.</p>
+          <p>오른쪽 MAPS 에이전트에 필요한 업무 용어를 입력하면, 연결된 META 스키마에서 찾아 컬럼으로 추가해요.</p>
           <div className="mt-chips">{starters.map(entry =>
             <button type="button" key={entry.key} disabled={viewOnly} onClick={() => ask(`${entry.term} 추가해줘`)}>{entry.term}</button>)}</div>
           <button type="button" className="mt-btn primary" disabled={viewOnly} onClick={() => ask(targetPriorityPrompt)}>타겟 컬럼 1개 추천</button>
@@ -424,7 +426,6 @@ export function TargetDesignPage() {
       pendingCount={steps.pending.length} viewOnly={viewOnly} onBack={() => steps.setBlocked(false)}
       onConfirmAll={() => { confirmColumns(true); steps.setBlocked(false); }} />}
     {pendingDelete && <DeleteConfirmation row={pendingDelete} onCancel={() => setPendingDelete(null)} onConfirm={confirmDelete} />}
-    <FloatingAgent viewOnly={!!viewOnly} onNotice={setNotification} externalPrompt={prompt} />
   </TargetFrame></PageGuard>;
 }
 
