@@ -76,7 +76,7 @@ public sealed class FabricMappingJobs(HttpClient http, TokenCredential credentia
 
     // Only explicit rejection or pre-request authentication failure can release a preparation reservation.
     // Network errors, server errors, and malformed acceptance responses may hide an accepted job.
-    internal static bool IsDefinitePreparationRejection(Exception error) =>
+    public static bool IsDefinitePreparationRejection(Exception error) =>
         error is AuthenticationFailedException || error is HttpRequestException
         {
             StatusCode: HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
