@@ -16,7 +16,7 @@ function readProgress(provider: DataProvider, id: string) {
 }
 
 /** 관리자 · 조회자가 선택한 회원사 건의 7단계 실제 상태. 읽을 수 없으면 null */
-export function useLiveStages(enabled: boolean): ProgressSnapshot | null {
+export function useLiveStages(enabled: boolean, stopAfterSilverDone = false): ProgressSnapshot | null {
   const provider = useDataProvider();
   const batchId = useSelectedBatch()?.id ?? '';
   const [got, setGot] = useState<{ id: string; snap: ProgressSnapshot | null } | null>(null);
@@ -35,7 +35,8 @@ export function useLiveStages(enabled: boolean): ProgressSnapshot | null {
   }, [provider, batchId, enabled, tick]);
 
   const snap = got && got.id === batchId ? got.snap : null;
-  const running = !!snap?.stages.some((s) => s.state === 'run');
+  const running = enabled && !!snap?.stages.some((s) => s.state === 'run') &&
+    !(stopAfterSilverDone && snap?.stages[4]?.state === 'done');
   useEffect(() => {
     if (!running) return;
     const t = setInterval(() => setTick((x) => x + 1), 10000);
