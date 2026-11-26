@@ -263,7 +263,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
       {!snapshot && <button type="button" className="maps-local-button dark" disabled={busy}
         onClick={() => void perform(undefined, true)}>매핑 후보 다시 준비</button>}
     </div>}
-    {busy && (!snapshot || recommending) && <WaitingCard ring minHeight={240} title={recommending ? 'AI가 매핑을 추천중입니다....' : '매핑 정보를 불러오는 중입니다…'} />}
+    {busy && (!snapshot || recommending) && <WaitingCard ring minHeight={240} title={recommending ? 'AI가 매핑을 추천중입니다....' : 'AI가 추천 중입니다...'} />}
     {snapshot && api && (() => {
       const decisions = snapshot.decisions.filter(d => !d.stale);
       const pending = snapshot.scope.sources.filter(s => !snapshot.decisions.some(d => d.sourceColumnId === s.columnId));
