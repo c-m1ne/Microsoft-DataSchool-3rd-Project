@@ -15,6 +15,11 @@ import type { CustomerTargetInventory, CustomerTargetRow } from '../../data/targ
 import { activeCustomerMappingTargets, chooseCustomerMappingTarget, customerMappingTargetKey, mappingSourceLabel } from './customerMappingTargets';
 import { MappingReadinessPanel } from './MappingReadinessPanel';
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
+import { AgentSplitLayout } from '../../components/AgentSplitLayout';
+import { PageHeading } from '../aiLocal/DevTargetLayout';
+import { AgentIcon } from '../aiLocal/AgentIcons';
+import '../aiLocal/aiLocal.css';
+import './mappingWebPreview.css';
 
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 const ROW = 60; // 카드 높이 50 + 간격 10 (연결선 좌표 계산에 쓴다)
@@ -27,6 +32,11 @@ const word = (c: number) => (c >= SURE_THRESHOLD ? '높음' : c >= 0.6 ? '보통
 const bars = (c: number) => Math.max(1, Math.round(c * 4));
 
 /** SCR-009 AI 매핑 (관리자 결정 · 조회자 보기) */
+function sourceBindingKey(row: CustomerTargetRow): string | undefined {
+  if (row.sourceScope === 'unknown' || !row.sourceFiles.length) return undefined;
+  return JSON.stringify([row.batchId, row.sourceFiles.map(file => file.fileId).sort()]);
+}
+
 export function OperationalMappingPage() {
   const provider = useDataProvider();
   const { session } = useSession();
@@ -44,6 +54,7 @@ export function OperationalMappingPage() {
   const [inventoryRefresh, setInventoryRefresh] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string>();
   const [autoEntryKey, setAutoEntryKey] = useState<string>();
+  const [sourceFilterKey, setSourceFilterKey] = useState<string>();
   const [enteredTarget, setEnteredTarget] = useState<CustomerTargetRow>();
   const [enteredInventory, setEnteredInventory] = useState<CustomerTargetRow[]>([]);
   const [selectionBusy, setSelectionBusy] = useState(false);
@@ -55,6 +66,8 @@ export function OperationalMappingPage() {
   const entryRequest = useRef<AbortController>();
   useEffect(() => {
     setSelectedKey(undefined);
+    setSourceFilterKey(undefined);
+    setEnteredBatch(undefined);
     setAutoEntryKey(undefined);
     setSelectionError('');
     setEnteredTarget(undefined);
@@ -86,9 +99,42 @@ export function OperationalMappingPage() {
     if (!row || !batch || selectionBusy || inventoryBusy) return;
     if (row.batchId !== batch.id && drafts.length &&
         !window.confirm('다른 배치로 이동하면 현재 세션 설계 초안이 사라질 수 있어요. 이동할까요?')) return;
+    if (selectedTarget && customerMappingTargetKey(selectedTarget) === key && enteredBatch === batch.id) return;
+    setEnteredBatch(undefined);
+    setEnteredTarget(undefined);
+    setEnteredInventory([]);
+    setSourceFilterKey(undefined);
     setSelectionError('');
     setSelectedKey(key);
     setAutoEntryKey(key);
+    if (row.batchId !== batch.id)
+      setSelectedBatch({ id: row.batchId, runId: row.runId, companyId: batch.companyId, company: batch.company });
+  }
+
+  const sourceGroups = new Map<string, CustomerTargetRow[]>();
+  for (const row of rows) {
+    const key = sourceBindingKey(row);
+    if (key) sourceGroups.set(key, [...(sourceGroups.get(key) ?? []), row]);
+  }
+
+  function selectCustomerSource(key: string) {
+    const matches = sourceGroups.get(key);
+    if (!matches?.length || !batch || selectionBusy || inventoryBusy) return;
+    if (selectedTarget && sourceBindingKey(selectedTarget) === key) return;
+    if (matches.length === 1) {
+      selectCustomerTarget(customerMappingTargetKey(matches[0]));
+      return;
+    }
+    const row = matches[0];
+    if (row.batchId !== batch.id && drafts.length &&
+        !window.confirm('다른 배치로 이동하면 현재 세션 설계 초안이 사라질 수 있어요. 이동할까요?')) return;
+    setEnteredBatch(undefined);
+    setEnteredTarget(undefined);
+    setEnteredInventory([]);
+    setSelectionError('');
+    setSelectedKey('');
+    setAutoEntryKey(undefined);
+    setSourceFilterKey(key);
     if (row.batchId !== batch.id)
       setSelectedBatch({ id: row.batchId, runId: row.runId, companyId: batch.companyId, company: batch.company });
   }
@@ -142,6 +188,75 @@ export function OperationalMappingPage() {
   useEffect(() => {
     setEnteredBatch(undefined);
   }, [batchId, provider]);
+  if (useInventory) {
+    const reviewing = !!batchId && enteredBatch === batchId && !!enteredTarget &&
+      !!selectedTarget && customerMappingTargetKey(enteredTarget) === customerMappingTargetKey(selectedTarget);
+    const renderScopePicker = (reviewBlocked: boolean) => {
+      const blocked = inventoryBusy || selectionBusy || reviewBlocked;
+      const targets = sourceFilterKey ? rows.filter(row => sourceBindingKey(row) === sourceFilterKey) : rows;
+      return <section className="maps-local-card am-unified-scope" aria-label="매핑 대상 선택">
+        <div className="am-unified-fields">
+          <label>회원사<strong className="am-unified-company">{batch?.company ?? '회원사 선택 필요'}</strong></label>
+          <label>매핑할 타겟 테이블
+            <select aria-label="매핑할 타겟 테이블" value={selectedTarget ? customerMappingTargetKey(selectedTarget) : ''}
+              disabled={blocked || !targets.length} onChange={event => selectCustomerTarget(event.target.value)}>
+              <option value="" disabled>타겟 테이블 선택</option>
+              {targets.map(row => <option key={customerMappingTargetKey(row)} value={customerMappingTargetKey(row)}>
+                {row.name} · {row.tableId} · {row.runId}
+              </option>)}
+            </select>
+          </label>
+          <label>매핑할 고객 원본
+            <select aria-label="매핑할 고객 원본" value={(selectedTarget && sourceBindingKey(selectedTarget)) || sourceFilterKey || ''}
+              disabled={blocked || !sourceGroups.size} onChange={event => selectCustomerSource(event.target.value)}>
+              <option value="" disabled>{selectedTarget ? 'Source 연결 확인 필요' : '고객 원본 선택'}</option>
+              {[...sourceGroups].map(([key, matches]) => <option key={key} value={key}>
+                {mappingSourceLabel(matches[0])} · {matches[0].runId}
+              </option>)}
+            </select>
+          </label>
+        </div>
+        <div className="am-unified-scope-footer">
+          <span>{reviewBlocked ? '현재 작업 완료 또는 미저장 검토 취소 후 대상을 변경할 수 있어요.' :
+            '서버에 확정된 타겟과 연결된 원본만 선택할 수 있어요.'}</span>
+          <button type="button" className="maps-local-button" disabled={blocked || !companyId}
+            onClick={() => { exitOperationalMapping(); }}>타겟 목록 새로고침</button>
+          {sourceFilterKey && <button type="button" className="maps-local-button" disabled={blocked}
+            onClick={() => setSourceFilterKey(undefined)}>전체 타겟 보기</button>}
+        </div>
+        {inventoryBusy && <p role="status">서버 확정 타겟 목록 조회 중…</p>}
+        {inventoryError && <p role="alert">{inventoryError}</p>}
+        {selectionError && <p role="alert">{selectionError}</p>}
+        {visibleInventory && visibleInventory.unavailableBatchCount > 0 && <p role="alert">일부 배치의 타겟을 확인하지 못했어요.</p>}
+        {visibleInventory && !rows.length && visibleInventory.unavailableBatchCount === 0 && <p>매핑할 활성 확정 타겟이 없습니다.</p>}
+      </section>;
+    };
+    return <main className="maps-local-page maps-unified-mapping">
+      <PageHeading number="작업 영역 / AI 매핑" title="AI 매핑"
+        subtitle="타겟과 고객 원본을 선택하고 컬럼 연결을 검토·확정해 주세요." />
+      {reviewing && batchId && enteredTarget ? <MappingLedgerReviewPanel
+        key={customerMappingTargetKey(enteredTarget)} batchId={batchId} initialTarget={enteredTarget}
+        inventoryRows={enteredInventory} onExit={exitOperationalMapping} renderScopePicker={renderScopePicker} /> : <>
+        {renderScopePicker(false)}
+        <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agent={<aside className="maps-agent-panel" aria-label="MAPSgent 매핑 근거">
+          <header className="maps-agent-header"><span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
+            <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>매핑 · 서버 근거</span></div>
+          </header>
+          <div className="maps-agent-body"><div className="maps-agent-greeting"><h2>어떤 매핑을 살펴볼까요?</h2>
+            <p>매핑을 준비하면 현재 연결 근거와 컬럼별 추천을 확인할 수 있어요.</p></div></div>
+        </aside>}>
+          <section className="maps-local-card" aria-label="컬럼 연결 검토">
+            <h3>컬럼 연결 검토</h3>
+            <MappingReadinessPanel compact onEnter={id => void enterOperationalMapping(id)}
+              autoEnterKey={selectedTarget && customerMappingTargetKey(selectedTarget) === autoEntryKey ? autoEntryKey : undefined}
+              entryBlocked={!selectedTarget || inventoryBusy || selectionBusy} />
+            <div className="maps-local-target-empty"><span className="maps-local-target-empty-icon"><AgentIcon name="table" size={26} /></span>
+              <strong>아직 매핑 후보가 없어요</strong><p>확정된 타겟과 고객 원본을 선택해 매핑을 준비하세요.</p></div>
+          </section>
+        </AgentSplitLayout>
+      </>}
+    </main>;
+  }
   if (batchId && enteredBatch === batchId) {
     if (session?.role === 'admin' && provider.operationalMappingReview)
       return <StageFrame steps={stageSteps(5)} current={5} kicker="4단계 · AI 추천" chip="매핑 검토" title="AI 매핑">
@@ -160,60 +275,7 @@ export function OperationalMappingPage() {
         onEnter={id => void enterOperationalMapping(id)}
         autoEnterKey={useInventory && selectedTarget && customerMappingTargetKey(selectedTarget) === autoEntryKey ? autoEntryKey : undefined}
         entryBlocked={useInventory && (!selectedTarget || inventoryBusy || selectionBusy)}
-        targetPicker={useInventory ? <>
-          <div className="am-entry-picker-layout">
-            <div className="am-entry-picker-target">
-              <div className="am-target-picker-label">매핑할 타겟 테이블</div>
-              <details className="am-target-picker am-entry-target-picker"
-                key={selectedTarget ? customerMappingTargetKey(selectedTarget) : 'unselected'}>
-                <summary aria-label="회원사 확정 타겟 선택"
-                  aria-disabled={inventoryBusy || selectionBusy || !rows.length}
-                  onClick={event => { if (inventoryBusy || selectionBusy || !rows.length) event.preventDefault(); }}>
-                  <span className="am-target-picker-current">
-                    <span className="am-target-picker-caption">현재 선택한 타겟</span>
-                    <strong>{selectedTarget?.name ?? '타겟 테이블 선택'}</strong>
-                    {selectedTarget && <code>{selectedTarget.tableId}</code>}
-                  </span>
-                  <span className="am-target-picker-controls">
-                    {selectedTarget && <span className="am-target-picker-status">서버 설계 확정</span>}
-                    <span className="am-target-picker-trigger">타겟 선택 <span className="am-target-picker-chevron" aria-hidden="true" /></span>
-                  </span>
-                </summary>
-                {rows.length > 0 && <div className="am-target-options" role="group" aria-label="매핑할 타겟 선택">
-                  {rows.map(row => {
-                    const key = customerMappingTargetKey(row);
-                    const selected = !!selectedTarget && customerMappingTargetKey(selectedTarget) === key;
-                    return <button type="button" key={key} aria-pressed={selected}
-                      disabled={inventoryBusy || selectionBusy}
-                      onClick={event => {
-                        event.currentTarget.closest('details')?.removeAttribute('open');
-                        selectCustomerTarget(key);
-                      }}>
-                      <span><strong>{row.name}</strong><code>{row.tableId}</code>
-                        <span className="am-entry-option-meta">{mappingSourceLabel(row)} · {row.runId}</span></span>
-                      <span className="am-picker-state"><span className={`am-target-option-check${selected ? ' selected' : ''}`} aria-hidden="true">{selected ? '✓' : ''}</span></span>
-                    </button>;
-                  })}
-                </div>}
-              </details>
-            </div>
-            <div className="am-entry-picker-source">
-              <div className="am-target-picker-label">매핑할 고객 원본</div>
-              <div className="am-entry-source-card">
-                <span className="am-target-picker-caption">연결된 Source</span>
-                <strong>{selectedTarget ? mappingSourceLabel(selectedTarget) : '타겟 선택 필요'}</strong>
-                {selectedTarget && <span className="am-entry-option-meta">선택한 배치 · {selectedTarget.runId}</span>}
-              </div>
-            </div>
-          </div>
-          {inventoryBusy && <p role="status">서버 확정 타겟 목록 조회 중…</p>}
-          {inventoryError && <p role="alert">{inventoryError}</p>}
-          {selectionError && <p role="alert">{selectionError}</p>}
-          {visibleInventory && visibleInventory.unavailableBatchCount > 0 && <p role="alert">일부 배치의 타겟을 확인하지 못했어요.</p>}
-          {visibleInventory && !rows.length && visibleInventory.unavailableBatchCount === 0 && <p>매핑할 활성 확정 타겟이 없습니다.</p>}
-          <div className="am-entry-picker-actions"><button type="button" className="maps-local-button" disabled={inventoryBusy || selectionBusy || !companyId}
-            onClick={() => setInventoryRefresh(value => value + 1)}>타겟 목록 새로고침</button></div>
-        </> : undefined} />
+      />
     </StageFrame>
   </div>;
 }

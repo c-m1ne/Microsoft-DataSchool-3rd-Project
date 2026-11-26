@@ -6,6 +6,8 @@ import { StageFrame } from '../../layout/StageFrame';
 import { stageSteps } from '../../layout/stageSteps';
 import { useMappingGate } from '../../layout/useMappingGate';
 import { ROUTES } from '../../routes';
+import { useDataProvider } from '../../data/DataProviderContext';
+import { useSession } from '../../session/SessionContext';
 
 const LOCK_ICON = 'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4';
 const btn = { font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, cursor: 'pointer', whiteSpace: 'nowrap' } as const;
@@ -23,6 +25,8 @@ function Row({ done, label }: { done: boolean; label: string }) {
 /** 실버 테이블 적재와 타겟 모델 설계가 모두 끝난 건만 AI 매핑 화면을 연다 */
 export function MappingGuard({ children }: { children: ReactNode }) {
   const gate = useMappingGate(true);
+  const provider = useDataProvider();
+  const { session } = useSession();
   const navigate = useNavigate();
   // 상태를 읽지 못해 계속 기다리게 되지 않도록 4초가 지나면 잠금 안내를 보인다
   const [waited, setWaited] = useState(false);
@@ -32,6 +36,9 @@ export function MappingGuard({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, [gate.checking]);
 
+  // Operational mapping owns its server readiness checks in the same workspace.
+  // Keep the original route lock for the legacy/read-only provider paths.
+  if (session?.role === 'admin' && provider.operationalMappingReview && provider.targetConfirm) return <>{children}</>;
   if (!gate.locked) return <>{children}</>;
   if (gate.checking && !waited) return null;
   return (

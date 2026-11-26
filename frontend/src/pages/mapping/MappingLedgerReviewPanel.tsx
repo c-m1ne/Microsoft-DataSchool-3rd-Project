@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { Modal } from '../../components/Modal';
 import { useDataProvider } from '../../data/DataProviderContext';
@@ -16,12 +16,13 @@ const targetKey = (table: string, column: string) => JSON.stringify([table, colu
 function assertSelectedTarget(snapshot: OperationalReview, target?: CustomerTargetRow): void {
   if (target && (snapshot.binding.targetVersion !== target.revision ||
       !snapshot.scope.targets.some(item => item.tableId === target.tableId)))
-    throw new Error('선택한 타겟 판본이 변경됐어요. 이전 화면에서 다시 선택해 주세요.');
+    throw new Error('선택한 타겟 판본이 변경됐어요. 매핑 대상을 다시 선택해 주세요.');
 }
 const statusLabel = { approved: '승인', excluded: '이행 제외', rejected: '반려' } as const;
 
-export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inventoryRows }: {
+export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inventoryRows, renderScopePicker }: {
   batchId: string; onExit: () => void; initialTarget?: CustomerTargetRow; inventoryRows?: readonly CustomerTargetRow[];
+  renderScopePicker?: (blocked: boolean) => ReactNode;
 }) {
   const api = useDataProvider().operationalMappingReview;
   const [serverSnapshot, setSnapshot] = useState<OperationalReview>();
@@ -34,6 +35,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     return () => window.removeEventListener('beforeunload', warn);
   }, [drafts.length]);
   const [busy, setBusy] = useState(false);
+  const [executionBusy, setExecutionBusy] = useState(false);
   const [operation, setOperation] = useState<'save' | 'publish'>();
   const [deliveryProgress, setDeliveryProgress] = useState('');
   const [message, setMessage] = useState('');
@@ -237,9 +239,10 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
   }
 
   return <section className="am-operational-review" aria-label="운영 매핑 검토" aria-busy={busy}>
+    {renderScopePicker?.(busy || asking || executionBusy || drafts.length > 0)}
     <div className="am-operational-actions" aria-label="매핑 화면 이동 및 조회">
-      <button type="button" className="maps-local-button" onClick={() => { if (!drafts.length || window.confirm('미저장 검토가 사라집니다. 이전 화면으로 이동할까요?')) onExit(); }} disabled={busy}>이전</button>
-      <button type="button" className="maps-local-button" onClick={() => void perform()} disabled={busy || !api || drafts.length > 0}>새로고침</button>
+      {!renderScopePicker && <button type="button" className="maps-local-button" onClick={() => { if (!drafts.length || window.confirm('미저장 검토가 사라집니다. 이전 화면으로 이동할까요?')) onExit(); }} disabled={busy || asking || executionBusy}>이전</button>}
+      <button type="button" className="maps-local-button" onClick={() => void perform()} disabled={busy || asking || executionBusy || !api || drafts.length > 0}>새로고침</button>
     </div>
     {message && <p role="status">{message}</p>}
     {error && <div role="alert"><p>{error}</p>
@@ -311,15 +314,18 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
           {agentTopic === 'types' && <section className="maps-agent-apply"><strong>변환 검토 안내</strong><p>COPY는 복사 의도입니다. DATE·TIMESTAMP 파싱은 실제 원본 형식을 지정해야 합니다. PK 생성·상수·코드 변환과 Gold 실행은 별도 정책이 필요합니다.</p></section>}
           <section className="maps-agent-apply" aria-label="AI 매핑 대화">
             {turns.map((turn,i) => <p key={i}><strong>{turn.role === 'user' ? '나' : 'MAPSgent'}</strong> · {turn.text}</p>)}
-            <label>매핑 질문<textarea value={question} maxLength={240} rows={2} disabled={asking || busy}
-              placeholder="추천 근거·자료형 질문 (개인정보 및 실제 데이터 값 입력 금지)" onChange={e=>setQuestion(e.target.value)}/></label>
-            <button type="button" className="maps-local-button dark" disabled={asking || busy || !question.trim()}
-              onClick={()=>void askAgent(currentTable)}>{asking?'답변 생성 중…':'질문 보내기'}</button>
             {askError && <p role="alert">{askError}</p>}
           </section>
         </div>
+        <form className="maps-agent-composer" onSubmit={event => { event.preventDefault(); void askAgent(currentTable); }}>
+          <textarea aria-label="매핑 질문" value={question} maxLength={240} rows={2} disabled={asking || busy}
+            placeholder="추천 근거·자료형 질문 (개인정보 및 실제 데이터 값 입력 금지)" onChange={e=>setQuestion(e.target.value)}/>
+          <div className="maps-agent-composer-footer"><div><span>서버 판본 근거 · 모델 사용 여부는 응답 후 확인</span></div>
+            <button type="submit" className="maps-agent-send" aria-label={asking ? '답변 생성 중' : '질문 보내기'} disabled={asking || busy || !question.trim()}>↑</button></div>
+        </form>
       </aside>;
       return <>
+        {!renderScopePicker && <>
         <div className="am-target-picker-label">매핑할 타겟 테이블</div>
         <details className="am-target-picker" key={currentTable}>
           <summary aria-disabled={busy || tables.length === 1} onClick={e => { if (busy || tables.length === 1) e.preventDefault(); }}>
@@ -327,18 +333,18 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
             <span className="am-target-picker-controls"><span className="am-target-picker-status">서버 설계 확정</span>{tables.length > 1 && <span className="am-target-picker-trigger">다른 Target 선택 <span className="am-target-picker-chevron" /></span>}</span>
           </summary>
           {tables.length > 1 && <div className="am-target-options" role="group" aria-label="매핑할 Target 선택">{tables.map(t => <button key={t} type="button" aria-pressed={t === currentTable} disabled={busy || asking} onClick={e => { e.currentTarget.closest('details')?.removeAttribute('open'); setTableId(t); setReview(undefined); setShowAll(false); setTurns([]); setQuestion(''); setAskError(''); }}><strong>{t}</strong>{t === currentTable && <span>현재 선택</span>}</button>)}</div>}
-        </details>
+        </details></>}
         <section className="am-operational-graph" aria-label="매핑할 고객 원본" style={{marginBottom: 12}}>
-          <div className="am-target-picker-label">매핑할 고객 원본</div>
+          {!renderScopePicker && <><div className="am-target-picker-label">매핑할 고객 원본</div>
           <div className="am-restored-source-tab">{sourceName ?? snapshot.scope.sourceTable}</div>
-          {sourceName && sourceName !== snapshot.scope.sourceTable && <p className="maps-local-secondary">{snapshot.scope.sourceTable}</p>}
+          {sourceName && sourceName !== snapshot.scope.sourceTable && <p className="maps-local-secondary">{snapshot.scope.sourceTable}</p>}</>}
           <button type="button" className="maps-local-button" onClick={() => setAgentOpen(v => !v)}>{agentOpen ? 'MAPSgent 닫기' : 'MAPSgent'}</button>
           {snapshot.decisions.some(d=>d.stale) && <p role="alert">이전 판본 결정은 되돌린 후 다시 검토해 주세요.</p>}
         </section>
-        <AgentSplitLayout storageKey="mapping" defaultAgentWidth={340} agentOpen={agentOpen} agent={agent}>
+        <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agentOpen={agentOpen} agent={agent}>
           <div style={{ minWidth: 0 }}>
             <section id="operational-mapping-columns" className="am-operational-graph" aria-label="Source와 Target 연결">
-              <div className="am-operational-actions">
+              <div className="am-unified-graph-heading">
                 <h3>컬럼 연결 검토</h3>
                 <button type="button" className="maps-local-button dark" disabled={busy || asking || !confirmable.length}
                   onClick={() => confirmRecommendations()}>일괄 확정 · {confirmable.length}개</button>
@@ -424,7 +430,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
             onClick={() => void publish()}>{operation === 'publish' ? 'OneLake 전달 확인 중…' : delivered ? '전달 다시 확인' : '타겟 모델·매핑 데이터팀 전달'}</button>
           {complete && <MappingExecutionPanel key={`${batchId}:${reviewDeliveryKey(snapshot)}`}
             batchId={batchId} targetVersion={snapshot.binding.targetVersion}
-            reviewKey={reviewDeliveryKey(snapshot)} disabled={busy} />}
+            reviewKey={reviewDeliveryKey(snapshot)} disabled={busy} onWorkingChange={setExecutionBusy} />}
         </section>
         <details className="am-operational-versions">
           <summary>서버 판본 정보</summary>

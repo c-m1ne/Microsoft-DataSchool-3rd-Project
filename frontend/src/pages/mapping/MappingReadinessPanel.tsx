@@ -41,7 +41,8 @@ const unknown = (reason: string) => ({ state: 'unknown' as const, reason });
 const isComplete = (value: MappingReadiness | null) =>
   value?.canEnter === true && value.standardization.state === 'complete' && value.dq.state === 'complete';
 
-export function MappingReadinessPanel({ targetLabel, targetPicker, entryBlocked = false, autoEnterKey, onEnter, onPreviewEnter }: {
+export function MappingReadinessPanel({ targetLabel, targetPicker, entryBlocked = false, autoEnterKey, onEnter, onPreviewEnter, compact = false }: {
+  compact?: boolean;
   targetLabel?: string;
   targetPicker?: ReactNode;
   entryBlocked?: boolean;
@@ -106,6 +107,18 @@ export function MappingReadinessPanel({ targetLabel, targetPicker, entryBlocked 
     { key: 'standardization', title: '타겟 설계 완료', check: result?.standardization ?? fallback, path: ROUTES.aiTargetPreview, button: 'Target 설계로' },
     { key: 'dq', title: 'DQ·Silver 완료', check: result?.dq ?? fallback, path: ROUTES.dqReview, button: '프로파일링 리뷰로' },
   ] as const;
+  if (compact) return <div className="am-inline-readiness" aria-label="매핑 준비 상태" aria-busy={busy}>
+    <div className="am-inline-checks">{items.map(item => <div key={item.key}>
+      <strong>{item.title} · {labels[item.check.state]}</strong>
+      <span>{descriptions[item.check.reason] ?? '현재 배치의 서버 증거를 확인할 수 없어요.'}</span>
+      {item.check.state !== 'complete' && <Link to={item.path}>{item.button}</Link>}
+    </div>)}</div>
+    <p>서버에서 타겟 확정 및 DQ·Silver 상태를 확인합니다. AI 모델 호출 비용이 발생할 수 있으며 원본 데이터 행은 전송하지 않습니다.</p>
+    <div className="am-unified-scope-footer">
+      <button type="button" className="maps-local-button" disabled={busy || !batchId || !read} onClick={() => setRefreshKey(value => value + 1)}>상태 새로고침</button>
+      <button type="button" className="maps-local-button dark" disabled={busy || entryBlocked || !isComplete(result)} onClick={() => void enter()}>AI 매핑 시작</button>
+    </div>
+  </div>;
   return <>
     <section className="maps-local-card am-entry-picker-card" aria-label="매핑할 타겟 테이블">
       {targetPicker ?? <>
