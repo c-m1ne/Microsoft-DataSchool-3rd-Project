@@ -309,20 +309,7 @@ function ProposalCard({ turn, picked, viewOnly, existing, onToggle, onEdit, onAp
           ? p.sources.slice(0, 4).map(ref => <span key={`${ref.tableId}-${ref.column}`} className="maps-agent-badge">{sourceRefLabel(ref)}</span>)
           : <span className="maps-agent-badge warning">원본 없음 · 명명 초안</span>}
           {p.sources.length > 4 && <span className="maps-agent-badge">+{p.sources.length - 4}</span>}</div>
-        {p.basis === 'public' && (p.standard ? <div className="maps-agent-proposal-sources">
-          <span>표준도메인: {p.standard.domainName}</span>
-          <span>자료형: {p.standard.dataType}{p.standard.dataLength ? ` · 길이 ${p.standard.dataLength}` : ''}{p.standard.decimalLength ? ` · 소수점 ${p.standard.decimalLength}` : ''}</span>
-          {p.standard.definition && <span>정의: {p.standard.definition}</span>}
-          {p.standard.domainGroup && <span>도메인 그룹: {p.standard.domainGroup}</span>}
-          {p.standard.domainCategory && <span>도메인 분류: {p.standard.domainCategory}</span>}
-          {p.standard.domainDefinition && <span>도메인 정의: {p.standard.domainDefinition}</span>}
-          {(p.standard.storageFormat ?? p.standard.domainStorageFormat) && <span>저장 형식: {p.standard.storageFormat ?? p.standard.domainStorageFormat}</span>}
-          {(p.standard.displayFormat ?? p.standard.domainDisplayFormat) && <span>표현 형식: {p.standard.displayFormat ?? p.standard.domainDisplayFormat}</span>}
-          {(p.standard.allowedValues ?? p.standard.domainAllowedValues) && <span>허용값: {p.standard.allowedValues ?? p.standard.domainAllowedValues}</span>}
-          {p.standard.unit && <span>단위: {p.standard.unit}</span>}
-          {p.standard.administrativeCodeName && <span>행정표준코드: {p.standard.administrativeCodeName}</span>}
-          {p.standard.owningAgency && <span>소관기관: {p.standard.owningAgency}</span>}
-        </div> : <p>표준 물리명·도메인 자료형을 확인하지 못했습니다. Source를 다시 분석해 주세요.</p>)}
+        {p.basis === 'public' && !p.standard && <p>표준 물리명·도메인 자료형을 확인하지 못했습니다. Source를 다시 분석해 주세요.</p>}
         {separate && <div className="maps-agent-apply-actions"><button type="button"
           disabled={viewOnly || blocked || !!p.standardUnavailable}
           onClick={() => onApply([p.key])}>{done ? '표에 추가됨' : sourceUsed ? '해당 Source 사용됨' : `${p.basis === 'public' ? '공공표준 추천' : p.basis === 'project' ? '프로젝트표준 추천' : 'AI 자율 추천'} 표에 추가`}</button></div>}
