@@ -103,16 +103,26 @@ export function SubmittedPage() {
           {notice('requester', '회원사에게 알림', `${result.company} 담당자`)}
         </div>
       </div>
-      <button
-        type="button"
-        onClick={() => {
-          signOut();
-          navigate(ROUTES.landing);
-        }}
-        style={{ font: 'inherit', width: '100%', marginTop: 14, minHeight: 48, borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', fontSize: 15, fontWeight: 500, cursor: 'pointer' }}
-      >
-        메인 화면으로 이동
-      </button>
+      {/* 2026-11-26(목) [업로드 후 바로 진행 상황을 볼 수 있게 해 달라는 요청]으로 메인 화면 이동 버튼 옆에 진행 현황 보기 버튼 추가 */}
+      <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+        <button
+          type="button"
+          onClick={() => {
+            signOut();
+            navigate(ROUTES.landing);
+          }}
+          style={{ font: 'inherit', flex: 1, minHeight: 48, borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', fontSize: 15, fontWeight: 500, cursor: 'pointer' }}
+        >
+          메인 화면으로 이동
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate(ROUTES.uploadProgress)}
+          style={{ font: 'inherit', flex: 1, minHeight: 48, borderRadius: 12, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', fontSize: 15, fontWeight: 500, cursor: 'pointer' }}
+        >
+          진행 현황 보기
+        </button>
+      </div>
     </main>
   );
 }
