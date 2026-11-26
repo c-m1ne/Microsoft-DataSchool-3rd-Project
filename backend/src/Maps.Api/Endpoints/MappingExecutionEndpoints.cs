@@ -153,11 +153,10 @@ public static class MappingExecutionEndpoints
         // Reserve before calling Fabric. An ambiguous response must not launch a second preparation.
         release.PreparationCode = PreparationPending;
         if (!await store.SaveAsync(release, ct)) return Busy();
+        string jobId;
         try
         {
-            var jobId = await jobs.StartPreparationAsync(input.Request(release.Id), ct);
-            await store.SetPreparationJobAsync(release.Id, PreparationPending, jobId, ct);
-            return Results.Accepted(StatusPath(batchId, release.Id), new { releaseId = release.Id, fabricJobId = jobId });
+            jobId = await jobs.StartPreparationAsync(input.Request(release.Id), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -181,6 +180,19 @@ public static class MappingExecutionEndpoints
                 };
                 return Unavailable(code);
             }
+            return Results.Json(new { releaseId = release.Id, code = "mapping_preparation_dispatch_failed" }, statusCode: 503);
+        }
+
+        try
+        {
+            await store.SetPreparationJobAsync(release.Id, PreparationPending, jobId, ct);
+            return Results.Accepted(StatusPath(batchId, release.Id), new { releaseId = release.Id, fabricJobId = jobId });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // Fabric has accepted the job; a local persistence failure must not unlock another dispatch.
+            services.GetRequiredService<ILogger<ExecutionReleaseStore>>().LogWarning(
+                "Fabric preparation job registration failed: {FailureType}", ex.GetType().Name);
             return Results.Json(new { releaseId = release.Id, code = "mapping_preparation_dispatch_failed" }, statusCode: 503);
         }
     }
