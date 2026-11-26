@@ -45,8 +45,7 @@ public sealed class ExecutionReleaseStore(MapsDbContext db, MappingExecutionEvid
     public Task<int> SetPreparationJobAsync(Guid releaseId, string pendingCode, string jobId, CancellationToken ct) =>
         db.MappingExecutionReleases.Where(row => row.Id == releaseId && row.DispatchId == null &&
             row.FabricJobId == null && row.PreparationCode == pendingCode)
-            .ExecuteUpdateAsync(update => update.SetProperty(row => row.FabricJobId, jobId)
-                .SetProperty(row => row.Version, Guid.NewGuid()), ct);
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.FabricJobId, jobId), ct);
 
     public Task<int> RecordPreparationFailureAsync(MappingExecutionRelease release, string pendingCode,
         string terminalCode, CancellationToken ct) =>

@@ -183,6 +183,8 @@ public static class MappingExecutionEndpoints
             if (!CanRetryPreparation(release, previousStatus)) return View(release, previousStatus ?? "Unavailable");
             previousJobId = release.FabricJobId;
         }
+        if (release.PreparationCode is null && release.FabricJobId is not null)
+            return Conflict("mapping_execution_concurrent_change");
         var input = await store.CurrentAsync(release, ct);
         if (input is null) return Conflict(Rejected);
 
@@ -263,7 +265,7 @@ public static class MappingExecutionEndpoints
     static async Task<IResult> StatusViewAsync(MappingExecutionRelease row, ExecutionReleaseStore store, IHttpClientFactory http,
         IConfiguration settings, CancellationToken ct)
     {
-        if (row.DispatchId is null && row.PreparationCode is PreparationFailed or PreparationCancelled)
+        if (row.DispatchId is null && (row.PreparationCode is PreparationFailed or PreparationCancelled))
             return View(row, row.PreparationCode == PreparationFailed ? "Failed" : "Cancelled");
         if (row.CompletedAt is not null || row.DispatchId is null && row.PreparationCode != PreparationPending ||
             !Guid.TryParse(row.FabricJobId, out var jobId) ||
@@ -447,7 +449,8 @@ public static class MappingExecutionEndpoints
     {
         var row = await ServiceRow(batchId, releaseId, settings, store, ct);
         if (row is null) return Results.NotFound();
-        if (row.RevokedAt is not null || row.ApprovedAt is not null || PackageVerified(row))
+        if (row.RevokedAt is not null || row.ApprovedAt is not null || PackageVerified(row) ||
+            row.PreparationCode is PreparationFailed or PreparationCancelled)
             return Conflict("mapping_preparation_closed");
         var input = await store.CurrentAsync(row, ct);
         return input is null ? Conflict(Rejected) : Results.Ok(new { releaseId, input.Delivery, input.Silver, request = input.Request(releaseId) });
@@ -463,7 +466,8 @@ public static class MappingExecutionEndpoints
         if (row.RevokedAt is not null) return Conflict("mapping_execution_revoked");
         if (PackageVerified(row))
             return result.PackageSha256 == row.PackageSha256 ? Results.NoContent() : Conflict("mapping_preparation_closed");
-        if (row.ApprovedAt is not null) return Conflict("mapping_preparation_closed");
+        if (row.ApprovedAt is not null || row.PreparationCode is PreparationFailed or PreparationCancelled)
+            return Conflict("mapping_preparation_closed");
         var input = await store.CurrentAsync(row, ct);
         if (input is null) return Conflict(Rejected);
         if (result.Blockers is { Length: > 0 and <= 16 } blockers && result.PackageText is null &&

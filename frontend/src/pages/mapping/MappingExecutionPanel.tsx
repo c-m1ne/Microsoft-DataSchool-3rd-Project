@@ -104,6 +104,11 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
         return;
       }
       if (!latest || !prepared) {
+        if (retryable && (!latest?.preparationRetryAllowed || latest.releaseId !== release?.releaseId ||
+            latest.fabricJobId !== release?.fabricJobId)) {
+          setError('재시도 대상이 변경됐어요. 현재 실행 상태를 다시 확인해 주세요.');
+          return;
+        }
         if (latest?.preparationCode && !latest.preparationRetryAllowed) {
           setError('기존 준비 요청의 상태를 먼저 확인해 주세요. 중복 요청은 보내지 않았어요.');
           return;
