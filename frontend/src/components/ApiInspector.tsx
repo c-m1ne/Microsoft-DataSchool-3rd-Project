@@ -31,7 +31,8 @@ export function ApiInspector() {
         type="button"
         onClick={() => { setPick(null); setOpen(true); }}
         aria-label="백엔드 로그 보기"
-        style={{ position: 'fixed', right: 20, bottom: 20, zIndex: 60, border: 0, borderRadius: 999, padding: '10px 16px', font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer', background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', boxShadow: '0 6px 20px rgba(0,0,0,.22)' }}
+        // 2026-11-26(목) [MAPS 에이전트 버튼과 겹쳐서] 백엔드 로그 보기 버튼을 오른쪽 아래에서 왼쪽 아래(레일 · 작업 영역 목록 오른쪽)로 이동
+        style={{ position: 'fixed', left: 320, bottom: 20, zIndex: 60, border: 0, borderRadius: 999, padding: '10px 16px', font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer', background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', boxShadow: '0 6px 20px rgba(0,0,0,.22)' }}
       >
         백엔드 로그 보기{shown.length > 0 && <span style={{ marginLeft: 8, padding: '1px 7px', borderRadius: 999, background: failed ? '#FF453A' : 'rgba(255,255,255,.22)', fontSize: 12 }}>{shown.length}</span>}
       </button>
