@@ -175,15 +175,12 @@ test('explicit target revocation pins the current revision and mapping decision 
   assert.throws(() => api.revokeWithMapping('batch-1', { ...state, mappingDecisionIds: undefined }));
 });
 
-test('final target management styles the draft list and PK policy without changing the policy selection', () => {
+test('final target management keeps draft selection without exposing PK duplicate policy controls', () => {
   const page = readFileSync(new URL('../src/pages/aiLocal/AiLocalScreens.tsx', import.meta.url), 'utf8');
-  const css = readFileSync(new URL('../src/pages/aiLocal/aiLocal.css', import.meta.url), 'utf8');
   assert.match(page, /className="maps-target-management-drafts"/);
   assert.match(page, /aria-pressed=\{item.id === flow.activeDesignId\}/);
-  assert.match(page, /<fieldset className="maps-target-management-policy"/);
-  assert.match(page, /className="maps-target-management-policy-select"/);
-  assert.match(page, /disabled=\{serverBusy \|\| !workspace.primaryKeyColumnId\}/);
-  assert.match(page, /setKeyPolicies\(previous => \(\{ \.\.\.previous, \[selectionId\]: choice \}\)\)/);
-  assert.match(css, /\.maps-local-design-completion \.maps-target-management-policy\s*\{[^}]*border:0/);
-  assert.match(css, /\.maps-target-management-policy-grid\s*\{[^}]*display:grid/);
+  assert.doesNotMatch(page, /maps-target-management-policy|테이블별 PK 중복 처리 정책/);
+  assert.doesNotMatch(page, /keyPolicies|setKeyPolicies|activePolicies/);
+  assert.match(page, /className=\{`maps-target-pk-button/);
+  assert.match(page, /buildTargetConfirmBody\(e2eSession\.drafts, '', supportsDesignSelection, supportsDesignMetadata\)/);
 });
