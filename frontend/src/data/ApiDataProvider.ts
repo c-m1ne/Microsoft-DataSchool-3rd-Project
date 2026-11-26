@@ -19,7 +19,7 @@ import { getSelectedBatch } from '../session/selectedBatch';
 import { getSelectedCompanyId } from '../session/selectedCompany';
 import type { Role } from '../session/types';
 // 2026-11-09(월) [백엔드 응답 확인 팝업]을 위해 호출 기록 연결
-import { apiLog, redact } from './apiLog';
+import { apiLog, isRequestCancelled, redact } from './apiLog';
 
 /** 서버 응답(날짜는 null 가능)을 화면 타입으로 맞춘다 */
 function toCompany(r: Record<string, unknown>): Company {
@@ -78,16 +78,20 @@ export function createApiProvider(
     const started = performance.now();
     const request = redact(typeof init?.body === 'string' ? init.body : undefined);
     let res: Response;
+    let text: string;
     try {
       res = await fetch(baseUrl + path, {
         ...init,
         headers: { 'Content-Type': 'application/json', ...(await authHeaders()), ...init?.headers },
       });
+      text = await res.text();
     } catch (err) {
-      apiLog.add({ method, path, status: null, ms: Math.round(performance.now() - started), request, response: `서버에 연결하지 못했어요 (${String(err)}). 주소 · CORS · 서버 상태를 확인해 주세요.` });
+      const cancelled = isRequestCancelled(err, init?.signal);
+      apiLog.add({ method, path, status: null, cancelled, ms: Math.round(performance.now() - started), request,
+        response: cancelled ? '클라이언트에서 요청을 취소했어요. 서버의 처리 결과는 확인되지 않았어요.'
+          : `서버에 연결하지 못했어요 (${String(err)}). 주소 · CORS · 서버 상태를 확인해 주세요.` });
       throw err;
     }
-    const text = await res.text();
     apiLog.add({ method, path, status: res.status, ms: Math.round(performance.now() - started), request, response: text || '(본문 없음)' });
     // 2026-11-16(월) [적재 결과가 아직 없을 때(404)를 빈 상태로 구분하려고] 오류에 응답 상태 코드를 붙이도록 수정
     if (!res.ok) throw Object.assign(new Error(text), { status: res.status });

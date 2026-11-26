@@ -292,11 +292,18 @@ public static partial class TargetEndpoints
     {
         response.Headers.CacheControl = "no-store";
         if (await OpenBatchAsync(db, batchId, ct) is null) return Results.NotFound();
+        var logger = services.GetRequiredService<ILogger<TargetModelDelivery>>();
+        var timer = System.Diagnostics.Stopwatch.StartNew();
         var result = await DeliverAsync(batchId, db, targets, services, settings, ct, includeMapping: true);
+        logger.LogInformation("Mapped model delivery: {Code}, elapsed {ElapsedMs} ms", result.Code, timer.ElapsedMilliseconds);
         if (result.State == "stored")
         {
             if (result.Reference is { } reference)
+            {
+                timer.Restart();
                 await MappingExecutionEndpoints.CaptureDeliveryAsync(reference, services, ct);
+                logger.LogInformation("Mapping execution capture attempt elapsed {ElapsedMs} ms", timer.ElapsedMilliseconds);
+            }
             return Results.NoContent();
         }
         return result.Code is "target_delivery_writes_disabled" or "target_delivery_store_unavailable" or "target_delivery_store_failed"

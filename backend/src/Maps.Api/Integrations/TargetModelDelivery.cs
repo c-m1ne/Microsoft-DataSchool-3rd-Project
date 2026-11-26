@@ -167,6 +167,7 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
             (receiptKey, receipt, "target_delivery_receipt_failed"),
         };
         MappingDeliveryReference? reference = null;
+        var allExisting = false;
         if (mapping is not null)
         {
             var mappingDocument = ColumnMappingDelivery.Build(batch.CompanyId, batchId, target.Version,
@@ -194,15 +195,20 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
 
             // A retry can complete this revision only when its existing bytes match.
             // The writer's conditional create also protects against races after this read.
+            allExisting = true;
             foreach (var item in objects)
             {
                 var existing = await reader.GetAsync(item.Key, ct);
-                if (existing is not null && !existing.AsSpan().SequenceEqual(item.Bytes))
+                if (existing is null) allExisting = false;
+                else if (!existing.AsSpan().SequenceEqual(item.Bytes))
                     return Hold("target_delivery_revision_conflict");
             }
         }
         if (receipt.Length > MaxBytes) return Hold("target_delivery_too_large");
         if (!await StillCurrent()) return Hold("target_delivery_confirmation_changed");
+        // An immutable revision with all four objects verified needs no repeated write.
+        // Incomplete revisions retain the original ordered writes and per-object checks.
+        if (allExisting) return new("stored", "target_delivery_mapping_verified", reference);
         foreach (var item in objects)
         {
             await writer.PutAsync(item.Key, item.Bytes, ct);

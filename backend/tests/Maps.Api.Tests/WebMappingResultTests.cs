@@ -579,7 +579,9 @@ public class WebMappingResultTests
         }, json));
         Assert.NotEqual(previousRevision, mappingRevision);
 
+        var writesBeforeVerifiedRetry = app.ModelDelivery.Writes.Count;
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(mappedRoute, null)).StatusCode);
+        Assert.Equal(writesBeforeVerifiedRetry, app.ModelDelivery.Writes.Count);
         Assert.Equal(4, app.ModelDelivery.Objects.Count);
         foreach (var entry in deliveryBeforeRetry)
             Assert.Equal(entry.Value, app.ModelDelivery.Objects[entry.Key]);

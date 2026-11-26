@@ -4,8 +4,9 @@ import { useLocation } from 'react-router-dom';
 import { apiLog } from '../data/apiLog';
 import { Modal } from './Modal';
 
-const badge = (status: number | null): { bg: string; fg: string; text: string } =>
-  status === null ? { bg: '#FFE5E5', fg: '#B3261E', text: '연결 실패' }
+const badge = (status: number | null, cancelled?: boolean): { bg: string; fg: string; text: string } =>
+  cancelled ? { bg: 'var(--bF2F2F4)', fg: 'var(--f6E6E73)', text: '요청 취소' }
+  : status === null ? { bg: '#FFE5E5', fg: '#B3261E', text: '연결 실패' }
   : status < 300 ? { bg: '#E3F6E8', fg: '#1E7A3C', text: String(status) }
   : { bg: '#FFE5E5', fg: '#B3261E', text: String(status) };
 
@@ -22,7 +23,7 @@ export function ApiInspector() {
   const [pick, setPick] = useState<number | null>(null);
 
   const shown = all ? entries : entries.filter((e) => e.page === pathname);
-  const failed = shown.some((e) => e.status === null || e.status >= 400);
+  const failed = shown.some((e) => !e.cancelled && (e.status === null || e.status >= 400));
   const cur = shown.find((e) => e.id === pick) ?? shown[0];
 
   return (
@@ -50,7 +51,7 @@ export function ApiInspector() {
             <div style={{ display: 'grid', gridTemplateColumns: '280px minmax(0, 1fr)', gap: 14 }}>
               <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6, height: 'calc(100vh - 220px)', overflow: 'auto' }}>
                 {shown.map((e) => {
-                  const b = badge(e.status);
+                  const b = badge(e.status, e.cancelled);
                   return (
                     <li key={e.id}>
                       <button type="button" onClick={() => setPick(e.id)} style={{ width: '100%', textAlign: 'left', font: 'inherit', fontSize: 13, border: 0, borderRadius: 10, padding: '8px 10px', cursor: 'pointer', background: cur?.id === e.id ? 'var(--bF2F2F4)' : 'transparent', color: 'var(--f1D1D1F)' }}>
