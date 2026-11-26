@@ -10,7 +10,7 @@ import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { canMarkDevE2eTarget, canMarkAllDevE2eTargets } from '../ai/devE2eTargetGate';
 // 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 타겟 확정 호출과 변환 가져오기 추가
 import { useDataProvider } from '../../data/DataProviderContext';
-import { buildTargetConfirmBody, canConfirmAllDrafts, formatKst, sourceQuarantineKeyPolicy, targetKeyPolicySelectionId, TargetConfirmError, type TargetConfirmState, type TargetKeyPolicy, type CustomerTargetInventory, type CustomerTargetRow } from '../../data/targetConfirm';
+import { buildTargetConfirmBody, canConfirmAllDrafts, formatKst, TargetConfirmError, type TargetConfirmState, type CustomerTargetInventory, type CustomerTargetRow } from '../../data/targetConfirm';
 import { useDevAiFlow } from './DevAiFlow';
 import { BronzeSourcePicker, isMetaDesignReady } from './BronzeSourcePicker';
 import { validateTargetDraft } from './targetDraftValidation';
@@ -541,12 +541,11 @@ export function FinalReviewPage() {
   }, [targetApi, companyId, session, inventoryVersion]);
   const [serverError, setServerError] = useState('');
   const [askRevoke, setAskRevoke] = useState(false);
-  const [keyPolicies, setKeyPolicies] = useState<Record<string, TargetKeyPolicy | undefined>>({});
   const pendingRequest = useRef<{ key: string; id: string }>();
   const activeBatch = useRef(batchId);
   activeBatch.current = batchId;
   useEffect(() => {
-    setServerTarget(undefined); setServerError(''); setAskRevoke(false); setKeyPolicies({});
+    setServerTarget(undefined); setServerError(''); setAskRevoke(false);
     if (!targetApi || !batchId) return;
     const request = new AbortController();
     targetApi.get(batchId, request.signal).then(setServerTarget)
@@ -562,7 +561,6 @@ export function FinalReviewPage() {
     canMarkAllDevE2eTargets(e2eSession.drafts, flow.result, batchId);
   const supportsDesignSelection = serverTarget?.supportsDesignSelection === true;
   const supportsDesignMetadata = serverTarget?.supportsDesignMetadata === true;
-  const supportsKeyPolicy = serverTarget?.supportsKeyPolicy === true;
   const selectedPk = flow.columns.find(row => row.primaryKey);
   const currentDraft = e2eSession.drafts.find(draft => draft.preview.previewId === flow.result?.previewId);
   const savedPk = currentDraft?.preview.targetDraft?.columns.find(column => column.id === currentDraft.workspace.primaryKeyColumnId);
@@ -574,8 +572,7 @@ export function FinalReviewPage() {
     if (!targetApi || !batchId || serverBusy || pendingKeyContract || !allReviewed) return;
     setServerBusy(true); setServerError('');
     try {
-      const activePolicies = supportsKeyPolicy ? keyPolicies : {};
-      const body = buildTargetConfirmBody(e2eSession.drafts, '', supportsDesignSelection, supportsDesignMetadata, activePolicies);
+      const body = buildTargetConfirmBody(e2eSession.drafts, '', supportsDesignSelection, supportsDesignMetadata);
       const draftKey = JSON.stringify(body);
       if (pendingRequest.current?.key !== draftKey) pendingRequest.current = { key: draftKey, id: crypto.randomUUID() };
       const confirmation = await targetApi.confirm(batchId, { ...body, requestId: pendingRequest.current.id });
@@ -605,7 +602,6 @@ export function FinalReviewPage() {
       setServerTarget(latest);
       if (latest.state !== 'none') throw new Error('서버 확정 취소 상태를 확인하지 못했어요.');
       pendingRequest.current = undefined;
-      setKeyPolicies({});
       setAskRevoke(false);
       setSaveNotice('타겟 확정과 관련 매핑 결정을 되돌렸어요. 기존 설계 초안과 이력은 유지됩니다.');
       setInventoryVersion(version => version + 1);
@@ -629,7 +625,7 @@ export function FinalReviewPage() {
       if (row.batchId === scope.batchId && currentScope.current.batchId === scope.batchId) {
         e2eSession.removeTargetDraft(row.tableId);
         if (flow.physicalName.trim() === row.tableId) flow.startNewTarget();
-        setServerTarget(undefined); setKeyPolicies({}); setAskRevoke(false);
+        setServerTarget(undefined); setAskRevoke(false);
         pendingRequest.current = undefined;
         const latest = await targetApi.get(row.batchId);
         if (currentScope.current.batchId === row.batchId && currentScope.current.companyId === companyId &&
@@ -702,25 +698,6 @@ export function FinalReviewPage() {
       <div className="mt-actions">
         <button type="button" className="mt-btn" disabled={!!viewOnly || (!currentSaved && flow.columns.length > 0)} onClick={() => { flow.startNewTarget(); navigate(paths.target); }}>+ 타겟테이블 추가하기</button>
       </div>
-      {!viewOnly && supportsKeyPolicy && serverTarget?.state === 'none' && <details className="mt-fold">
-        <summary>테이블별 PK 중복 처리 정책 <small>{Object.values(keyPolicies).filter(Boolean).length} / {e2eSession.drafts.length}개 지정</small></summary>
-        <div className="mt-policy-grid">{e2eSession.drafts.map(draft => {
-          const { workspace } = draft;
-          const selectionId = targetKeyPolicySelectionId(draft);
-          return <label key={selectionId}>
-            <span><strong>{workspace.physicalName}</strong>{!workspace.primaryKeyColumnId && <span className="mt-muted"> · PK 선택 필요</span>}</span>
-            <select value={workspace.primaryKeyColumnId && keyPolicies[selectionId] ? 'source-quarantine' : ''}
-              disabled={serverBusy || !workspace.primaryKeyColumnId}
-              onChange={event => {
-                const choice = event.target.value === 'source-quarantine' ? sourceQuarantineKeyPolicy : undefined;
-                setKeyPolicies(previous => ({ ...previous, [selectionId]: choice }));
-              }}>
-              <option value="">미확정</option>
-              <option value="source-quarantine">원본에서 PK 연결 · 배치 내 중복 모두 격리</option>
-            </select>
-          </label>;
-        })}</div>
-      </details>}
       <p id="maps-target-completion-unavailable" className="mt-muted" role="status">{statusNote}</p>
       {!targetApi && import.meta.env.MODE === 'development' && <div className="mt-actions">
         <button type="button" className="mt-btn"

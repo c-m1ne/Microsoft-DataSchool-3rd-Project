@@ -158,6 +158,3 @@
 .mt-card .maps-local-alert { margin: 0; }
 .mt-confirm-note { font-size: 13px; color: var(--f6E6E73); line-height: 1.7; }
 .mt-confirm-note div::before { content: '· '; }
-.mt-policy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 10px; }
-.mt-policy-grid label { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
-.mt-policy-grid select { height: 32px; border: 1px solid var(--fC7C7CC); border-radius: 0; padding: 0 8px; font-size: 13px; background: var(--bFFFFFF); color: var(--f1D1D1F); }

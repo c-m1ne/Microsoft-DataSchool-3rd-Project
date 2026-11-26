@@ -175,14 +175,13 @@ test('explicit target revocation pins the current revision and mapping decision 
   assert.throws(() => api.revokeWithMapping('batch-1', { ...state, mappingDecisionIds: undefined }));
 });
 
-// 2026-11-26(목) [타겟 확정 탭으로 화면을 바꾸면서 클래스 이름이 mt-*로 바뀌어서] 초안 목록과 PK 정책 확인 항목 수정
-test('final target management keeps the draft list and PK policy selection behavior', () => {
+// 2026-11-26(목) [타겟 확정 탭으로 화면을 바꾸면서 클래스 이름이 mt-*로 바뀌어서] 초안 목록과 PK 지정 확인 항목 수정
+test('final target management keeps draft selection without exposing PK duplicate policy controls', () => {
   const page = readFileSync(new URL('../src/pages/aiLocal/AiLocalScreens.tsx', import.meta.url), 'utf8');
-  const css = readFileSync(new URL('../src/pages/aiLocal/targetTabs.css', import.meta.url), 'utf8');
   assert.match(page, /className="mt-drafts"/);
   assert.match(page, /aria-pressed=\{item.id === flow.activeDesignId\}/);
-  assert.match(page, /className="mt-policy-grid"/);
-  assert.match(page, /disabled=\{serverBusy \|\| !workspace.primaryKeyColumnId\}/);
-  assert.match(page, /setKeyPolicies\(previous => \(\{ \.\.\.previous, \[selectionId\]: choice \}\)\)/);
-  assert.match(css, /\.mt-policy-grid\s*\{[^}]*display:\s*grid/);
+  assert.doesNotMatch(page, /테이블별 PK 중복 처리 정책/);
+  assert.doesNotMatch(page, /keyPolicies|setKeyPolicies|activePolicies/);
+  assert.match(page, /togglePrimaryKey\(row.id\)/);
+  assert.match(page, /buildTargetConfirmBody\(e2eSession\.drafts, '', supportsDesignSelection, supportsDesignMetadata\)/);
 });
