@@ -111,6 +111,25 @@ test('key policy is sent only for an explicitly selected table and leaves PK sel
     error => error.code === 'INVALID_TARGET_KEY_POLICY');
 });
 
+test('engine policy is attached only to the reviewer-selected primary keys', () => {
+  const { buildSelectedPkPolicies } = load('../src/data/targetConfirm.ts');
+  const columns = ['target-1', 'target-2'].map((id, i) => ({ id, name: `COL_${i}`, type: 'string', sourceId: null }));
+  const first = { reviewedAll: true, preview: { previewId: 'first', targetDraft: { columns } },
+    workspace: { physicalName: 'ENTITY', logicalName: 'Entity', fields: {}, primaryKeyColumnId: 'target-2' } };
+  const second = { ...first, preview: { ...first.preview, previewId: 'second' },
+    workspace: { ...first.workspace, physicalName: 'OTHER', primaryKeyColumnId: 'target-1' } };
+  const noPk = { ...first, preview: { ...first.preview, previewId: 'third' },
+    workspace: { ...first.workspace, physicalName: 'NO_PK', primaryKeyColumnId: undefined } };
+  const drafts = [first, second, noPk];
+  const { tables } = buildTargetConfirmBody(drafts, 'request', true, false, buildSelectedPkPolicies(drafts));
+  assert.equal(tables[0].primaryKeyColumnId, 'target-2');
+  assert.equal(tables[1].primaryKeyColumnId, 'target-1');
+  assert.deepEqual(tables[0].keyPolicy, sourceQuarantineKeyPolicy);
+  assert.deepEqual(tables[1].keyPolicy, sourceQuarantineKeyPolicy);
+  assert.equal(Object.hasOwn(tables[2], 'primaryKeyColumnId'), false);
+  assert.equal(Object.hasOwn(tables[2], 'keyPolicy'), false);
+});
+
 test('reusing a preview does not carry a key policy to a renamed table or a different primary key', () => {
   const columns = ['target-1', 'target-2'].map((id, i) => ({ id, name: `COL_${i}`, type: 'string', sourceId: null }));
   const draft = { reviewedAll: true, preview: { previewId: 'shared', targetDraft: { columns } },
@@ -183,5 +202,5 @@ test('final target management keeps draft selection without exposing PK duplicat
   assert.doesNotMatch(page, /테이블별 PK 중복 처리 정책/);
   assert.doesNotMatch(page, /keyPolicies|setKeyPolicies|activePolicies/);
   assert.match(page, /togglePrimaryKey\(row.id\)/);
-  assert.match(page, /buildTargetConfirmBody\(pendingDrafts, '', supportsDesignSelection, supportsDesignMetadata\)/);
+  assert.match(page, /buildTargetConfirmBody\(pendingDrafts, '', supportsDesignSelection, supportsDesignMetadata,\s*buildSelectedPkPolicies\(pendingDrafts\)\)/);
 });

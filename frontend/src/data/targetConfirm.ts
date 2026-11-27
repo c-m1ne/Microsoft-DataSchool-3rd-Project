@@ -16,6 +16,12 @@ export function targetKeyPolicySelectionId({ preview, workspace }: ReviewDraft):
   return JSON.stringify([preview.previewId, workspace.physicalName.trim(), workspace.primaryKeyColumnId ?? null]);
 }
 
+// The IT reviewer selects the PK. The engine currently supports only this duplicate policy.
+export function buildSelectedPkPolicies(drafts: readonly ReviewDraft[]): KeyPolicyChoices {
+  return Object.fromEntries(drafts.filter(draft => !!draft.workspace.primaryKeyColumnId)
+    .map(draft => [targetKeyPolicySelectionId(draft), sourceQuarantineKeyPolicy]));
+}
+
 export interface TargetConfirmBody {
   requestId: string; customerProvided: boolean; additionalDesign?: boolean;
   sourceReferences?: Array<{ fileId: string; schemaRevision: string }>;
