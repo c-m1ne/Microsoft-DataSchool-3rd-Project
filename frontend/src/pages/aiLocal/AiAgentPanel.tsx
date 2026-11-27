@@ -1,3 +1,7 @@
+// 2026-11-28(토) [에이전트임을 한눈에 알 수 있는 목업을 적용해 달라는 요청]으로 어두운 헤더 · 흰 원형 아이콘 · MAPS 글자 색 · 상태 줄 · 둥글기 축소 추가
+// 2026-11-28(토) [대화 안 에이전트 아이콘도 바꿔 달라는 요청]으로 말풍선 옆 아이콘을 Claude 이미지로 교체
+// 2026-11-28(토) [헤더 아이콘을 Claude 공식 이미지로, MAPS 글자 뒤 흰 배경은 없애 달라는 요청]으로 아이콘 이미지 교체
+// 2026-11-28(토) [맨 위 첫 안내에 같은 버튼이 있어서] 대화 아래쪽 추천 버튼 3개 제거
 // 2026-11-28(토) [에이전트 대화를 채팅 형식으로 정리해 달라는 요청]으로 이름을 MAPS 에이전트로 바꾸고 첫 안내를 대화 안에 두며 답변은 표에 추가할 컬럼만 보이도록 수정
 // 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
@@ -153,10 +157,16 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
   const sourcePrompt = targetExampleQuestion(
     flow.result?.standardization.map(item => item.sourceName) ?? []);
 
-  const panel = <aside className="maps-agent-panel" aria-label="MAPS 에이전트 대화 패널">
+  const panel = <aside className="maps-agent-panel maps-agent-hero" aria-label="MAPS 에이전트 대화 패널">
     <header className="maps-agent-header">
-      <span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
-      <div className="maps-agent-header-title"><strong>MAPS 에이전트</strong></div>
+      <span className="maps-agent-logo"><img src={`${import.meta.env.BASE_URL}claude-mark.png`} alt="" width={24} height={24} /></span>
+      <div className="maps-agent-header-title">
+        <div className="maps-agent-title-row">
+          <strong><span className="maps-agent-wordmark" aria-label="MAPS"><i>M</i><i>A</i><i>P</i><i>S</i></span>에이전트</strong>
+          <span className="maps-agent-ai">AI</span>
+        </div>
+        <span className="maps-agent-live"><i className={running ? 'pulse' : ''} />{running ? '답변을 준비하고 있어요' : '질문을 기다리고 있어요'}</span>
+      </div>
       {running ? <button type="button" className="maps-agent-tool" onClick={stop}><AgentIcon name="stop" size={16} />중지</button> : <>
         <button type="button" className="maps-agent-tool" aria-expanded={historyOpen} aria-label={`대화 기록 ${history.length}개`} title="대화 기록" onClick={() => setHistoryOpen(open => !open)}>
           <AgentIcon name="history" />{history.length > 0 && <span className="maps-agent-tool-count">{history.length}</span>}<span className="maps-agent-tool-label">기록</span>
@@ -184,7 +194,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
     </div>}
     <div className="maps-agent-body" ref={scrollRef}>
       <div className="maps-agent-turn assistant">
-        <span className="maps-agent-avatar" aria-hidden="true"><AgentIcon name="sparkle" size={14} /></span>
+        <span className="maps-agent-avatar" aria-hidden="true"><img src={`${import.meta.env.BASE_URL}claude-mark.png`} alt="" width={18} height={18} /></span>
         <div className="maps-agent-turn-body">
           <span className="maps-agent-name">MAPS 에이전트</span>
           <div className="maps-agent-bubble">
@@ -211,7 +221,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
       {turns.map(turn => turn.role === 'user'
         ? <div key={turn.id} className="maps-agent-turn user"><p>{turn.text}</p></div>
         : <div key={turn.id} className="maps-agent-turn assistant">
-          <span className="maps-agent-avatar" aria-hidden="true"><AgentIcon name="sparkle" size={14} /></span>
+          <span className="maps-agent-avatar" aria-hidden="true"><img src={`${import.meta.env.BASE_URL}claude-mark.png`} alt="" width={18} height={18} /></span>
           <div className="maps-agent-turn-body">
             <span className="maps-agent-name">MAPS 에이전트</span>
             {turn.pending ? <p className="maps-agent-thinking">답변을 준비하고 있어요…</p>
@@ -227,13 +237,6 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
           </div>
         </div>)}
     </div>
-    {turns.length > 0 && <div className="maps-agent-term-chips" aria-label="다음 Target 추천">
-      <div>
-        <button type="button" disabled={isViewer || !!running} onClick={() => send('공통 컬럼 추천해줘')}>공통 컬럼 1개 추천</button>
-        <button type="button" disabled={isViewer || !!running} onClick={() => send('다른 공통 컬럼 추천해줘')}>다른 후보 1개</button>
-        <button type="button" disabled={isViewer || !!running} onClick={() => send('남은 Target 설계 후보 확인해줘')}>남은 후보 확인</button>
-      </div>
-    </div>}
     <div className="maps-agent-composer">
       {commandOpen && <div className="maps-agent-palette" role="listbox" aria-label="명령 선택">
         {filteredCommands.length ? filteredCommands.map((item, index) => <button key={item.token} type="button" role="option" aria-selected={index === paletteIndex} className={index === paletteIndex ? 'active' : ''} onClick={() => runCommand(item.command)}><strong>{item.token} · {item.title}</strong><small>{item.description}</small></button>) : <small>일치하는 명령이 없어요.</small>}

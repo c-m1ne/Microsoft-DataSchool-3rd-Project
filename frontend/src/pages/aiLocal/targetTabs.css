@@ -195,3 +195,5 @@
 .mt-empty p.mt-empty-line { max-width: none; white-space: nowrap; }
 .mt-summary-info { display: block; margin-top: 2px; font-size: 13px; color: var(--f3A3A3C); line-height: 1.6; }
 .mt-section-sub.mt-caution { color: var(--danger); font-weight: 600; }
+/* 2026-11-28(토) [물리명 조건 안내를 빨간색으로 해 달라는 요청]으로 스타일 추가 */
+.mt-muted.mt-rule-red { color: var(--danger); font-weight: 600; }
