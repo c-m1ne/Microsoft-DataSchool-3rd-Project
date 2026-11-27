@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
 import { canPublishMapping, reviewDeliveryKey, type OperationalReview } from '../../data/operationalMappingReview';
 import { downloadOperationalModelWorkbook } from '../aiLocal/targetModelWorkbook';
 
 /** Download a fresh, complete server review, not the session preview workbook. */
-export function OperationalWorkbookButton({ batchId, expected, disabled = false }: {
+export function OperationalWorkbookButton({ batchId, expected, disabled = false, render }: {
   batchId: string; expected?: OperationalReview; disabled?: boolean;
+  render?: (button: ReactNode, log: ReactNode) => ReactNode;
 }) {
   const provider = useDataProvider();
   const api = provider.operationalMappingReview;
@@ -20,7 +21,10 @@ export function OperationalWorkbookButton({ batchId, expected, disabled = false 
     setBusy(false);
     return () => { request.current?.abort(); request.current = null; };
   }, [batchId, api, bronze]);
-  if (!api || !bronze) return null;
+  if (!api || !bronze) return render ? <>{render(
+    <button type="button" className="maps-local-button dark" disabled>타겟모델 Excel 다운로드</button>,
+    <p role="status">Excel 다운로드 연결 확인 필요</p>,
+  )}</> : null;
 
   async function download() {
     if (!api || !bronze || disabled || request.current) return;
@@ -52,12 +56,11 @@ export function OperationalWorkbookButton({ batchId, expected, disabled = false 
     }
   }
 
-  return <div className="am-finish-action" aria-live="polite">
-    <div><strong>타겟모델 Excel</strong>
-      <p>{busy ? '서버 확정 결과와 판본을 확인하는 중입니다.' : disabled ? '매핑결과 DB저장이 완료되면 다운로드할 수 있어요.' : message || '타겟 구조와 확정 매핑을 Excel로 다운로드합니다.'}</p>
-      {error && <p role="alert">{error}</p>}
-    </div>
-    <button type="button" className="maps-local-button dark" disabled={disabled || busy}
-      onClick={() => void download()}>타겟모델 Excel 다운로드</button>
+  const button = <button type="button" className="maps-local-button dark" disabled={disabled || busy}
+    onClick={() => void download()}>타겟모델 Excel 다운로드</button>;
+  const log = <div aria-live="polite">
+    {busy ? <p role="status">Excel 다운로드 · 서버 판본 확인 중</p> : message ? <p role="status">{message}</p> : null}
+    {error && <p role="alert">{error}</p>}
   </div>;
+  return render ? <>{render(button, log)}</> : <>{button}{log}</>;
 }

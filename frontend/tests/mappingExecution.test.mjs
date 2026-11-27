@@ -80,3 +80,20 @@ test('execution and retry are separate controls, preserving the server retry gat
   assert.match(panel, /latest\?\.preparationPending/);
   assert.match(panel, /release\?\.fabricJobId/);
 });
+
+test('mapping delivery actions precede the shared log without changing the execution gates', () => {
+  const ledger = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
+  const workbook = readFileSync(new URL('../src/pages/mapping/OperationalWorkbookButton.tsx', import.meta.url), 'utf8');
+  const execution = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/pages/mapping/mapping.css', import.meta.url), 'utf8');
+  assert.match(ledger, /className="am-finish-toolbar"[\s\S]*?\{workbookButton\}[\s\S]*?completeReview\(\)[\s\S]*?publish\(\)[\s\S]*?\{executionButtons\}[\s\S]*?className="am-finish-log"[\s\S]*?\{workbookLog\}[\s\S]*?\{executionLog\}/);
+  assert.match(ledger, /disabled=\{busy \|\| executionBusy \|\| !allReviewed \|\| !drafts.length\}/);
+  assert.match(ledger, /disabled=\{busy \|\| executionBusy \|\| !complete\}/);
+  assert.match(workbook, /render\(button, log\)/);
+  assert.match(execution, /render\(buttons, log\)/);
+  assert.match(execution, /release\?\.releaseId/);
+  assert.match(execution, /release\?\.fabricJobId/);
+  assert.match(execution, /release\?\.fabricStatus/);
+  assert.match(css, /\.am-finish-toolbar\s*\{[\s\S]*?flex-direction: row;[\s\S]*?flex-wrap: wrap;/);
+  assert.doesNotMatch(ledger, /확정된 검토를 저장하고, 서버 전달과 매핑엔진 실행 상태를 확인하세요/);
+});

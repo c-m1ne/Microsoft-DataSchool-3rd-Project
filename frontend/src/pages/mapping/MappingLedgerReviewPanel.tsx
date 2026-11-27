@@ -445,32 +445,39 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
             excludeReview.key !== reviewDeliveryKey(snapshot)} onClick={() => stageChoices(remaining.map(s => ({ action: 'exclude', sourceColumnId: s.columnId,
               operation: 'COPY', format: '', reason: excludeReview.reason, requestId: crypto.randomUUID() })))}>미연결 검토 일괄확정</button>
         </Modal>}
-        <section className="am-mapping-finish am-finish-workflow" aria-label="매핑 결과 저장 및 실행">
-          <div className="am-finish-heading"><strong>매핑 결과 저장 및 실행</strong><p>확정된 검토를 저장하고, 서버 전달과 매핑엔진 실행 상태를 확인하세요.</p></div>
-          <OperationalWorkbookButton batchId={batchId} expected={serverSnapshot} disabled={busy || executionBusy || !complete} />
-          <div className="am-finish-action" aria-live="polite">
-            <div><strong>매핑결과 DB 저장</strong><p>{operation === 'save' ? deliveryProgress : complete ? '전체 컬럼 DB 저장 완료' : allReviewed ? '전체 검토가 완료됐어요. DB에 저장해 주세요.' : `미검토 원본 ${snapshot.scope.sources.length-decisions.length}개 · 미저장 검토 ${drafts.length}개`}</p>
-              {saveError && <p role="alert">{saveError}</p>}
-              {drafts.length > 0 && <button type="button" className="am-finish-text-action" disabled={busy || executionBusy} onClick={discardDrafts}>미저장 초안 취소</button>}
-            </div>
-            <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !allReviewed || !drafts.length}
-              onClick={() => void completeReview()}>매핑결과 DB저장</button>
-          </div>
-          <div className="am-finish-action" aria-live="polite">
-            <div><strong>타겟모델 저장</strong><p>{operation === 'publish' ? deliveryProgress : delivered ? 'OneLake 모델·매핑·Receipt 저장 및 읽기 검증 완료. 데이터팀 수신은 별도 확인이 필요합니다.' : complete ? '확정된 모델과 매핑을 OneLake에 저장하고 읽기 검증합니다.' : '매핑결과 DB저장이 완료되면 저장할 수 있어요.'}</p>
-              {publishError && <p role="alert">{publishError}</p>}
-            </div>
-            <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !complete}
-              onClick={() => void publish()}>타겟모델저장</button>
-          </div>
-          {complete ? <MappingExecutionPanel key={`${batchId}:${reviewDeliveryKey(snapshot)}`}
-            batchId={batchId} targetVersion={snapshot.binding.targetVersion}
-            reviewKey={reviewDeliveryKey(snapshot)} deliveryRefresh={deliveryRefresh} disabled={busy} onWorkingChange={setExecutionBusy} /> :
-            <div className="am-finish-action am-finish-execution"><div><strong>매핑엔진 실행</strong><p>매핑결과 DB저장이 완료되면 실행 릴리스 상태를 확인합니다.</p></div>
-              <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진실행</button>
-                <button type="button" className="maps-local-button" disabled>매핑엔진실행 재시도</button></div>
-            </div>}
-        </section>
+        <OperationalWorkbookButton batchId={batchId} expected={serverSnapshot} disabled={busy || executionBusy || !complete}
+          render={(workbookButton, workbookLog) => {
+            const renderFinish = (executionButtons: ReactNode, executionLog: ReactNode) => <section className="am-mapping-finish am-finish-workflow" aria-label="매핑 결과 저장 및 실행">
+              <div className="am-finish-toolbar" role="group" aria-label="매핑 결과 저장 및 실행 버튼">
+                {workbookButton}
+                <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !allReviewed || !drafts.length}
+                  onClick={() => void completeReview()}>매핑결과 DB저장</button>
+                <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !complete}
+                  onClick={() => void publish()}>타겟모델저장</button>
+                {executionButtons}
+              </div>
+              <section className="am-finish-log" aria-label="저장 및 실행 로그">
+                <h3>저장 및 실행 상태</h3>
+                {workbookLog}
+                <div aria-live="polite">
+                  <p role="status">{operation === 'save' ? deliveryProgress : complete ? '전체 컬럼 DB 저장 완료' : allReviewed ? '전체 검토 완료 · DB 저장 대기' : `미검토 원본 ${snapshot.scope.sources.length-decisions.length}개 · 미저장 검토 ${drafts.length}개`}</p>
+                  {saveError && <p role="alert">{saveError}</p>}
+                  {drafts.length > 0 && <button type="button" className="am-finish-text-action" disabled={busy || executionBusy} onClick={discardDrafts}>미저장 초안 취소</button>}
+                  <p role="status">{operation === 'publish' ? deliveryProgress : delivered ? '타겟모델 저장 및 OneLake 읽기 검증 완료 · 데이터팀 수신 별도 확인 필요' : complete ? '타겟모델 저장 상태 미확인' : '타겟모델 저장 대기 · DB 저장 필요'}</p>
+                  {publishError && <p role="alert">{publishError}</p>}
+                </div>
+                {executionLog}
+              </section>
+            </section>;
+            return complete ? <MappingExecutionPanel key={`${batchId}:${reviewDeliveryKey(snapshot)}`}
+              batchId={batchId} targetVersion={snapshot.binding.targetVersion}
+              reviewKey={reviewDeliveryKey(snapshot)} deliveryRefresh={deliveryRefresh} disabled={busy} onWorkingChange={setExecutionBusy}
+              render={renderFinish} /> : renderFinish(
+                <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진실행</button>
+                  <button type="button" className="maps-local-button" disabled>매핑엔진실행 재시도</button></div>,
+                <p role="status">매핑엔진 실행 대기 · DB 저장 필요</p>,
+              );
+          }} />
         <details className="am-operational-versions">
           <summary>서버 판본 정보</summary>
           <p>결과 {snapshot.binding.resultVersion} · Target {snapshot.binding.targetVersion}</p>
