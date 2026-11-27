@@ -113,7 +113,9 @@ public static partial class BatchEndpoints
             if (b.SubmittedAt is null) return Results.Conflict(new { message = "회원사가 아직 업로드를 마치지 않았어요." });
             var company = await db.Companies.FindAsync([b.CompanyId], ct);
             if (company is null) return Results.NotFound();
-            // 2026-11-27(금) [같은 회원사의 파일을 관리자가 파일별로 골라 진행하게 바뀌어서] 같은 회원사의 다른 미종료 건이 있어도 시작할 수 있도록 제한 제거
+            // 2026-11-18(수) [업로드는 배치와 상관없이 되고 제출 시작에서 중복을 막는 흐름]이라 같은 회원사의 다른 미종료 건이 있으면 시작하지 못하도록 추가
+            // 2026-11-27(금) [업로드는 여러 건 받되 브론즈 적재는 회원사당 1건만 하라는 요청]으로 적재 시작의 제한은 그대로 두도록 복원
+            if (await InProgress(db, company.Id, b.Id) is { } busy) return BusyResult(busy);
 
             // 2026-11-19(목) [파일이 올라가지 않은 채 제출해 Bronze_Load가 폴더를 못 찾고 실패한 일]이 있어서 저장소에 이 제출의 파일이 하나도 없으면 파이프라인을 시작하지 않도록 추가
             // 2026-11-20(금) [Bronze가 폴더에 있는 파일과 files 항목이 정확히 맞아야 해서] 저장소에 실제로 올라온 파일만 files로 넘기려고 올라온 경로를 밖에서 보관
@@ -571,6 +573,18 @@ public static partial class BatchEndpoints
 
     // 종료되었거나 반려된 건은 더 진행할 수 없다
     static string? Finished(Batch b) => b.RejectedAt is not null ? "취소된 제출이에요." : b.FinishedAt is not null ? "이미 종료한 제출이에요." : null;
+
+    // 같은 회원사에서 적재를 시작했지만 아직 끝나지 않은 건 (exceptId는 자기 자신을 빼려는 값)
+    static Task<Batch?> InProgress(MapsDbContext db, Guid companyId, Guid? exceptId) =>
+        db.Batches.AsNoTracking().Where(b => b.CompanyId == companyId && b.FinishedAt == null && b.StartedAt != null && (exceptId == null || b.Id != exceptId))
+            .OrderBy(b => b.CreatedAt).FirstOrDefaultAsync();
+
+    static IResult BusyResult(Batch b) => Results.Conflict(new
+    {
+        code = "BATCH_IN_PROGRESS",
+        message = "이미 처리 중인 제출이 있어요.",
+        batch = new { id = b.Id, runId = b.RunId, startedAt = b.StartedAt, submittedAt = b.SubmittedAt },
+    });
 
     // 업로드 경로에서 배치 한 건의 폴더 (이 폴더를 지우면 이 배치의 파일만 없어진다)
     static string BatchFolder(IConfiguration cfg, Batch b)

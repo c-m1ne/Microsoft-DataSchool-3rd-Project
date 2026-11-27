@@ -77,13 +77,28 @@ public class RejectTests : IClassFixture<RejectTests.Factory>
 
     void Run(string status) => f.Fabric.Run = new(status, DateTime.UtcNow.AddSeconds(-30), status == "running" ? null : DateTime.UtcNow, null, []);
 
-    // 2026-11-27(금) [나중에 이어하기로 저장해 둔 건이 있어도 같은 회원사가 새 파일을 올리고 진행할 수 있어야 해서] 회원사당 1건 제한 시험을 제한이 없는 것을 확인하는 시험으로 수정
-    [Fact] public async Task 제출을_시작한_건이_있어도_같은_회원사는_새로_올리고_시작할_수_있다()
+    // 2026-11-27(금) [업로드는 여러 건 받되 브론즈 적재는 회원사당 1건만 하라는 요청]으로 업로드는 막지 않고 적재 시작만 막는 시험으로 수정
+    [Fact] public async Task 제출을_시작한_건이_있어도_같은_회원사는_새로_올릴_수_있지만_적재는_시작할_수_없다()
     {
         var co = await MakeCompany("제한사A");
-        await Started(co);
+        var first = await Started(co);
         var second = await NewBatch(co);
-        Assert.Equal(HttpStatusCode.Accepted, (await Start(second)).StatusCode);
+        var blocked = await Start(second);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        var body = JsonDocument.Parse(await blocked.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("BATCH_IN_PROGRESS", Str(body, "code"));
+        Assert.Equal(first, Str(body.GetProperty("batch"), "id"));
+    }
+
+    [Fact] public async Task 업로드만_한_두_건이_있어도_먼저_시작한_쪽만_진행된다()
+    {
+        var co = await MakeCompany("제한사B");
+        var a = await NewBatch(co);
+        var b = await NewBatch(co);
+        Assert.Equal(HttpStatusCode.Accepted, (await Start(a)).StatusCode);
+        var second = await Start(b);
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        Assert.Equal("BATCH_IN_PROGRESS", Str(JsonDocument.Parse(await second.Content.ReadAsStringAsync()).RootElement, "code"));
     }
 
     [Fact] public async Task 다른_회원사는_서로_막지_않는다()
