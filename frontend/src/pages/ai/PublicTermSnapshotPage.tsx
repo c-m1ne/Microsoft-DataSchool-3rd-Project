@@ -82,10 +82,12 @@ export function PublicTermSnapshotPage() {
   return <PaneFrame pane={<SidePane title="사전 종류" items={paneItems} />} title="표준사전"
     sub="서버에 있는 공공표준을 조회해요. Azure 실시간 사전과 프로젝트표준은 아직 연결되지 않았어요."
     actions={<button type="button" className="dict-btn" disabled={!api || pending || category !== categories[0]} onClick={() => void search(query.trim(), 1)}>새로 조회</button>}>
-    <nav className="dict-seg" aria-label="AI 화면">
-      <Link to={ROUTES.aiTargetPreview}>타겟 설계</Link>
-      <Link to={ROUTES.publicTermSnapshot} aria-current="page">표준사전</Link>
-      <Link to={ROUTES.aiMapping}>Source–Target 매핑</Link>
+    {/* 2026-11-27(금) [이동 버튼 이름 · 라운딩 · 위치 변경 요청]으로 표준사전 버튼을 없애고 타겟 설계 · AI 매핑 이동 버튼을 오른쪽에 묶어서 표시 */}
+    <nav className="dict-nav" aria-label="AI 화면">
+      <div className="dict-links">
+        <Link to={ROUTES.aiTargetPreview}>타겟 설계로 이동하기</Link>
+        <Link to={ROUTES.aiMapping}>AI 매핑으로 이동하기</Link>
+      </div>
     </nav>
     <AgentSplitLayout storageKey="dictionary" defaultAgentWidth={360} agent={<aside className="dict-agent" aria-label="AI Agent">
       <h2>AI Agent · 사전 근거 도우미</h2>
