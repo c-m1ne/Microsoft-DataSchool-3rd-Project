@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
-import { describeExecutionCode, executionDisplay, executionError, isPrepared, type MappingExecutionRelease } from '../../data/mappingExecution';
+import { describeExecutionCode, executionDisplay, executionError, executionTone, isPrepared, type MappingExecutionRelease, type StatusTone } from '../../data/mappingExecution';
 import { canPublishMapping, reviewDeliveryKey } from '../../data/operationalMappingReview';
 
 export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliveryRefresh, disabled, onWorkingChange, render }: {
@@ -10,7 +10,8 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
   deliveryRefresh: number;
   disabled: boolean;
   onWorkingChange?: (working: boolean) => void;
-  render?: (buttons: ReactNode, log: ReactNode) => ReactNode;
+  // 2026-11-27(금) [저장 및 실행 상태를 진행 현황처럼 한 줄 단계로 보여 달라는 요청]으로 실행 상태 문구와 단계 색을 세 번째 값으로 넘기도록 수정
+  render?: (buttons: ReactNode, log: ReactNode, status?: { text: string; tone: StatusTone }) => ReactNode;
 }) {
   const { mappingExecution: api, operationalMappingReview } = useDataProvider();
   const [release, setRelease] = useState<MappingExecutionRelease>();
@@ -80,8 +81,9 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
 
   if (!api) return render ? <>{render(
     <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진실행</button>
-      <button type="button" className="maps-local-button" disabled>매핑엔진실행 재시도</button></div>,
+      <RetryIconButton disabled onClick={() => undefined} /></div>,
     <p role="status">매핑엔진 연결 확인 필요</p>,
+    { text: '매핑엔진 연결 확인 필요', tone: 'next' },
   )}</> : null;
   const prepared = isPrepared(release);
   const retryable = !prepared && release?.preparationRetryAllowed === true;
@@ -166,14 +168,16 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
   const buttons = <div className="am-finish-buttons" aria-label="매핑엔진 실행">
     <button type="button" className="maps-local-button dark" disabled={controlsBlocked || retryable}
       onClick={() => void run('execute')}>매핑엔진실행</button>
-    <button type="button" className="maps-local-button" disabled={controlsBlocked || !retryable}
-      onClick={() => void run('retry')}>매핑엔진실행 재시도</button>
+    {/* 2026-11-27(금) [재시도 버튼이 너무 커서 매핑엔진실행 옆에 작게 두라는 요청]으로 글자 버튼을 둥근 화살표 버튼으로 수정 */}
+    <RetryIconButton disabled={controlsBlocked || !retryable} onClick={() => void run('retry')} />
   </div>;
+  const statusText = working ? progress || '매핑 실행 요청을 처리하는 중…'
+    : disabled ? '타겟·매핑 처리 완료 후 실행 상태를 확인해요.'
+    : loading || (loaded && !currentVerified) ? '현재 실행 릴리스와 입력 판본을 확인하는 중…'
+    : currentVerified ? display.text : '실행 상태 조회가 필요해요.';
+  const statusTone: StatusTone = working || loading ? 'run' : disabled || !currentVerified ? 'next' : executionTone(release);
   const log = <div aria-label="매핑엔진 실행 상태" aria-live="polite" aria-busy={disabled || working || loading || (loaded && !currentVerified)}>
-    <p className="am-finish-log-primary" role="status">{working ? progress || '매핑 실행 요청을 처리하는 중…'
-      : disabled ? '타겟·매핑 처리 완료 후 실행 상태를 확인해요.'
-      : loading || (loaded && !currentVerified) ? '현재 실행 릴리스와 입력 판본을 확인하는 중…'
-      : currentVerified ? display.text : '실행 상태 조회가 필요해요.'}</p>
+    {!render && <p className="am-finish-log-primary" role="status">{statusText}</p>}
     {showCurrentRelease && <>
       {codes.length > 0 && <p role="alert">{codes.map(describeExecutionCode).join(' · ')}</p>}
       {release?.releaseId && <p>실행 릴리스 ID: {release.releaseId}</p>}
@@ -184,5 +188,11 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     <button type="button" className="am-finish-text-action" disabled={disabled || working || loading}
       onClick={() => { setError(''); setLoaded(false); setLoading(true); setReload(value => value + 1); }}>실행 상태 새로고침</button>
   </div>;
-  return render ? <>{render(buttons, log)}</> : <>{buttons}{log}</>;
+  return render ? <>{render(buttons, log, { text: statusText, tone: statusTone })}</> : <>{buttons}{log}</>;
+}
+
+export function RetryIconButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+  return <button type="button" className="am-retry-icon" disabled={disabled} onClick={onClick} aria-label="매핑엔진실행 재시도" title="매핑엔진실행 재시도">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v5h-5" /></svg>
+  </button>;
 }

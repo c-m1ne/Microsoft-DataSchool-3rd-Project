@@ -140,7 +140,8 @@ public static partial class ResultsMapper
 
         var allDone = states.Count > 0 && states.All(f => f.DqDone);
         ProcessingDto? processing = null;
-        if (!(runStatus == "succeeded" && allDone))
+        // 2026-11-27(금) [프로파일링이 100%인데 실행 중으로 뜨던 문제]로 모든 파일의 프로파일링 · DQ 결과가 META에 있으면 파이프라인 상태가 아직 실행 중이거나 읽히지 않아도 완료로 보이도록 수정 (실패는 그대로 알린다)
+        if (!(allDone && runStatus != "failed"))
         {
             var rows = states.Select(f => new ProcessingFileDto(
                 f.Id, f.Label, Kind(f), f.Profiled ? 100 : 0, f.DqDone ? 100 : 0,

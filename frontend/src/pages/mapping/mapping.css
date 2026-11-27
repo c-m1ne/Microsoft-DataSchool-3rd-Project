@@ -236,3 +236,34 @@
   .am-operational-review .am-finish-buttons { flex: 1 1 auto; }
   .am-operational-review .am-finish-buttons > button { flex: 1 1 auto; }
 }
+
+/* 2026-11-27(금) [저장 및 실행 영역 버튼을 보기 쉽게 나누고 상태를 한 줄로 보여 달라는 요청]으로 위 줄 구분선, 재시도 둥근 화살표 버튼, 3칸 한 줄 상태 스타일 추가 */
+.am-operational-review .am-finish-workflow > .am-finish-toolbar-top { border-bottom: 1px solid var(--fE5E5EA); margin-bottom: 14px; }
+.am-operational-review .am-finish-buttons { align-items: center; }
+.am-retry-icon {
+  width: 32px; height: 32px; flex: 0 0 32px; padding: 0; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--fE5E5EA); background: var(--bFFFFFF); color: var(--f1D1D1F); cursor: pointer;
+}
+.am-retry-icon:hover:not(:disabled) { background: var(--bF5F5F7); }
+.am-retry-icon:disabled { opacity: .45; cursor: not-allowed; }
+.am-retry-icon:focus-visible { outline: 2px solid var(--f1D1D1F); outline-offset: 2px; }
+.am-finish-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: row; gap: 10px; align-items: stretch; }
+.am-finish-step {
+  flex: 1 1 0; min-width: 0; display: grid; grid-template-columns: 10px 1fr; column-gap: 8px; row-gap: 2px;
+  padding: 10px 12px; border: 1px solid var(--fE5E5EA); border-radius: 10px; background: var(--bFFFFFF);
+}
+.am-finish-step-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: var(--fD1D1D6); }
+.am-finish-step-label { font-size: 13px; font-weight: 600; color: var(--f1D1D1F); }
+.am-finish-step-text { grid-column: 2; font-size: 12px; line-height: 1.5; color: var(--f6E6E73); overflow-wrap: anywhere; }
+.am-finish-step.done { background: var(--done-soft); border-color: var(--done); }
+.am-finish-step.done .am-finish-step-dot { background: var(--done-badge); }
+.am-finish-step.run .am-finish-step-dot { background: var(--mark); animation: am-step-pulse 1.2s ease-in-out infinite; }
+.am-finish-step.now { border-color: var(--mark); }
+.am-finish-step.now .am-finish-step-dot { background: var(--mark); }
+.am-finish-step.err { border-color: var(--danger); }
+.am-finish-step.err .am-finish-step-dot { background: var(--danger-solid); }
+.am-finish-step.err .am-finish-step-text { color: var(--danger); }
+@keyframes am-step-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .am-finish-step.run .am-finish-step-dot { animation: none; } }
+@media (max-width: 720px) { .am-finish-steps { flex-direction: column; } }
