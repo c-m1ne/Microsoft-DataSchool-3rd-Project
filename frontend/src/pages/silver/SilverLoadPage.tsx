@@ -4,6 +4,7 @@
 // 2026-11-22(일) [프로파일링 리뷰에서 승인한 파일의 실버 적재 진행을 따로 보여주려고] 실버 적재 화면(파일별 적재 상태 · 다시 시도 · AI 매핑 이동) 추가
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { DangerNotice } from '../../components/DangerNotice';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
 import { LoadErrorNote } from '../../components/LoadErrorNote';
 import { Modal } from '../../components/Modal';
@@ -159,11 +160,13 @@ export function SilverLoadPage() {
         <>
           {viewer && <ViewerBanner />}
           {confirming && (
-            <Modal label="실버 테이블 반영 확인" width={420} onClose={() => !starting && setConfirming(false)}>
+            // 2026-11-28(토) [실버 반영 팝업을 위로 올리고 되돌릴 수 없다는 안내를 줄바꿈해 빨간 주의로 보여 달라는 요청]으로 팝업 위치와 문구 수정
+            <Modal label="실버 테이블 반영 확인" width={420} raised onClose={() => !starting && setConfirming(false)}>
               <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>실버 테이블에 반영할까요?</h2>
               <p style={{ margin: '10px 0 0', fontSize: 15, lineHeight: 1.5, color: 'var(--f3A3A3C)' }}>
-                승인한 파일 {loadable.length}개를 실버 테이블에 반영해요. 시작하면 되돌릴 수 없어요.
+                승인한 파일 {loadable.length}개를 실버 테이블에 반영해요.
               </p>
+              <DangerNotice title="시작하면 되돌릴 수 없어요" />
               <ul style={{ margin: '12px 0 0', padding: '0 0 0 18px', fontSize: 14, color: 'var(--f3A3A3C)' }}>
                 {loadable.map((f) => <li key={f.id}>{f.label}</li>)}
               </ul>

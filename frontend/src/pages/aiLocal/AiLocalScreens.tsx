@@ -234,14 +234,14 @@ function TargetTableRow({ row, index, viewOnly, selected, drag, onSelect, onConf
     <td className="num">
       <span className="mt-rank">
         <button type="button" className="mt-drag" draggable={!viewOnly} disabled={viewOnly}
-          aria-label={`${row.logicalName || index + 1} 순서 이동 (끌어서 옮기거나 Alt+위·아래 화살표)`} title="끌어서 순서를 바꿔요"
+          aria-label={`${row.logicalName || index + 1} 순서 이동 (끌어서 옮기거나 Alt+위·아래 화살표)`} title="끌어서 컬럼 순서를 바꿔요"
           onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', row.id); drag.onStart(row.id); }}
           onDragEnd={drag.onEnd}
           onKeyDown={event => {
             if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
             event.preventDefault();
             drag.onKey(row.id, event.key === 'ArrowUp' ? -1 : 1);
-          }}><AgentIcon name="dots" size={14} /></button>
+          }}><AgentIcon name="grip" size={18} strokeWidth={2.6} /></button>
         {index + 1}
       </span>
     </td>
@@ -255,7 +255,8 @@ function TargetTableRow({ row, index, viewOnly, selected, drag, onSelect, onConf
       </div>
       {issues.length > 0 && <button type="button" className="mt-issue-btn" onClick={() => setCard('issues')}>오류 {issues.length}건 · 눌러서 확인</button>}
       </div>
-      {row.definition && <button type="button" className="mt-cell-note mt-note-btn" title="눌러서 전체 보기" onClick={() => setCard('note')}>{row.definition}</button>}
+      {/* 2026-11-28(토) [요청 용어 아래 설명 글이 눌러야 팝업이 뜨는 줄 알기 어렵다는 요청]으로 설명 글 대신 작은 설명 보기 버튼 표시 */}
+      {row.definition && <button type="button" className="mt-note-open" onClick={() => setCard('note')}>설명 보기</button>}
       {standardNotice && <span className="mt-cell-note" role="status">{standardNotice}</span>}
       {card === 'issues' && <InfoCard title="오류 메시지" tone="error" onClose={() => setCard(null)}>
         <p><strong>{row.logicalName || `${index + 1}번 컬럼`}</strong>에서 확인할 내용이 {issues.length}건 있어요.</p>
@@ -329,15 +330,15 @@ function DeleteConfirmation({ row, onCancel, onConfirm }: {
 
 function ColumnReportTable({ columns }: { columns: TargetColumn[] }) {
   return <div className="mt-tablewrap"><table className="mt-plain">
-    <thead><tr><th>업무 용어 / 물리명</th><th>자료형</th><th>원본 근거</th><th>상태</th></tr></thead>
+    {/* 2026-11-28(토) [상태 · 세션 검토 열을 빼 달라는 요청]으로 상태 열 제거 */}
+    <thead><tr><th>업무 용어 / 물리명</th><th>자료형</th><th>원본 근거</th></tr></thead>
     <tbody>
       {columns.map(row => <tr key={row.id}>
         <td><strong>{row.logicalName}</strong>{row.primaryKey && <span className="mt-pk">PK</span>}<br /><code>{row.physicalName}</code></td>
         <td>{row.type}</td>
         <td>{row.sources?.length ? row.sources.map(sourceRefLabel).join(', ') : '원본 없음'}</td>
-        <td>{row.decision === 'approved-preview' ? '세션 검토' : '확인 전'}</td>
       </tr>)}
-      {columns.length === 0 && <tr><td colSpan={4} className="mt-muted">아직 컬럼이 없어요. 타겟 설계 탭에서 추가해 주세요.</td></tr>}
+      {columns.length === 0 && <tr><td colSpan={3} className="mt-muted">아직 컬럼이 없어요. 타겟 설계 탭에서 추가해 주세요.</td></tr>}
     </tbody>
   </table></div>;
 }
@@ -425,8 +426,8 @@ export function TargetDesignPage() {
           ? `JSON: ${outputNames.jsonFileName} · Gold 기본 이름: ${outputNames.goldBaseName}`
           : 'A–Z, 0–9, 밑줄(_)만 쓸 수 있고 첫 글자는 영문 대문자여야 해요.'}</div>
         <div className="mt-divider">
+          {/* 2026-11-28(토) [설계 참고 자료 영역의 문구와 순서를 정리해 달라는 요청]으로 안내 문구를 버튼 아래로 옮기고 조건 문구를 빨간 작은 글씨 두 줄로 수정 */}
           <div className="mt-ref">
-            <span className="mt-label" style={{ margin: 0 }}>설계 참고 자료 (선택)</span>
             <span className="mt-ref-name">{flow.result?.source?.displayName ?? flow.file?.name}</span>
             {!viewOnly && <div className="mt-ref-actions">
               <input ref={metadataPicker} type="file" accept=".csv,.json" aria-label="고객 메타데이터 파일" hidden onChange={event => upload('customer_metadata', event.currentTarget)} />
@@ -435,7 +436,11 @@ export function TargetDesignPage() {
               <button type="button" className="mt-btn small" disabled={flow.busy || flow.contextBusy} onClick={() => businessPicker.current?.click()}>업무개념데이터 업로드</button>
             </div>}
           </div>
-          <div className="mt-muted" role="status" style={{ marginTop: 6 }}>Source 컬럼과 연결할 자료를 추가할 수 있어요. 이 화면 세션에서만 유지되고, CSV 또는 JSON 256 KiB까지 받아요. AI에게 질문할 때 일치한 컬럼의 설명만 모델에 전달돼요.</div>
+          <div className="mt-ref-title">설계 중 참고할 수 있는 자료를 업로드할 수 있어요</div>
+          <div className="mt-ref-rule" role="status">
+            <div>CSV 또는 JSON 256 KiB까지 받아요. 이 화면 세션에서만 유지돼요.</div>
+            <div>AI에게 질문할 때 일치한 컬럼의 설명만 모델에 전달돼요.</div>
+          </div>
           {contextLine('고객 메타데이터', flow.contextUploads.customer_metadata)}
           {contextLine('업무개념데이터', flow.contextUploads.business_concept)}
           {contextError && <div className="mt-error" role="alert">{contextError}</div>}
@@ -450,10 +455,11 @@ export function TargetDesignPage() {
       </div>}
       <div className="mt-tablewrap" aria-label="타겟 컬럼 설계">
         {flow.columns.length > 0 ? <table className="mt-table">
-          <colgroup><col style={{ width: 40 }} /><col style={{ width: 64 }} /><col style={{ width: 230 }} /><col style={{ width: 170 }} /><col style={{ width: 160 }} /><col style={{ width: 190 }} /><col style={{ width: 110 }} /><col style={{ width: 52 }} /></colgroup>
+          <colgroup><col style={{ width: 40 }} /><col style={{ width: 128 }} /><col style={{ width: 230 }} /><col style={{ width: 170 }} /><col style={{ width: 160 }} /><col style={{ width: 190 }} /><col style={{ width: 110 }} /><col style={{ width: 52 }} /></colgroup>
           <thead><tr>
             <th><input type="checkbox" checked={allSelected} aria-label="전체 선택" onChange={event => setSelectedIds(event.target.checked ? flow.columns.map(row => row.id) : [])} /></th>
-            <th>#</th><th>요청 용어</th><th>물리명</th><th>데이터 타입</th><th>원본 근거</th><th>상태</th><th aria-label="더보기" />
+            {/* 2026-11-28(토) [# 대신 컬럼 순서 변경이라고 보여 달라는 요청]으로 헤더 이름 수정 */}
+            <th>컬럼 순서 변경</th><th>요청 용어</th><th>물리명</th><th>데이터 타입</th><th>원본 근거</th><th>상태</th><th aria-label="더보기" />
           </tr></thead>
           <tbody>{flow.columns.map((row, index) => <TargetTableRow key={row.id} row={row} index={index} viewOnly={rowsReadOnly}
             selected={selectedIds.includes(row.id)}
@@ -475,7 +481,8 @@ export function TargetDesignPage() {
         </table> : <div className="mt-empty">
           <span className="mt-empty-icon"><AgentIcon name="table" size={26} /></span>
           <strong>아직 컬럼이 없어요</strong>
-          <p>오른쪽 MAPS 에이전트에 필요한 업무 용어를 입력하면, 연결된 META 스키마에서 찾아 컬럼으로 추가해요.</p>
+          {/* 2026-11-28(토) [안내 문구가 중간에 줄바꿈된다는 요청]으로 한 줄로 나오도록 수정 */}
+          <p className="mt-empty-line">오른쪽 MAPS 에이전트에 필요한 업무 용어를 입력하면, 연결된 META 스키마에서 찾아 컬럼으로 추가해요.</p>
           <div className="mt-chips">{starters.map(entry =>
             <button type="button" key={entry.key} disabled={viewOnly} onClick={() => ask(`${entry.term} 추가해줘`)}>{entry.term}</button>)}</div>
           <button type="button" className="mt-btn primary" disabled={viewOnly} onClick={() => ask(targetPriorityPrompt)}>타겟 컬럼 1개 추천</button>
@@ -511,7 +518,7 @@ export function TargetReviewPage() {
   const navigate = useNavigate();
   const viewOnly = session?.role !== 'admin' || !flow.admin;
   const steps = useTargetSteps(viewOnly);
-  const { confirmed, meta, done, locked } = stepFlags(flow, steps.saved, steps.empty);
+  const { meta, done, locked } = stepFlags(flow, steps.saved, steps.empty);
   const [reportTab, setReportTab] = useState<'table' | 'json' | 'sql'>('table');
   const outputNames = targetOutputNames(flow.physicalName);
   const issues = steps.draftValidation?.issues ?? [];
@@ -533,7 +540,9 @@ export function TargetReviewPage() {
       <div className="mt-summary-head">
         <div style={{ flex: 1 }}>
           <strong>{issues.length ? `확인할 항목이 ${issues.length}건 있어요` : '확정할 준비가 됐어요'}</strong>
-          <span className="mt-muted">{flow.customerName} · {flow.tableName} <code>{flow.physicalName}</code> · 컬럼 {flow.columns.length}개 · 확정 {confirmed}개</span>
+          {/* 2026-11-28(토) [확정할 준비가 됐어요 아래 정보를 회원사와 타겟 테이블로 줄바꿈해 보여 달라는 요청]으로 수정 */}
+          <span className="mt-summary-info">회원사 : {flow.customerName}</span>
+          <span className="mt-summary-info">타겟 테이블 : {flow.tableName}</span>
         </div>
         <StatusChip tone="green">통과 {passedColumns.length}</StatusChip>
         {issues.length > 0 && <StatusChip tone="red">확인 필요 {issues.length}</StatusChip>}
@@ -552,7 +561,8 @@ export function TargetReviewPage() {
     </section>}
     {flow.columns.length === 0 && flow.result && <div className="mt-banner" role="status"><span>아직 컬럼이 없어요. 타겟 설계 탭에서 컬럼을 추가해 주세요.</span></div>}
     {flow.columns.length > 0 && <section className="mt-section" aria-label="타겟 전체 결과">
-      <h2>{flow.tableName} · 타겟 전체 구조</h2>
+      {/* 2026-11-28(토) [제목 앞 테이블 이름과 가운데 점을 빼 달라는 요청]으로 타겟 전체 구조만 남기도록 수정 */}
+      <h2>타겟 전체 구조</h2>
       <div className="mt-section-sub">{outputNames
         ? `JSON ${outputNames.jsonFileName} · DDL ${outputNames.ddlFileName} · Gold 기본 이름 ${outputNames.goldBaseName} (미연동) · 실제 DB 실행 없음`
         : '유효한 타겟 물리명을 입력해야 출력 이름을 만들 수 있어요.'}</div>
@@ -771,7 +781,8 @@ export function FinalReviewPage() {
     </section> : <>
       <div>
         <h2 style={{ margin: 0, fontSize: 18 }}>타겟 설계를 완료할까요?</h2>
-        <div className="mt-section-sub">{flow.customerName} · 확정하면 서버에 기록되고 AI 매핑으로 넘어가요.</div>
+        {/* 2026-11-28(토) [확정 안내에서 회원사를 빼고 주의 문구를 빨간 글씨로 보여 달라는 요청]으로 수정 */}
+        <div className="mt-section-sub mt-caution">주의(!) 확정하면 서버에 기록되고 AI 매핑으로 넘어가요.</div>
       </div>
       <div className="mt-stats">
         <div className="mt-stat"><b>{pendingDrafts.length}</b><span>저장할 타겟</span></div>

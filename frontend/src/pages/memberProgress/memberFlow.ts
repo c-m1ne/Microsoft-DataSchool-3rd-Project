@@ -87,26 +87,42 @@ export interface TimelineRow {
   state: 'done' | 'now' | 'next' | 'bad';
 }
 
-/** 제출 기록의 시각으로 만든 처리 이력. 시각이 없는 단계는 다음 순서로 보인다 */
+/**
+ * 처리 이력. 제출 기록에 시각이 있는 단계는 시각을 보여 주고,
+ * 프로파일링 이후 단계는 시각이 없어서 단계 카드 상태로 완료 · 진행 중 · 대기를 정한다.
+ */
+// 2026-11-28(토) [처리 이력에 프로파일링부터 타겟 DB로 내보내기까지 전체 단계를 보여 달라는 요청]으로 이력 단계를 전체 흐름으로 늘리도록 수정
 export function memberTimeline(b: MemberBatch): TimelineRow[] {
-  const rows: TimelineRow[] = [{ text: '업로드 완료', time: b.submittedAt, state: 'done' }];
+  const rows: TimelineRow[] = [{ text: '데이터 업로드 완료', time: b.submittedAt, state: 'done' }];
   if (b.rejectedAt) {
-    if (b.startedAt) rows.push({ text: '적재 시작', time: b.startedAt, state: 'done' });
+    if (b.startedAt) rows.push({ text: '브론즈 테이블 적재 시작', time: b.startedAt, state: 'done' });
     rows.push({ text: '반려', time: b.rejectedAt, state: 'bad' });
     return rows;
   }
-  const steps: [string, string | null][] = [
-    ['적재 시작', b.startedAt],
-    ['적재 확인', b.reviewedAt],
-    ['종료', b.finishedAt],
+  const tiles = memberTiles(b.phase, b.stages);
+  const finished = b.phase === 'finished';
+  const after = (t: MemberTile): TimelineRow['state'] => (t.state === 'done' ? 'done' : t.state === 'next' ? 'next' : 'now');
+  const silverStarted = tiles[3].state !== 'next';
+  const profilingState = after(tiles[2]);
+  const reviewState: TimelineRow['state'] = finished || silverStarted ? 'done' : profilingState === 'done' ? 'now' : 'next';
+  const steps: { text: string; time: string | null; state: TimelineRow['state']; waitNote?: string }[] = [
+    { text: '브론즈 테이블 적재 시작', time: b.startedAt, state: b.startedAt ? 'done' : 'next', waitNote: '관리자 확인 대기' },
+    { text: '브론즈 적재 확인', time: b.reviewedAt, state: b.reviewedAt ? 'done' : 'next' },
+    { text: '프로파일링', time: null, state: b.reviewedAt ? profilingState : 'next' },
+    { text: '프로파일링 리뷰 확인', time: null, state: b.reviewedAt ? reviewState : 'next' },
+    { text: '실버 테이블 적재', time: null, state: after(tiles[3]) },
+    { text: '타겟 모델 설계', time: null, state: after(tiles[4]) },
+    { text: 'AI 매핑', time: null, state: after(tiles[5]) },
+    { text: '골드 테이블 적재', time: null, state: after(tiles[6]) },
+    { text: '타겟 DB로 내보내기', time: b.finishedAt, state: finished || b.finishedAt ? 'done' : 'next' },
   ];
   let nowUsed = false;
-  for (const [text, time] of steps) {
-    if (time) rows.push({ text, time, state: 'done' });
+  for (const step of steps) {
+    if (step.state === 'done') rows.push({ text: step.text, time: step.time, state: 'done' });
     else if (!nowUsed) {
       nowUsed = true;
-      rows.push({ text, time: null, note: text === '적재 시작' ? '관리자 확인 대기' : '진행 중', state: 'now' });
-    } else rows.push({ text, time: null, state: 'next' });
+      rows.push({ text: step.text, time: null, note: step.waitNote && !b.startedAt ? step.waitNote : '진행 중', state: 'now' });
+    } else rows.push({ text: step.text, time: null, state: 'next' });
   }
   return rows;
 }

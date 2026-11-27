@@ -157,8 +157,8 @@
 .mt-confirm-note div::before { content: '· '; }
 
 /* 2026-11-27(금) [타겟 설계의 컬럼 순서를 마우스로 바꾸게 해 달라는 요청]으로 순서 손잡이와 놓을 자리 표시 스타일 추가 */
-.mt-rank { display: inline-flex; align-items: center; gap: 2px; }
-.mt-drag { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--f8E8E93); cursor: grab; }
+.mt-rank { display: inline-flex; align-items: center; gap: 8px; }
+.mt-drag { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--fD1D1D6); border-radius: 6px; background: var(--bFFFFFF); color: var(--f3A3A3C); cursor: grab; }
 .mt-drag:hover:not(:disabled) { background: var(--bF2F2F4); color: var(--f1D1D1F); }
 .mt-drag:active { cursor: grabbing; }
 .mt-drag:disabled { opacity: .3; cursor: default; }
@@ -185,3 +185,13 @@
 .mt-info-card.error { border-top: 4px solid var(--danger-solid); }
 .mt-info-card.error li { color: var(--danger); }
 .mt-info-text { margin: 8px 0 0; font-size: 14px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; word-break: keep-all; }
+
+/* 2026-11-28(토) [타겟 설계 화면 문구 · 배치 정리 요청]으로 설계 참고 자료 안내 · 설명 보기 버튼 · 순서 변경 손잡이 · 검토 요약 정보 · 주의 문구 스타일 추가 */
+.mt-ref-title { margin-top: 10px; font-size: 13px; font-weight: 600; }
+.mt-ref-rule { margin-top: 2px; font-size: 12px; line-height: 1.6; color: var(--danger); }
+.mt-note-open { display: inline-block; margin: 2px 4px 0; padding: 1px 8px; border: 1px solid var(--fD1D1D6); border-radius: 10px; background: var(--bFFFFFF); color: var(--f3A3A3C); font: inherit; font-size: 11.5px; cursor: pointer; }
+.mt-note-open:hover { background: var(--bF2F2F4); color: var(--f1D1D1F); }
+.mt-note-open:focus-visible { outline: 2px solid var(--f1D1D1F); outline-offset: 2px; }
+.mt-empty p.mt-empty-line { max-width: none; white-space: nowrap; }
+.mt-summary-info { display: block; margin-top: 2px; font-size: 13px; color: var(--f3A3A3C); line-height: 1.6; }
+.mt-section-sub.mt-caution { color: var(--danger); font-weight: 600; }
