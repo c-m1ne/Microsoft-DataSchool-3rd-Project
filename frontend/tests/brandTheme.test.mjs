@@ -45,3 +45,15 @@ test('완료 단계와 왼쪽 메뉴 선택 막대는 모드별 색 토큰을 �
   assert.match(css, /--done:#E3A299;--done-soft:#F9EDEB;--done-badge:#C74634;--mark:#C74634/);
   assert.match(css, /:root\{--done:var\(--accent\)/);
 });
+
+// 2026-11-27(금) [상단 바 브랜드 컬러 · MAPS 로고 마이크로소프트 색 · Fabric 모니터링 링크 요청]으로 관련 테스트 추가
+test('브랜드 모드 상단 바는 오렌지이고 로고는 마이크로소프트 색이며 Fabric 모니터링 주소가 기본으로 있다', () => {
+  const css = read('../src/styles/global.css');
+  const lp = read('../src/pages/landing/landing.css');
+  const header = read('../src/layout/AppHeader.tsx');
+  const env = read('../src/config/env.ts');
+  assert.match(css, /\.app-header\{background:#C74634 !important/);
+  assert.match(lp, /#F25022.*#7FBA00.*#00A4EF.*#FFB900/s);
+  assert.match(header, /<Logo size=\{20\} \/>\s*\)\}/);
+  assert.match(env, /\|\| 'https:\/\/app\.fabric\.microsoft\.com\/monitoringhub'/);
+});

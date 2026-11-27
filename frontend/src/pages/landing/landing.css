@@ -9,7 +9,8 @@
 .lp-wrap{width:min(1120px,calc(100% - 48px));margin:0 auto}
 
 .lp-logo{font-family:Inter,Arial,sans-serif;font-weight:800;letter-spacing:-.045em;line-height:1;display:inline-flex;align-items:center;white-space:nowrap}
-.lp-logo span{color:var(--f86868B)}
+/* 2026-11-27(금) [MAPS 로고를 마이크로소프트 로고 색으로 바꿔 달라는 요청]으로 M · A · P · S 글자색을 빨강 · 초록 · 파랑 · 노랑으로 수정 */
+.lp-logo .lp-l1{color:#F25022}.lp-logo .lp-l2{color:#7FBA00}.lp-logo .lp-l3{color:#00A4EF}.lp-logo .lp-l4{color:#FFB900}
 
 /* 메뉴 */
 .lp-navwrap{position:fixed;left:0;right:0;top:16px;display:flex;justify-content:center;z-index:20;padding:0 24px;pointer-events:none}
