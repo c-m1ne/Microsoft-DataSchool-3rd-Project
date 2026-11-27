@@ -1,3 +1,4 @@
+// 2026-11-27(금) [우리 브랜드 색이 화면 곳곳에 자연스럽게 녹아들게 하려고] 작업 영역 단계 목록의 완료 체크 · 진행 점 · 선택 막대 색을 --mark로 수정
 // 2026-11-26(목) [실버 테이블 적재와 타겟 모델 설계 전에는 AI 매핑을 잠그려고] AI 매핑 항목에 잠금 표시 추가
 // 2026-11-25(수) [작업 영역 요청]으로 단계 목록을 왼쪽에 두고 누르면 오른쪽에 그 화면이 뜨는 작업 영역 추가
 import { useState } from 'react';
@@ -25,8 +26,8 @@ function LockMark() {
 
 function Marker({ state }: { state: StageState | undefined }) {
   if (!state || state === 'next') return null;
-  if (state === 'done') return <span style={{ color: 'var(--success)', fontSize: 15, fontWeight: 700, lineHeight: 1 }}>✓</span>;
-  const color = state === 'err' ? 'var(--danger)' : 'var(--f1D1D1F)';
+  if (state === 'done') return <span style={{ color: 'var(--mark)', fontSize: 15, fontWeight: 700, lineHeight: 1 }}>✓</span>;
+  const color = state === 'err' ? 'var(--danger)' : 'var(--mark)';
   return <span className={state === 'run' ? 'wa-pulse' : undefined} style={{ width: 8, height: 8, borderRadius: '50%', background: state === 'run' ? 'var(--f6E6E73)' : color }} />;
 }
 
@@ -119,7 +120,7 @@ export function WorkAreaPane() {
               onClick={() => navigate(itemRoute(it, live))}
               style={{ height: 40, gap: 10, padding: '0 8px', width: '100%', boxSizing: 'border-box', borderRadius: 2, textAlign: 'left', fontSize: 14, fontWeight: active ? 600 : 400, background: active ? 'rgba(var(--ink-rgb),.07)' : undefined, overflow: 'hidden' }}
             >
-              <span aria-hidden="true" style={{ position: 'absolute', left: 0, top: 10, width: 3, height: 20, background: active ? 'var(--f1D1D1F)' : 'transparent' }} />
+              <span aria-hidden="true" style={{ position: 'absolute', left: 0, top: 10, width: 3, height: 20, background: active ? 'var(--mark)' : 'transparent' }} />
               <span aria-hidden="true" style={{ width: 28, height: 28, flex: 'none', border: '1px solid var(--fE5E5EA)', borderRadius: 2, background: 'var(--bFFFFFF)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
                   <path d={it.icon[0]} />

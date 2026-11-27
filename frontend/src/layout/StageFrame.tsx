@@ -1,3 +1,4 @@
+// 2026-11-27(금) [우리 브랜드 색이 화면 곳곳에 자연스럽게 녹아들게 하려고] 단계 표시줄의 진행 선 · 진행 중 표시 색을 --mark로 수정
 // 2026-11-25(수) [작업 영역 요청]으로 작업 영역 안에서는 단계 막대 없이 경로 · 제목줄 · 흰 카드 틀로 수정
 // 2026-11-23(월) [프로파일링, 프로파일링 리뷰, 실버 테이블 적재를 데이터 준비 하나로 합쳐서] 단계 막대를 5단계로 줄이고 데이터 준비 화면에서는 단계 카드 줄과 큰 제목 추가
 // 2026-11-04(수) [단계 화면마다 같은 단계 내비와 제목줄]로 단계 화면 공통 틀 추가
@@ -63,7 +64,7 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
                   <span
                     aria-hidden="true"
                     className={doing.state === 'run' ? 'e-spin' : undefined}
-                    style={{ width: 11, height: 11, borderRadius: '50%', boxSizing: 'border-box', border: '2px solid var(--f1D1D1F)', borderTopColor: doing.state === 'run' ? 'transparent' : 'var(--f1D1D1F)' }}
+                    style={{ width: 11, height: 11, borderRadius: '50%', boxSizing: 'border-box', border: '2px solid var(--mark)', borderTopColor: doing.state === 'run' ? 'transparent' : 'var(--mark)' }}
                   />
                   {doing.caption}
                 </span>
@@ -127,7 +128,7 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
                         borderRadius: '50%',
                         boxSizing: 'border-box',
                         background: filled ? (on ? 'var(--bFFFFFF)' : 'var(--b1D1D1F)') : 'transparent',
-                        border: filled ? '0' : s.state === 'now' || s.state === 'run' ? `2px solid ${on ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)'}` : '1.5px solid var(--f8E8E93)',
+                        border: filled ? '0' : s.state === 'now' || s.state === 'run' ? `2px solid ${on ? 'var(--fFFFFFF)' : 'var(--mark)'}` : '1.5px solid var(--f8E8E93)',
                         // 실행 중인 단계는 한쪽이 비어 빙글빙글 돈다
                         ...(s.state === 'run' ? { borderTopColor: 'transparent' } : null),
                       }}
@@ -139,7 +140,7 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
                     <span
                       className="e-ln"
                       aria-hidden="true"
-                      style={{ animationDelay: `${(0.3 + i * 0.08).toFixed(2)}s`, flex: 1, minWidth: 8, height: 1, background: s.state === 'done' ? 'var(--f1D1D1F)' : 'var(--fC7C7CC)' }}
+                      style={{ animationDelay: `${(0.3 + i * 0.08).toFixed(2)}s`, flex: 1, minWidth: 8, height: 1, background: s.state === 'done' ? 'var(--mark)' : 'var(--fC7C7CC)' }}
                     />
                   )}
                 </span>
@@ -152,7 +153,7 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
               <span
                 aria-hidden="true"
                 className={doing.state === 'run' ? 'e-spin' : undefined}
-                style={{ width: 12, height: 12, borderRadius: '50%', boxSizing: 'border-box', border: '2px solid var(--f1D1D1F)', borderTopColor: doing.state === 'run' ? 'transparent' : 'var(--f1D1D1F)' }}
+                style={{ width: 12, height: 12, borderRadius: '50%', boxSizing: 'border-box', border: '2px solid var(--mark)', borderTopColor: doing.state === 'run' ? 'transparent' : 'var(--mark)' }}
               />
               {doing.caption}
             </span>
