@@ -191,3 +191,38 @@
 }
 .am-operational-review .am-delivery-feedback p { margin: 0; overflow-wrap: anywhere; }
 .am-operational-review .am-mapping-finish button:disabled { opacity: .55; cursor: not-allowed; }
+
+/* Match the shared Bronze, Profiling and DQ action sizing and neutral tokens. */
+.am-operational-review .am-finish-workflow { display: block; padding: 18px 22px; }
+.am-operational-review .am-finish-workflow > .am-finish-heading { display: block; padding-bottom: 14px; }
+.am-operational-review .am-finish-workflow > .am-finish-action,
+.am-operational-review .am-unlinked-review-actions {
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between;
+  gap: 16px; padding: 16px 0; border-top: 1px solid var(--fE5E5EA);
+}
+.am-operational-review .am-finish-action > div:first-child,
+.am-operational-review .am-unlinked-review-actions > div { min-width: 0; flex: 1; }
+.am-operational-review .am-finish-workflow p,
+.am-operational-review .am-unlinked-review-actions p {
+  margin: 5px 0 0; font-size: 13px; line-height: 1.5;
+  color: var(--f6E6E73); overflow-wrap: anywhere;
+}
+.am-operational-review .am-finish-workflow p[role="alert"] { color: var(--f1D1D1F); }
+.am-operational-review .am-finish-workflow .maps-local-button,
+.am-operational-review .am-unlinked-review-actions .maps-local-button {
+  min-height: 44px; border-radius: 12px; padding: 0 20px;
+  font-size: 15px; font-weight: 500; white-space: nowrap; flex-shrink: 0;
+}
+.am-operational-review .am-finish-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.am-operational-review .am-finish-text-action {
+  display: inline-block; padding: 6px 0; margin-top: 4px; border: 0;
+  background: transparent; color: var(--f6E6E73); font: inherit; font-size: 13px;
+  text-decoration: underline; cursor: pointer;
+}
+.am-operational-review .am-finish-text-action:disabled { opacity: .55; cursor: not-allowed; }
+.am-operational-review .am-finish-text-action:focus-visible { outline: 2px solid var(--f1D1D1F); outline-offset: 2px; }
+@media (max-width: 850px) {
+  .am-operational-review .am-finish-workflow > .am-finish-action,
+  .am-operational-review .am-unlinked-review-actions { flex-direction: column; align-items: stretch; }
+  .am-operational-review .am-finish-buttons > button { flex: 1 1 auto; }
+}

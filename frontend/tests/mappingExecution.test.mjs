@@ -70,3 +70,13 @@ test('client cancellation is distinct from network failure', () => {
   controller.abort();
   assert.equal(log.isRequestCancelled(new Error('Aborted'), controller.signal), true);
 });
+
+test('execution and retry are separate controls, preserving the server retry gate', () => {
+  const panel = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /disabled=\{controlsBlocked \|\| retryable\}/);
+  assert.match(panel, /disabled=\{controlsBlocked \|\| !retryable\}/);
+  assert.match(panel, /run\('execute'\)/);
+  assert.match(panel, /run\('retry'\)/);
+  assert.match(panel, /latest\?\.preparationPending/);
+  assert.match(panel, /release\?\.fabricJobId/);
+});

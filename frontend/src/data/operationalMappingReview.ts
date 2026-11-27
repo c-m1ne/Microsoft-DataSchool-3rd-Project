@@ -75,10 +75,15 @@ export function validateOperationalReview(value: unknown, batchId: string): Oper
   return v;
 }
 
+// Preserve the server audit contract without inventing a reviewer rationale.
+export function reviewReason(reason: string): string {
+  return reason.trim() || 'Reviewer did not provide a written reason.';
+}
+
 export function buildReviewDecision(snapshot: OperationalReview, choice: ReviewChoice) {
   const source = snapshot.scope.sources.find(s => s.columnId === choice.sourceColumnId);
-  const reason = choice.reason.trim();
-  if (!source || !reason || reason.length > 500 || !guid.test(choice.requestId) ||
+  const reason = reviewReason(choice.reason);
+  if (!source || reason.length > 500 || !guid.test(choice.requestId) ||
       snapshot.decisions.some(d => d.sourceColumnId === source.columnId))
     throw new Error('원본 컬럼 및 검토 사유를 확인해 주세요.');
   const base = { decision: choice.action === 'reject' ? 'reject' : 'approve',
@@ -211,12 +216,23 @@ export function remainingExclusion(snapshot: OperationalReview): ReviewSource[] 
   return snapshot.scope.sources.filter(s => !snapshot.decisions.some(d => d.sourceColumnId === s.columnId));
 }
 
+/** Keep candidates for other Targets and ambiguous name hints out of bulk exclusion. */
+export function remainingUnlinkedExclusion(snapshot: OperationalReview): ReviewSource[] {
+  const tables = [...new Set(snapshot.scope.targets.map(t => t.tableId))];
+  const linked = new Set(tables.flatMap(table => reviewTargetLinks(snapshot, table))
+    .flatMap(link => link.source ? [link.source.columnId] : []));
+  return remainingExclusion(snapshot).filter(source => !linked.has(source.columnId) &&
+    !snapshot.scope.candidates.some(candidate => candidate.sourceColumnId === source.columnId) &&
+    !snapshot.scope.targets.some(target => target.name === source.name ||
+      (registrationDateAlias(source.name) && registrationDateAlias(target.name))));
+}
+
 export function buildRemainingExclusion(snapshot: OperationalReview, reason: string) {
   const pending = remainingExclusion(snapshot);
-  if (!pending.length || !reason.trim() || reason.trim().length > 500)
-    throw new Error('필수 타겟 매핑과 제외 사유를 확인해 주세요.');
+  if (!pending.length || reason.trim().length > 500)
+    throw new Error('필수 타겟 매핑과 검토 내용을 확인해 주세요.');
   return { ...snapshot.binding, sourceColumnIds: pending.map(s => s.columnId),
-    expectedDecisionIds: snapshot.decisions.map(d => d.decisionId), reason: reason.trim() };
+    expectedDecisionIds: snapshot.decisions.map(d => d.decisionId), reason: reviewReason(reason) };
 }
 
 export function reviewDeliveryKey(snapshot: OperationalReview): string {
