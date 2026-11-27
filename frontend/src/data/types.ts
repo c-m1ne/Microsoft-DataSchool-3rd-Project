@@ -573,6 +573,9 @@ export type MemberBatchPhase = 'waiting' | 'bronze' | 'prep' | 'profiling' | 'fi
 export interface MemberStages {
   profiling: StageState;
   silver: StageState;
+  // 2026-11-27(금) [관리자가 AI 매핑 중인데 회원사 화면은 실버 적재로 보이던 문제]로 타겟 설계 · AI 매핑 단계 추가 (구버전 서버는 보내지 않는다)
+  target?: StageState;
+  mapping?: StageState;
 }
 
 export interface MemberBatch {

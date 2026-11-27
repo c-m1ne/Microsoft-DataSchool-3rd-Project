@@ -35,4 +35,17 @@ public class MemberStagesTests
     [Fact]
     public void Only_failed_checks_make_profiling_err()
         => Assert.Equal(new MemberStageDto("err", "next"), MemberStages.From(Review("검사 실패")));
+
+    // 2026-11-27(금) [관리자가 AI 매핑 중인데 회원사 화면은 실버 적재로 보이던 문제]로 매핑 기록이 있을 때의 단계 시험 추가
+    [Fact]
+    public void Mapping_records_after_silver_done_mean_target_done_and_mapping_running()
+        => Assert.Equal(new MemberStageDto("done", "done", "done", "run"), MemberStages.WithMapping(new MemberStageDto("done", "done"), true));
+
+    [Fact]
+    public void Mapping_records_do_not_change_stages_before_silver_is_done()
+        => Assert.Equal(new MemberStageDto("done", "now"), MemberStages.WithMapping(new MemberStageDto("done", "now"), true));
+
+    [Fact]
+    public void Without_mapping_records_stages_stay_as_they_are()
+        => Assert.Equal(new MemberStageDto("done", "done"), MemberStages.WithMapping(new MemberStageDto("done", "done"), false));
 }

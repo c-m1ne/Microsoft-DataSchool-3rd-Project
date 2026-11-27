@@ -45,6 +45,8 @@ interface Props {
   selectedCompany?: string | null;
   /** 선택한 회원사 건을 종료한다. 종료할 수 있는 상태일 때만 넘긴다 */
   onFinish?: () => void;
+  // 2026-11-27(금) [프로파일링 이후 나갔다가 다시 이어서 하려고] 건을 닫지 않고 저장하고 나가는 버튼 동작 추가
+  onSaveExit?: () => void;
   // 2026-11-25(수) [적재 후 프로파일링 전에는 종료하면서 데이터도 지워야 해서] 종료 후 데이터 삭제 버튼 연결 추가
   onFinishDelete?: () => void;
   // 2026-11-23(월) [브론즈 적재를 관리자가 시작하게 바뀌어서] 선택한 회원사의 적재를 시작하는 버튼 연결 추가
@@ -117,7 +119,7 @@ function footIcon(state: StageState) {
   return state === 'done' ? 'M20 6L9 17l-5-5' : I_CLOCK;
 }
 
-export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotifyRequester, onOpenHistory, onPickMember, selectedCompany, onFinish, onFinishDelete, onStartBronze, lockedStages, importStage, mappingLock }: Props) {
+export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotifyRequester, onOpenHistory, onPickMember, selectedCompany, onFinish, onSaveExit, onFinishDelete, onStartBronze, lockedStages, importStage, mappingLock }: Props) {
   const stages: StageInfo[] = [0, 1, 2, 3, 4, 5, 6].map((i) => snapshot?.stages[i] ?? IDLE_STAGE);
   if (importStage) stages[0] = { state: importStage.state, big: '—', unit: '', caption: importStage.caption, nowCta: '연동 데이터 가져오기' };
   const allDone = !!snapshot?.allDone;
@@ -173,10 +175,15 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
               종료 후 데이터 삭제
             </button>
           )}
-          {/* 2026-11-26(목) [데이터는 지우지 않고 그냥 종료하는 버튼도 필요해서] 종료 후 데이터 삭제와 함께 보일 때는 흰 버튼으로, 이름은 종료하기로 수정 */}
+          {/* 2026-11-27(금) [프로파일링 이후 나갔다가 다시 이어서 하려고] 종료하기를 건을 닫지 않는 저장하고 나가기로 바꾸고, 완전한 종료는 모든 단계를 마친 뒤에만 보이도록 수정 */}
+          {onSaveExit && (
+            <button type="button" onClick={onSaveExit} style={onFinishDelete || onFinish ? { ...btn, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' } : { ...btn, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>
+              저장하고 나가기
+            </button>
+          )}
           {onFinish && (
-            <button type="button" onClick={onFinish} style={onFinishDelete ? { ...btn, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' } : { ...btn, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>
-              종료하기
+            <button type="button" onClick={onFinish} style={{ ...btn, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>
+              마이그레이션 종료
             </button>
           )}
           {onPickMember && (

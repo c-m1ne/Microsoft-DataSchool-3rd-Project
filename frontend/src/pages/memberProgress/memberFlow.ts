@@ -33,7 +33,10 @@ export function memberTiles(phase: MemberBatchPhase, stages?: MemberStages | nul
     case 'profiling': {
       const profiling = stages?.profiling ?? 'run';
       const silver = stages?.silver ?? 'next';
-      return [T('done'), T('done'), T(profiling, PROFILING_FOOT[profiling]), T(silver, SILVER_FOOT[silver]), ...rest(3)];
+      // 2026-11-27(금) [관리자가 AI 매핑 중인데 회원사 화면은 실버 적재로 보이던 문제]로 타겟 설계 · AI 매핑 칸도 stages를 따르도록 수정
+      const target = stages?.target ?? 'next';
+      const mapping = stages?.mapping ?? 'next';
+      return [T('done'), T('done'), T(profiling, PROFILING_FOOT[profiling]), T(silver, SILVER_FOOT[silver]), T(target), T(mapping, mapping === 'run' ? '관리자가 처리 중' : undefined), T('next')];
     }
     case 'finished':
       return Array.from({ length: TILE_COUNT }, () => T('done'));
@@ -53,6 +56,8 @@ export interface MemberHeadline {
 // 2026-11-27(금) [회원사 진행 상황이 관리자 진행 현황과 같은 단계를 보이게 하려고] 프로파일링 이후 실버 적재 단계의 제목 · 칩 문구를 stages로 나누도록 수정
 export function memberHeadline(phase: MemberBatchPhase, stages?: MemberStages | null): MemberHeadline {
   if (phase === 'profiling' && stages) {
+    // 2026-11-27(금) [관리자가 AI 매핑 중인데 회원사 화면은 실버 적재로 보이던 문제]로 AI 매핑 진행 중 문구 추가
+    if (stages.mapping === 'run') return { title: '데이터를 목표 형식에 맞추고 있어요', description: '관리자가 AI 매핑을 진행하고 있어요. 따로 하실 일은 없어요.', chip: '진행 중 · AI 매핑', tone: 'run' };
     if (stages.silver === 'done') return { title: '실버 테이블에 적재했어요', description: '다음 단계를 준비하고 있어요. 따로 하실 일은 없어요.', chip: '진행 중 · 실버 적재 완료', tone: 'run' };
     if (stages.silver === 'run' || stages.silver === 'now' || stages.silver === 'err') {
       return { title: '정리된 데이터를 실버 테이블에 옮기고 있어요', description: '관리자가 확인하고 적재하고 있어요. 따로 하실 일은 없어요.', chip: '진행 중 · 실버 적재', tone: 'run' };
