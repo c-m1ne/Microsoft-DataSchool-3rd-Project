@@ -214,7 +214,7 @@ public sealed class MappingExecutionReleaseTests
         using var http = new HttpClient { BaseAddress = new Uri("https://api.fabric.microsoft.com/") };
         Assert.False(new FabricMappingJobs(http, new SyntheticCredential(), Batch, File, Target).GoldConfigured);
         // 2026-11-27(금) [mapping.mapping_run에서 매핑 실행 ID를 읽게 되어서] 읽기를 비동기로 바꾼 것에 맞춰 수정
-        Assert.Null(await new NotConfirmedGoldMappingRunResolver().ResolveAsync(new MappingExecutionRelease(), default));
+        Assert.Equal(GoldMappingRunOutcome.NotConfigured, (await new NotConfirmedGoldMappingRunResolver().ResolveAsync(new MappingExecutionRelease(), default)).Outcome);
     }
 
     [Fact]

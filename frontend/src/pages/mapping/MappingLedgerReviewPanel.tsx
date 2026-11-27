@@ -371,9 +371,11 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
                 <div className="am-restored-grid">
                   <div><div className="am-operational-heading">원본 · Fabric META</div>{visible.map(s=>{
                     const d=snapshot.decisions.find(item=>item.sourceColumnId===s.columnId);
-                    return <button type="button" className={`am-operational-node am-restored-source${dragSource===s.columnId?' dragging':''}`} key={s.columnId} disabled={busy} draggable={!busy && !d}
+                    // 2026-11-27(금) [일부 브라우저(Firefox 등)는 button 요소를 끌 수 없어서] 끌 수 있는 원본 컬럼을 button에서 role=button인 div로 수정
+                    return <div role="button" tabIndex={busy?-1:0} aria-disabled={busy||undefined} className={`am-operational-node am-restored-source${dragSource===s.columnId?' dragging':''}`} key={s.columnId} draggable={!busy && !d}
                       onDragStart={e=>{e.dataTransfer.effectAllowed='link';e.dataTransfer.setData('text/plain',s.columnId);setDragSource(s.columnId);}}
-                      onDragEnd={()=>{setDragSource(undefined);setDropTarget(undefined);}} onClick={()=>openSource(s.columnId)}><strong>{s.name}</strong><small>{d ? d.stale ? '이전 판본' : d.local ? statusLabel[d.status] + ' · 미저장' : statusLabel[d.status] : s.sourceDataType}</small></button>;
+                      onDragEnd={()=>{setDragSource(undefined);setDropTarget(undefined);}} onClick={()=>{if(!busy)openSource(s.columnId);}}
+                      onKeyDown={e=>{if(!busy&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openSource(s.columnId);}}}><strong>{s.name}</strong><small>{d ? d.stale ? '이전 판본' : d.local ? statusLabel[d.status] + ' · 미저장' : statusLabel[d.status] : s.sourceDataType}</small></div>;
                   })}</div>
                   <div style={{paddingTop:26}}><svg width="100%" height={height} viewBox={`0 0 80 ${height}`} preserveAspectRatio="none" aria-hidden="true">{links.map((l,ti)=>{
                     const si=visible.findIndex(s=>s.columnId===l.source?.columnId);if(si<0)return null;
@@ -403,7 +405,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
                 <button type="button" className="maps-local-button dark" disabled={busy || asking || executionBusy || !remaining.length}
                   onClick={() => setExcludeReview({key: reviewDeliveryKey(snapshot), reason: ''})}>미연결 검토 일괄확정 · {remaining.length}개</button>
               </div>
-              <div className="am-operational-legend"><span className="am-legend-connected">연결한 매핑</span><span className="am-legend-suggested">AI 추천</span><span>원본 컬럼을 끌어 타겟 컬럼에 놓으면 바로 연결을 검토해요.</span><span>일괄확정된 미연결 원본은 이행 제외 초안으로 기록합니다.</span></div>
+              <div className="am-operational-legend"><span className="am-legend-connected">연결한 매핑</span><span className="am-legend-suggested">AI 추천</span><span>원본 컬럼을 끌어 타겟 컬럼에 놓으면 바로 연결을 검토해요. 미연결 원본은 아래 "미연결 원본"을 펼치면 끌 수 있어요.</span><span>일괄확정된 미연결 원본은 이행 제외 초안으로 기록합니다.</span></div>
               {pending.length>0 && <button type="button" className="maps-local-button" disabled={busy} onClick={()=>openSource(pending[0].columnId)}>다음 미검토 원본 · {pending.length}개</button>}
             </section>
           </div>,

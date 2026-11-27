@@ -118,7 +118,10 @@ const blockers: Record<string, string> = {
   mapping_execution_activation_required: '승인된 릴리스를 먼저 활성화해 주세요.',
   mapping_execution_package_or_approval_unavailable: '검증된 실행 패키지가 필요해요.',
   gold_load_configuration_required: '골드 적재 파이프라인 설정이 아직 없어요. 서버 설정(Fabric:GoldPipelineId)을 확인해 주세요.',
-  gold_load_mapping_run_unconfirmed: '골드 적재에 넘길 매핑 실행 ID의 출처가 아직 정해지지 않았어요. 데이터 팀 확인 후 연결돼요.',
+  // 2026-11-27(금) [연결됐는데 왜 안 되는지 알 수 없다는 제보]로 옛 문구를 고치고 못 찾은 이유별 문구 추가
+  gold_load_mapping_run_unconfirmed: '서버에 매핑 실행 ID를 읽을 Fabric 연결 설정(Fabric:MetaSqlEndpoint, Fabric:MetaDatabase)이 없어요. 서버 설정을 확인해 주세요.',
+  gold_load_mapping_run_not_found: '이 릴리스로 Gold 후보가 만들어진 매핑 실행 기록(mapping.mapping_run)을 찾지 못했어요. 매핑엔진 실행이 끝났는지, 기록의 릴리스 ID와 상태가 맞는지 데이터 팀과 확인해 주세요.',
+  gold_load_mapping_run_read_failed: 'Fabric에서 매핑 실행 기록을 읽지 못했어요. 서버의 Fabric 접속 권한과 테이블 이름(mapping.mapping_run)을 확인해 주세요.',
   gold_load_mapping_not_ready: '매핑엔진 실행이 끝나고 Gold 후보가 준비돼야 적재할 수 있어요.',
   gold_load_dispatch_outcome_unknown: '골드 적재 요청의 결과가 불명확해요. Fabric에서 작업 상태를 먼저 확인해 주세요.',
 };
@@ -145,8 +148,8 @@ export function executionError(error: unknown): string {
   if (result?.status === 403) return '관리자 권한과 고객사 실행 허용 여부를 확인해 주세요.';
   if (result?.status === 404) return '현재 배치의 매핑 실행 정보를 찾을 수 없어요.';
   try {
-    const response = JSON.parse(result?.message ?? '') as { code?: string };
-    if (typeof response?.code === 'string') return describeExecutionCode(response.code);
+    const response = JSON.parse(result?.message ?? '') as { code?: string; detail?: string };
+    if (typeof response?.code === 'string') return describeExecutionCode(response.code) + (response.detail ? ` (${response.detail})` : '');
   } catch {
     // HTTP errors can have an empty response body.
   }

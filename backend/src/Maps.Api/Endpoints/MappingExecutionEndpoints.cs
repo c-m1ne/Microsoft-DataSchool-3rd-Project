@@ -405,8 +405,15 @@ public static class MappingExecutionEndpoints
         if (!CandidateReady(row)) return Conflict("gold_load_mapping_not_ready");
         var input = await store.CurrentAsync(row, ct);
         if (input is null) return Conflict(Rejected);
-        // 2026-11-27(금) [mapping.mapping_run에서 매핑 실행 ID를 읽게 되어서] 읽기를 비동기로 수정
-        if (await resolver.ResolveAsync(row, ct) is not { Length: > 0 } mappingRunId) return Unavailable("gold_load_mapping_run_unconfirmed");
+        // 2026-11-27(금) [연결됐는데 왜 안 되는지 화면에서 알 수 없다는 제보]로 매핑 실행 ID를 못 찾은 이유별로 응답 코드를 나눔
+        var lookup = await resolver.ResolveAsync(row, ct);
+        if (lookup is not { Outcome: GoldMappingRunOutcome.Found, Id: { Length: > 0 } mappingRunId })
+            return lookup.Outcome switch
+            {
+                GoldMappingRunOutcome.NotFound => Unavailable("gold_load_mapping_run_not_found"),
+                GoldMappingRunOutcome.ReadFailed => Results.Json(new { code = "gold_load_mapping_run_read_failed", detail = lookup.Detail }, statusCode: 503),
+                _ => Unavailable("gold_load_mapping_run_unconfirmed"),
+            };
         try
         {
             var jobId = await jobs.StartGoldLoadAsync(input.Request(releaseId), mappingRunId, ct);
