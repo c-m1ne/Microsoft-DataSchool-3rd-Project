@@ -231,9 +231,12 @@ export function OperationalMappingPage() {
         {visibleInventory && !rows.length && visibleInventory.unavailableBatchCount === 0 && <p>매핑할 활성 확정 타겟이 없습니다.</p>}
       </section>;
     };
-    return <main className="maps-local-page maps-unified-mapping">
+    return <MappingReadinessPanel compact onEnter={id => void enterOperationalMapping(id)}
+      autoEnterKey={!reviewing && selectedTarget && customerMappingTargetKey(selectedTarget) === autoEntryKey ? autoEntryKey : undefined}
+      entryBlocked={reviewing || !selectedTarget || inventoryBusy || selectionBusy}
+      renderCompact={(status, actions) => <main className="maps-local-page maps-unified-mapping">
       <PageHeading number="작업 영역 / AI 매핑" title="AI 매핑"
-        subtitle="타겟과 고객 원본을 선택하고 컬럼 연결을 검토·확정해 주세요." />
+        subtitle="타겟과 고객 원본을 선택하고 컬럼 연결을 검토·확정해 주세요." right={status} />
       {reviewing && batchId && enteredTarget ? <MappingLedgerReviewPanel
         key={customerMappingTargetKey(enteredTarget)} batchId={batchId} initialTarget={enteredTarget}
         inventoryRows={enteredInventory} onExit={exitOperationalMapping} renderScopePicker={renderScopePicker} /> : <>
@@ -247,15 +250,13 @@ export function OperationalMappingPage() {
         </aside>}>
           <section className="maps-local-card" aria-label="컬럼 연결 검토">
             <h3>컬럼 연결 검토</h3>
-            <MappingReadinessPanel compact onEnter={id => void enterOperationalMapping(id)}
-              autoEnterKey={selectedTarget && customerMappingTargetKey(selectedTarget) === autoEntryKey ? autoEntryKey : undefined}
-              entryBlocked={!selectedTarget || inventoryBusy || selectionBusy} />
+            {actions}
             <div className="maps-local-target-empty"><span className="maps-local-target-empty-icon"><AgentIcon name="table" size={26} /></span>
               <strong>아직 매핑 후보가 없어요</strong><p>확정된 타겟과 고객 원본을 선택해 매핑을 준비하세요.</p></div>
           </section>
         </AgentSplitLayout>
       </>}
-    </main>;
+    </main>} />;
   }
   if (batchId && enteredBatch === batchId) {
     if (session?.role === 'admin' && provider.operationalMappingReview)

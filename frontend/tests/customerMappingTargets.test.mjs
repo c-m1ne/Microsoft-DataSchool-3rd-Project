@@ -83,8 +83,15 @@ test('unified mapping workspace keeps target and source selection scoped and pre
   assert.match(page, /\{renderScopePicker\(false\)\}/);
   assert.doesNotMatch(page, /<details className="am-target-picker am-entry-target-picker"/);
   assert.match(page, /<MappingReadinessPanel compact onEnter=\{id => void enterOperationalMapping\(id\)\}/);
-  assert.match(page, /entryBlocked=\{!selectedTarget \|\| inventoryBusy \|\| selectionBusy\}/);
-  assert.match(gate, /if \(compact\) return <div className="am-inline-readiness"/);
+  assert.match(page, /entryBlocked=\{reviewing \|\| !selectedTarget \|\| inventoryBusy \|\| selectionBusy\}/);
+  assert.match(page, /<PageHeading[\s\S]*?right=\{status\}/);
+  assert.match(page, /<h3>컬럼 연결 검토<\/h3>\s*\{actions\}/);
+  assert.match(gate, /const status = <div className="am-header-readiness"/);
+  assert.match(gate, /const actions = <div className="am-inline-readiness"/);
+  assert.match(gate, /const complete = !busy && item.check.state === 'complete'/);
+  assert.match(gate, /busy \? '확인 중' : labels\[item.check.state\]/);
+  assert.match(gate, /renderCompact\(status, actions\)/);
+  assert.match(css, /\.am-header-readiness-item\.done \.am-header-readiness-icon/);
   assert.match(gate, /disabled=\{busy \|\| entryBlocked \|\| !isComplete\(result\)\}/);
   assert.match(css, /\.am-unified-fields\s*\{[\s\S]*?grid-template-columns:/);
   assert.match(css, /@media \(max-width: 850px\)\s*\{\s*\.am-unified-fields/);
