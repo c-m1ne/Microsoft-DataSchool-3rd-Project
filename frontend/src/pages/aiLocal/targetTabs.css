@@ -141,7 +141,8 @@
 /* 2026-11-26(목) [에이전트를 작업 영역 오른쪽에 붙이려고] 떠 있는 창 스타일을 붙박이 패널 스타일로 수정 */
 .mt-page .maps-agent-split { column-gap: 4px; }
 /* 2026-11-27(금) [AI 에이전트 창이 아직도 작다는 요청]으로 창 높이를 화면 높이에 맞춰 더 키우고, 아래 모서리를 끌어 직접 늘릴 수 있게 수정 */
-.mt-page .maps-agent-panel { border-radius: 2px; top: 12px; height: clamp(660px, calc(100vh - 110px), 1200px); min-height: 560px; max-height: none; resize: vertical; }
+/* 2026-11-28(토) [에이전트 창 테두리가 직각이라 별로이고 기본 크기가 너무 크다는 요청]으로 바깥 둥글기를 2px에서 16px로, 높이 상한을 1200px에서 780px로 수정 */
+.mt-page .maps-agent-panel { border-radius: 16px; top: 12px; height: clamp(600px, calc(100vh - 110px), 780px); min-height: 560px; max-height: none; resize: vertical; }
 .mt-page .maps-agent-header { background: var(--bF5F5F7); }
 
 .mt-cell-note { display: block; padding: 2px 8px 0; font-size: 12px; color: var(--f6E6E73); line-height: 1.4; }
