@@ -1,4 +1,5 @@
 // 2026-11-28(토) [에이전트임을 한눈에 알 수 있는 목업을 적용해 달라는 요청]으로 어두운 헤더 · 흰 원형 아이콘 · MAPS 글자 색 · 상태 줄 · 둥글기 축소 추가
+// 2026-11-28(토) [대화 안 에이전트 아이콘도 바꿔 달라는 요청]으로 말풍선 옆 아이콘을 Claude 이미지로 교체
 // 2026-11-28(토) [헤더 아이콘을 Claude 공식 이미지로, MAPS 글자 뒤 흰 배경은 없애 달라는 요청]으로 아이콘 이미지 교체
 // 2026-11-28(토) [맨 위 첫 안내에 같은 버튼이 있어서] 대화 아래쪽 추천 버튼 3개 제거
 // 2026-11-28(토) [에이전트 대화를 채팅 형식으로 정리해 달라는 요청]으로 이름을 MAPS 에이전트로 바꾸고 첫 안내를 대화 안에 두며 답변은 표에 추가할 컬럼만 보이도록 수정
@@ -193,7 +194,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
     </div>}
     <div className="maps-agent-body" ref={scrollRef}>
       <div className="maps-agent-turn assistant">
-        <span className="maps-agent-avatar" aria-hidden="true"><AgentIcon name="sparkle" size={14} /></span>
+        <span className="maps-agent-avatar" aria-hidden="true"><img src={`${import.meta.env.BASE_URL}claude-mark.png`} alt="" width={18} height={18} /></span>
         <div className="maps-agent-turn-body">
           <span className="maps-agent-name">MAPS 에이전트</span>
           <div className="maps-agent-bubble">
@@ -220,7 +221,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
       {turns.map(turn => turn.role === 'user'
         ? <div key={turn.id} className="maps-agent-turn user"><p>{turn.text}</p></div>
         : <div key={turn.id} className="maps-agent-turn assistant">
-          <span className="maps-agent-avatar" aria-hidden="true"><AgentIcon name="sparkle" size={14} /></span>
+          <span className="maps-agent-avatar" aria-hidden="true"><img src={`${import.meta.env.BASE_URL}claude-mark.png`} alt="" width={18} height={18} /></span>
           <div className="maps-agent-turn-body">
             <span className="maps-agent-name">MAPS 에이전트</span>
             {turn.pending ? <p className="maps-agent-thinking">답변을 준비하고 있어요…</p>

@@ -233,7 +233,8 @@
 .maps-agent-hero .maps-agent-tool-count{background:#fff;color:#1d1d1f;}
 .maps-agent-hero .maps-agent-context,.maps-agent-hero .maps-agent-body{background:#f5f5f7;}
 .maps-agent-hero .maps-agent-history-panel>button{border-radius:4px;}
-.maps-agent-hero .maps-agent-avatar{width:28px;height:28px;border-radius:50%;background:var(--b1D1D1F);color:var(--on-strong);}
+.maps-agent-hero .maps-agent-avatar{width:30px;height:30px;border-radius:50%;background:#fff;border:1px solid #e5e5ea;}
+.maps-agent-hero .maps-agent-avatar img{display:block;width:18px;height:18px;}
 .maps-agent-hero .maps-agent-bubble{background:#fff;border:1px solid #e5e5ea;border-radius:4px;}
 .maps-agent-hero .maps-agent-turn.user p{background:var(--b1D1D1F);color:var(--on-strong);border-radius:4px;}
 .maps-agent-hero .maps-agent-apply{background:#fff;border-radius:4px;}
