@@ -144,7 +144,9 @@ export function ProgressPage() {
   };
 
   // 2026-11-26(목) [데이터는 남기고 종료만 하는 버튼도 필요해서] 종료하기를 적재를 시작한 건이면 프로파일링 전에도 보이도록 수정
-  const canFinish = isAdmin && !!selected && !!provider.finishBatch && !!summary?.startedAt && !summary.finishedAt;
+  // 2026-11-27(금) [프로파일링 이후 나갔다가 다시 이어서 하려고] 건을 닫는 종료는 모든 단계를 마친 뒤에만 보이게 하고, 시작한 건에는 저장하고 나가기를 보이도록 수정
+  const canSaveExit = isAdmin && !!selected && !!summary?.startedAt && !summary.finishedAt;
+  const canFinish = canSaveExit && !!provider.finishBatch && !!snapshot?.allDone;
   const canFinishDelete = isAdmin && !!selected && !!provider.finishAndDeleteBatch && !!summary?.startedAt && !summary.profilingStarted && !summary.finishedAt;
 
   // 2026-11-25(수) [삭제 창을 공용 컴포넌트로 옮기면서] 닫을 때 종료가 시작된 건만 선택을 풀고 알리도록 수정
@@ -155,6 +157,14 @@ export function ProgressPage() {
       setSelectedBatch(null);
       if (name) toast.show(`${name} 건을 종료했어요`);
     }
+  };
+
+  // 2026-11-27(금) [프로파일링 이후 나갔다가 다시 이어서 하려고] 진행 사항은 서버에 이미 남아 있어서 선택만 풀고 나가는 동작 추가
+  const saveExit = () => {
+    if (!selected) return;
+    const name = selected.company;
+    setSelectedBatch(null);
+    toast.show(`${name} 건을 저장했어요. 회원사를 다시 고르면 이어서 할 수 있어요`);
   };
 
   const finish = async () => {
@@ -188,6 +198,7 @@ export function ProgressPage() {
         onPickMember={picking ? picker.open : undefined}
         selectedCompany={selected?.company ?? linked?.company ?? null}
         onFinish={canFinish ? () => setConfirmFinish(true) : undefined}
+        onSaveExit={canSaveExit ? saveExit : undefined}
         onFinishDelete={canFinishDelete ? () => setDeleteOpen(true) : undefined}
         onStartBronze={bronze.canStart ? bronze.open : undefined}
         lockedStages={picking ? [0] : undefined}
@@ -225,7 +236,7 @@ export function ProgressPage() {
         <Modal label="제출 종료 확인" width={440} onClose={() => !finishing && setConfirmFinish(false)}>
           <div style={{ fontSize: 17, fontWeight: 600 }}>{selected.company} 건을 종료할까요?</div>
           <p style={{ margin: '8px 0 0', fontSize: 14, lineHeight: 1.6, color: 'var(--f3A3A3C)' }}>
-            종료하면 처리 중 목록에서 빠지고, 해당 회원사가 새로 업로드할 수 있어요. 적재한 데이터는 지우지 않고 그대로 남아요. 되돌릴 수 없어요.
+            종료하면 처리 중 목록에서 빠져요. 적재한 데이터는 지우지 않고 그대로 남아요. 되돌릴 수 없어요.
           </p>
           {finishError && (
             <div role="alert" style={{ marginTop: 10, fontSize: 13, color: 'var(--danger)' }}>

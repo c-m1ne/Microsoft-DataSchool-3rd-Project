@@ -41,7 +41,7 @@ public static partial class BatchEndpoints
                 if (prev.Status == "succeeded" && await RegisterLandedAsync(db, issuer, cfg, b, company, u, ct))
                     return Results.Ok(new { id = b.Id, runId = b.RunId, company = company.Name, registered = true });
             }
-            else if (await InProgress(db, company.Id, null) is { } busy) return BusyResult(busy);
+            // 2026-11-27(금) [같은 회원사의 건을 파일별로 골라 진행하게 바뀌어서] 처리 중인 건이 있어도 새로 가져올 수 있도록 회원사당 1건 제한 제거
 
             // 파이프라인이 배치 폴더에 쓰려면 실행 전에 배치 ID가 있어야 해서 새 제출을 먼저 저장하고, 실행을 시작하지 못하면 지운다
             var isNew = b is null;

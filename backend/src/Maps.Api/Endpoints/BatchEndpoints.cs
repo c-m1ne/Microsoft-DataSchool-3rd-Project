@@ -44,8 +44,7 @@ public static partial class BatchEndpoints
             var c = await db.Companies.FindAsync(body.CompanyId);
             if (c is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["companyId"] = ["회원사를 선택해 주세요."] });
             if (c.Status != "활성" || c.Archived) return Results.ValidationProblem(new Dictionary<string, string[]> { ["companyId"] = ["사용할 수 없는 회원사예요."] });
-            // 2026-11-18(수) [회원사당 처리 중인 제출은 1건으로 제한]하려고 이미 제출을 시작한 미종료 건이 있으면 새 업로드를 처음부터 막도록 추가
-            if (await InProgress(db, c.Id, null) is { } busy) return BusyResult(busy);
+            // 2026-11-27(금) [나중에 이어하기로 저장해 둔 건이 있어도 같은 회원사가 새 파일을 올릴 수 있어야 해서] 회원사당 처리 중인 제출 1건 제한 제거
 
             var today = DateTime.UtcNow.ToString("yyyyMMdd");
             var seq = await db.Batches.CountAsync(b => b.RunId.StartsWith($"MIG-{today}-")) + 1;
@@ -115,6 +114,7 @@ public static partial class BatchEndpoints
             var company = await db.Companies.FindAsync([b.CompanyId], ct);
             if (company is null) return Results.NotFound();
             // 2026-11-18(수) [업로드는 배치와 상관없이 되고 제출 시작에서 중복을 막는 흐름]이라 같은 회원사의 다른 미종료 건이 있으면 시작하지 못하도록 추가
+            // 2026-11-27(금) [업로드는 여러 건 받되 브론즈 적재는 회원사당 1건만 하라는 요청]으로 적재 시작의 제한은 그대로 두도록 복원
             if (await InProgress(db, company.Id, b.Id) is { } busy) return BusyResult(busy);
 
             // 2026-11-19(목) [파일이 올라가지 않은 채 제출해 Bronze_Load가 폴더를 못 찾고 실패한 일]이 있어서 저장소에 이 제출의 파일이 하나도 없으면 파이프라인을 시작하지 않도록 추가
@@ -506,7 +506,14 @@ public static partial class BatchEndpoints
             var stages = new Dictionary<Guid, MemberStageDto>();
             foreach (var b in rows.Where(x => Phase(x) == "profiling").Take(3))
             {
-                try { stages[b.Id] = MemberStages.From(await ResultEndpoints.ReadReviewAsync(b, db, results, fabric, cache, log, ct)); }
+                try
+                {
+                    // 2026-11-27(금) [관리자가 AI 매핑 중인데 회원사 화면은 실버 적재로 보이던 문제]로 매핑 기록이 있으면 AI 매핑 진행 중으로 알리도록 수정
+                    var mappingStarted = await db.MappingApprovals.AsNoTracking().AnyAsync(x => x.BatchId == b.Id, ct)
+                        || await db.MappingResultRecords.AsNoTracking().AnyAsync(x => x.BatchId == b.Id, ct)
+                        || await db.MappingExecutionReleases.AsNoTracking().AnyAsync(x => x.BatchId == b.Id, ct);
+                    stages[b.Id] = MemberStages.WithMapping(MemberStages.From(await ResultEndpoints.ReadReviewAsync(b, db, results, fabric, cache, log, ct)), mappingStarted);
+                }
                 catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "회원사 진행 단계를 읽지 못했어요. batch={BatchId}", b.Id); }
             }
             return Results.Ok(rows.Select(b => new

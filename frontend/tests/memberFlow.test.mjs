@@ -68,3 +68,16 @@ test('실버 적재 중이면 제목과 칩이 실버 적재로 바뀌고 완료
   assert.equal(memberHeadline('profiling', { profiling: 'run', silver: 'next' }).chip, '진행 중 · 데이터 준비');
   assert.equal(memberProgressText('profiling', stages), '7단계 중 3단계 완료');
 });
+
+// 2026-11-27(금) [관리자가 AI 매핑 중인데 회원사 화면은 실버 적재로 보이던 문제]로 타겟 설계 · AI 매핑 단계 시험 추가
+test('AI 매핑이 진행 중이면 타겟 설계는 완료, AI 매핑 칸이 진행 중이고 제목도 바뀐다', () => {
+  const stages = { profiling: 'done', silver: 'done', target: 'done', mapping: 'run' };
+  assert.deepEqual(memberTiles('profiling', stages).map((t) => t.state), ['done', 'done', 'done', 'done', 'done', 'run', 'next']);
+  assert.equal(memberHeadline('profiling', stages).chip, '진행 중 · AI 매핑');
+  assert.equal(memberProgressText('profiling', stages), '7단계 중 5단계 완료');
+});
+
+test('구버전 서버처럼 target · mapping이 없으면 이전처럼 대기로 둔다', () => {
+  const stages = { profiling: 'done', silver: 'done' };
+  assert.deepEqual(memberTiles('profiling', stages).map((t) => t.state), ['done', 'done', 'done', 'done', 'next', 'next', 'next']);
+});

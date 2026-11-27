@@ -77,16 +77,16 @@ public class RejectTests : IClassFixture<RejectTests.Factory>
 
     void Run(string status) => f.Fabric.Run = new(status, DateTime.UtcNow.AddSeconds(-30), status == "running" ? null : DateTime.UtcNow, null, []);
 
-    [Fact] public async Task 제출을_시작한_건이_있으면_같은_회원사는_새로_시작할_수_없다()
+    // 2026-11-27(금) [업로드는 여러 건 받되 브론즈 적재는 회원사당 1건만 하라는 요청]으로 업로드는 막지 않고 적재 시작만 막는 시험으로 수정
+    [Fact] public async Task 제출을_시작한_건이_있어도_같은_회원사는_새로_올릴_수_있지만_적재는_시작할_수_없다()
     {
         var co = await MakeCompany("제한사A");
         var first = await Started(co);
-        // 업로드만 한 건은 막지 않지만, 제출을 시작한 건이 있으면 새 배치 생성이 막힌다
-        var blocked = await As("requester").PostAsJsonAsync("/api/batches", new { companyId = co });
+        var second = await NewBatch(co);
+        var blocked = await Start(second);
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
         var body = JsonDocument.Parse(await blocked.Content.ReadAsStringAsync()).RootElement;
         Assert.Equal("BATCH_IN_PROGRESS", Str(body, "code"));
-        Assert.Equal("이미 처리 중인 제출이 있어요.", Str(body, "message"));
         Assert.Equal(first, Str(body.GetProperty("batch"), "id"));
     }
 

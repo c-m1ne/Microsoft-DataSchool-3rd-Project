@@ -2,7 +2,8 @@
 namespace Maps.Api.Integrations;
 
 /// <summary>회원사 화면에 보이는 두 단계의 상태. 값은 run · now · err · done · next (관리자 진행 현황의 단계 상태와 같다)</summary>
-public record MemberStageDto(string Profiling, string Silver);
+// 2026-11-27(금) [관리자가 AI 매핑 중인데 회원사 화면은 실버 적재로 보이던 문제]로 타겟 설계 · AI 매핑 단계 값 추가
+public record MemberStageDto(string Profiling, string Silver, string Target = "next", string Mapping = "next");
 
 public static class MemberStages
 {
@@ -34,4 +35,11 @@ public static class MemberStages
             : "next";
         return new(profiling, silver);
     }
+
+    /// <summary>
+    /// 매핑 승인 · 결과 · 실행 기록이 하나라도 있으면 타겟 설계는 끝났고 AI 매핑이 진행 중인 것으로 본다.
+    /// 타겟 확정 문서와 매핑 실행의 성공 여부는 읽지 않아서 타겟 설계 진행 중과 매핑 완료는 구분하지 못한다.
+    /// </summary>
+    public static MemberStageDto WithMapping(MemberStageDto stages, bool mappingStarted) =>
+        mappingStarted && stages.Silver == "done" ? stages with { Target = "done", Mapping = "run" } : stages;
 }
