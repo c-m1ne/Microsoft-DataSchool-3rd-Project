@@ -62,13 +62,26 @@ function StatusChip({ children, tone = 'neutral' }: { children: ReactNode; tone?
 
 const TYPES = ['VARCHAR(10)', 'VARCHAR(20)', 'VARCHAR(40)', 'VARCHAR(100)', 'VARCHAR(200)', 'VARCHAR(400)', 'VARCHAR(4000)', 'VARCHAR2(50)', 'CHAR(1)', 'CHAR(8)', 'NUMBER(18,2)', 'DECIMAL(18,2)', 'INT', 'INTEGER', 'BIGINT', 'DATE', 'DATETIME', 'TIMESTAMP', 'TEXT', 'BOOLEAN'];
 
-function SourceChips({ row }: { row: TargetColumn }) {
+// 2026-11-27(금) [원본 근거가 한 줄 칩이라 보기 불편하다는 요청]으로 원본을 한 줄에 하나씩 줄바꿈해서 보이고, 3개를 넘으면 카드로 전체를 보도록 수정
+function SourceChips({ row, onMore }: { row: TargetColumn; onMore: () => void }) {
   const sources = row.sources ?? [];
   if (!sources.length) return <StatusChip tone="orange">원본 없음</StatusChip>;
-  return <div className="maps-local-inline-wrap">
-    {sources.slice(0, 2).map(ref => <StatusChip key={`${ref.tableId}-${ref.column}`} tone="blue">{sourceRefLabel(ref)}</StatusChip>)}
-    {sources.length > 2 && <span className="maps-local-secondary" title={sources.map(sourceRefLabel).join('\n')}>+{sources.length - 2}개 원본</span>}
-  </div>;
+  return <ul className="mt-src-list">
+    {sources.slice(0, 3).map(ref => <li key={`${ref.tableId}-${ref.column}`}>{sourceRefLabel(ref)}</li>)}
+    {sources.length > 3 && <li><button type="button" className="mt-src-more" onClick={onMore}>외 {sources.length - 3}개 모두 보기</button></li>}
+  </ul>;
+}
+
+/** 칸 안에 넣기엔 긴 설명 · 오류 · 원본 목록을 카드 팝업으로 보여 준다 */
+function InfoCard({ title, tone, children, onClose }: { title: string; tone?: 'error'; children: ReactNode; onClose: () => void }) {
+  return createPortal(<div className="mt-modal-overlay" role="presentation" onMouseDown={onClose}>
+    <section className={`mt-modal mt-info-card${tone === 'error' ? ' error' : ''}`} role="dialog" aria-modal="true" aria-label={title}
+      onMouseDown={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape') onClose(); }}>
+      <h2>{title}</h2>
+      {children}
+      <div className="mt-modal-actions"><button type="button" className="mt-btn primary" autoFocus onClick={onClose}>닫기</button></div>
+    </section>
+  </div>, document.body);
 }
 
 /** 예전 보류 검토 주소는 Target 설계로 보낸다. */
@@ -196,11 +209,18 @@ function TargetTableRow({ row, index, viewOnly, selected, drag, onSelect, onConf
   const [standardOpen, setStandardOpen] = useState(false);
   const [definition, setDefinition] = useState(row.definition || '');
   const [standardNotice, setStandardNotice] = useState('');
+  const [card, setCard] = useState<'issues' | 'note' | 'sources' | null>(null);
   const registered = row.dictionary === 'public' || row.dictionary === 'project';
   const confirmed = row.decision === 'approved-preview';
   const validName = !!physicalSqlIdentifier(row.physicalName);
   const typeOk = validTargetType(row.type);
   const canReview = validName && targetColumnPhysicalName(row) === row.physicalName && !row.needsPhysicalNameReview;
+  // 2026-11-27(금) [칸 안에 오류 글이 길게 붙어 보기 불편하다는 요청]으로 오류 글을 칸에서 빼고 요청 용어 칸의 빨간 박스와 오류 카드로 확인하도록 수정
+  const issues = [
+    !validName ? `물리명에는 A-Z, 숫자, _ 만 쓸 수 있어요. (현재: ${row.physicalName || '비어 있음'})` : null,
+    validName && row.needsPhysicalNameReview ? '임시 물리명이에요. 고친 뒤 확정해 주세요.' : null,
+    !typeOk ? `데이터 타입 형식이 맞지 않아요. 예: VARCHAR(10) (현재: ${row.type || '비어 있음'})` : null,
+  ].filter((x): x is string => !!x);
   const rowClass = [selected ? 'selected' : '', drag.dragging ? 'dragging' : '', drag.mark ? `drop-${drag.mark}` : ''].filter(Boolean).join(' ') || undefined;
   return <tr className={rowClass}
     onDragOver={event => {
@@ -226,29 +246,39 @@ function TargetTableRow({ row, index, viewOnly, selected, drag, onSelect, onConf
       </span>
     </td>
     <td>
+      <div className={`mt-term-box${issues.length ? ' has-issue' : ''}`}>
       <div className="mt-cell">
         <input className="mt-cell-input" aria-label={`${index + 1}번 요청 용어`} value={row.logicalName} readOnly={viewOnly}
           onChange={event => updateColumn(row.id, { logicalName: event.target.value, decision: 'pending' })}
           onBlur={event => { const name = targetColumnPhysicalName(row, event.currentTarget.value); if (!viewOnly && name !== row.physicalName) updateColumn(row.id, { physicalName: name, decision: 'pending' }); }} />
         {row.primaryKey && <span className="mt-pk"><AgentIcon name="key" size={11} />PK</span>}
       </div>
-      {row.definition && <span className="mt-cell-note">{row.definition}</span>}
+      {issues.length > 0 && <button type="button" className="mt-issue-btn" onClick={() => setCard('issues')}>오류 {issues.length}건 · 눌러서 확인</button>}
+      </div>
+      {row.definition && <button type="button" className="mt-cell-note mt-note-btn" title="눌러서 전체 보기" onClick={() => setCard('note')}>{row.definition}</button>}
       {standardNotice && <span className="mt-cell-note" role="status">{standardNotice}</span>}
+      {card === 'issues' && <InfoCard title="오류 메시지" tone="error" onClose={() => setCard(null)}>
+        <p><strong>{row.logicalName || `${index + 1}번 컬럼`}</strong>에서 확인할 내용이 {issues.length}건 있어요.</p>
+        <ul>{issues.map(issue => <li key={issue}>{issue}</li>)}</ul>
+      </InfoCard>}
+      {card === 'note' && <InfoCard title={`${row.logicalName || `${index + 1}번 컬럼`} 설명`} onClose={() => setCard(null)}>
+        <p className="mt-info-text">{row.definition}</p>
+      </InfoCard>}
+      {card === 'sources' && <InfoCard title={`${row.logicalName || `${index + 1}번 컬럼`} 원본 근거`} onClose={() => setCard(null)}>
+        <ul>{(row.sources ?? []).map(ref => <li key={`${ref.tableId}-${ref.column}`}>{sourceRefLabel(ref)}</li>)}</ul>
+      </InfoCard>}
     </td>
     <td>
       <input className="mt-cell-input mono" aria-label={`${row.logicalName} 물리명`} value={row.physicalName} readOnly={viewOnly} aria-invalid={!validName}
         onChange={event => updateColumn(row.id, { physicalName: event.target.value.toUpperCase(), decision: 'pending' })}
         onBlur={event => { const name = targetColumnPhysicalName(row, row.logicalName, event.currentTarget.value); if (!viewOnly && name !== row.physicalName) updateColumn(row.id, { physicalName: name, decision: 'pending' }); }} />
-      {!validName && <span className="mt-cell-error">A-Z, 숫자, _ 만 쓸 수 있어요</span>}
-      {validName && row.needsPhysicalNameReview && <span className="mt-cell-warn">임시 물리명이에요. 고친 뒤 확정해 주세요</span>}
     </td>
     <td>
       <input className="mt-cell-input mono" list={`mt-types-${row.id}`} aria-label={`${row.logicalName} 데이터 타입`} value={row.type} readOnly={viewOnly} aria-invalid={!typeOk}
         onChange={event => updateColumn(row.id, { type: event.target.value.toUpperCase(), decision: 'pending' })} />
       <datalist id={`mt-types-${row.id}`}>{TYPES.map(type => <option key={type} value={type} />)}</datalist>
-      {!typeOk && <span className="mt-cell-error">예: VARCHAR(10)</span>}
     </td>
-    <td><SourceChips row={row} /></td>
+    <td><SourceChips row={row} onMore={() => setCard('sources')} /></td>
     <td className="mt-statuscell">
       {confirmed ? <span className="mt-ok"><AgentIcon name="check" size={14} />확정</span>
         : <button type="button" className="mt-btn primary tiny" disabled={viewOnly || !canReview || !typeOk} onClick={() => onConfirm(row.id, true)}>확정하기</button>}
@@ -420,7 +450,7 @@ export function TargetDesignPage() {
       </div>}
       <div className="mt-tablewrap" aria-label="타겟 컬럼 설계">
         {flow.columns.length > 0 ? <table className="mt-table">
-          <colgroup><col style={{ width: 40 }} /><col style={{ width: 64 }} /><col /><col /><col style={{ width: 150 }} /><col /><col style={{ width: 110 }} /><col style={{ width: 52 }} /></colgroup>
+          <colgroup><col style={{ width: 40 }} /><col style={{ width: 64 }} /><col style={{ width: 230 }} /><col style={{ width: 170 }} /><col style={{ width: 160 }} /><col style={{ width: 190 }} /><col style={{ width: 110 }} /><col style={{ width: 52 }} /></colgroup>
           <thead><tr>
             <th><input type="checkbox" checked={allSelected} aria-label="전체 선택" onChange={event => setSelectedIds(event.target.checked ? flow.columns.map(row => row.id) : [])} /></th>
             <th>#</th><th>요청 용어</th><th>물리명</th><th>데이터 타입</th><th>원본 근거</th><th>상태</th><th aria-label="더보기" />
