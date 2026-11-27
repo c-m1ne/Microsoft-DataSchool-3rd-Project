@@ -44,11 +44,23 @@ test('existing release discovery uses a read and shares the selected batch and t
 test('current release read is not restarted by transient busy controls', () => {
   const panel = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
   const ledger = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
-  assert.match(panel, /\[api, batchId, targetVersion, reviewKey, deliveryRefresh, reload\]/);
+  assert.match(panel, /JSON\.stringify\(\[batchId, targetVersion, reviewKey, deliveryRefresh, reload\]\)/);
+  assert.match(panel, /\[api, batchId, targetVersion, requestKey\]/);
   assert.doesNotMatch(panel, /\[api, batchId, targetVersion, disabled, working, reload\]/);
   assert.match(panel, /disabled \|\| working \|\| loading \|\| !loaded \|\| blocked/);
   assert.match(ledger, /deliveryRefresh=\{deliveryRefresh\}/);
   assert.match(ledger, /setDeliveryRefresh\(value => value \+ 1\)/);
+});
+
+test('previous release details are hidden during delivery and until the current request is verified', () => {
+  const panel = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /currentVerified = loaded && verifiedKey === requestKey/);
+  assert.match(panel, /setVerifiedKey\(undefined\);\s*setRelease\(undefined\)/);
+  assert.match(panel, /if \(controller.signal.aborted\) return;\s*setRelease\(value\);\s*setVerifiedKey\(requestKey\)/);
+  assert.match(panel, /controlsBlocked = .*\|\| !currentVerified/);
+  assert.match(panel, /showCurrentRelease = !disabled && !working && !loading && currentVerified/);
+  assert.match(panel, /\{showCurrentRelease && <>[\s\S]*?release\?\.releaseId[\s\S]*?release\?\.fabricJobId[\s\S]*?release\?\.fabricStatus[\s\S]*?<\/>\}/);
+  assert.match(panel, /\[api, batchId, releaseId, polling, disabled, working, currentVerified, requestKey\]/);
 });
 
 test('failed preparation shows retry only when the server confirms eligibility', () => {
