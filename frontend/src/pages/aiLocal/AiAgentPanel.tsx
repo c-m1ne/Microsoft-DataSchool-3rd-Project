@@ -1,3 +1,4 @@
+// 2026-11-28(토) [에이전트임을 한눈에 알 수 있는 목업을 적용해 달라는 요청]으로 어두운 헤더 · 흰 원형 아이콘 · MAPS 글자 색 · 상태 줄 · 둥글기 축소 추가
 // 2026-11-28(토) [맨 위 첫 안내에 같은 버튼이 있어서] 대화 아래쪽 추천 버튼 3개 제거
 // 2026-11-28(토) [에이전트 대화를 채팅 형식으로 정리해 달라는 요청]으로 이름을 MAPS 에이전트로 바꾸고 첫 안내를 대화 안에 두며 답변은 표에 추가할 컬럼만 보이도록 수정
 // 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
@@ -154,10 +155,16 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
   const sourcePrompt = targetExampleQuestion(
     flow.result?.standardization.map(item => item.sourceName) ?? []);
 
-  const panel = <aside className="maps-agent-panel" aria-label="MAPS 에이전트 대화 패널">
+  const panel = <aside className="maps-agent-panel maps-agent-hero" aria-label="MAPS 에이전트 대화 패널">
     <header className="maps-agent-header">
-      <span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
-      <div className="maps-agent-header-title"><strong>MAPS 에이전트</strong></div>
+      <span className="maps-agent-logo"><AgentIcon name="sparkle" size={22} /></span>
+      <div className="maps-agent-header-title">
+        <div className="maps-agent-title-row">
+          <strong><span className="maps-agent-wordmark" aria-label="MAPS"><i>M</i><i>A</i><i>P</i><i>S</i></span>에이전트</strong>
+          <span className="maps-agent-ai">AI</span>
+        </div>
+        <span className="maps-agent-live"><i className={running ? 'pulse' : ''} />{running ? '답변을 준비하고 있어요' : '질문을 기다리고 있어요'}</span>
+      </div>
       {running ? <button type="button" className="maps-agent-tool" onClick={stop}><AgentIcon name="stop" size={16} />중지</button> : <>
         <button type="button" className="maps-agent-tool" aria-expanded={historyOpen} aria-label={`대화 기록 ${history.length}개`} title="대화 기록" onClick={() => setHistoryOpen(open => !open)}>
           <AgentIcon name="history" />{history.length > 0 && <span className="maps-agent-tool-count">{history.length}</span>}<span className="maps-agent-tool-label">기록</span>
