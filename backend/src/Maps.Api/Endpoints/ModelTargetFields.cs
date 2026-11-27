@@ -26,8 +26,8 @@ internal sealed partial record ModelTargetFields(string PhysicalName, string Dat
 
     internal const string Instructions = " For each suggestion also include physicalName (uppercase SQL identifier, " +
         "maximum 60 characters, ending _CD if the logical name ends in 코드), and dataType (VARCHAR(n), CHAR(n), " +
-        "INTEGER, BIGINT, DECIMAL(p,s), DATE, DATETIME, or BOOLEAN). Choose lengths and precision from the supplied evidence. " +
-        "Set status to held when the available evidence cannot support a design. Do not return SQL expressions or DDL.";
+        "INTEGER, BIGINT, DECIMAL(p,s), DATE, DATETIME, or BOOLEAN). Choose lengths and precision from the supplied evidence where available; otherwise propose a reasonable provisional type and describe the assumption and review needs in the Korean reason. " +
+        "Prefer status suggested whenever a meaningful review-only design is possible; use held only when no meaningful design can be inferred. A provisional suggestion is not evidence of data compatibility. Do not return SQL expressions or DDL.";
 
     internal static bool TryRead(JsonElement row, string label, out ModelTargetFields? target)
     {
