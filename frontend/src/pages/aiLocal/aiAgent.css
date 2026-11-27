@@ -213,7 +213,7 @@
 /* 2026-11-28(토) [채팅창이 직사각형이면 별로라는 요청]으로 말풍선 · 입력창 · 버튼 둥글기를 4px에서 6~14px로 수정 */
 /* 2026-11-28(토) [에이전트임을 한눈에 알 수 있는 목업을 적용해 달라는 요청]으로 타겟 설계 에이전트 패널의 어두운 헤더 · 흰 원형 아이콘 · MAPS 글자 색 · 상태 줄 · 연회색 대화 배경 · 버튼과 입력창 둥글기 축소 스타일 추가 */
 /* 2026-11-28(토) [채팅창을 감싸는 검정 선이 너무 튄다는 요청]으로 굵은 검정 테두리를 옅은 선으로 수정 */
-.maps-agent-panel.maps-agent-hero{height:min(780px,calc(100vh - 120px));border:1px solid var(--claude-line);box-shadow:0 10px 32px rgba(var(--ink-rgb),.12);}
+.maps-agent-panel.maps-agent-hero{border:1px solid var(--claude-line);box-shadow:0 10px 32px rgba(var(--ink-rgb),.12);}
 .maps-agent-panel.maps-agent-hero .maps-agent-header{background:var(--b1D1D1F);color:var(--on-strong);border-bottom:0;min-height:68px;padding:14px 16px;gap:12px;}
 .maps-agent-hero .maps-agent-logo{width:40px;height:40px;border-radius:50%;background:#fff;color:#1d1d1f;animation:maps-agent-ring 2s infinite;}
 @keyframes maps-agent-ring{0%{box-shadow:0 0 0 0 rgba(255,255,255,.5);}100%{box-shadow:0 0 0 12px rgba(255,255,255,0);}}
