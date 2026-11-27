@@ -209,11 +209,12 @@ public sealed class MappingExecutionReleaseTests
     }
 
     [Fact]
-    public void Gold_load_is_not_configured_without_a_gold_pipeline()
+    public async Task Gold_load_is_not_configured_without_a_gold_pipeline()
     {
         using var http = new HttpClient { BaseAddress = new Uri("https://api.fabric.microsoft.com/") };
         Assert.False(new FabricMappingJobs(http, new SyntheticCredential(), Batch, File, Target).GoldConfigured);
-        Assert.Null(new NotConfirmedGoldMappingRunResolver().Resolve(new MappingExecutionRelease()));
+        // 2026-11-27(금) [mapping.mapping_run에서 매핑 실행 ID를 읽게 되어서] 읽기를 비동기로 바꾼 것에 맞춰 수정
+        Assert.Null(await new NotConfirmedGoldMappingRunResolver().ResolveAsync(new MappingExecutionRelease(), default));
     }
 
     [Fact]
@@ -344,5 +345,18 @@ public sealed class MappingExecutionReleaseTests
         }
         public Task<byte[]?> GetAsync(string key, CancellationToken ct) =>
             Task.FromResult(CorruptReadback && key.Contains("/mapping_release/", StringComparison.Ordinal) ? [0] : files.GetValueOrDefault(key));
+    }
+
+    // 2026-11-27(금) [mapping.mapping_run에서 매핑 실행 ID를 읽게 되어서] 조회 조건(릴리스 ID · 후보 완료 상태 · 최신순) 테스트 추가
+    [Fact]
+    public void Gold_mapping_run_lookup_uses_release_id_candidate_status_and_latest_run()
+    {
+        var sql = FabricGoldMappingRunResolver.Sql;
+        Assert.Contains("FROM mapping.mapping_run", sql);
+        Assert.Contains("mapping_release_id = @release", sql);
+        Assert.Contains("'CANDIDATE_READY'", sql);
+        Assert.Contains("'CANDIDATE_READY_WITH_QUARANTINE'", sql);
+        Assert.Contains("ORDER BY finished_at DESC", sql);
+        Assert.DoesNotContain("idempotency_key", sql.Replace("idempotency_key는", ""));
     }
 }
