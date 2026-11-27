@@ -10,7 +10,7 @@ import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { canMarkDevE2eTarget, canMarkAllDevE2eTargets } from '../ai/devE2eTargetGate';
 // 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 타겟 확정 호출과 변환 가져오기 추가
 import { useDataProvider } from '../../data/DataProviderContext';
-import { buildTargetConfirmBody, canConfirmAllDrafts, formatKst, TargetConfirmError, type TargetConfirmState, type CustomerTargetInventory, type CustomerTargetRow } from '../../data/targetConfirm';
+import { buildSelectedPkPolicies, buildTargetConfirmBody, canConfirmAllDrafts, formatKst, TargetConfirmError, type TargetConfirmState, type CustomerTargetInventory, type CustomerTargetRow } from '../../data/targetConfirm';
 import { useDevAiFlow } from './DevAiFlow';
 import { BronzeSourcePicker, isMetaDesignReady } from './BronzeSourcePicker';
 import { validateTargetDraft } from './targetDraftValidation';
@@ -563,12 +563,14 @@ export function FinalReviewPage() {
     canMarkAllDevE2eTargets(e2eSession.drafts, flow.result, batchId);
   const supportsDesignSelection = serverTarget?.supportsDesignSelection === true;
   const supportsDesignMetadata = serverTarget?.supportsDesignMetadata === true;
+  const supportsKeyPolicy = serverTarget?.supportsKeyPolicy === true;
   const selectedPk = flow.columns.find(row => row.primaryKey);
   const currentDraft = e2eSession.drafts.find(draft => draft.preview.previewId === flow.result?.previewId);
   const savedPk = currentDraft?.preview.targetDraft?.columns.find(column => column.id === currentDraft.workspace.primaryKeyColumnId);
   const unsavedPk = (!!selectedPk || !!savedPk) &&
     (selectedPk ? physicalSqlIdentifier(selectedPk.physicalName) : undefined) !== savedPk?.name;
-  const pendingKeyContract = !supportsDesignSelection && (e2eSession.drafts.some(draft => !!draft.workspace.primaryKeyColumnId) || !!selectedPk);
+  const pendingKeyContract = (!supportsDesignSelection || !supportsKeyPolicy) &&
+    (pendingDrafts.some(draft => !!draft.workspace.primaryKeyColumnId) || !!selectedPk);
   const allReviewed = !unsavedPk && canConfirmAllDrafts(pendingDrafts, supportsDesignSelection, supportsDesignMetadata);
   async function confirmAll() {
     if (!targetApi || !batchId || !companyId || !serverTarget || serverBusy || pendingKeyContract || !allReviewed) return;
@@ -576,7 +578,8 @@ export function FinalReviewPage() {
     const additionalDesign = serverTarget.state === 'confirmed';
     setServerBusy(true); setServerError('');
     try {
-      const body = { ...buildTargetConfirmBody(pendingDrafts, '', supportsDesignSelection, supportsDesignMetadata), additionalDesign };
+      const body = { ...buildTargetConfirmBody(pendingDrafts, '', supportsDesignSelection, supportsDesignMetadata,
+        buildSelectedPkPolicies(pendingDrafts)), additionalDesign };
       const draftKey = JSON.stringify([batchId, { ...body, additionalDesign: undefined }]);
       if (pendingRequest.current?.key !== draftKey) pendingRequest.current = { key: draftKey, id: crypto.randomUUID() };
       const confirmation = await targetApi.confirm(batchId, { ...body, requestId: pendingRequest.current.id });
