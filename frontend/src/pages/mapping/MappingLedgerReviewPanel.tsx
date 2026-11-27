@@ -218,7 +218,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
       assertSelectedTarget(latest, initialTarget);
       setSnapshot(latest);
       if (!canPublishMapping(latest)) throw new Error('저장은 응답했지만 현재 판본을 다시 확인해 주세요.');
-      setMessage('전체 컬럼의 검토 결정을 DB에 저장했어요. 데이터팀 전달은 아래 버튼으로 진행하세요.');
+      setMessage('전체 컬럼의 검토 결정을 DB에 저장했어요. 데이터팀 전달은 타겟모델저장 버튼으로 진행하세요.');
     } catch (e) {
       const detail = e instanceof Error ? e.message : '전체 검토 저장 결과를 확인하지 못했어요.';
       setSaveError(detail);
@@ -262,7 +262,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
       setSnapshot(after);
       if (reviewDeliveryKey(after) !== expected) throw new Error('전달 후 검토 판본이 변경됐어요. 현재 판본을 다시 검토해 주세요.');
       setDeliveryKey(expected);
-      setMessage('서버가 Target 모델·컬럼 매핑·Receipt 저장 및 읽기 검증을 완료했어요. 데이터팀 수신과 Gold 실행은 별도 확인이 필요합니다.');
+      setMessage('');
     } catch (e) {
       const detail = e instanceof Error ? e.message : '전달 결과를 확인하지 못했어요.';
       setPublishError(detail);
@@ -411,8 +411,67 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
               {pending.length>0 && <button type="button" className="maps-local-button" disabled={busy} onClick={()=>openSource(pending[0].columnId)}>다음 미검토 원본 · {pending.length}개</button>}
             </section>
           </div>,
+        finish: <>
+        <OperationalWorkbookButton batchId={batchId} expected={serverSnapshot} disabled={busy || executionBusy || !complete}
+          render={(workbookButton, workbookLog) => {
+            // 2026-11-27(금) [저장 및 실행 영역 버튼을 보기 쉽게 나누고 상태를 한 줄로 보여 달라는 요청]으로 위 줄에 엑셀 다운로드 · 매핑결과저장, 아래 줄에 타겟모델저장 · 매핑엔진실행을 두고 상태는 3칸 한 줄로 수정
+            const renderFinish = (executionButtons: ReactNode, executionLog: ReactNode, executionStatus?: { text: string; tone: StatusTone; candidateReady: boolean }) => {
+              const steps: { key: string; label: string; text: string; tone: StatusTone }[] = [
+                { key: 'save', label: '매핑결과저장', tone: saveError ? 'err' : operation === 'save' ? 'run' : complete ? 'done' : allReviewed ? 'now' : 'next',
+                  text: operation === 'save' ? deliveryProgress : complete ? '전체 컬럼 DB 저장 완료' : allReviewed ? '전체 검토 완료 · DB 저장 대기' : `미검토 원본 ${snapshot.scope.sources.length-decisions.length}개 · 미저장 검토 ${drafts.length}개` },
+                { key: 'publish', label: '타겟모델 저장', tone: publishError ? 'err' : operation === 'publish' ? 'run' : delivered ? 'done' : complete ? 'now' : 'next',
+                  text: operation === 'publish' ? deliveryProgress : delivered ? '타겟모델 저장 및 OneLake 읽기 검증 완료 · 데이터팀 수신 별도 확인 필요' : complete ? '타겟모델 저장 상태 미확인' : '타겟모델 저장 대기 · DB 저장 필요' },
+                { key: 'run', label: '매핑엔진 실행', tone: executionStatus?.tone ?? 'next', text: executionStatus?.text ?? '매핑엔진 실행 대기 · DB 저장 필요' },
+              ];
+              const current = steps.find(x => x.tone === 'err') ?? steps.find(x => x.tone === 'run') ?? steps.find(x => x.tone !== 'done') ?? steps[steps.length - 1];
+              return <section className="am-mapping-finish am-finish-workflow" aria-label="매핑 결과 저장 및 실행">
+              <div className="am-finish-toolbar am-finish-toolbar-top" role="group" aria-label="매핑 결과 내보내기 및 저장 버튼">
+                {workbookButton}
+                <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !allReviewed || !drafts.length}
+                  onClick={() => void completeReview()}>매핑결과저장</button>
+              </div>
+              <div className="am-finish-toolbar" role="group" aria-label="타겟모델 저장 및 매핑엔진 실행 버튼">
+                <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !complete}
+                  onClick={() => void publish()}>타겟모델저장</button>
+                {executionButtons}
+              </div>
+              <div className={`am-finish-bar ${current.tone}`} role="status" aria-live="polite" aria-label="저장 및 실행 상태">
+                <span className="am-finish-bar-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={current.tone === 'done' ? 'M5 12.5l4.5 4.5L19 7.5' : current.tone === 'err' ? 'M12 7v6 M12 17h.01' : 'M5 12h14 M13 6l6 6-6 6'} /></svg>
+                </span>
+                <div className="am-finish-bar-text"><strong>{current.label}</strong><span>{current.text}</span></div>
+                <ol className="am-finish-bar-steps" aria-label="저장 및 실행 단계">
+                  {steps.map(x => <li key={x.key} className={x.tone} title={`${x.label} · ${x.text}`}><i aria-hidden="true" />{x.label}</li>)}
+                </ol>
+              </div>
+              {/* 2026-11-27(금) [매핑엔진 실행이 성공하면 골드 적재로 가는 버튼이 나와야 한다는 요청]으로 골드 테이블 적재하러 가기 버튼 추가 */}
+              {executionStatus?.candidateReady && <div className="am-finish-next" role="group" aria-label="다음 단계">
+                <span>매핑엔진 실행이 끝나고 Gold 후보가 준비됐어요.</span>
+                <Link className="maps-local-button dark" to={ROUTES.gold}>골드 테이블 적재하러 가기</Link>
+              </div>}
+              <div className="am-finish-details">
+                {workbookLog}
+                <div aria-live="polite">
+                  {saveError && <p role="alert">{saveError}</p>}
+                  {drafts.length > 0 && <button type="button" className="am-finish-text-action" disabled={busy || executionBusy} onClick={discardDrafts}>미저장 초안 취소</button>}
+                  {publishError && <p role="alert">{publishError}</p>}
+                </div>
+                {executionLog}
+              </div>
+            </section>;
+            };
+            return complete ? <MappingExecutionPanel key={`${batchId}:${reviewDeliveryKey(snapshot)}`}
+              batchId={batchId} targetVersion={snapshot.binding.targetVersion}
+              reviewKey={reviewDeliveryKey(snapshot)} deliveryRefresh={deliveryRefresh} disabled={busy} onWorkingChange={setExecutionBusy}
+              render={renderFinish} /> : renderFinish(
+                <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진실행</button>
+                  <RetryIconButton disabled onClick={() => undefined} /></div>,
+                null,
+              );
+          }} />
+        </>,
         after: <>
-        {review && <Modal label="매핑 근거 및 결정" width={620} onClose={()=>{if(!busy)setReview(undefined);}}>
+        {review && <Modal label="매핑 근거 및 결정" width={620} radius={8} onClose={()=>{if(!busy)setReview(undefined);}}>
           {/* 2026-11-27(금) [매핑 팝업을 사이트 스타일로 바꾸는 요청]으로 머리글과 원본→타겟 요약을 카드 형태로 수정 */}
           <div className="am-review-head"><h3>{review.intent === 'reject' ? '매핑 반려 검토' : '매핑 근거 및 결정'}</h3><button type="button" className="am-review-close" aria-label="닫기" disabled={busy} onClick={()=>setReview(undefined)}>×</button></div>
           <div className="am-review-flow"><span><small>원본</small><strong>{reviewSource?.name ?? '선택 전'}</strong></span><i aria-hidden="true">→</i><span><small>타겟</small><strong>{review.target ? review.target.name : '선택 전'}</strong>{review.target && <em>{review.target.dataType}</em>}</span></div>
@@ -430,7 +489,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
               }}/> : <p className="am-review-hint">원본 컬럼을 선택하면 승인, 이행 제외, 반려를 진행할 수 있어요.</p>}
           </div>
         </Modal>}
-        {excludeReview && <Modal label="미연결 원본 일괄 이행 제외" width={620} onClose={() => { if (!busy) setExcludeReview(undefined); }}>
+        {excludeReview && <Modal label="미연결 원본 일괄 이행 제외" width={620} radius={8} onClose={() => { if (!busy) setExcludeReview(undefined); }}>
           {/* 2026-11-27(금) [매핑 팝업을 사이트 스타일로 바꾸는 요청]으로 일괄 제외 팝업도 같은 카드 형태로 수정 */}
           <div className="am-review-head"><h3>미연결 원본 {remaining.length}개를 이행 제외로 확정할까요?</h3></div>
           <p className="am-review-hint">아래 원본은 Gold로 이행하지 않도록 EXCLUDE / NONE 초안으로 반영돼요. 전체 컬럼을 확정할 때만 DB에 저장해요.</p>
@@ -444,61 +503,6 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
               operation: 'COPY', format: '', reason: excludeReview.reason, requestId: crypto.randomUUID() })))}>미연결 검토 일괄확정</button>
           </div>
         </Modal>}
-        <OperationalWorkbookButton batchId={batchId} expected={serverSnapshot} disabled={busy || executionBusy || !complete}
-          render={(workbookButton, workbookLog) => {
-            // 2026-11-27(금) [저장 및 실행 영역 버튼을 보기 쉽게 나누고 상태를 한 줄로 보여 달라는 요청]으로 위 줄에 엑셀 다운로드 · 매핑결과 DB저장, 아래 줄에 타겟모델저장 · 매핑엔진실행을 두고 상태는 3칸 한 줄로 수정
-            const renderFinish = (executionButtons: ReactNode, executionLog: ReactNode, executionStatus?: { text: string; tone: StatusTone; candidateReady: boolean }) => {
-              const steps: { key: string; label: string; text: string; tone: StatusTone }[] = [
-                { key: 'save', label: '매핑결과 DB 저장', tone: saveError ? 'err' : operation === 'save' ? 'run' : complete ? 'done' : allReviewed ? 'now' : 'next',
-                  text: operation === 'save' ? deliveryProgress : complete ? '전체 컬럼 DB 저장 완료' : allReviewed ? '전체 검토 완료 · DB 저장 대기' : `미검토 원본 ${snapshot.scope.sources.length-decisions.length}개 · 미저장 검토 ${drafts.length}개` },
-                { key: 'publish', label: '타겟모델 저장', tone: publishError ? 'err' : operation === 'publish' ? 'run' : delivered ? 'done' : complete ? 'now' : 'next',
-                  text: operation === 'publish' ? deliveryProgress : delivered ? '타겟모델 저장 및 OneLake 읽기 검증 완료 · 데이터팀 수신 별도 확인 필요' : complete ? '타겟모델 저장 상태 미확인' : '타겟모델 저장 대기 · DB 저장 필요' },
-                { key: 'run', label: '매핑엔진 실행', tone: executionStatus?.tone ?? 'next', text: executionStatus?.text ?? '매핑엔진 실행 대기 · DB 저장 필요' },
-              ];
-              return <section className="am-mapping-finish am-finish-workflow" aria-label="매핑 결과 저장 및 실행">
-              <div className="am-finish-toolbar am-finish-toolbar-top" role="group" aria-label="매핑 결과 내보내기 및 저장 버튼">
-                {workbookButton}
-                <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !allReviewed || !drafts.length}
-                  onClick={() => void completeReview()}>매핑결과 DB저장</button>
-              </div>
-              <div className="am-finish-toolbar" role="group" aria-label="타겟모델 저장 및 매핑엔진 실행 버튼">
-                <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !complete}
-                  onClick={() => void publish()}>타겟모델저장</button>
-                {executionButtons}
-              </div>
-              {/* 2026-11-27(금) [매핑엔진 실행이 성공하면 골드 적재로 가는 버튼이 나와야 한다는 요청]으로 골드 테이블 적재하러 가기 버튼 추가 */}
-              {executionStatus?.candidateReady && <div className="am-finish-next" role="group" aria-label="다음 단계">
-                <span>매핑엔진 실행이 끝나고 Gold 후보가 준비됐어요.</span>
-                <Link className="maps-local-button dark" to={ROUTES.gold}>골드 테이블 적재하러 가기</Link>
-              </div>}
-              <section className="am-finish-log" aria-label="저장 및 실행 로그">
-                <h3>저장 및 실행 상태</h3>
-                <ol className="am-finish-steps" aria-label="저장 및 실행 단계">
-                  {steps.map(x => <li key={x.key} className={`am-finish-step ${x.tone}`} aria-live="polite">
-                    <span className="am-finish-step-dot" aria-hidden="true" />
-                    <span className="am-finish-step-label">{x.label}</span>
-                    <span className="am-finish-step-text" role="status">{x.text}</span>
-                  </li>)}
-                </ol>
-                {workbookLog}
-                <div aria-live="polite">
-                  {saveError && <p role="alert">{saveError}</p>}
-                  {drafts.length > 0 && <button type="button" className="am-finish-text-action" disabled={busy || executionBusy} onClick={discardDrafts}>미저장 초안 취소</button>}
-                  {publishError && <p role="alert">{publishError}</p>}
-                </div>
-                {executionLog}
-              </section>
-            </section>;
-            };
-            return complete ? <MappingExecutionPanel key={`${batchId}:${reviewDeliveryKey(snapshot)}`}
-              batchId={batchId} targetVersion={snapshot.binding.targetVersion}
-              reviewKey={reviewDeliveryKey(snapshot)} deliveryRefresh={deliveryRefresh} disabled={busy} onWorkingChange={setExecutionBusy}
-              render={renderFinish} /> : renderFinish(
-                <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진실행</button>
-                  <RetryIconButton disabled onClick={() => undefined} /></div>,
-                null,
-              );
-          }} />
         <details className="am-operational-versions">
           <summary>서버 판본 정보</summary>
           <p>결과 {snapshot.binding.resultVersion} · Target {snapshot.binding.targetVersion}</p>
@@ -538,6 +542,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
       <button type="button" className="maps-local-button" onClick={() => void perform()} disabled={busy || asking || executionBusy || !api || drafts.length > 0}>새로고침</button>
     </div>
     {message && <p role="status">{message}</p>}
+    {workspace?.finish}
     {error && <div role="alert"><p>{error}</p>
       {!snapshot && <button type="button" className="maps-local-button dark" disabled={busy}
         onClick={() => void perform(undefined, true)}>매핑 후보 다시 준비</button>}

@@ -101,6 +101,8 @@ export function executionTone(release?: MappingExecutionRelease): StatusTone {
 }
 
 const blockers: Record<string, string> = {
+  // 2026-11-27(금) [매핑엔진 테스트에서 REQUIRED_TARGET_UNMAPPED가 영어 코드 그대로 보인다는 제보]로 한국어 안내 추가
+  REQUIRED_TARGET_UNMAPPED: '필수 타겟 컬럼에 연결된 원본이 없어서 실행을 막았어요. 대응 원본이 없는 필수(PK 등) 타겟 컬럼에 원본을 연결하거나 타겟 설계에서 필수 여부를 확인해 주세요. 어느 컬럼인지는 Fabric이 알려주지 않아 화면의 "대응 원본 없음" 표시로 찾아야 해요.',
   target_delivery_design_metadata_required: '타겟의 기본 키와 물리 자료형을 확정해 주세요.',
   TRANSFORM_ARGUMENTS_UNRESOLVED: '변환 연산자와 필요한 인자를 확정해 주세요. 날짜 변환에는 원본 날짜 형식이 필요할 수 있어요.',
   mapping_execution_evidence_changed: '타겟, 매핑 결정 또는 Silver 입력이 변경됐어요. 확정 상태를 다시 확인해 주세요.',

@@ -42,14 +42,15 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={api}>
       {children}
       {pending && (
-        <Modal label={pending.title ?? '확인'} width={440} onClose={() => finish(false)}>
+        // 2026-11-27(금) [팝업 모서리가 너무 둥글다는 요청]으로 팝업과 버튼의 라운딩을 줄임
+        <Modal label={pending.title ?? '확인'} width={440} radius={8} onClose={() => finish(false)}>
           {pending.title && <div style={{ fontSize: 17, fontWeight: 600, marginBottom: 8 }}>{pending.title}</div>}
           <p style={{ margin: 0, fontSize: 15, lineHeight: 1.6, color: 'var(--f3A3A3C)', overflowWrap: 'anywhere' }}>{pending.message}</p>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 22 }}>
-            <button type="button" onClick={() => finish(false)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 18px', borderRadius: 12, border: 0, background: 'var(--bE8E8ED)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
+            <button type="button" onClick={() => finish(false)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 40, padding: '0 18px', borderRadius: 6, border: 0, background: 'var(--bE8E8ED)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
               {pending.cancelLabel ?? '취소'}
             </button>
-            <button type="button" autoFocus onClick={() => finish(true)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 18px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
+            <button type="button" autoFocus onClick={() => finish(true)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 40, padding: '0 18px', borderRadius: 6, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
               {pending.confirmLabel ?? '확인'}
             </button>
           </div>
