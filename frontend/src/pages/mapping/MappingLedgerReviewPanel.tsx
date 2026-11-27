@@ -14,6 +14,8 @@ import '../aiLocal/aiAgent.css';
 import './mapping.css';
 import './mappingWebPreview.css';
 import { useConfirm } from '../../components/Confirm';
+import { Link } from 'react-router-dom';
+import { ROUTES } from '../../routes';
 
 const targetKey = (table: string, column: string) => JSON.stringify([table, column]);
 function assertSelectedTarget(snapshot: OperationalReview, target?: CustomerTargetRow): void {
@@ -371,9 +373,11 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
                 <div className="am-restored-grid">
                   <div><div className="am-operational-heading">원본 · Fabric META</div>{visible.map(s=>{
                     const d=snapshot.decisions.find(item=>item.sourceColumnId===s.columnId);
-                    return <button type="button" className={`am-operational-node am-restored-source${dragSource===s.columnId?' dragging':''}`} key={s.columnId} disabled={busy} draggable={!busy && !d}
+                    // 2026-11-27(금) [일부 브라우저(Firefox 등)는 button 요소를 끌 수 없어서] 끌 수 있는 원본 컬럼을 button에서 role=button인 div로 수정
+                    return <div role="button" tabIndex={busy?-1:0} aria-disabled={busy||undefined} className={`am-operational-node am-restored-source${dragSource===s.columnId?' dragging':''}`} key={s.columnId} draggable={!busy && !d}
                       onDragStart={e=>{e.dataTransfer.effectAllowed='link';e.dataTransfer.setData('text/plain',s.columnId);setDragSource(s.columnId);}}
-                      onDragEnd={()=>{setDragSource(undefined);setDropTarget(undefined);}} onClick={()=>openSource(s.columnId)}><strong>{s.name}</strong><small>{d ? d.stale ? '이전 판본' : d.local ? statusLabel[d.status] + ' · 미저장' : statusLabel[d.status] : s.sourceDataType}</small></button>;
+                      onDragEnd={()=>{setDragSource(undefined);setDropTarget(undefined);}} onClick={()=>{if(!busy)openSource(s.columnId);}}
+                      onKeyDown={e=>{if(!busy&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openSource(s.columnId);}}}><strong>{s.name}</strong><small>{d ? d.stale ? '이전 판본' : d.local ? statusLabel[d.status] + ' · 미저장' : statusLabel[d.status] : s.sourceDataType}</small></div>;
                   })}</div>
                   <div style={{paddingTop:26}}><svg width="100%" height={height} viewBox={`0 0 80 ${height}`} preserveAspectRatio="none" aria-hidden="true">{links.map((l,ti)=>{
                     const si=visible.findIndex(s=>s.columnId===l.source?.columnId);if(si<0)return null;
@@ -403,7 +407,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
                 <button type="button" className="maps-local-button dark" disabled={busy || asking || executionBusy || !remaining.length}
                   onClick={() => setExcludeReview({key: reviewDeliveryKey(snapshot), reason: ''})}>미연결 검토 일괄확정 · {remaining.length}개</button>
               </div>
-              <div className="am-operational-legend"><span className="am-legend-connected">연결한 매핑</span><span className="am-legend-suggested">AI 추천</span><span>원본 컬럼을 끌어 타겟 컬럼에 놓으면 바로 연결을 검토해요.</span><span>일괄확정된 미연결 원본은 이행 제외 초안으로 기록합니다.</span></div>
+              <div className="am-operational-legend"><span className="am-legend-connected">연결한 매핑</span><span className="am-legend-suggested">AI 추천</span><span>원본 컬럼을 끌어 타겟 컬럼에 놓으면 바로 연결을 검토해요. 미연결 원본은 아래 "미연결 원본"을 펼치면 끌 수 있어요.</span><span>일괄확정된 미연결 원본은 이행 제외 초안으로 기록합니다.</span></div>
               {pending.length>0 && <button type="button" className="maps-local-button" disabled={busy} onClick={()=>openSource(pending[0].columnId)}>다음 미검토 원본 · {pending.length}개</button>}
             </section>
           </div>,
@@ -443,7 +447,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
         <OperationalWorkbookButton batchId={batchId} expected={serverSnapshot} disabled={busy || executionBusy || !complete}
           render={(workbookButton, workbookLog) => {
             // 2026-11-27(금) [저장 및 실행 영역 버튼을 보기 쉽게 나누고 상태를 한 줄로 보여 달라는 요청]으로 위 줄에 엑셀 다운로드 · 매핑결과 DB저장, 아래 줄에 타겟모델저장 · 매핑엔진실행을 두고 상태는 3칸 한 줄로 수정
-            const renderFinish = (executionButtons: ReactNode, executionLog: ReactNode, executionStatus?: { text: string; tone: StatusTone }) => {
+            const renderFinish = (executionButtons: ReactNode, executionLog: ReactNode, executionStatus?: { text: string; tone: StatusTone; candidateReady: boolean }) => {
               const steps: { key: string; label: string; text: string; tone: StatusTone }[] = [
                 { key: 'save', label: '매핑결과 DB 저장', tone: saveError ? 'err' : operation === 'save' ? 'run' : complete ? 'done' : allReviewed ? 'now' : 'next',
                   text: operation === 'save' ? deliveryProgress : complete ? '전체 컬럼 DB 저장 완료' : allReviewed ? '전체 검토 완료 · DB 저장 대기' : `미검토 원본 ${snapshot.scope.sources.length-decisions.length}개 · 미저장 검토 ${drafts.length}개` },
@@ -462,6 +466,11 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
                   onClick={() => void publish()}>타겟모델저장</button>
                 {executionButtons}
               </div>
+              {/* 2026-11-27(금) [매핑엔진 실행이 성공하면 골드 적재로 가는 버튼이 나와야 한다는 요청]으로 골드 테이블 적재하러 가기 버튼 추가 */}
+              {executionStatus?.candidateReady && <div className="am-finish-next" role="group" aria-label="다음 단계">
+                <span>매핑엔진 실행이 끝나고 Gold 후보가 준비됐어요.</span>
+                <Link className="maps-local-button dark" to={ROUTES.gold}>골드 테이블 적재하러 가기</Link>
+              </div>}
               <section className="am-finish-log" aria-label="저장 및 실행 로그">
                 <h3>저장 및 실행 상태</h3>
                 <ol className="am-finish-steps" aria-label="저장 및 실행 단계">

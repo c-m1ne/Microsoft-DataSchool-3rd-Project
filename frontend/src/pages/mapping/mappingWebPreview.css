@@ -130,7 +130,7 @@
 .am-link-line.connected { stroke: var(--f1D1D1F); stroke-width: 2.5; }
 .am-operational-legend .am-legend-connected::before, .am-operational-legend .am-legend-suggested::before { content: ''; display: inline-block; width: 22px; vertical-align: middle; margin-right: 6px; border-top: 2.5px solid var(--f1D1D1F); }
 .am-operational-legend .am-legend-suggested::before { border-top: 2px dotted var(--fAEAEB2); }
-.am-restored-source[draggable="true"] { cursor: grab; }
+.am-restored-source[draggable="true"], .am-restored-source[role="button"][draggable="true"] { cursor: grab; }
 .am-restored-source.dragging { opacity: .45; }
 .am-restored-target.drop-over { border-style: solid; border-color: var(--f1D1D1F); background: var(--bF2F2F4); box-shadow: 0 0 0 3px var(--bF2F2F4); }
 
@@ -158,3 +158,11 @@
 .am-review-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 160px; overflow: auto; margin: 10px 0 14px; }
 .am-review-list span { padding: 5px 10px; border-radius: 999px; background: var(--bF5F5F7); font-size: 12px; }
 @media (max-width: 520px) { .am-review-flow { flex-direction: column; } .am-review-flow i { transform: rotate(90deg); } }
+
+.am-restored-source[role="button"] { cursor: pointer; user-select: none; }
+.am-restored-source[role="button"][aria-disabled="true"] { cursor: not-allowed; opacity: .6; }
+.am-restored-source[role="button"]:focus-visible { outline: 2px solid var(--f1D1D1F); outline-offset: 2px; }
+/* 2026-11-27(금) [매핑엔진 실행이 성공하면 골드 적재로 가는 버튼이 나와야 한다는 요청]으로 다음 단계 안내 줄 스타일 추가 */
+.am-finish-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: var(--done-soft); }
+.am-finish-next span { font-size: 13px; color: var(--f1D1D1F); }
+.am-finish-next .maps-local-button { text-decoration: none; }

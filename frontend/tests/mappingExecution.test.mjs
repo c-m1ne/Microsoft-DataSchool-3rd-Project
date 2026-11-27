@@ -8,7 +8,7 @@ const compiled = ts.transpileModule(readFileSync(new URL('../src/data/mappingExe
 });
 const exports = {};
 new Function('exports', compiled.outputText)(exports);
-const { executionDisplay, isPrepared, createMappingExecutionApi } = exports;
+const { executionDisplay, isPrepared, isCandidateReady, createMappingExecutionApi } = exports;
 
 test('a finished Fabric job cannot stand in for verified preparation or candidate data', () => {
   const notebook = { fabricStatus: 'Completed', preparationPending: true };
@@ -103,10 +103,22 @@ test('mapping delivery actions precede the shared log without changing the execu
   assert.match(ledger, /disabled=\{busy \|\| executionBusy \|\| !allReviewed \|\| !drafts.length\}/);
   assert.match(ledger, /disabled=\{busy \|\| executionBusy \|\| !complete\}/);
   assert.match(workbook, /render\(button, log\)/);
-  assert.match(execution, /render\(buttons, log, \{ text: statusText, tone: statusTone \}\)/);
+  assert.match(execution, /render\(buttons, log, \{ text: statusText, tone: statusTone, candidateReady: [^}]*\}\)/);
   assert.match(execution, /release\?\.releaseId/);
   assert.match(execution, /release\?\.fabricJobId/);
   assert.match(execution, /release\?\.fabricStatus/);
   assert.match(css, /\.am-finish-toolbar\s*\{[\s\S]*?flex-direction: row;[\s\S]*?flex-wrap: wrap;/);
   assert.doesNotMatch(ledger, /확정된 검토를 저장하고, 서버 전달과 매핑엔진 실행 상태를 확인하세요/);
+});
+
+// 2026-11-27(금) [매핑엔진 실행이 성공하면 골드 적재로 가는 버튼이 나와야 한다는 요청]으로 버튼 노출 조건 시험 추가
+test('Gold 후보가 준비되면 AI 매핑 화면에 골드 테이블 적재하러 가기 버튼이 나온다', () => {
+  const panel = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
+  const exec = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /executionStatus\?\.candidateReady && [\s\S]*?to=\{ROUTES\.gold\}>골드 테이블 적재하러 가기/);
+  assert.match(exec, /candidateReady: currentVerified && !working && isCandidateReady\(release\)/);
+  assert.equal(isCandidateReady({ completedAt: 'x', executionStatus: 'CANDIDATE_READY' }), true);
+  assert.equal(isCandidateReady({ completedAt: 'x', executionStatus: 'CANDIDATE_READY_WITH_QUARANTINE' }), true);
+  assert.equal(isCandidateReady({ completedAt: 'x', executionStatus: 'RUNNING' }), false);
+  assert.equal(isCandidateReady({ completedAt: 'x', revokedAt: 'y', executionStatus: 'CANDIDATE_READY' }), false);
 });
