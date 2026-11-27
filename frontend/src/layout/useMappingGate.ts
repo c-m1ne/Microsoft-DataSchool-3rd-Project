@@ -16,6 +16,10 @@ export interface MappingGate {
   locked: boolean;
 }
 
+/** 타겟 확정 저장이 끝나면 화면을 떠났더라도 게이트가 다시 읽도록 보내는 알림 */
+export const TARGET_CONFIRMED_EVENT = 'maps:target-confirmed';
+const TARGET_RETRY_MS = [1500, 4000, 10000];
+
 export const MAPPING_LOCK_HINT = '실버 테이블 적재와 타겟 모델 설계가 끝나면 열려요';
 
 /** 관리자 · 조회자가 선택한 건의 AI 매핑 열림 여부 */
@@ -26,21 +30,46 @@ export function useMappingGate(stopAfterSilverDone = false): MappingGate {
   const { pathname } = useLocation();
   const applies = provider.kind === 'api' && !!batchId && !!session && session.role !== 'requester';
   const live = useLiveStages(applies, stopAfterSilverDone);
-  const [target, setTarget] = useState<{ id: string; done: boolean } | null>(null);
+  const [target, setTarget] = useState<{ id: string; done: boolean; failed: boolean } | null>(null);
 
-  // 타겟 확정은 다른 화면에서 하므로 화면을 옮길 때마다 다시 읽는다
+  // 2026-11-27(금) [타겟모델 저장 중 다른 화면에 갔다 오면 AI 매핑 메뉴가 막히던 제보]로 타겟 확정 읽기를 방어하도록 수정
+  // 타겟 확정은 다른 화면에서 하므로 화면을 옮기거나 창으로 돌아오거나 저장이 끝났다는 알림을 받을 때마다 다시 읽는다.
+  // 읽기에 실패하면 이미 확정으로 알던 값을 지우지 않고 몇 번 더 읽는다.
   useEffect(() => {
     if (!applies || !provider.readTargetConfirmed) return;
-    const controller = new AbortController();
-    provider.readTargetConfirmed(batchId, controller.signal).then(
-      (done) => !controller.signal.aborted && setTarget({ id: batchId, done }),
-      () => !controller.signal.aborted && setTarget({ id: batchId, done: false }),
-    );
-    return () => controller.abort();
+    const read = provider.readTargetConfirmed;
+    let controller: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    const load = (attempt: number) => {
+      controller?.abort();
+      const own = controller = new AbortController();
+      read(batchId, own.signal).then(
+        (done) => !own.signal.aborted && setTarget({ id: batchId, done, failed: false }),
+        () => {
+          if (own.signal.aborted) return;
+          setTarget((prev) => ({ id: batchId, done: prev?.id === batchId && prev.done, failed: true }));
+          if (!stopped && attempt < TARGET_RETRY_MS.length) timer = setTimeout(() => load(attempt + 1), TARGET_RETRY_MS[attempt]);
+        },
+      );
+    };
+    const again = () => { clearTimeout(timer); load(0); };
+    load(0);
+    window.addEventListener(TARGET_CONFIRMED_EVENT, again);
+    window.addEventListener('focus', again);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      controller?.abort();
+      window.removeEventListener(TARGET_CONFIRMED_EVENT, again);
+      window.removeEventListener('focus', again);
+    };
   }, [provider, applies, batchId, pathname]);
 
   const silverDone = live?.stages[4]?.state === 'done';
   const targetDone = target?.id === batchId && target.done;
   const checking = applies && (live === null || (!!provider.readTargetConfirmed && target?.id !== batchId));
-  return { applies, checking, silverDone, targetDone, locked: applies && !(silverDone && targetDone) };
+  // 타겟 확정을 읽지 못했을 때는 막지 않는다(서버가 매핑 단계에서 다시 확인한다). 읽기가 끝나 "확정 안 됨"으로 알려졌을 때만 막는다
+  const targetUnknown = target?.id === batchId && target.failed && !target.done;
+  return { applies, checking, silverDone, targetDone, locked: applies && !(silverDone && (targetDone || targetUnknown)) };
 }

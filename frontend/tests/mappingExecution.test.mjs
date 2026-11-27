@@ -146,3 +146,15 @@ test('매핑엔진 실행 상태를 확인하거나 준비하는 동안 타겟�
   assert.match(ledger, /<OperationalWorkbookButton[^>]*disabled=\{busy \|\| executionBusy \|\| executionPreparing \|\| !complete\}/);
   assert.match(ledger, /disabled=\{busy \|\| executionBusy \|\| executionPreparing \|\| !complete\}\s*onClick=\{\(\) => void publish\(\)\}/);
 });
+
+// 2026-11-27(금) [타겟모델 저장 중 다른 화면에 갔다 오면 AI 매핑 메뉴가 막히던 제보]로 방어 시험 추가
+test('AI 매핑 열림 게이트는 읽기 실패로 확정 값을 지우지 않고 다시 읽으며, 저장이 끝나면 알림을 받는다', () => {
+  const gate = readFileSync(new URL('../src/layout/useMappingGate.ts', import.meta.url), 'utf8');
+  const screens = readFileSync(new URL('../src/pages/aiLocal/AiLocalScreens.tsx', import.meta.url), 'utf8');
+  assert.match(gate, /done: prev\?\.id === batchId && prev\.done, failed: true/);
+  assert.match(gate, /TARGET_RETRY_MS/);
+  assert.match(gate, /addEventListener\(TARGET_CONFIRMED_EVENT, again\)/);
+  assert.match(gate, /addEventListener\('focus', again\)/);
+  assert.match(gate, /targetUnknown/);
+  assert.match(screens, /await targetApi\.confirm\([\s\S]{0,200}dispatchEvent\(new Event\(TARGET_CONFIRMED_EVENT\)\)/);
+});

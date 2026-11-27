@@ -81,3 +81,23 @@ test('구버전 서버처럼 target · mapping이 없으면 이전처럼 대기�
   const stages = { profiling: 'done', silver: 'done' };
   assert.deepEqual(memberTiles('profiling', stages).map((t) => t.state), ['done', 'done', 'done', 'done', 'next', 'next', 'next']);
 });
+
+// 2026-11-27(금) [타겟 확정과 매핑엔진 성공이라는 명확한 성공 기록이 있는데 회원사 화면이 못 따르던 문제]로 시험 추가
+test('실버 적재 뒤 타겟 확정 전이면 타겟 설계 칸이 지금 단계이고 제목도 바뀐다', () => {
+  const stages = { profiling: 'done', silver: 'done', target: 'now', mapping: 'next' };
+  assert.deepEqual(memberTiles('profiling', stages).map((t) => t.state), ['done', 'done', 'done', 'done', 'now', 'next', 'next']);
+  assert.equal(memberHeadline('profiling', stages).chip, '진행 중 · 타겟 설계');
+});
+
+test('타겟 확정 뒤 매핑 기록이 아직 없으면 AI 매핑 칸이 지금 단계로 보인다', () => {
+  const stages = { profiling: 'done', silver: 'done', target: 'done', mapping: 'now' };
+  assert.deepEqual(memberTiles('profiling', stages).map((t) => t.state), ['done', 'done', 'done', 'done', 'done', 'now', 'next']);
+  assert.equal(memberHeadline('profiling', stages).chip, '진행 중 · AI 매핑');
+});
+
+test('매핑엔진이 성공하면 AI 매핑 칸이 완료이고 골드는 대기로 남는다', () => {
+  const stages = { profiling: 'done', silver: 'done', target: 'done', mapping: 'done' };
+  assert.deepEqual(memberTiles('profiling', stages).map((t) => t.state), ['done', 'done', 'done', 'done', 'done', 'done', 'next']);
+  assert.equal(memberHeadline('profiling', stages).chip, '진행 중 · AI 매핑 완료');
+  assert.equal(memberProgressText('profiling', stages), '7단계 중 6단계 완료');
+});
