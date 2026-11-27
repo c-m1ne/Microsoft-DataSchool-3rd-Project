@@ -41,7 +41,8 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
   const latestCompleted = [...turns].reverse().find(turn => turn.role === 'assistant' && !turn.pending);
   const modelStatus = latestCompleted?.modelUsed === true ? 'Azure OpenAI 응답 · 승인 아님'
     : latestCompleted?.modelUsed === false ? '서버 근거 · 모델 미사용'
-    : latestCompleted ? '로컬 도구 · 모델 호출 없음' : '모델 사용 여부 · 응답 후 확인';
+    // 2026-11-28(토) [입력창 아래 '모델 사용 여부 · 응답 후 확인' 문구를 없애 달라는 요청]으로 응답 전에는 빈 문구 처리
+    : latestCompleted ? '로컬 도구 · 모델 호출 없음' : '';
   const [input, setInput] = useState('');
   const request = useRef<AbortController>();
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -261,7 +262,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
             <AgentIcon name="newChat" size={15} />새 채팅
           </button>
         </>}
-        <span className="maps-agent-model-status">{modelStatus}</span></div>
+        {modelStatus && <span className="maps-agent-model-status">{modelStatus}</span>}</div>
         <button type="button" className="maps-agent-send" onClick={() => send(input)} disabled={!input.trim() || !!running} aria-label="메시지 보내기"><AgentIcon name="send" size={17} strokeWidth={2.2} /></button></div>
     </div>
   </aside>;
