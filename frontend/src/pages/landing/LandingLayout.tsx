@@ -13,10 +13,14 @@ export const MENU: ReadonlyArray<{ label: string; to: string }> = [
   { label: '찾아오는길', to: ROUTES.landingDirections },
 ];
 
+// 2026-11-27(금) [MAPS 로고를 마이크로소프트 로고 색(빨강 · 초록 · 파랑 · 노랑)으로 바꿔 달라는 요청]으로 글자마다 색을 입히도록 수정
 export function Logo({ size }: { size: number }) {
   return (
-    <span className="lp-logo" style={{ fontSize: size }}>
-      M<span>A</span>PS
+    <span className="lp-logo" style={{ fontSize: size }} aria-label="MAPS">
+      <span className="lp-l1">M</span>
+      <span className="lp-l2">A</span>
+      <span className="lp-l3">P</span>
+      <span className="lp-l4">S</span>
     </span>
   );
 }
