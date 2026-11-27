@@ -145,6 +145,8 @@ public sealed class SingleTargetSuggestionTests
         Assert.False(result.TryGetProperty("bulkRecommendations", out _));
         using var request = JsonDocument.Parse(handler.Body!);
         var messages = request.RootElement.GetProperty("messages");
+        Assert.Contains("meaning is partly ambiguous, prefer status suggested", messages[0].GetProperty("content").GetString()!);
+        Assert.Contains("state the assumption and review needs", messages[0].GetProperty("content").GetString()!);
         Assert.DoesNotContain("return held", messages[0].GetProperty("content").GetString()!,
             StringComparison.OrdinalIgnoreCase);
         using var user = JsonDocument.Parse(messages[1].GetProperty("content").GetString()!);

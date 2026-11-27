@@ -233,6 +233,9 @@ public sealed class TargetPublicSearchTests
         var rows = body.GetProperty("bulkRecommendations");
         Assert.Equal("VARCHAR(120)", Read(rows[0].GetProperty("independentTarget"), "dataType"));
         Assert.Equal("held", Read(rows[1], "status"));
+        var systemPrompt = Read(model.Requests.Single().GetProperty("messages")[0], "content");
+        Assert.Contains("Prefer status suggested for each Source field", systemPrompt);
+        Assert.Contains("no meaningful design can be inferred", systemPrompt);
         var supplied = Read(model.Requests.Single().GetProperty("messages")[1], "content");
         Assert.DoesNotContain(CandidateId, supplied);
         Assert.DoesNotContain("SYNTHETIC_ROW_ONLY", supplied);
@@ -275,6 +278,9 @@ public sealed class TargetPublicSearchTests
             Assert.Equal(dataType, Read(fields, "dataType"));
         }
         else Assert.Equal(JsonValueKind.Null, fields.ValueKind);
+        var systemPrompt = Read(model.Requests.Single().GetProperty("messages")[0], "content");
+        Assert.Contains("even with incomplete context or no Source field", systemPrompt);
+        Assert.Contains("reasonable provisional type", systemPrompt);
         Assert.Empty(search.Requests);
     }
 
