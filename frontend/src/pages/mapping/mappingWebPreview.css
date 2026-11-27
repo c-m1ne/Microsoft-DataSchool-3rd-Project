@@ -122,3 +122,39 @@
 }
 
 /* 2026-11-27(금) [오른쪽 위 완료 표시를 깔끔하게 바꿔 달라는 요청]으로 완료 표시를 체크 알약으로 수정 */
+
+/* 2026-11-27(금) [AI 매핑 선 스타일, 끌어서 직접 매핑, 팝업 스타일 정리 요청]으로 연결선, 끌기 표시, 매핑 팝업 스타일 추가 */
+.am-operational-graph-scroll { background: var(--bF5F5F7); border-radius: 14px; padding: 6px 10px 0; }
+.am-link-line { fill: none; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.am-link-line.suggested { stroke: var(--fAEAEB2); stroke-width: 1.5; stroke-dasharray: 2 5; }
+.am-link-line.connected { stroke: var(--f1D1D1F); stroke-width: 2.5; }
+.am-operational-legend .am-legend-connected::before, .am-operational-legend .am-legend-suggested::before { content: ''; display: inline-block; width: 22px; vertical-align: middle; margin-right: 6px; border-top: 2.5px solid var(--f1D1D1F); }
+.am-operational-legend .am-legend-suggested::before { border-top: 2px dotted var(--fAEAEB2); }
+.am-restored-source[draggable="true"] { cursor: grab; }
+.am-restored-source.dragging { opacity: .45; }
+.am-restored-target.drop-over { border-style: solid; border-color: var(--f1D1D1F); background: var(--bF2F2F4); box-shadow: 0 0 0 3px var(--bF2F2F4); }
+
+.am-review-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.am-review-head h3 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+.am-review-close { flex: none; width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--bF2F2F4); color: var(--f6E6E73); font-size: 18px; line-height: 1; cursor: pointer; }
+.am-review-close:hover:not(:disabled) { background: var(--fE5E5EA); color: var(--f1D1D1F); }
+.am-review-flow { display: flex; align-items: stretch; gap: 10px; margin: 14px 0 16px; }
+.am-review-flow > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 14px; background: var(--bF5F5F7); }
+.am-review-flow small { font-size: 11px; color: var(--f6E6E73); }
+.am-review-flow strong { font-size: 14px; overflow-wrap: anywhere; }
+.am-review-flow em { font-style: normal; font-size: 11px; color: var(--f6E6E73); }
+.am-review-flow i { align-self: center; font-style: normal; color: var(--fAEAEB2); }
+.am-restored-modal-editor label { display: block; font-size: 12px; font-weight: 600; color: var(--f6E6E73); }
+.am-restored-modal-editor select, .am-restored-modal-editor input, .am-restored-modal-editor textarea { display: block; width: 100%; margin-top: 6px; border-radius: 12px; font-size: 14px; font-weight: 400; }
+.am-review-row { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--fE5E5EA); }
+.am-review-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.am-review-source small, .am-review-hint { font-size: 12px; color: var(--f6E6E73); }
+.am-review-candidates { margin: 8px 0; font-size: 13px; }
+.am-review-decided { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; }
+.am-review-reason { margin-top: 12px; }
+.am-review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.am-review-actions.end { justify-content: flex-end; }
+.am-review-actions .maps-local-button { border-radius: 999px; padding: 0 18px; min-height: 38px; }
+.am-review-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 160px; overflow: auto; margin: 10px 0 14px; }
+.am-review-list span { padding: 5px 10px; border-radius: 999px; background: var(--bF5F5F7); font-size: 12px; }
+@media (max-width: 520px) { .am-review-flow { flex-direction: column; } .am-review-flow i { transform: rotate(90deg); } }

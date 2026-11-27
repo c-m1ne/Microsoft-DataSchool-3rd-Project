@@ -51,6 +51,9 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
   const [deliveryKey, setDeliveryKey] = useState<string>();
   const [deliveryRefresh, setDeliveryRefresh] = useState(0);
   const [review, setReview] = useState<{ sourceId?: string; target?: ReviewTarget; intent?: 'approve' | 'reject' }>();
+  // 2026-11-27(금) [원본 컬럼을 끌어 타겟에 놓아 직접 매핑하는 요청]으로 끌기 상태 추가
+  const [dragSource, setDragSource] = useState<string>();
+  const [dropTarget, setDropTarget] = useState<string>();
   const [agentOpen, setAgentOpen] = useState(true);
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState<{role: 'user' | 'assistant'; text: string}[]>([]);
@@ -368,21 +371,30 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
                 <div className="am-restored-grid">
                   <div><div className="am-operational-heading">원본 · Fabric META</div>{visible.map(s=>{
                     const d=snapshot.decisions.find(item=>item.sourceColumnId===s.columnId);
-                    return <button type="button" className="am-operational-node am-restored-source" key={s.columnId} disabled={busy} onClick={()=>openSource(s.columnId)}><strong>{s.name}</strong><small>{d ? d.stale ? '이전 판본' : d.local ? statusLabel[d.status] + ' · 미저장' : statusLabel[d.status] : s.sourceDataType}</small></button>;
+                    return <button type="button" className={`am-operational-node am-restored-source${dragSource===s.columnId?' dragging':''}`} key={s.columnId} disabled={busy} draggable={!busy && !d}
+                      onDragStart={e=>{e.dataTransfer.effectAllowed='link';e.dataTransfer.setData('text/plain',s.columnId);setDragSource(s.columnId);}}
+                      onDragEnd={()=>{setDragSource(undefined);setDropTarget(undefined);}} onClick={()=>openSource(s.columnId)}><strong>{s.name}</strong><small>{d ? d.stale ? '이전 판본' : d.local ? statusLabel[d.status] + ' · 미저장' : statusLabel[d.status] : s.sourceDataType}</small></button>;
                   })}</div>
                   <div style={{paddingTop:26}}><svg width="100%" height={height} viewBox={`0 0 80 ${height}`} preserveAspectRatio="none" aria-hidden="true">{links.map((l,ti)=>{
                     const si=visible.findIndex(s=>s.columnId===l.source?.columnId);if(si<0)return null;
                     const y1=si*60+25,y2=ti*60+25;
-                    return <path key={targetKey(l.target.tableId,l.target.columnId)} d={`M0 ${y1} C40 ${y1} 40 ${y2} 80 ${y2}`} fill="none" stroke={l.decision?'var(--f1D1D1F)':'var(--fAEAEB2)'} strokeWidth={l.decision?2.5:1.5} strokeDasharray={l.decision && !l.decision.local ? undefined : '4 4'}/>;
+                    // 2026-11-27(금) [AI 추천은 연한 점선, 실제 연결은 검정 실선으로 구분하는 요청]으로 선 스타일 수정
+                    return <path key={targetKey(l.target.tableId,l.target.columnId)} d={`M0 ${y1} C40 ${y1} 40 ${y2} 80 ${y2}`} fill="none" className={l.decision?'am-link-line connected':'am-link-line suggested'}/>;
                   })}</svg></div>
-                  <div><div className="am-operational-heading">Target · {currentTable}</div>{links.map(l=><div className={`am-restored-target${l.decision?' approved':' pending'}`} key={targetKey(l.target.tableId,l.target.columnId)}>
+                  <div><div className="am-operational-heading">Target · {currentTable}</div>{links.map(l=>{
+                    const tk=targetKey(l.target.tableId,l.target.columnId);
+                    return <div className={`am-restored-target${l.decision?' approved':' pending'}${dragSource&&dropTarget===tk?' drop-over':''}`} key={tk}
+                    onDragOver={e=>{if(!dragSource||busy)return;e.preventDefault();e.dataTransfer.dropEffect='link';if(dropTarget!==tk)setDropTarget(tk);}}
+                    onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null)&&dropTarget===tk)setDropTarget(undefined);}}
+                    onDrop={e=>{e.preventDefault();const sourceId=dragSource??e.dataTransfer.getData('text/plain');setDragSource(undefined);setDropTarget(undefined);
+                      if(!sourceId||busy)return;setError('');setReview({sourceId,target:l.target,intent:'approve'});}}>
                     <button type="button" className="am-restored-target-name" disabled={busy} onClick={()=>openTarget(l)}><strong>{l.target.name}</strong><small>{l.target.dataType}{l.target.isPrimaryKey?' · PK':''} · {l.decision?.local ? '검토 완료 · 미저장' : basisLabel[l.basis]}</small></button>
                     <span className="am-restored-confidence">{l.basis === 'ai' && !l.decision ? 'AI' : '—'}</span>
                     {!l.decision && l.source && <button type="button" className="maps-local-button am-restored-small" disabled={busy} onClick={()=>openTarget(l,'reject')}>반려</button>}
                     {confirmableIds.has(l.target.columnId) && <button type="button" className="maps-local-button dark am-restored-small" disabled={busy || asking}
                       onClick={() => confirmRecommendations(l.target.columnId)}>확정</button>}
                     <button type="button" className="maps-local-button am-restored-small" disabled={busy} onClick={()=>openTarget(l,'approve')}>{l.decision?'검토 보기':confirmableIds.has(l.target.columnId)?'근거 보기':l.source?'직접 검토':'원본 지정'}</button>
-                  </div>)}</div>
+                  </div>;})}</div>
                 </div>
               </div>
               {unlinked.length>0 && <button type="button" className="am-unused-source-toggle" disabled={busy} aria-expanded={showAll} onClick={()=>setShowAll(v=>!v)}><span className="am-unused-source-count">미연결 원본 <b>{unlinked.length}</b></span><span className="am-unused-source-action">{showAll?'모두 접기':'모두 펼치기'}</span></button>}
@@ -391,17 +403,18 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
                 <button type="button" className="maps-local-button dark" disabled={busy || asking || executionBusy || !remaining.length}
                   onClick={() => setExcludeReview({key: reviewDeliveryKey(snapshot), reason: ''})}>미연결 검토 일괄확정 · {remaining.length}개</button>
               </div>
-              <div className="am-operational-legend"><span>━ 서버 승인</span><span>┄ 검토 후보·미저장 결정</span><span>일괄확정된 미연결 원본은 이행 제외 초안으로 기록합니다.</span></div>
+              <div className="am-operational-legend"><span className="am-legend-connected">연결한 매핑</span><span className="am-legend-suggested">AI 추천</span><span>원본 컬럼을 끌어 타겟 컬럼에 놓으면 바로 연결을 검토해요.</span><span>일괄확정된 미연결 원본은 이행 제외 초안으로 기록합니다.</span></div>
               {pending.length>0 && <button type="button" className="maps-local-button" disabled={busy} onClick={()=>openSource(pending[0].columnId)}>다음 미검토 원본 · {pending.length}개</button>}
             </section>
           </div>,
         after: <>
         {review && <Modal label="매핑 근거 및 결정" width={620} onClose={()=>{if(!busy)setReview(undefined);}}>
-          <div style={{display:'flex',justifyContent:'space-between',gap:12,alignItems:'center'}}><h3>{review.intent === 'reject' ? '매핑 반려 검토' : '매핑 근거 및 결정'}</h3><button type="button" className="maps-local-button" disabled={busy} onClick={()=>setReview(undefined)}>닫기</button></div>
-          <p>{review.target ? `Target ${review.target.tableId}.${review.target.name} · ${review.target.dataType}` : '원본 컬럼 결정'}</p>
-          {error && <p role="alert">{error}</p>}
+          {/* 2026-11-27(금) [매핑 팝업을 사이트 스타일로 바꾸는 요청]으로 머리글과 원본→타겟 요약을 카드 형태로 수정 */}
+          <div className="am-review-head"><h3>{review.intent === 'reject' ? '매핑 반려 검토' : '매핑 근거 및 결정'}</h3><button type="button" className="am-review-close" aria-label="닫기" disabled={busy} onClick={()=>setReview(undefined)}>×</button></div>
+          <div className="am-review-flow"><span><small>원본</small><strong>{reviewSource?.name ?? '선택 전'}</strong></span><i aria-hidden="true">→</i><span><small>타겟</small><strong>{review.target ? review.target.name : '선택 전'}</strong>{review.target && <em>{review.target.dataType}</em>}</span></div>
+          {error && <p role="alert" className="maps-local-alert">{error}</p>}
           <div className="am-operational-editor am-restored-modal-editor">
-            <label>검토할 원본 컬럼<select style={{display:'block',width:'100%'}} value={review.sourceId??''} disabled={busy} onChange={e=>setReview({...review,sourceId:e.target.value||undefined})}><option value="">원본 선택</option>{snapshot.scope.sources.map(s=>{
+            <label>검토할 원본 컬럼<select value={review.sourceId??''} disabled={busy} onChange={e=>setReview({...review,sourceId:e.target.value||undefined})}><option value="">원본 선택</option>{snapshot.scope.sources.map(s=>{
               const d=snapshot.decisions.find(x=>x.sourceColumnId===s.columnId);return <option key={s.columnId} value={s.columnId}>{s.name} · {d?d.stale?'이전 판본':d.local?statusLabel[d.status]+' · 미저장':statusLabel[d.status]:'검토 전'}</option>;
             })}</select></label>
             {reviewSource ? <ReviewRow key={JSON.stringify([snapshot.binding.resultFingerprint,reviewSource.columnId,review.target?.tableId,review.target?.columnId])}
@@ -410,19 +423,22 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
               onUndo={id=>{
                 if (drafts.some(d => d.requestId === id)) { setDrafts(previous=>previous.filter(d=>d.requestId!==id)); setReview(undefined); }
                 else void perform(()=>api.undo(snapshot,id));
-              }}/> : <p>원본 컬럼을 선택하면 승인·이행 제외·반려를 진행할 수 있어요.</p>}
+              }}/> : <p className="am-review-hint">원본 컬럼을 선택하면 승인, 이행 제외, 반려를 진행할 수 있어요.</p>}
           </div>
         </Modal>}
         {excludeReview && <Modal label="미연결 원본 일괄 이행 제외" width={620} onClose={() => { if (!busy) setExcludeReview(undefined); }}>
-          <h3>미연결 원본 {remaining.length}개를 이행 제외로 확정할까요?</h3>
-          <p>아래 원본은 Gold로 이행하지 않도록 EXCLUDE / NONE 초안으로 반영됩니다. 전체 컬럼 확정 시에만 DB에 저장합니다.</p>
-          <div style={{maxHeight: 180, overflow: 'auto'}}>{remaining.map(s => <div key={s.columnId}>{s.name}</div>)}</div>
-          <label>제외 사유 (선택)<textarea value={excludeReview.reason} maxLength={500} rows={2} disabled={busy}
+          {/* 2026-11-27(금) [매핑 팝업을 사이트 스타일로 바꾸는 요청]으로 일괄 제외 팝업도 같은 카드 형태로 수정 */}
+          <div className="am-review-head"><h3>미연결 원본 {remaining.length}개를 이행 제외로 확정할까요?</h3></div>
+          <p className="am-review-hint">아래 원본은 Gold로 이행하지 않도록 EXCLUDE / NONE 초안으로 반영돼요. 전체 컬럼을 확정할 때만 DB에 저장해요.</p>
+          <div className="am-review-list">{remaining.map(s => <span key={s.columnId}>{s.name}</span>)}</div>
+          <label className="am-review-reason">제외 사유 (선택)<textarea value={excludeReview.reason} maxLength={500} rows={2} disabled={busy}
             onChange={e => setExcludeReview({...excludeReview, reason: e.target.value})}/></label>
+          <div className="am-review-actions end">
           <button type="button" className="maps-local-button" disabled={busy} onClick={() => setExcludeReview(undefined)}>돌아가기</button>
           <button type="button" className="maps-local-button dark" disabled={busy || asking || executionBusy || !remaining.length ||
             excludeReview.key !== reviewDeliveryKey(snapshot)} onClick={() => stageChoices(remaining.map(s => ({ action: 'exclude', sourceColumnId: s.columnId,
               operation: 'COPY', format: '', reason: excludeReview.reason, requestId: crypto.randomUUID() })))}>미연결 검토 일괄확정</button>
+          </div>
         </Modal>}
         <OperationalWorkbookButton batchId={batchId} expected={serverSnapshot} disabled={busy || executionBusy || !complete}
           render={(workbookButton, workbookLog) => {
@@ -566,21 +582,21 @@ function ReviewRow({ source, snapshot, busy, preferredTarget, onDecide, onUndo }
     }
   }
 
-  return <article style={{ borderTop: '1px solid var(--fE5E5EA)', padding: '16px 0' }}>
-    <strong>{source.name}</strong> <small>{source.sourceDataType} · 추론 {source.inferredType ?? '미확인'}</small>
-    {decision ? <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+  return <article className="am-review-row">
+    <div className="am-review-source"><strong>{source.name}</strong><small>{source.sourceDataType} · 추론 {source.inferredType ?? '미확인'}</small></div>
+    {decision ? <div className="am-review-decided">
       <span>{statusLabel[decision.status]}{decision.local ? ' · 미저장' : ''}{savedTarget && decision.status === 'approved' ? ' · ' + savedTarget.tableId + '.' + savedTarget.name : ''}</span>
       {decision.stale && <strong>이전 판본 · 되돌림 필요</strong>}
       <button type="button" className="maps-local-button" disabled={busy} onClick={() => onUndo(decision.decisionId)}>되돌리기</button>
     </div> : <>
-      <p style={{ margin: '6px 0' }}>추천 후보: {candidates.length ? candidates.map(c => {
+      <p className="am-review-candidates">추천 후보: {candidates.length ? candidates.map(c => {
         const t = snapshot.scope.targets.find(item => item.tableId === c.targetTableId && item.columnId === c.targetColumnId);
         return (t?.tableId ?? c.targetTableId) + '.' + (t?.name ?? c.targetColumnId) + ' (' + (c.kind === 'ai' ? 'AI' : '규칙') + ')';
       }).join(' · ') : '없음 · 직접 검토 필요'}</p>
       {candidates.filter(c=>c.reason).map(c=><p key={targetKey(c.targetTableId,c.targetColumnId)}><small>AI 근거: {c.reason}</small></p>)}
       <div className="am-operational-fields">
         <label>Target 컬럼
-          <select style={{ display: 'block', width: '100%' }} value={selected} disabled={busy}
+          <select value={selected} disabled={busy}
             onChange={e => { setSelected(e.target.value); setOperation(''); setFormat(''); }}>
             <option value="">선택</option>
             {snapshot.scope.targets.map(t => <option key={targetKey(t.tableId, t.columnId)} value={targetKey(t.tableId, t.columnId)}
@@ -590,7 +606,7 @@ function ReviewRow({ source, snapshot, busy, preferredTarget, onDecide, onUndo }
           </select>
         </label>
         <label>변환 방식
-          <select style={{ display: 'block', width: '100%' }} value={selectedOperation} disabled={busy}
+          <select value={selectedOperation} disabled={busy}
             onChange={e => { setOperation(e.target.value as ReviewChoice['operation'] | ''); setFormat(''); }}>
             <option value="" disabled>변환 방식 선택</option>
             <option value="COPY" disabled={copyBlocked}>COPY · 문자열 복사</option>
@@ -602,7 +618,7 @@ function ReviewRow({ source, snapshot, busy, preferredTarget, onDecide, onUndo }
           </select>
         </label>
         {parser && selectedOperation === parser && <label>원본 형식
-          <input style={{ display: 'block', width: '100%' }} value={format} maxLength={40}
+          <input value={format} maxLength={40}
             placeholder="예: yyyyMMdd" disabled={busy} onChange={e => setFormat(e.target.value)} />
         </label>}
         {parser && selectedOperation === `${parser}_unresolved` &&
@@ -610,15 +626,15 @@ function ReviewRow({ source, snapshot, busy, preferredTarget, onDecide, onUndo }
         {copyBlocked && !parser &&
           <p><small>이 타겟 자료형은 변환 미확정으로 전달할 수 있습니다.</small></p>}
       </div>
-      <label style={{ display: 'block', marginTop: 10 }}>검토 사유 (선택)
-        <textarea style={{ display: 'block', width: '100%' }} value={reason} maxLength={500} rows={2}
+      <label className="am-review-reason">검토 사유 (선택)
+        <textarea value={reason} maxLength={500} rows={2}
           disabled={busy} placeholder="필요한 경우 선택 또는 제외·반려 근거를 입력해 주세요." onChange={e => { setReason(e.target.value); setValidation(''); }} />
         <small>사유를 입력하지 않아도 검토를 확정할 수 있습니다.</small>
       </label>
       <p><small>COPY는 검토된 이행 의도이며 실제 엔진 자료형 호환성을 보장하지 않습니다. 지원되지 않는 변환은 반려 후 추가 검토해 주세요.</small></p>
       {validation && <p role="alert" className="maps-local-alert">{validation}</p>}
       {occupied && <p role="status">이미 다른 원본이 승인한 Target입니다. 기존 결정을 확인하세요.</p>}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      <div className="am-review-actions">
         <button type="button" className="maps-local-button dark" disabled={busy}
           onClick={() => decide('approve')}>매핑 승인</button>
         <button type="button" className="maps-local-button" disabled={busy} onClick={() => decide('exclude')}>이행 제외 승인</button>
