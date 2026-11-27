@@ -74,7 +74,22 @@
 .am-operational-review .maps-agent-split-editor { min-width:0; }
 
 /* Unified mapping workspace: use the Target design page's shared layout and tokens. */
-.maps-unified-mapping { min-width: 0; }
+.maps-local-page.maps-unified-mapping { min-width: 0; max-width: none; margin: 0; padding: 20px 24px 40px 8px; }
+.maps-unified-mapping .maps-local-heading { margin: 0 0 16px; }
+.maps-unified-mapping .maps-local-kicker { font-size: 12px; font-weight: 400; color: var(--f6E6E73); }
+.maps-unified-mapping .maps-local-card { border-radius: 2px; padding: 16px; }
+.maps-unified-mapping .maps-local-button { min-height: 36px; border-radius: 0; padding: 0 16px; font-size: 14px; font-weight: 500; }
+.maps-unified-mapping .maps-local-button.dark { color: var(--on-strong); }
+.maps-unified-mapping .am-unified-fields select { border-radius: 0; min-height: 36px; font-size: 14px; }
+.maps-unified-mapping .am-unified-fields label { font-size: 12px; }
+.maps-unified-mapping .maps-agent-split { column-gap: 4px; }
+.maps-unified-mapping .maps-agent-panel { border-radius: 2px; top: 16px; height: min(780px, calc(100vh - 130px)); }
+.maps-unified-mapping .maps-agent-header { background: var(--bF5F5F7); color: var(--f1D1D1F); }
+.maps-unified-mapping .maps-agent-header-title span { color: var(--f6E6E73); }
+.maps-unified-mapping .maps-local-target-empty-icon { border-radius: 2px; border: 1px solid var(--fE5E5EA); }
+.maps-unified-mapping .am-operational-node,
+.maps-unified-mapping .am-restored-target,
+.maps-unified-mapping .am-unused-source-toggle { border-radius: 2px; }
 .maps-unified-mapping .am-unified-scope { margin-bottom: 12px; }
 .am-unified-fields { display: grid; grid-template-columns: minmax(100px, .55fr) minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .am-unified-fields label { display: flex; flex-direction: column; gap: 7px; min-width: 0; font-size: 12px; font-weight: 600; color: var(--f6E6E73); }
@@ -93,11 +108,12 @@
 .am-inline-readiness .am-unified-scope-footer { margin-top: 0; }
 .am-unified-graph-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .am-unified-graph-heading h3 { margin: 0; font-size: 16px; font-weight: 650; }
-.maps-unified-mapping .am-operational-graph, .maps-unified-mapping .am-mapping-finish { border-radius: 15px; padding: 18px 20px; }
+.maps-unified-mapping .am-operational-graph, .maps-unified-mapping .am-mapping-finish { border-radius: 2px; padding: 16px; }
 .maps-unified-mapping .am-operational-graph[aria-label="매핑할 고객 원본"] { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 0; border: 0; background: transparent; }
 .maps-unified-mapping .am-operational-graph[aria-label="매핑할 고객 원본"] p { flex-basis: 100%; }
 @media (max-width: 850px) { .am-unified-fields { grid-template-columns: 1fr; } }
 @media (max-width: 720px) {
+  .maps-local-page.maps-unified-mapping { padding: 10px 15px 40px; }
   .maps-unified-mapping .maps-local-heading { align-items: flex-start; }
   .maps-unified-mapping .maps-local-heading-actions { margin-left: 0; }
   .am-header-readiness { justify-content: flex-start; }

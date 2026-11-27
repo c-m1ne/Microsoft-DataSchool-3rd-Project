@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
 import { describeExecutionCode, executionDisplay, executionError, isPrepared, type MappingExecutionRelease } from '../../data/mappingExecution';
 import { canPublishMapping, reviewDeliveryKey } from '../../data/operationalMappingReview';
 
-export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliveryRefresh, disabled, onWorkingChange }: {
+export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliveryRefresh, disabled, onWorkingChange, render }: {
   batchId: string;
   targetVersion: string;
   reviewKey: string;
   deliveryRefresh: number;
   disabled: boolean;
   onWorkingChange?: (working: boolean) => void;
+  render?: (buttons: ReactNode, log: ReactNode) => ReactNode;
 }) {
   const { mappingExecution: api, operationalMappingReview } = useDataProvider();
   const [release, setRelease] = useState<MappingExecutionRelease>();
@@ -71,7 +72,11 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     return () => { controller.abort(); window.clearTimeout(next); };
   }, [api, batchId, releaseId, polling, disabled, working, loaded, reload]);
 
-  if (!api) return null;
+  if (!api) return render ? <>{render(
+    <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진실행</button>
+      <button type="button" className="maps-local-button" disabled>매핑엔진실행 재시도</button></div>,
+    <p role="status">매핑엔진 연결 확인 필요</p>,
+  )}</> : null;
   const prepared = isPrepared(release);
   const retryable = !prepared && release?.preparationRetryAllowed === true;
   const blocked = Boolean(release?.revokedAt || release?.dispatchedAt || release?.completedAt ||
@@ -150,24 +155,21 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     }
   }
 
-  return <div className="am-finish-action am-finish-execution" aria-label="매핑엔진 실행" aria-busy={working || loading}>
-    <div aria-live="polite">
-      <strong>매핑엔진 실행</strong>
-      <p role="status">{working ? progress || '매핑 실행 요청을 처리하는 중…' : loading ? '실행 릴리스와 입력 판본을 확인하는 중…' : loaded ? display.text : '실행 상태 조회가 필요해요.'}</p>
-      {!prepared && !retryable && !blocked && <p>먼저 실행 패키지를 준비합니다. 준비 완료 후 실행 승인 및 요청을 진행하세요.</p>}
-      {codes.length > 0 && <p role="alert">{codes.map(describeExecutionCode).join(' · ')}</p>}
-      {release?.releaseId && <p>실행 릴리스 ID: {release.releaseId}</p>}
-      {release?.fabricJobId && <p>{retryable ? '이전 Fabric 준비 작업 ID' : 'Fabric 작업 ID'}: {release.fabricJobId}</p>}
-      {release?.fabricStatus && <p>Fabric 상태: {release.fabricStatus}</p>}
-      {error && <p role="alert">{error}</p>}
-      <button type="button" className="am-finish-text-action" disabled={disabled || working || loading}
-        onClick={() => { setError(''); setLoaded(false); setLoading(true); setReload(value => value + 1); }}>실행 상태 새로고침</button>
-    </div>
-    <div className="am-finish-buttons">
-      <button type="button" className="maps-local-button dark" disabled={controlsBlocked || retryable}
-        onClick={() => void run('execute')}>매핑엔진실행</button>
-      <button type="button" className="maps-local-button" disabled={controlsBlocked || !retryable}
-        onClick={() => void run('retry')}>매핑엔진실행 재시도</button>
-    </div>
+  const buttons = <div className="am-finish-buttons" aria-label="매핑엔진 실행">
+    <button type="button" className="maps-local-button dark" disabled={controlsBlocked || retryable}
+      onClick={() => void run('execute')}>매핑엔진실행</button>
+    <button type="button" className="maps-local-button" disabled={controlsBlocked || !retryable}
+      onClick={() => void run('retry')}>매핑엔진실행 재시도</button>
   </div>;
+  const log = <div aria-label="매핑엔진 실행 상태" aria-live="polite" aria-busy={working || loading}>
+    <p className="am-finish-log-primary" role="status">{working ? progress || '매핑 실행 요청을 처리하는 중…' : loading ? '실행 릴리스와 입력 판본을 확인하는 중…' : loaded ? display.text : '실행 상태 조회가 필요해요.'}</p>
+    {codes.length > 0 && <p role="alert">{codes.map(describeExecutionCode).join(' · ')}</p>}
+    {release?.releaseId && <p>실행 릴리스 ID: {release.releaseId}</p>}
+    {release?.fabricJobId && <p>{retryable ? '이전 Fabric 준비 작업 ID' : 'Fabric 작업 ID'}: {release.fabricJobId}</p>}
+    {release?.fabricStatus && <p>Fabric 상태: {release.fabricStatus}</p>}
+    {error && <p role="alert">{error}</p>}
+    <button type="button" className="am-finish-text-action" disabled={disabled || working || loading}
+      onClick={() => { setError(''); setLoaded(false); setLoading(true); setReload(value => value + 1); }}>실행 상태 새로고침</button>
+  </div>;
+  return render ? <>{render(buttons, log)}</> : <>{buttons}{log}</>;
 }

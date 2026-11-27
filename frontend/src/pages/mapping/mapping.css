@@ -192,26 +192,35 @@
 .am-operational-review .am-delivery-feedback p { margin: 0; overflow-wrap: anywhere; }
 .am-operational-review .am-mapping-finish button:disabled { opacity: .55; cursor: not-allowed; }
 
-/* Match the shared Bronze, Profiling and DQ action sizing and neutral tokens. */
-.am-operational-review .am-finish-workflow { display: block; padding: 18px 22px; }
-.am-operational-review .am-finish-workflow > .am-finish-heading { display: block; padding-bottom: 14px; }
-.am-operational-review .am-finish-workflow > .am-finish-action,
+/* Keep all delivery controls together, followed by one shared status panel. */
+.am-operational-review .am-finish-workflow { display: block; padding: 16px 20px; }
+.am-operational-review .am-finish-workflow > .am-finish-toolbar {
+  display: flex; flex-direction: row; align-items: center; justify-content: flex-start;
+  flex-wrap: wrap; gap: 8px; padding: 0 0 14px;
+}
+.am-operational-review .am-finish-workflow > .am-finish-log {
+  background: var(--bFFFFFF); border: 1px solid var(--fE5E5EA); border-radius: 2px; padding: 16px;
+  min-width: 0; display: flex; flex-direction: column; gap: 8px;
+}
+.am-finish-log h3 { margin: 0 0 2px; font-size: 16px; font-weight: 600; }
+.am-finish-log > div:empty { display: none; }
+.am-finish-log > div + div { border-top: 1px solid var(--fE5E5EA); padding-top: 8px; }
+.am-finish-log-primary { color: var(--f1D1D1F) !important; font-weight: 600; }
 .am-operational-review .am-unlinked-review-actions {
   display: flex; flex-direction: row; align-items: center; justify-content: space-between;
   gap: 16px; padding: 16px 0; border-top: 1px solid var(--fE5E5EA);
 }
-.am-operational-review .am-finish-action > div:first-child,
 .am-operational-review .am-unlinked-review-actions > div { min-width: 0; flex: 1; }
 .am-operational-review .am-finish-workflow p,
 .am-operational-review .am-unlinked-review-actions p {
-  margin: 5px 0 0; font-size: 13px; line-height: 1.5;
+  margin: 4px 0 0; font-size: 13px; line-height: 1.5;
   color: var(--f6E6E73); overflow-wrap: anywhere;
 }
-.am-operational-review .am-finish-workflow p[role="alert"] { color: var(--f1D1D1F); }
+.am-operational-review .am-finish-workflow p[role="alert"] { color: var(--f1D1D1F); font-weight: 600; }
 .am-operational-review .am-finish-workflow .maps-local-button,
 .am-operational-review .am-unlinked-review-actions .maps-local-button {
-  min-height: 44px; border-radius: 12px; padding: 0 20px;
-  font-size: 15px; font-weight: 500; white-space: nowrap; flex-shrink: 0;
+  min-height: 36px; border-radius: 0; padding: 0 16px;
+  font-size: 14px; font-weight: 500; white-space: nowrap; flex-shrink: 0;
 }
 .am-operational-review .am-finish-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
 .am-operational-review .am-finish-text-action {
@@ -222,7 +231,8 @@
 .am-operational-review .am-finish-text-action:disabled { opacity: .55; cursor: not-allowed; }
 .am-operational-review .am-finish-text-action:focus-visible { outline: 2px solid var(--f1D1D1F); outline-offset: 2px; }
 @media (max-width: 850px) {
-  .am-operational-review .am-finish-workflow > .am-finish-action,
   .am-operational-review .am-unlinked-review-actions { flex-direction: column; align-items: stretch; }
+  .am-operational-review .am-finish-toolbar > button { flex: 1 1 auto; }
+  .am-operational-review .am-finish-buttons { flex: 1 1 auto; }
   .am-operational-review .am-finish-buttons > button { flex: 1 1 auto; }
 }
