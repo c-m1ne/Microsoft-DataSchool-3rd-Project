@@ -1,5 +1,6 @@
 // 2026-11-04(수) [화면설계서 SCR-009 구현]으로 AI 매핑 화면(브리핑 · 연결선 · 승인 반려 · 근거 팝업 · 매핑 도우미) 추가
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
@@ -38,6 +39,7 @@ function sourceBindingKey(row: CustomerTargetRow): string | undefined {
 }
 
 export function OperationalMappingPage() {
+  const location = useLocation();
   const provider = useDataProvider();
   const { session } = useSession();
   const batch = useSelectedBatch();
@@ -60,7 +62,9 @@ export function OperationalMappingPage() {
   const [selectionBusy, setSelectionBusy] = useState(false);
   const visibleInventory = inventory?.companyId === companyId && inventory?.session === session ? inventory?.value : undefined;
   const rows = activeCustomerMappingTargets(visibleInventory?.tables ?? []);
-  const selectedTarget = chooseCustomerMappingTarget(rows, batchId, selectedKey);
+  const saved = location.state as { targetBatchId?: string; targetRevision?: string } | null;
+  const savedRow = saved?.targetBatchId === batchId ? rows.find(row => row.batchId === batchId && row.revision === saved?.targetRevision) : undefined;
+  const selectedTarget = chooseCustomerMappingTarget(rows, batchId, selectedKey ?? (savedRow && customerMappingTargetKey(savedRow)));
   const current = useRef({ session, companyId, batchId, selectedKey, provider });
   current.current = { session, companyId, batchId, selectedKey, provider };
   const entryRequest = useRef<AbortController>();
@@ -164,6 +168,13 @@ export function OperationalMappingPage() {
         setSelectedKey(expected);
         return;
       }
+      await targetApi.selectRevision(id, row.revision, controller.signal);
+      const selected = await targetApi.get(id, controller.signal);
+      const after = current.current;
+      if (controller.signal.aborted || getSelectedBatch()?.id !== id || after.companyId !== companyId ||
+          after.session !== scope.session || after.provider !== scope.provider || after.selectedKey !== scope.selectedKey) return;
+      if (selected.state !== 'confirmed' || selected.revision !== row.revision)
+        throw new Error('선택한 타겟 판본을 서버에서 확인하지 못했어요.');
       setEnteredTarget(row);
       setEnteredInventory(activeCustomerMappingTargets(latest.tables).filter(item => item.batchId === id && item.revision === row.revision));
       setEnteredBatch(id);
@@ -202,7 +213,7 @@ export function OperationalMappingPage() {
               disabled={blocked || !targets.length} onChange={event => selectCustomerTarget(event.target.value)}>
               <option value="" disabled>타겟 테이블 선택</option>
               {targets.map(row => <option key={customerMappingTargetKey(row)} value={customerMappingTargetKey(row)}>
-                {row.name} · {row.tableId} · {row.runId}
+                {row.name} · {row.tableId} · {row.runId} · {row.revision.slice(-8)}
               </option>)}
             </select>
           </label>
@@ -231,7 +242,7 @@ export function OperationalMappingPage() {
         {visibleInventory && !rows.length && visibleInventory.unavailableBatchCount === 0 && <p>매핑할 활성 확정 타겟이 없습니다.</p>}
       </section>;
     };
-    return <MappingReadinessPanel compact onEnter={id => void enterOperationalMapping(id)}
+    return <MappingReadinessPanel compact onEnter={id => void enterOperationalMapping(id)} targetVersion={selectedTarget?.revision}
       autoEnterKey={!reviewing && selectedTarget && customerMappingTargetKey(selectedTarget) === autoEntryKey ? autoEntryKey : undefined}
       entryBlocked={reviewing || !selectedTarget || inventoryBusy || selectionBusy}
       renderCompact={(status, actions) => <main className="maps-local-page maps-unified-mapping">
@@ -272,7 +283,7 @@ export function OperationalMappingPage() {
   // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
   return <div className="maps-mapping-gate">
     <StageFrame steps={uncheckedSteps} current={5} kicker="4단계 · 수동" chip="진입 전" title="AI 매핑">
-      <MappingReadinessPanel
+      <MappingReadinessPanel targetVersion={selectedTarget?.revision}
         onEnter={id => void enterOperationalMapping(id)}
         autoEnterKey={useInventory && selectedTarget && customerMappingTargetKey(selectedTarget) === autoEntryKey ? autoEntryKey : undefined}
         entryBlocked={useInventory && (!selectedTarget || inventoryBusy || selectionBusy)}

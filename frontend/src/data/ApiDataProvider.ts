@@ -148,9 +148,9 @@ export function createApiProvider(
     operationalMappingReview: role === 'admin' ? createOperationalMappingReviewApi(baseUrl, authHeaders) : undefined,
     mappingExecution: role === 'admin' ? createMappingExecutionApi(call) : undefined,
     getRagWebReview: role === 'requester' ? undefined : createRagWebReviewApi(baseUrl, authHeaders),
-    getMappingReadiness: role === 'requester' ? undefined : async (batchId, signal) => {
+    getMappingReadiness: role === 'requester' ? undefined : async (batchId, signal, targetVersion) => {
       const result = await call<import('../pages/mapping/MappingReadinessPanel').MappingReadiness>(
-        `/api/batches/${encodeURIComponent(batchId)}/ai-mapping-readiness`, { signal, cache: 'no-store' });
+        `/api/batches/${encodeURIComponent(batchId)}/ai-mapping-readiness` + (targetVersion ? '?targetVersion=' + encodeURIComponent(targetVersion) : ''), { signal, cache: 'no-store' });
       if (result.batchId !== batchId) throw new Error('다른 배치의 상태가 반환됐어요.');
       return result;
     },

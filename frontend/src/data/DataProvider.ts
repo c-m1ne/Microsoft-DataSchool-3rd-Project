@@ -14,7 +14,7 @@ export interface DataProvider {
   operationalMappingReview?: ReturnType<typeof import('./operationalMappingReview').createOperationalMappingReviewApi>;
   mappingExecution?: ReturnType<typeof import('./mappingExecution').createMappingExecutionApi>;
   getRagWebReview?: ReturnType<typeof import('./ragWebReview').createRagWebReviewApi>;
-  getMappingReadiness?: (batchId: string, signal: AbortSignal) => Promise<import('../pages/mapping/MappingReadinessPanel').MappingReadiness>;
+  getMappingReadiness?: (batchId: string, signal: AbortSignal, targetVersion?: string) => Promise<import('../pages/mapping/MappingReadinessPanel').MappingReadiness>;
   publicTargetSearch?: ReturnType<typeof import('./directSourceCsv').createPublicTargetSearchApi>;
   directCsvAssistant?: ReturnType<typeof import('./directSourceCsv').createDirectCsvAssistantApi>;
   directSourceCsv?: ReturnType<typeof import('./directSourceCsv').createDirectSourceCsvApi>;

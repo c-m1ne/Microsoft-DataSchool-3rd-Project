@@ -31,7 +31,7 @@ public static class MappingReadinessEndpoints
 
     static async Task<IResult> ReadAsync(Guid batchId, MapsDbContext db, IFabricGateway fabric,
         IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, ITargetDocumentReader targets,
-        HttpResponse response, CancellationToken ct)
+        HttpResponse response, CancellationToken ct, string? targetVersion = null)
     {
         response.Headers.CacheControl = "no-store";
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(x => x.Id == batchId, ct);
@@ -41,7 +41,10 @@ public static class MappingReadinessEndpoints
         var standardization = new Check(Incomplete, "target_not_confirmed");
         try
         {
-            var active = await TargetEndpoints.ActiveAsync(db, batchId, ct);
+            var active = targetVersion is null ? await TargetEndpoints.ActiveAsync(db, batchId, ct)
+                : await db.Decisions.AsNoTracking().SingleOrDefaultAsync(d => d.BatchId == batchId &&
+                    d.Stage == TargetEndpoints.StageTarget && d.Action == TargetEndpoints.Confirm &&
+                    d.RevertedByDecisionId == null && d.Target == targetVersion, ct);
             if (active is not null)
                 standardization = await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct) is not null
                     ? new(Complete, "target_confirmed") : new(Unknown, "target_document_unverified");
@@ -105,9 +108,7 @@ public static class MappingReadinessEndpoints
         var dq = await CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct);
         try
         {
-            var active = await db.Decisions.AsNoTracking().SingleOrDefaultAsync(d => d.BatchId == batchId &&
-                d.Stage == TargetEndpoints.StageTarget && d.Action == TargetEndpoints.Confirm &&
-                d.RevertedByDecisionId == null, ct);
+            var active = await TargetEndpoints.ActiveAsync(db, batchId, ct);
             var target = active is null ? null : await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct);
             if (active is not null && target is null) targetCheck = new(Unknown, "target_document_unverified");
             if (active is not null && target is not null)
@@ -129,7 +130,8 @@ public static class MappingReadinessEndpoints
                         : new(Incomplete, "target_source_binding_unverified");
                     if (sourceCheck.State == Complete)
                     {
-                        var record = await db.MappingResultRecords.AsNoTracking().Where(r => r.BatchId == batchId)
+                        var others = TargetEndpoints.OtherConfirmedRevisions(db, batchId, target.Version);
+                        var record = await db.MappingResultRecords.AsNoTracking().Where(r => r.BatchId == batchId && !others.Contains(r.TargetVersion))
                             .OrderByDescending(r => r.Sequence).FirstOrDefaultAsync(ct);
                         resultCheck = new(Incomplete, "registered_web_result_required");
                         if (record is not null && record.ObjectKey.StartsWith(MappingResultRegistrar.KeyPrefix, StringComparison.Ordinal) &&

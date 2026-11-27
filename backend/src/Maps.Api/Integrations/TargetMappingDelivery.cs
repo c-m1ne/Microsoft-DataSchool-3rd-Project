@@ -73,9 +73,10 @@ public static class TargetMappingDelivery
         var physical = design.Tables.SelectMany(t => (t.Columns ?? []).Select(c => (t.TableId, Column: c)))
             .ToDictionary(c => (c.TableId, c.Column.ColumnId), c => c.Column);
         var destinations = target.Columns.ToDictionary(c => (c.TableId, c.ColumnId));
+        var others = TargetEndpoints.OtherConfirmedRevisions(db, batch.Id, binding.TargetVersion);
         var ledger = await (from a in db.MappingApprovals.AsNoTracking()
                             join d in db.Decisions.AsNoTracking() on a.DecisionId equals d.Id
-                            where a.BatchId == batch.Id && d.BatchId == batch.Id &&
+                            where a.BatchId == batch.Id && d.BatchId == batch.Id && !others.Contains(a.TargetVersion) &&
                                 d.Stage == DecisionEndpoints.StageMapping && d.RevertedByDecisionId == null
                             select new Stage12LedgerRow(a, d.Action)).ToListAsync(ct);
         if (ledger.Count != inventory.Count || !inventory.Keys.ToHashSet(StringComparer.Ordinal)

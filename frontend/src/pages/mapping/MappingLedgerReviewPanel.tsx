@@ -77,14 +77,14 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     if (!api) { setBusy(false); return; }
     setBusy(true);
     locked.current = true;
-    void api.start(batchId, controller.signal).then(() => api.read(batchId, controller.signal)).then(async value => {
+    void api.start(batchId, controller.signal, initialTarget?.revision).then(() => api.read(batchId, controller.signal)).then(async value => {
       if (controller.signal.aborted) return;
       assertSelectedTarget(value, initialTarget);
       if (!value.decisions.length && value.scope.recommendationKind !== 'ai_mapping_suggestions') {
         try {
           setRecommending(true);
           try {
-            await api.recommend(batchId, controller.signal);
+            await api.recommend(batchId, controller.signal, initialTarget?.revision);
           } finally {
             if (!controller.signal.aborted) setRecommending(false);
           }
@@ -120,13 +120,13 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     setDeliveryKey(undefined);
     try {
       if (prepare) {
-        await api.start(batchId);
+        await api.start(batchId, undefined, initialTarget?.revision);
         const prepared = await api.read(batchId);
         assertSelectedTarget(prepared, initialTarget);
         if (!prepared.decisions.length && prepared.scope.recommendationKind !== 'ai_mapping_suggestions') {
           setRecommending(true);
           try {
-            await api.recommend(batchId);
+            await api.recommend(batchId, undefined, initialTarget?.revision);
           } finally {
             setRecommending(false);
           }

@@ -105,7 +105,7 @@ test('delivery calls only the existing mapped-model publication endpoint after c
   await api.publish(reviewed);
   assert.equal(mock.mock.callCount(), 1);
   const [url, init] = mock.mock.calls[0].arguments;
-  assert.equal(url, 'https://api.example.test/api/batches/' + batchId + '/target/publish-model-with-mapping');
+  assert.equal(url, 'https://api.example.test/api/batches/' + batchId + '/target/publish-model-with-mapping?expectedTargetVersion=t1');
   assert.equal(init.method, 'POST');
 });
 

@@ -183,5 +183,5 @@ test('final target management keeps draft selection without exposing PK duplicat
   assert.doesNotMatch(page, /테이블별 PK 중복 처리 정책/);
   assert.doesNotMatch(page, /keyPolicies|setKeyPolicies|activePolicies/);
   assert.match(page, /togglePrimaryKey\(row.id\)/);
-  assert.match(page, /buildTargetConfirmBody\(e2eSession\.drafts, '', supportsDesignSelection, supportsDesignMetadata\)/);
+  assert.match(page, /buildTargetConfirmBody\(pendingDrafts, '', supportsDesignSelection, supportsDesignMetadata\)/);
 });

@@ -12,7 +12,7 @@ export function chooseCustomerMappingTarget(rows: readonly CustomerTargetRow[], 
   const active = activeCustomerMappingTargets(rows);
   if (selectedKey !== undefined)
     return active.find(row => row.batchId === batchId && customerMappingTargetKey(row) === selectedKey);
-  return active.find(row => row.batchId === batchId);
+  return active.find(row => row.batchId === batchId && row.isActive) ?? active.find(row => row.batchId === batchId);
 }
 
 export function mappingSourceLabel(row: CustomerTargetRow): string {

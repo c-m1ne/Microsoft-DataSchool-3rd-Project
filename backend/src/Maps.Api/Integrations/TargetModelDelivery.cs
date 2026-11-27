@@ -52,9 +52,7 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == batchId &&
             b.FinishedAt == null && b.RejectedAt == null, ct);
         if (batch is null) return Hold("target_delivery_batch_not_open");
-        var active = await db.Decisions.AsNoTracking().Where(d => d.BatchId == batchId &&
-            d.Stage == TargetEndpoints.StageTarget && d.Action == TargetEndpoints.Confirm && d.RevertedByDecisionId == null)
-            .SingleOrDefaultAsync(ct);
+        var active = await TargetEndpoints.ActiveAsync(db, batchId, ct);
         if (active is null) return Hold("target_delivery_not_confirmed");
         var target = await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct);
         if (target is null || !TargetEndpoints.Id(target.Version)) return Hold("target_delivery_document_unverified");
@@ -132,9 +130,7 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
 
         async Task<bool> StillCurrent()
         {
-            var latest = await db.Decisions.AsNoTracking().Where(d => d.BatchId == batchId &&
-                d.Stage == TargetEndpoints.StageTarget && d.Action == TargetEndpoints.Confirm && d.RevertedByDecisionId == null)
-                .SingleOrDefaultAsync(ct);
+            var latest = await TargetEndpoints.ActiveAsync(db, batchId, ct);
             if (latest is null || latest.Id != active.Id || latest.Target != active.Target || latest.Note != active.Note ||
                 !await db.Batches.AsNoTracking().AnyAsync(b => b.Id == batchId && b.CompanyId == batch.CompanyId &&
                     b.FinishedAt == null && b.RejectedAt == null, ct)) return false;

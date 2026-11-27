@@ -549,14 +549,15 @@ export function FinalReviewPage() {
     setServerTarget(undefined); setServerError(''); setAskRevoke(false);
     if (!targetApi || !batchId) return;
     const request = new AbortController();
-    targetApi.get(batchId, request.signal).then(setServerTarget)
+    targetApi.get(batchId, request.signal).then(value => { if (!request.signal.aborted) setServerTarget(value); })
       .catch(error => { if (!request.signal.aborted) setServerError(error instanceof Error ? error.message : '확정 상태를 읽지 못했어요.'); });
     return () => request.abort();
   }, [targetApi, batchId]);
   const currentSaved = (flow.activeDesignId !== '') && flow.designedTargets.some(item => item.id === flow.activeDesignId);
-  const reviewedTargetCount = e2eSession.drafts.filter(draft => canMarkDevE2eTarget(draft, batchId)).length;
-  const allTargetsReviewed = e2eSession.drafts.length > 0 &&
-    reviewedTargetCount === e2eSession.drafts.length;
+  const pendingDrafts = e2eSession.drafts.filter(draft => !draft.persistedRevision);
+  const reviewedTargetCount = pendingDrafts.filter(draft => canMarkDevE2eTarget(draft, batchId)).length;
+  const allTargetsReviewed = pendingDrafts.length > 0 &&
+    reviewedTargetCount === pendingDrafts.length;
   const canCompleteAllDevTargets = !viewOnly && currentSaved && allTargetsReviewed &&
     import.meta.env.MODE === 'development' && !!provider.directCsvAssistant &&
     canMarkAllDevE2eTargets(e2eSession.drafts, flow.result, batchId);
@@ -568,25 +569,35 @@ export function FinalReviewPage() {
   const unsavedPk = (!!selectedPk || !!savedPk) &&
     (selectedPk ? physicalSqlIdentifier(selectedPk.physicalName) : undefined) !== savedPk?.name;
   const pendingKeyContract = !supportsDesignSelection && (e2eSession.drafts.some(draft => !!draft.workspace.primaryKeyColumnId) || !!selectedPk);
-  const allReviewed = !unsavedPk && canConfirmAllDrafts(e2eSession.drafts, supportsDesignSelection, supportsDesignMetadata);
+  const allReviewed = !unsavedPk && canConfirmAllDrafts(pendingDrafts, supportsDesignSelection, supportsDesignMetadata);
   async function confirmAll() {
-    if (!targetApi || !batchId || serverBusy || pendingKeyContract || !allReviewed) return;
+    if (!targetApi || !batchId || !companyId || !serverTarget || serverBusy || pendingKeyContract || !allReviewed) return;
+    const scope = currentScope.current;
+    const additionalDesign = serverTarget.state === 'confirmed';
     setServerBusy(true); setServerError('');
     try {
-      const body = buildTargetConfirmBody(e2eSession.drafts, '', supportsDesignSelection, supportsDesignMetadata);
-      const draftKey = JSON.stringify(body);
+      const body = { ...buildTargetConfirmBody(pendingDrafts, '', supportsDesignSelection, supportsDesignMetadata), additionalDesign };
+      const draftKey = JSON.stringify([batchId, { ...body, additionalDesign: undefined }]);
       if (pendingRequest.current?.key !== draftKey) pendingRequest.current = { key: draftKey, id: crypto.randomUUID() };
       const confirmation = await targetApi.confirm(batchId, { ...body, requestId: pendingRequest.current.id });
       const latest = await targetApi.get(batchId);
-      if (activeBatch.current !== batchId) return;
-      if (latest.state !== 'confirmed' || latest.revision !== confirmation.revision ||
-          latest.structureFingerprint !== confirmation.structureFingerprint)
+      const listing = await targetApi.listCustomerTables(companyId);
+      if (currentScope.current.batchId !== batchId || currentScope.current.companyId !== companyId ||
+          currentScope.current.session !== scope.session) return;
+      const savedRows = listing.tables.filter(row => row.batchId === batchId && row.revision === confirmation.revision);
+      if (listing.companyId !== companyId || savedRows.length !== body.tables.length ||
+          !body.tables.every(table => savedRows.some(row => row.tableId === table.tableId)))
+        throw new Error('서버에 저장된 새 타겟 판본을 확인하지 못했어요. 목록을 다시 확인해 주세요.');
+      if (!additionalDesign && (latest.state !== 'confirmed' || latest.revision !== confirmation.revision ||
+          latest.structureFingerprint !== confirmation.structureFingerprint))
         throw new Error('서버의 타겟 확정 판본을 확인하지 못했어요. 새로고침 후 다시 확인해 주세요.');
       setServerTarget(latest);
+      setInventory({ companyId, session, value: listing });
+      e2eSession.markPersisted(pendingDrafts.map(draft => draft.preview.previewId), confirmation.revision);
       pendingRequest.current = undefined;
-      setSaveNotice('타겟 설계를 서버에 확정했어요.');
+      setSaveNotice(additionalDesign ? '새 타겟 판본을 저장했어요. 기존 타겟과 매핑 이력은 유지됩니다.' : '타겟 설계를 서버에 확정했어요.');
       setInventoryVersion(version => version + 1);
-      navigate(paths.mapping);
+      navigate(paths.mapping, { state: { targetBatchId: batchId, targetRevision: confirmation.revision } });
     } catch (error) {
       setServerError(error instanceof Error ? error.message : '타겟 확정에 실패했어요.');
       if (error instanceof TargetConfirmError && !error.code.startsWith('TARGET_STORE_') && !error.code.startsWith('HTTP_5')) pendingRequest.current = undefined;
@@ -601,7 +612,7 @@ export function FinalReviewPage() {
       const latest = await targetApi.get(batchId);
       if (activeBatch.current !== batchId) return;
       setServerTarget(latest);
-      if (latest.state !== 'none') throw new Error('서버 확정 취소 상태를 확인하지 못했어요.');
+      if (latest.state === 'confirmed' && latest.revision === expected.revision) throw new Error('서버 확정 취소 상태를 확인하지 못했어요.');
       pendingRequest.current = undefined;
       setAskRevoke(false);
       setSaveNotice('타겟 확정과 관련 매핑 결정을 되돌렸어요. 기존 설계 초안과 이력은 유지됩니다.');
@@ -645,25 +656,26 @@ export function FinalReviewPage() {
   }
 
   const isConfirmed = serverTarget?.state === 'confirmed';
-  const statusNote = isConfirmed ? `서버에 확정했어요 · ${formatKst(serverTarget.confirmedAt)}`
+  const hasPendingDesign = pendingDrafts.length > 0;
+  const statusNote = isConfirmed && !hasPendingDesign ? `서버에 확정했어요 · ${formatKst(serverTarget.confirmedAt)}`
     : pendingKeyContract ? 'PK 지정은 세션 초안에만 저장돼요. PK 서버 적재 계약이 연결되기 전에는 이 설계를 서버에 확정할 수 없어요.'
     : !allReviewed ? '모든 타겟 초안의 컬럼을 검토하고 세션에 저장하면 확정할 수 있어요.'
     : '확정하면 타겟 설계가 서버에 기록돼요.';
   const goStep = (step: TargetStep) => navigate(TARGET_TAB_ROUTE[step]);
   return <PageGuard><TargetFrame title="타겟 모델 설계" subtitle="설계한 타겟을 확인하고 서버에 확정해요."
     active="confirm" meta={<>타겟 {e2eSession.drafts.length}개 · 검토 완료 {reviewedTargetCount}개</>}
-    done={isConfirmed ? ['design', 'review', 'confirm'] : currentSaved ? ['design', 'review'] : []} onGo={goStep}
-    footer={<StepFooter hint={isConfirmed ? undefined : statusNote}
+    done={isConfirmed && !hasPendingDesign ? ['design', 'review', 'confirm'] : currentSaved ? ['design', 'review'] : []} onGo={goStep}
+    footer={<StepFooter hint={isConfirmed && !hasPendingDesign ? undefined : statusNote}
       left={<button type="button" className="mt-btn" onClick={() => goStep('review')}>타겟 검토</button>}
-      right={!isConfirmed && <button type="button" className="mt-btn primary"
-        disabled={viewOnly || !targetApi || !allReviewed || pendingKeyContract || serverBusy || serverTarget?.state !== 'none'}
+      right={(!isConfirmed || hasPendingDesign) && <button type="button" className="mt-btn primary"
+        disabled={viewOnly || !targetApi || !allReviewed || pendingKeyContract || serverBusy || !serverTarget}
         aria-describedby="maps-target-completion-unavailable" onClick={() => void confirmAll()}>
-        {serverBusy ? '처리 중…' : '타겟 설계 완료'}</button>} />}>
+        {serverBusy ? '처리 중…' : isConfirmed ? '새 타겟 추가 저장' : '타겟 설계 완료'}</button>} />}>
     {!flow.result && <div className="mt-banner warn" role="alert"><span>Source 분석 결과가 필요해요. 타겟 설계 탭에서 Source를 연결해 주세요.</span></div>}
     {flow.designError && <p className="mt-banner error" role="alert"><span>{flow.designError}</span></p>}
     {saveNotice && <div className="mt-banner ok" role="status"><span>{saveNotice}</span></div>}
     {serverError && <p className="mt-banner error" role="alert"><span>{serverError}</span></p>}
-    {isConfirmed ? <section className="mt-done" aria-label="타겟 확정 완료">
+    {isConfirmed && !hasPendingDesign ? <section className="mt-done" aria-label="타겟 확정 완료">
       <span className="mt-done-icon"><AgentIcon name="check" size={20} /></span>
       <div style={{ flex: 1 }}><strong>타겟 설계를 확정했어요</strong><span className="mt-muted">{statusNote}</span></div>
       {askRevoke
@@ -673,6 +685,7 @@ export function FinalReviewPage() {
           <button type="button" className="mt-btn primary" disabled={viewOnly || serverBusy || !Array.isArray(serverTarget.mappingDecisionIds)} onClick={() => void revokeAll()}>매핑 결정과 함께 확정 취소</button>
         </>
         : <>
+          <button type="button" className="mt-btn" disabled={viewOnly || serverBusy} onClick={() => { flow.startNewTarget(); navigate(paths.target); }}>+ 타겟테이블 추가하기</button>
           <button type="button" className="mt-btn" disabled={viewOnly || serverBusy} onClick={() => setAskRevoke(true)}>확정 취소</button>
           <Link className="mt-btn primary" to={paths.mapping}>AI 매핑으로 이동</Link>
         </>}
@@ -682,8 +695,8 @@ export function FinalReviewPage() {
         <div className="mt-section-sub">{flow.customerName} · 확정하면 서버에 기록되고 AI 매핑으로 넘어가요.</div>
       </div>
       <div className="mt-stats">
-        <div className="mt-stat"><b>{e2eSession.drafts.length}</b><span>설계한 타겟</span></div>
-        <div className={`mt-stat${reviewedTargetCount === e2eSession.drafts.length ? '' : ' warn'}`}><b>{reviewedTargetCount}</b><span>검토 완료</span></div>
+        <div className="mt-stat"><b>{pendingDrafts.length}</b><span>저장할 타겟</span></div>
+        <div className={`mt-stat${reviewedTargetCount === pendingDrafts.length ? '' : ' warn'}`}><b>{reviewedTargetCount}</b><span>검토 완료</span></div>
         <div className="mt-stat"><b>{visibleInventory ? visibleInventory.tables.length : '—'}</b><span>서버에 확정된 타겟</span></div>
       </div>
       {flow.designedTargets.length > 0 && <section aria-label="현재 설계 초안">
@@ -730,12 +743,12 @@ export function FinalReviewPage() {
             ? flow.designedTargets.find(item => item.targetPhysical === row.tableId) : undefined;
           const blocked = row.deleteBlocker === 'mapping_started' ? '매핑 시작 후 삭제 불가'
             : row.deleteBlocker === 'execution_release_exists' ? '실행 승인 이력 있음'
-            : row.deleteBlocker === 'batch_closed' ? '종료된 배치' : '삭제 조건 확인 필요';
-          return <tr key={`${row.batchId}/${row.tableId}`}>
+            : row.deleteBlocker === 'batch_closed' ? '종료된 배치' : row.deleteBlocker === 'multiple_target_revisions' ? '여러 저장 판본이 있어 삭제 제한' : '삭제 조건 확인 필요';
+          return <tr key={`${row.batchId}/${row.tableId}/${row.revision}`}>
             <td><strong>{row.name}</strong><br /><code>{row.tableId}</code></td>
             <td>{row.sourceFiles.map(file => file.name).join(', ') || '연결 정보 없음'}
               {row.sourceScope !== 'table' && <div className="mt-muted">{row.sourceScope === 'batch' ? '배치 연결 · 테이블별 미확인' : '연결 미확인'}</div>}</td>
-            <td>{row.status === 'completed' ? '종료' : row.status === 'rejected' ? '반려된 배치' : '서버 확정'}<div className="mt-muted">{formatKst(row.confirmedAt)}</div></td>
+            <td>{row.status === 'completed' ? '종료' : row.status === 'rejected' ? '반려된 배치' : row.isActive ? '현재 선택' : '서버 확정'}<div className="mt-muted">{formatKst(row.confirmedAt)}</div></td>
             <td>{row.columnCount}</td>
             <td>
               <div className="mt-actions">

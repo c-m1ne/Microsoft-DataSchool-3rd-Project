@@ -37,6 +37,14 @@ test('only active rows are selectable and the default never crosses batch scope'
   assert.equal(chooseCustomerMappingTarget([other], 'batch-a', customerMappingTargetKey(other)), undefined);
 });
 
+test('saved revisions with the same table name stay separately selectable', () => {
+  const first = row('batch-a', 'ENTITY', 'v1', { isActive: true });
+  const second = row('batch-a', 'ENTITY', 'v2', { isActive: false });
+  assert.deepEqual(activeCustomerMappingTargets([second, first]), [second, first]);
+  assert.equal(chooseCustomerMappingTarget([second, first], 'batch-a', undefined), first);
+  assert.equal(chooseCustomerMappingTarget([second, first], 'batch-a', customerMappingTargetKey(second)), second);
+});
+
 test('display a filename only from the matching target revision and Source file identity', () => {
   const target = row('batch-a', 'FIRST', 'v1');
   assert.equal(verifiedMappingSourceName([target], 'batch-a', 'v1', 'FIRST', 'file-a'), 'synthetic.csv');
@@ -52,6 +60,7 @@ test('operational entry rechecks the selected row before mounting the review pan
   const page = readFileSync(new URL('../src/pages/mapping/OperationalMappingPage.tsx', import.meta.url), 'utf8');
   assert.match(page, /async function enterOperationalMapping[\s\S]*?listCustomerTables\(companyId, controller.signal\)[\s\S]*?chooseCustomerMappingTarget\(latest.tables, id, expected\)[\s\S]*?setEnteredBatch\(id\)/);
   assert.match(page, /initialTarget=\{enteredTarget\}/);
+  assert.match(page, /await targetApi.selectRevision\(id, row.revision, controller.signal\)[\s\S]*?selected.revision !== row.revision[\s\S]*?setEnteredTarget\(row\)/);
 });
 
 test('explicit target selection enables one automatic entry after server readiness verification', () => {
@@ -62,7 +71,7 @@ test('explicit target selection enables one automatic entry after server readine
   assert.match(page, /function exitOperationalMapping\(\) \{\s*setAutoEntryKey\(undefined\)/);
   assert.match(readiness, /if \(!batchId \|\| !read \|\| busy \|\| entryBlocked \|\| !isComplete\(result\)\) return;/);
   assert.match(readiness, /attemptedAutoEntry\.current = key;\s*void enter\(\);/);
-  assert.match(readiness, /const next = await read\(batchId, controller\.signal\);[\s\S]*?isComplete\(next\)\) onEnter\(batchId\)/);
+  assert.match(readiness, /const next = await read\(batchId, controller\.signal, targetVersion\);[\s\S]*?isComplete\(next\)\) onEnter\(batchId\)/);
 });
 
 test('unified mapping workspace keeps target and source selection scoped and preserves server readiness', () => {
@@ -108,8 +117,8 @@ test('mapping scope selectors are blocked during unsaved review and active opera
 test('mapping recommendation uses the shared spinner only while the recommendation request is active', () => {
   const panel = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /import \{ WaitingCard \} from '\.\.\/\.\.\/components\/WaitingCard';/);
-  assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId, controller\.signal\);\s*\} finally \{\s*if \(!controller\.signal\.aborted\) setRecommending\(false\);/);
-  assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId\);\s*\} finally \{\s*setRecommending\(false\);/);
+  assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId, controller\.signal, initialTarget\?\.revision\);\s*\} finally \{\s*if \(!controller\.signal\.aborted\) setRecommending\(false\);/);
+  assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId, undefined, initialTarget\?\.revision\);\s*\} finally \{\s*setRecommending\(false\);/);
   assert.match(panel, /const waiting = busy && \(!snapshot \|\| recommending\)/);
   assert.match(panel, /<AgentSplitLayout storageKey="mapping"[\s\S]*?agent=\{agent\}>[\s\S]*?\{waiting \? <section[\s\S]*?<WaitingCard ring minHeight=\{240\}/);
   assert.match(panel, /const agent = <aside className="maps-agent-panel maps-agent-mapping"/);

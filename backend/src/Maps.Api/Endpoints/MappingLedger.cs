@@ -99,7 +99,7 @@ public class MappingLedger(MapsDbContext db)
         if (b.ResultVersion != binding.ResultVersion || b.TargetVersion != binding.TargetVersion)
             return new(LedgerOutcome.Stale, null, "추천 결과나 타겟 판본이 바뀌었어요. 새로 고친 뒤 다시 결정해 주세요.");
 
-        var decided = await ActiveApprovals(batchId)
+        var decided = await ActiveApprovals(batchId, binding.TargetVersion)
             .AnyAsync(a => a.SourceSystemId == n.System && a.SourceTableId == n.Table && a.SourceColumnId == n.Column, ct);
         if (decided) return new(LedgerOutcome.AlreadyDecided, null, "이미 결정한 항목이에요. 되돌린 뒤 다시 결정해 주세요.");
 
@@ -128,7 +128,7 @@ public class MappingLedger(MapsDbContext db)
     public async Task<LedgerResult> BulkApproveAsync(Guid batchId, string scope, IReadOnlyList<SureCandidate> candidates,
         MappingBinding binding, MappingReviewScope? reviewScope, string actor, CancellationToken ct)
     {
-        var decided = (await ActiveApprovals(batchId).Select(a => new { a.SourceSystemId, a.SourceTableId, a.SourceColumnId }).ToListAsync(ct))
+        var decided = (await ActiveApprovals(batchId, binding.TargetVersion).Select(a => new { a.SourceSystemId, a.SourceTableId, a.SourceColumnId }).ToListAsync(ct))
             .Select(a => (a.SourceSystemId, a.SourceTableId, a.SourceColumnId)).ToHashSet();
         var bulk = new Decision { BatchId = batchId, Stage = DecisionEndpoints.StageMapping, Action = BulkApprove, Target = scope, Actor = actor };
         var decisions = new List<Decision>();
@@ -175,9 +175,10 @@ public class MappingLedger(MapsDbContext db)
             ids.Distinct(StringComparer.Ordinal).Count() != ids.Count || expected.Distinct().Count() != expected.Count)
             return Invalid("이행 제외 대상과 검토 사유를 확인해 주세요.");
         var inventory = scope.Sources.Select(s => s.ColumnId).ToHashSet(StringComparer.Ordinal);
+        var others = TargetEndpoints.OtherConfirmedRevisions(db, batchId, binding.TargetVersion);
         var active = await (from a in db.MappingApprovals.AsNoTracking()
                             join d in db.Decisions.AsNoTracking() on a.DecisionId equals d.Id
-                            where a.BatchId == batchId && d.BatchId == batchId &&
+                            where a.BatchId == batchId && d.BatchId == batchId && !others.Contains(a.TargetVersion) &&
                                 d.Stage == DecisionEndpoints.StageMapping && d.RevertedByDecisionId == null
                             select new { Approval = a, d.Action }).ToListAsync(ct);
         if (active.Any(x => x.Approval.SourceSystemId != scope.SystemId || x.Approval.SourceTableId != scope.TableId ||
@@ -228,9 +229,10 @@ public class MappingLedger(MapsDbContext db)
             return Invalid("전체 검토 항목과 판본을 확인해 주세요.");
 
         var inventory = scope.Sources.Select(s => s.ColumnId).ToHashSet(StringComparer.Ordinal);
+        var others = TargetEndpoints.OtherConfirmedRevisions(db, batchId, binding.TargetVersion);
         var active = await (from a in db.MappingApprovals.AsNoTracking()
                             join d in db.Decisions.AsNoTracking() on a.DecisionId equals d.Id
-                            where a.BatchId == batchId && d.BatchId == batchId &&
+                            where a.BatchId == batchId && d.BatchId == batchId && !others.Contains(a.TargetVersion) &&
                                 d.Stage == DecisionEndpoints.StageMapping && d.RevertedByDecisionId == null
                             select new { Approval = a, d.Action }).ToListAsync(ct);
         if (active.Any(x => x.Approval.SourceSystemId != scope.SystemId || x.Approval.SourceTableId != scope.TableId ||
@@ -307,9 +309,12 @@ public class MappingLedger(MapsDbContext db)
         return new(LedgerOutcome.Saved, undo.Id);
     }
 
-    IQueryable<MappingApproval> ActiveApprovals(Guid batchId) =>
-        from a in db.MappingApprovals
-        join d in db.Decisions on a.DecisionId equals d.Id
-        where a.BatchId == batchId && d.RevertedByDecisionId == null
-        select a;
+    IQueryable<MappingApproval> ActiveApprovals(Guid batchId, string targetVersion)
+    {
+        var others = TargetEndpoints.OtherConfirmedRevisions(db, batchId, targetVersion);
+        return from a in db.MappingApprovals
+            join d in db.Decisions on a.DecisionId equals d.Id
+            where a.BatchId == batchId && !others.Contains(a.TargetVersion) && d.RevertedByDecisionId == null
+            select a;
+    }
 }
