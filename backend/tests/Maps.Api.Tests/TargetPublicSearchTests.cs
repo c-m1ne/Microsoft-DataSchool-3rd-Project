@@ -4,9 +4,13 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Azure.Core;
+using Maps.Api.Data;
+using Maps.Api.Domain;
+using Maps.Api.Integrations;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -145,6 +149,65 @@ public sealed class TargetPublicSearchTests
     }
 
     [Fact]
+    public async Task Confirming_a_reviewed_search_draft_preserves_standard_identity_and_fingerprint()
+    {
+        using var search = new SearchHandler();
+        using var model = new ModelHandler(new { candidateId = CandidateId });
+        var store = new ConfirmedStore();
+        using var app = Factory(search, model, store: store);
+        using var client = Client(app);
+        var (csv, preview) = await Open(client, "Name");
+        await Ask(client, preview, "__target__", "고객명 추천해줘");
+        using var saved = await client.PostAsJsonAsync(Route, new { csv, draft = new
+        {
+            sourceRevision = Read(preview, "revision"),
+            selections = new[] { new
+            {
+                candidateId = CandidateId, version = Edition, searchPreviewId = Read(preview, "previewId"),
+                name = "CUST_NM", type = "string", physicalDataType = "VARCHAR(100)", logicalLabel = "고객명",
+                reviewAcknowledged = true,
+            } },
+        } });
+        saved.EnsureSuccessStatusCode();
+        var draft = await saved.Content.ReadFromJsonAsync<JsonElement>();
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+        var batch = new Batch { RunId = "SYNTHETIC", CompanyId = Guid.NewGuid(), CreatedBy = "test", StartedAt = DateTime.UtcNow };
+        db.Batches.Add(batch);
+        await db.SaveChangesAsync();
+
+        var column = new
+        {
+            columnId = "target-1", candidateId = CandidateId, dictionaryVersion = Edition,
+            searchPreviewId = Read(draft, "previewId"), name = "CUST_NM", dataType = "string",
+            physicalDataType = "VARCHAR(100)", logicalLabel = "고객명", reviewed = true,
+        };
+        Task<HttpResponseMessage> Confirm<T>(HttpClient actor, T item) => actor.PostAsJsonAsync(
+            $"/api/batches/{batch.Id}/target/confirm", new
+            {
+                requestId = "synthetic-request",
+                tables = new[] { new { tableId = "TABLE_A", name = "합성테이블", columns = new[] { item } } },
+            });
+        using var another = Client(app);
+        using var foreign = await Confirm(another, column);
+        Assert.Equal(HttpStatusCode.Conflict, foreign.StatusCode);
+        using var forged = await Confirm(client, column with { logicalLabel = "합성변조" });
+        Assert.Equal(HttpStatusCode.Conflict, forged.StatusCode);
+        Assert.Empty(store.Saved);
+
+        using var confirmed = await Confirm(client, column);
+        confirmed.EnsureSuccessStatusCode();
+        var result = await confirmed.Content.ReadFromJsonAsync<JsonElement>();
+        var design = Assert.Single(store.Saved);
+        Assert.Equal("term-01119", design.Structure.Tables.Single().Columns.Single().TermId);
+        Assert.Equal("VARCHAR(100)", design.DesignSelections!.Single().Columns!.Single().DataType);
+        Assert.Equal(TargetFingerprint.Compute(design.Structure), Read(result, "structureFingerprint"));
+        using var retry = await Confirm(client, column);
+        retry.EnsureSuccessStatusCode();
+        Assert.Single(store.Saved);
+    }
+
+    [Fact]
     public async Task Bulk_search_and_independent_model_can_fail_or_succeed_separately()
     {
         using var search = new SearchHandler();
@@ -215,7 +278,7 @@ public sealed class TargetPublicSearchTests
         Assert.Empty(search.Requests);
     }
 
-    static WebApplicationFactory<Program> Factory(SearchHandler search, ModelHandler model, bool enabled = true) =>
+    static WebApplicationFactory<Program> Factory(SearchHandler search, ModelHandler model, bool enabled = true, ConfirmedStore? store = null) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment("Development")
             .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -230,6 +293,13 @@ public sealed class TargetPublicSearchTests
             }))
             .ConfigureTestServices(services =>
             {
+                if (store is not null)
+                {
+                    foreach (var options in services.Where(item => item.ServiceType.FullName!.Contains("DbContextOptions")).ToArray())
+                        services.Remove(options);
+                    services.AddDbContext<MapsDbContext>(options => options.UseInMemoryDatabase("search-confirm-fixture"));
+                    services.AddSingleton<ITargetStore>(store);
+                }
                 services.AddSingleton<TokenCredential>(new TestCredential());
                 services.AddHttpClient("maps-search").ConfigurePrimaryHttpMessageHandler(() => search);
                 services.AddHttpClient("maps-openai").ConfigurePrimaryHttpMessageHandler(() => model);
@@ -266,6 +336,18 @@ public sealed class TargetPublicSearchTests
 
     static string? Read(JsonElement value, string key) => value.GetProperty(key).GetString();
 
+    sealed class ConfirmedStore : ITargetStore
+    {
+        public bool SupportsDesignSelection => true;
+        public List<TargetSaveRequest> Saved { get; } = [];
+
+        public Task<bool> SaveConfirmedAsync(TargetSaveRequest request, CancellationToken ct)
+        {
+            Saved.Add(request);
+            return Task.FromResult(true);
+        }
+    }
+
     sealed class TestCredential : TokenCredential
     {
         public override AccessToken GetToken(TokenRequestContext requestContext, CancellationToken cancellationToken) =>
@@ -295,7 +377,7 @@ public sealed class TargetPublicSearchTests
             var rows = new List<object>();
             if (!Retired && (filter.Contains("'고객명'", StringComparison.Ordinal) || filter.Contains("'CUST_NM'", StringComparison.Ordinal) ||
                 filter.Contains("search.in", StringComparison.Ordinal) || query == "*" && !filter.Contains("label eq", StringComparison.Ordinal) ||
-                query.Contains("고객", StringComparison.Ordinal) || query == "Name"))
+                query.Contains("고객", StringComparison.Ordinal) || query.StartsWith("Name", StringComparison.Ordinal)))
                 rows.Add(row);
             if (OtherCandidate && query != "*") rows.Add(Term("term-03924", Edition));
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { value = rows }) };
