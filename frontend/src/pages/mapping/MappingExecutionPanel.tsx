@@ -24,6 +24,9 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
   }, [working, onWorkingChange]);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  const requestKey = JSON.stringify([batchId, targetVersion, reviewKey, deliveryRefresh, reload]);
+  const [verifiedKey, setVerifiedKey] = useState<string>();
+  const currentVerified = loaded && verifiedKey === requestKey;
   const locked = useRef(false);
   const display = executionDisplay(release);
   const polling = display.polling === true;
@@ -36,9 +39,12 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     const controller = new AbortController();
     setLoaded(false);
     setLoading(true);
+    setVerifiedKey(undefined);
+    setRelease(undefined);
     void api.current(batchId, targetVersion, controller.signal).then(value => {
       if (controller.signal.aborted) return;
       setRelease(value);
+      setVerifiedKey(requestKey);
       setLoaded(true);
     }).catch(error => {
       if (controller.signal.aborted) return;
@@ -48,10 +54,10 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [api, batchId, targetVersion, reviewKey, deliveryRefresh, reload]);
+  }, [api, batchId, targetVersion, requestKey]);
 
   useEffect(() => {
-    if (!api || !releaseId || !polling || disabled || working || !loaded) return;
+    if (!api || !releaseId || !polling || disabled || working || !currentVerified) return;
     const readRelease = api.read;
     const id = releaseId;
     const controller = new AbortController();
@@ -70,7 +76,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     }
     next = window.setTimeout(read, 5000);
     return () => { controller.abort(); window.clearTimeout(next); };
-  }, [api, batchId, releaseId, polling, disabled, working, loaded, reload]);
+  }, [api, batchId, releaseId, polling, disabled, working, currentVerified, requestKey]);
 
   if (!api) return render ? <>{render(
     <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진실행</button>
@@ -81,7 +87,9 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
   const retryable = !prepared && release?.preparationRetryAllowed === true;
   const blocked = Boolean(release?.revokedAt || release?.dispatchedAt || release?.completedAt ||
     release?.preparationPending || (!prepared && release?.preparationCode && !retryable));
-  const controlsBlocked = disabled || working || loading || !loaded || blocked;
+  const controlsBlocked = disabled || working || loading || !loaded || blocked || !currentVerified;
+  // A stored release is not evidence for a new delivery or an unverified request scope.
+  const showCurrentRelease = !disabled && !working && !loading && currentVerified;
   const codes = [release?.preparationPending || prepared || retryable ? null : release?.preparationCode, release?.executionCode]
     .flatMap(code => code?.split(',') ?? []);
 
@@ -161,13 +169,18 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     <button type="button" className="maps-local-button" disabled={controlsBlocked || !retryable}
       onClick={() => void run('retry')}>매핑엔진실행 재시도</button>
   </div>;
-  const log = <div aria-label="매핑엔진 실행 상태" aria-live="polite" aria-busy={working || loading}>
-    <p className="am-finish-log-primary" role="status">{working ? progress || '매핑 실행 요청을 처리하는 중…' : loading ? '실행 릴리스와 입력 판본을 확인하는 중…' : loaded ? display.text : '실행 상태 조회가 필요해요.'}</p>
-    {codes.length > 0 && <p role="alert">{codes.map(describeExecutionCode).join(' · ')}</p>}
-    {release?.releaseId && <p>실행 릴리스 ID: {release.releaseId}</p>}
-    {release?.fabricJobId && <p>{retryable ? '이전 Fabric 준비 작업 ID' : 'Fabric 작업 ID'}: {release.fabricJobId}</p>}
-    {release?.fabricStatus && <p>Fabric 상태: {release.fabricStatus}</p>}
-    {error && <p role="alert">{error}</p>}
+  const log = <div aria-label="매핑엔진 실행 상태" aria-live="polite" aria-busy={disabled || working || loading || (loaded && !currentVerified)}>
+    <p className="am-finish-log-primary" role="status">{working ? progress || '매핑 실행 요청을 처리하는 중…'
+      : disabled ? '타겟·매핑 처리 완료 후 실행 상태를 확인해요.'
+      : loading || (loaded && !currentVerified) ? '현재 실행 릴리스와 입력 판본을 확인하는 중…'
+      : currentVerified ? display.text : '실행 상태 조회가 필요해요.'}</p>
+    {showCurrentRelease && <>
+      {codes.length > 0 && <p role="alert">{codes.map(describeExecutionCode).join(' · ')}</p>}
+      {release?.releaseId && <p>실행 릴리스 ID: {release.releaseId}</p>}
+      {release?.fabricJobId && <p>{retryable ? '이전 Fabric 준비 작업 ID' : 'Fabric 작업 ID'}: {release.fabricJobId}</p>}
+      {release?.fabricStatus && <p>Fabric 상태: {release.fabricStatus}</p>}
+    </>}
+    {!disabled && error && <p role="alert">{error}</p>}
     <button type="button" className="am-finish-text-action" disabled={disabled || working || loading}
       onClick={() => { setError(''); setLoaded(false); setLoading(true); setReload(value => value + 1); }}>실행 상태 새로고침</button>
   </div>;
