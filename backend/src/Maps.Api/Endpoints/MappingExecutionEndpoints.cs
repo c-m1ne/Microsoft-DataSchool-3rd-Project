@@ -92,10 +92,20 @@ public static class MappingExecutionEndpoints
 
         var service = app.MapGroup("/api/internal/mapping-execution/{batchId:guid}/{releaseId:guid}")
             .RequireAuthorization(ServicePolicy).ExcludeFromDescription()
+            // 2026-11-27(금) [Fabric 노트북이 호출 실패 사유를 알려 주지 않아서] 내부 호출을 거절하면 상태 코드와 사유 코드를 경고 로그로 남기도록 수정
             .AddEndpointFilter(async (ctx, next) =>
             {
                 ctx.HttpContext.Response.Headers.CacheControl = "no-store";
-                return await next(ctx);
+                var result = await next(ctx);
+                if (result is Microsoft.AspNetCore.Http.IStatusCodeHttpResult { StatusCode: >= 400 } rejected)
+                {
+                    var body = (result as Microsoft.AspNetCore.Http.IValueHttpResult)?.Value;
+                    var code = body?.GetType().GetProperty("code")?.GetValue(body) as string;
+                    ctx.HttpContext.RequestServices.GetRequiredService<ILogger<ExecutionReleaseStore>>().LogWarning(
+                        "Mapping execution service call rejected: {Method} {Action} {Status} {Code}",
+                        ctx.HttpContext.Request.Method, ctx.HttpContext.Request.Path.Value?.Split('/')[^1], rejected.StatusCode, code);
+                }
+                return result;
             });
         service.MapGet("/preparation", PreparationAsync);
         service.MapPost("/preparation", SavePreparationAsync);
