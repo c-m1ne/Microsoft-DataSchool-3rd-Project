@@ -35,7 +35,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [drafts.length]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(Boolean(api));
   const [recommending, setRecommending] = useState(false);
   const [executionBusy, setExecutionBusy] = useState(false);
   const [operation, setOperation] = useState<'save' | 'publish'>();
@@ -74,7 +74,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     setTableId(initialTarget?.tableId);
     setMessage('');
     setError('');
-    if (!api) return;
+    if (!api) { setBusy(false); return; }
     setBusy(true);
     locked.current = true;
     void api.start(batchId, controller.signal).then(() => api.read(batchId, controller.signal)).then(async value => {
@@ -265,19 +265,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     }
   }
 
-  return <section className="am-operational-review" aria-label="운영 매핑 검토" aria-busy={busy}>
-    {renderScopePicker?.(busy || asking || executionBusy || drafts.length > 0)}
-    <div className="am-operational-actions" aria-label="매핑 화면 이동 및 조회">
-      {!renderScopePicker && <button type="button" className="maps-local-button" onClick={() => { if (!drafts.length || window.confirm('미저장 검토가 사라집니다. 이전 화면으로 이동할까요?')) onExit(); }} disabled={busy || asking || executionBusy}>이전</button>}
-      <button type="button" className="maps-local-button" onClick={() => void perform()} disabled={busy || asking || executionBusy || !api || drafts.length > 0}>새로고침</button>
-    </div>
-    {message && <p role="status">{message}</p>}
-    {error && <div role="alert"><p>{error}</p>
-      {!snapshot && <button type="button" className="maps-local-button dark" disabled={busy}
-        onClick={() => void perform(undefined, true)}>매핑 후보 다시 준비</button>}
-    </div>}
-    {busy && (!snapshot || recommending) && <WaitingCard ring minHeight={240} title={recommending ? 'AI가 매핑을 추천중입니다....' : 'AI가 추천 중입니다...'} />}
-    {snapshot && api && (() => {
+  const workspace = snapshot && api ? (() => {
       const decisions = snapshot.decisions.filter(d => !d.stale);
       const pending = snapshot.scope.sources.filter(s => !snapshot.decisions.some(d => d.sourceColumnId === s.columnId));
       const tables = [...new Set(snapshot.scope.targets.map(t => t.tableId))];
@@ -319,15 +307,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
         setError('');
         setReview({ sourceId: link.source?.columnId, target: link.target, intent });
       };
-      const agent = <aside className="maps-agent-panel maps-agent-mapping" aria-label="MAPSgent 매핑 근거">
-        <header className="maps-agent-header">
-          <span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
-          <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>매핑 · 현재 서버 판본 근거</span></div>
-          <button type="button" className="maps-agent-tool icon-only" aria-label="MAPSgent 닫기" onClick={() => setAgentOpen(false)}><AgentIcon name="close" /></button>
-        </header>
-        <div className="maps-agent-context"><span>보고 있는 대상</span><span className="maps-agent-badge">{currentTable}</span></div>
-        <div className="maps-agent-body">
-          <div className="maps-agent-greeting"><h2>어떤 매핑을 살펴볼까요?</h2><p>현재 Target의 AI 추천과 연결 근거를 확인하고 질문할 수 있어요.</p></div>
+      const agentContent = <>
           <div className="maps-agent-tasks">
             <button type="button" onClick={() => setAgentTopic('links')}><span className="maps-agent-icon">✧</span><span><strong>연결 근거 살펴보기</strong><small>Target {links.length}개 · 현재 판본</small></span></button>
             <button type="button" onClick={() => setAgentTopic('pending')}><span className="maps-agent-icon">≡</span><span><strong>미검토 원본 확인</strong><small>{pending.length}개 · 직접 검토 필요</small></span></button>
@@ -339,19 +319,11 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
           </div>)}</section>}
           {agentTopic === 'pending' && <section className="maps-agent-tasks">{pending.length === 0 ? <p>미검토 원본이 없습니다.</p> : pending.map(s => <button key={s.columnId} type="button" disabled={busy} onClick={() => openSource(s.columnId)}><span>›</span><span><strong>{s.name}</strong><small>{s.sourceDataType} · 원본 결정 필요</small></span></button>)}</section>}
           {agentTopic === 'types' && <section className="maps-agent-apply"><strong>변환 검토 안내</strong><p>COPY는 복사 의도입니다. DATE·TIMESTAMP 파싱은 실제 원본 형식을 지정해야 합니다. PK 생성·상수·코드 변환과 Gold 실행은 별도 정책이 필요합니다.</p></section>}
-          <section className="maps-agent-apply" aria-label="AI 매핑 대화">
-            {turns.map((turn,i) => <p key={i}><strong>{turn.role === 'user' ? '나' : 'MAPSgent'}</strong> · {turn.text}</p>)}
-            {askError && <p role="alert">{askError}</p>}
-          </section>
-        </div>
-        <form className="maps-agent-composer" onSubmit={event => { event.preventDefault(); void askAgent(currentTable); }}>
-          <textarea aria-label="매핑 질문" value={question} maxLength={240} rows={2} disabled={asking || busy}
-            placeholder="추천 근거·자료형 질문 (개인정보 및 실제 데이터 값 입력 금지)" onChange={e=>setQuestion(e.target.value)}/>
-          <div className="maps-agent-composer-footer"><div><span>서버 판본 근거 · 모델 사용 여부는 응답 후 확인</span></div>
-            <button type="submit" className="maps-agent-send" aria-label={asking ? '답변 생성 중' : '질문 보내기'} disabled={asking || busy || !question.trim()}>↑</button></div>
-        </form>
-      </aside>;
-      return <>
+      </>;
+      return {
+        currentTable,
+        agentContent,
+        before: <>
         {!renderScopePicker && <>
         <div className="am-target-picker-label">매핑할 타겟 테이블</div>
         <details className="am-target-picker" key={currentTable}>
@@ -368,8 +340,8 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
           <button type="button" className="maps-local-button" onClick={() => setAgentOpen(v => !v)}>{agentOpen ? 'MAPSgent 닫기' : 'MAPSgent'}</button>
           {snapshot.decisions.some(d=>d.stale) && <p role="alert">이전 판본 결정은 되돌린 후 다시 검토해 주세요.</p>}
         </section>
-        <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agentOpen={agentOpen} agent={agent}>
-          <div style={{ minWidth: 0 }}>
+        </>,
+        editor: <div style={{ minWidth: 0 }}>
             <section id="operational-mapping-columns" className="am-operational-graph" aria-label="Source와 Target 연결">
               <div className="am-unified-graph-heading">
                 <h3>컬럼 연결 검토</h3>
@@ -415,8 +387,8 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
               <div className="am-operational-legend"><span>━ 서버 승인</span><span>┄ 검토 후보·미저장 결정</span><span>일괄확정된 미연결 원본은 이행 제외 초안으로 기록합니다.</span></div>
               {pending.length>0 && <button type="button" className="maps-local-button" disabled={busy} onClick={()=>openSource(pending[0].columnId)}>다음 미검토 원본 · {pending.length}개</button>}
             </section>
-          </div>
-        </AgentSplitLayout>
+          </div>,
+        after: <>
         {review && <Modal label="매핑 근거 및 결정" width={620} onClose={()=>{if(!busy)setReview(undefined);}}>
           <div style={{display:'flex',justifyContent:'space-between',gap:12,alignItems:'center'}}><h3>{review.intent === 'reject' ? '매핑 반려 검토' : '매핑 근거 및 결정'}</h3><button type="button" className="maps-local-button" disabled={busy} onClick={()=>setReview(undefined)}>닫기</button></div>
           <p>{review.target ? `Target ${review.target.tableId}.${review.target.name} · ${review.target.dataType}` : '원본 컬럼 결정'}</p>
@@ -482,8 +454,57 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
           <summary>서버 판본 정보</summary>
           <p>결과 {snapshot.binding.resultVersion} · Target {snapshot.binding.targetVersion}</p>
         </details>
-      </>;
-    })()}
+        </>,
+      };
+    })() : null;
+
+  const waiting = busy && (!snapshot || recommending);
+  const agent = <aside className="maps-agent-panel maps-agent-mapping" aria-label="MAPSgent 매핑 근거">
+    <header className="maps-agent-header">
+      <span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
+      <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>매핑 · 현재 서버 판본 근거</span></div>
+      <button type="button" className="maps-agent-tool icon-only" aria-label="MAPSgent 닫기" onClick={() => setAgentOpen(false)}><AgentIcon name="close" /></button>
+    </header>
+    <div className="maps-agent-context"><span>보고 있는 대상</span><span className="maps-agent-badge">{workspace?.currentTable ?? initialTarget?.tableId ?? '타겟 확인 중'}</span></div>
+    <div className="maps-agent-body">
+      <div className="maps-agent-greeting"><h2>어떤 매핑을 살펴볼까요?</h2><p>{workspace ? '현재 Target의 AI 추천과 연결 근거를 확인하고 질문할 수 있어요.' : '매핑을 준비하면 현재 연결 근거와 컬럼별 추천을 확인할 수 있어요.'}</p></div>
+      {workspace?.agentContent}
+          <section className="maps-agent-apply" aria-label="AI 매핑 대화">
+            {turns.map((turn,i) => <p key={i}><strong>{turn.role === 'user' ? '나' : 'MAPSgent'}</strong> · {turn.text}</p>)}
+            {askError && <p role="alert">{askError}</p>}
+          </section>
+    </div>
+        <form className="maps-agent-composer" onSubmit={event => { event.preventDefault(); if (workspace?.currentTable) void askAgent(workspace.currentTable); }}>
+          <textarea aria-label="매핑 질문" value={question} maxLength={240} rows={2} disabled={asking || busy || !workspace}
+            placeholder="추천 근거·자료형 질문 (개인정보 및 실제 데이터 값 입력 금지)" onChange={e=>setQuestion(e.target.value)}/>
+          <div className="maps-agent-composer-footer"><div><span>서버 판본 근거 · 모델 사용 여부는 응답 후 확인</span></div>
+            <button type="submit" className="maps-agent-send" aria-label={asking ? '답변 생성 중' : '질문 보내기'} disabled={asking || busy || !workspace || !question.trim()}>↑</button></div>
+        </form>
+  </aside>;
+
+  return <section className="am-operational-review" aria-label="운영 매핑 검토" aria-busy={busy}>
+    {renderScopePicker?.(busy || asking || executionBusy || drafts.length > 0)}
+    <div className="am-operational-actions" aria-label="매핑 화면 이동 및 조회">
+      {!renderScopePicker && <button type="button" className="maps-local-button" onClick={() => { if (!drafts.length || window.confirm('미저장 검토가 사라집니다. 이전 화면으로 이동할까요?')) onExit(); }} disabled={busy || asking || executionBusy}>이전</button>}
+      <button type="button" className="maps-local-button" onClick={() => void perform()} disabled={busy || asking || executionBusy || !api || drafts.length > 0}>새로고침</button>
+    </div>
+    {message && <p role="status">{message}</p>}
+    {error && <div role="alert"><p>{error}</p>
+      {!snapshot && <button type="button" className="maps-local-button dark" disabled={busy}
+        onClick={() => void perform(undefined, true)}>매핑 후보 다시 준비</button>}
+    </div>}
+    {workspace?.before}
+    {!workspace && !agentOpen && <div className="am-operational-actions"><button type="button" className="maps-local-button" onClick={() => setAgentOpen(true)}>MAPSgent</button></div>}
+    <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agentOpen={agentOpen} agent={agent}>
+      {waiting ? <section className="am-operational-graph" aria-label="컬럼 연결 검토" aria-busy="true">
+        <div className="am-unified-graph-heading"><h3>컬럼 연결 검토</h3></div>
+        <WaitingCard ring minHeight={240} title={recommending ? 'AI가 매핑을 추천중입니다....' : 'AI가 추천 중입니다...'} />
+      </section> : workspace?.editor ?? <section className="am-operational-graph" aria-label="컬럼 연결 검토">
+        <div className="am-unified-graph-heading"><h3>컬럼 연결 검토</h3></div>
+        <p role="status">{error ? '매핑 후보를 다시 준비해 주세요.' : '매핑 후보를 확인할 수 없어요.'}</p>
+      </section>}
+    </AgentSplitLayout>
+    {workspace?.after}
   </section>;
 }
 
