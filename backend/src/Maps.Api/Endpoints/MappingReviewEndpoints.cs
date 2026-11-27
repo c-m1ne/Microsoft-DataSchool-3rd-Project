@@ -59,9 +59,10 @@ public static class MappingReviewEndpoints
         var gate = await authority.CheckAsync(batchId, ct);
         if (!gate.Allowed || gate.Binding is not { } binding || gate.Scope is not { } scope)
             return Results.Conflict(new { code = "AI_MAPPING_AUTHORITY_REQUIRED" });
+        var others = TargetEndpoints.OtherConfirmedRevisions(db, batchId, binding.TargetVersion);
         var rows = await (from a in db.MappingApprovals.AsNoTracking()
                           join d in db.Decisions.AsNoTracking() on a.DecisionId equals d.Id
-                          where a.BatchId == batchId && d.BatchId == batchId &&
+                          where a.BatchId == batchId && d.BatchId == batchId && !others.Contains(a.TargetVersion) &&
                             d.Stage == DecisionEndpoints.StageMapping && d.RevertedByDecisionId == null
                           select new Stage12LedgerRow(a, d.Action)).ToListAsync(ct);
         if (rows.Any(r => r.Approval.SourceSystemId != scope.SystemId ||

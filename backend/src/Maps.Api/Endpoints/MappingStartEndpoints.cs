@@ -13,7 +13,7 @@ public static class MappingStartEndpoints
     public static async Task<IResult> StartAsync(Guid batchId, MapsDbContext db, IFabricGateway fabric,
         IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, ISourceSchemaReader schemas,
         ITargetDocumentReader targets, IMappingAuthority authority, MappingReviewEvidenceReader evidence,
-        HttpContext context, ILogger<Program> log, CancellationToken ct, bool? recommend = null)
+        HttpContext context, ILogger<Program> log, CancellationToken ct, bool? recommend = null, string? expectedTargetVersion = null)
     {
         context.Response.Headers.CacheControl = "no-store";
         try
@@ -23,6 +23,8 @@ public static class MappingStartEndpoints
             if (batch is null) return Results.NotFound();
             var active = await TargetEndpoints.ActiveAsync(db, batchId, ct);
             if (active is null) return Blocked("MAPPING_START_TARGET_NOT_CONFIRMED");
+            if (expectedTargetVersion is not null && active.Target != expectedTargetVersion)
+                return Blocked("MAPPING_START_TARGET_CHANGED");
             var target = await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct);
             if (target is null) return Blocked("MAPPING_START_TARGET_UNVERIFIED");
             var dq = await MappingReadinessEndpoints.CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct);
@@ -51,9 +53,7 @@ public static class MappingStartEndpoints
             if (pin is null) return Blocked("MAPPING_START_DQ_SILVER_UNVERIFIED");
 
             // Do not replace the active review result while a prior decision remains in the ledger.
-            if (await db.Decisions.AsNoTracking().AnyAsync(d => d.BatchId == batchId &&
-                d.Stage == DecisionEndpoints.StageMapping && d.RevertedByDecisionId == null &&
-                d.Action != DecisionEndpoints.Undo, ct))
+            if (await TargetEndpoints.HasCurrentMappingDecisionsAsync(db, batchId, target.Version, ct))
                 return Blocked("MAPPING_START_EXISTING_DECISIONS");
             var confirmation = await TargetEndpoints.ActiveAsync(db, batchId, ct);
             if (confirmation is null || confirmation.Id != active.Id ||

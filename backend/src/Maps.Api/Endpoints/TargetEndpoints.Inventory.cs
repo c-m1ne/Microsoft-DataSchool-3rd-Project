@@ -23,14 +23,14 @@ public static partial class TargetEndpoints
     sealed record InventorySource(string FileId, string Name);
     sealed record InventoryRow(Guid BatchId, string RunId, string TableId, string Name,
         string Revision, DateTime ConfirmedAt, int ColumnCount, string Status,
-        InventorySource[] SourceFiles, string SourceScope, bool CanDelete, string? DeleteBlocker);
+        InventorySource[] SourceFiles, string SourceScope, bool CanDelete, string? DeleteBlocker, bool IsActive);
 
     static async Task<string?> InventoryDeleteBlockerAsync(MapsDbContext db, Batch batch, string revision, CancellationToken ct)
     {
         if (batch.RejectedAt is not null || batch.FinishedAt is not null) return "batch_closed";
         if (await db.MappingResultRecords.AsNoTracking().AnyAsync(r => r.BatchId == batch.Id && r.TargetVersion == revision, ct) ||
             await db.MappingApprovals.AsNoTracking().AnyAsync(a => a.BatchId == batch.Id && a.TargetVersion == revision, ct) ||
-            (await ActiveMappingDecisionIdsAsync(db, batch.Id, ct)).Count > 0) return "mapping_started";
+            (await ActiveMappingDecisionIdsAsync(db, batch.Id, revision, ct)).Count > 0) return "mapping_started";
         // A release can have been captured or dispatched independently of the current browser.
         if (await db.MappingExecutionReleases.AsNoTracking().AnyAsync(r => r.BatchId == batch.Id, ct))
             return "execution_release_exists";
@@ -51,45 +51,50 @@ public static partial class TargetEndpoints
             var decisions = await db.Decisions.AsNoTracking().Where(d => d.BatchId == batch.Id &&
                 d.Stage == StageTarget && d.Action == Confirm && d.RevertedByDecisionId == null).ToListAsync(ct);
             if (decisions.Count == 0) continue;
-            if (decisions.Count != 1) { unavailableBatchCount++; continue; }
-            try
+            var selected = await ActiveAsync(db, batch.Id, ct);
+            var unavailable = false;
+            foreach (var active in decisions.OrderByDescending(d => d.At))
             {
-                var active = decisions[0];
-                var target = await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct);
-                if (target?.Structure is not { } structure || structure.Version != active.Target ||
-                    target.CustomerProvided is null || structure.Tables.Count == 0)
-                { unavailableBatchCount++; continue; }
-                var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
-                var policy = design?.Policy;
-                var files = await db.BatchFiles.AsNoTracking().Where(f => f.BatchId == batch.Id).ToListAsync(ct);
-                var sourceNames = files.ToDictionary(f => f.Id.ToString("D"),
-                    f => string.IsNullOrWhiteSpace(f.OriginalName) ? f.Name : f.OriginalName, StringComparer.Ordinal);
-                string? blocker;
-                try { blocker = await InventoryDeleteBlockerAsync(db, batch, active.Target, ct); }
-                catch (System.Data.Common.DbException) { blocker = "execution_check_unavailable"; }
-                if (blocker is null && structure.Tables.Count > 1 && !store.SupportsDesignSelection)
-                    blocker = "store_unavailable";
-                var status = batch.RejectedAt is not null ? "rejected" :
-                    batch.FinishedAt is not null ? "completed" : "confirmed";
-                foreach (var table in structure.Tables)
+                try
                 {
-                    var exact = policy?.TableSources?.SingleOrDefault(link => link.TargetTableId == table.TableId);
-                    var ids = exact is not null ? new[] { exact.FileId } :
-                        (policy?.Sources ?? []).Select(s => s.FileId).ToArray();
-                    var linked = ids.Where(sourceNames.ContainsKey)
-                        .Select(id => new InventorySource(id, sourceNames[id])).ToArray();
-                    // Legacy documents may attest batch-wide provenance only.
-                    var sourceScope = ids.Length == 0 || linked.Length != ids.Length ? "unknown" :
-                        exact is not null || structure.Tables.Count == 1 ? "table" : "batch";
-                    rows.Add(new(batch.Id, batch.RunId, table.TableId, table.Name, active.Target, active.At,
-                        table.Columns.Count, status, linked, sourceScope, blocker is null, blocker));
+                    var target = await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct);
+                    if (target?.Structure is not { } structure || structure.Version != active.Target ||
+                        target.CustomerProvided is null || structure.Tables.Count == 0)
+                    { unavailable = true; continue; }
+                    var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
+                    var policy = design?.Policy;
+                    var files = await db.BatchFiles.AsNoTracking().Where(f => f.BatchId == batch.Id).ToListAsync(ct);
+                    var sourceNames = files.ToDictionary(f => f.Id.ToString("D"),
+                        f => string.IsNullOrWhiteSpace(f.OriginalName) ? f.Name : f.OriginalName, StringComparer.Ordinal);
+                    string? blocker;
+                    try { blocker = await InventoryDeleteBlockerAsync(db, batch, active.Target, ct); }
+                    catch (System.Data.Common.DbException) { blocker = "execution_check_unavailable"; }
+                    if (decisions.Count > 1 && blocker is null) blocker = "multiple_target_revisions";
+                    if (blocker is null && structure.Tables.Count > 1 && !store.SupportsDesignSelection)
+                        blocker = "store_unavailable";
+                    var status = batch.RejectedAt is not null ? "rejected" :
+                        batch.FinishedAt is not null ? "completed" : "confirmed";
+                    foreach (var table in structure.Tables)
+                    {
+                        var exact = policy?.TableSources?.SingleOrDefault(link => link.TargetTableId == table.TableId);
+                        var ids = exact is not null ? new[] { exact.FileId } :
+                            (policy?.Sources ?? []).Select(s => s.FileId).ToArray();
+                        var linked = ids.Where(sourceNames.ContainsKey)
+                            .Select(id => new InventorySource(id, sourceNames[id])).ToArray();
+                        // Legacy documents may attest batch-wide provenance only.
+                        var sourceScope = ids.Length == 0 || linked.Length != ids.Length ? "unknown" :
+                            exact is not null || structure.Tables.Count == 1 ? "table" : "batch";
+                        rows.Add(new(batch.Id, batch.RunId, table.TableId, table.Name, active.Target, active.At,
+                            table.Columns.Count, status, linked, sourceScope, blocker is null, blocker, selected?.Id == active.Id));
+                    }
+                }
+                catch (Exception ex) when (ex is ResultStoreException or TargetStoreException or
+                    InvalidOperationException or System.Text.Json.JsonException or ArgumentException)
+                {
+                    unavailable = true;
                 }
             }
-            catch (Exception ex) when (ex is ResultStoreException or TargetStoreException or
-                InvalidOperationException or System.Text.Json.JsonException or ArgumentException)
-            {
-                unavailableBatchCount++;
-            }
+            if (unavailable) unavailableBatchCount++;
         }
         return Results.Ok(new { companyId, tables = rows, unavailableBatchCount });
     }

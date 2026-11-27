@@ -17,7 +17,7 @@ export function targetKeyPolicySelectionId({ preview, workspace }: ReviewDraft):
 }
 
 export interface TargetConfirmBody {
-  requestId: string; customerProvided: boolean;
+  requestId: string; customerProvided: boolean; additionalDesign?: boolean;
   sourceReferences?: Array<{ fileId: string; schemaRevision: string }>;
   tableSources?: Array<{ targetTableId: string; fileId: string }>;
   tables: Array<{ tableId: string; name: string; columns: TargetConfirmColumn[]; primaryKeyColumnId?: string; keyPolicy?: TargetKeyPolicy }>;
@@ -30,11 +30,12 @@ export type CustomerTargetRow = {
   batchId: string; runId: string; tableId: string; name: string; revision: string; confirmedAt: string;
   columnCount: number; status: 'confirmed' | 'completed' | 'rejected';
   sourceFiles: Array<{ fileId: string; name: string }>; sourceScope: 'table' | 'batch' | 'unknown';
-  canDelete: boolean; deleteBlocker: string | null;
+  canDelete: boolean; deleteBlocker: string | null; isActive?: boolean;
 };
 export type CustomerTargetInventory = { companyId: string; tables: CustomerTargetRow[]; unavailableBatchCount: number };
 
 const messages: Record<string, string> = {
+  TARGET_SELECTION_EXECUTION_LOCKED: '이 배치에 진행 중이거나 승인된 실행이 있어 타겟을 변경할 수 없어요. 먼저 실행 상태를 확인해 주세요.',
   TARGET_SCOPE_CHANGED: '타겟 판본이 변경됐어요. 목록을 다시 확인해 주세요.',
   TARGET_BATCH_CLOSED: '종료된 배치의 타겟은 삭제할 수 없어요.',
   TARGET_MAPPING_STARTED: '매핑 결과 또는 검토 이력이 있는 타겟은 삭제할 수 없어요.',
@@ -49,7 +50,7 @@ const messages: Record<string, string> = {
   TARGET_SOURCE_LOOKUP_FAILED: 'Source 판본을 조회하지 못했어요.',
   TARGET_UNREVIEWED_COLUMNS: '검토하지 않은 컬럼이 있어요.',
   TARGET_UNREGISTERED_TERM: '표준용어 또는 검토한 신규 용어가 연결되지 않은 컬럼이 있어요. 타겟 초안을 다시 검토해 주세요.',
-  TARGET_ALREADY_CONFIRMED: '이미 확정한 타겟이 있어요. 확정을 취소한 뒤 다시 확정해 주세요.',
+  TARGET_ALREADY_CONFIRMED: '이미 확정한 타겟이 있어요. 새 타겟으로 추가 저장해 주세요.',
   TARGET_REQUEST_CONFLICT: '같은 요청에 다른 내용이 들어갔어요. 화면을 새로 고친 뒤 다시 시도해 주세요.',
   TARGET_KEY_CONTRACT_NOT_READY: 'PK 저장 기능이 아직 연결되지 않았어요.',
   TARGET_DESIGN_METADATA_NOT_READY: '타겟 설계 정보 저장 기능이 아직 연결되지 않았어요.',
@@ -172,6 +173,8 @@ export function createTargetConfirmApi(base: string, auth: () => Promise<Record<
     get: (batchId: string, signal?: AbortSignal) => send(path(batchId), { signal }) as Promise<TargetConfirmState>,
     confirm: (batchId: string, body: TargetConfirmBody) => send(`${path(batchId)}/confirm`,
       { method: 'POST', body: JSON.stringify(body) }) as Promise<{ revision: string; structureFingerprint: string; decisionId: string }>,
+    selectRevision: (batchId: string, revision: string, signal?: AbortSignal) =>
+      send(`${path(batchId)}/select/${encodeURIComponent(revision)}`, { method: 'POST', signal }) as Promise<null>,
     revoke: (batchId: string) => send(`${path(batchId)}/revoke`, { method: 'POST' }) as Promise<null>,
     revokeWithMapping: (batchId: string, state: Extract<TargetConfirmState, { state: 'confirmed' }>) => {
       if (!Array.isArray(state.mappingDecisionIds)) throw new TargetConfirmError('TARGET_REVOKE_SCOPE_CHANGED', messages.TARGET_REVOKE_SCOPE_CHANGED);

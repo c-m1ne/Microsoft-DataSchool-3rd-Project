@@ -69,9 +69,10 @@ public static class Stage12MappingInputBuilder
         Require(verified.Failure == ResultFailure.None && verified.ResultFingerprint == binding.ResultFingerprint &&
             verified.TargetFingerprint == binding.TargetFingerprint, "stage12_result_unverified");
 
+        var others = TargetEndpoints.OtherConfirmedRevisions(db, batchId, binding.TargetVersion);
         var ledger = await (from a in db.MappingApprovals.AsNoTracking()
                             join d in db.Decisions.AsNoTracking() on a.DecisionId equals d.Id
-                            where a.BatchId == batchId && d.BatchId == batchId &&
+                            where a.BatchId == batchId && d.BatchId == batchId && !others.Contains(a.TargetVersion) &&
                                 d.Stage == DecisionEndpoints.StageMapping && d.RevertedByDecisionId == null
                             select new Stage12LedgerRow(a, d.Action)).ToListAsync(ct);
         var output = Build(batchId, active!.Id, target!, binding, sources, physical, ledger,

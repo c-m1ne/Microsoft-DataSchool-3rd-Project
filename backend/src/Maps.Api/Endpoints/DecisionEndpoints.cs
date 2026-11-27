@@ -144,10 +144,11 @@ public static class DecisionEndpoints
                 return Results.BadRequest(new { code = "AI_MAPPING_REVIEW_INVALID", message = "현재 Source·Target 식별자와 검토 방식 및 사유를 확인해 주세요." });
             if (b.Decision == "approve" && b.MappingType != "EXCLUDE")
             {
+                var others = TargetEndpoints.OtherConfirmedRevisions(db, batchId, auth.Binding.TargetVersion);
                 var occupied = await (from a in db.MappingApprovals.AsNoTracking()
                                       join d in db.Decisions.AsNoTracking() on a.DecisionId equals d.Id
                                       where a.BatchId == batchId && d.BatchId == batchId && d.Stage == StageMapping &&
-                                        d.Action == MappingLedger.Approve && d.RevertedByDecisionId == null &&
+                                        d.Action == MappingLedger.Approve && d.RevertedByDecisionId == null && !others.Contains(a.TargetVersion) &&
                                         a.TargetTableId == b.TargetTableId && a.TargetColumnId == targetId &&
                                         a.SourceColumnId != b.Source!.ColumnId
                                       select a.Id).AnyAsync(ct);
@@ -155,7 +156,7 @@ public static class DecisionEndpoints
             }
             var result = await ledger.DecideAsync(batchId, targetId, b, auth.Binding, u.Identity?.Name ?? "", ct);
             if (result.Outcome is LedgerOutcome.Saved or LedgerOutcome.Replayed)
-                await TargetEndpoints.PublishAfterMappingDecisionAsync(batchId, db, context, ct);
+                await TargetEndpoints.PublishAfterMappingDecisionAsync(batchId, db, context, ct, auth.Binding.TargetVersion);
             return LedgerResponse(result);
         }).RequireAuthorization(Policies.AdminOnly);
 
@@ -167,7 +168,7 @@ public static class DecisionEndpoints
             if (!auth.Allowed || auth.Binding is null || auth.Scope is null) return MappingAuthorityRequired();
             var result = await ledger.ExcludeRemainingAsync(batchId, b, auth.Scope, auth.Binding, u.Identity?.Name ?? "", ct);
             if (result.Outcome == LedgerOutcome.Saved)
-                await TargetEndpoints.PublishAfterMappingDecisionAsync(batchId, db, context, ct);
+                await TargetEndpoints.PublishAfterMappingDecisionAsync(batchId, db, context, ct, auth.Binding.TargetVersion);
             return LedgerResponse(result);
         }).RequireAuthorization(Policies.AdminOnly);
 
@@ -182,7 +183,7 @@ public static class DecisionEndpoints
             if (sure.Count > 0 && auth.Scope is null) return MappingAuthorityRequired();
             var r = await ledger.BulkApproveAsync(batchId, b.Scope == "all" ? "all" : $"table:{b.TableId!.Trim()}", sure, auth.Binding, auth.Scope, u.Identity?.Name ?? "", ct);
             if (r.Outcome != LedgerOutcome.Saved) return LedgerResponse(r);
-            await TargetEndpoints.PublishAfterMappingDecisionAsync(batchId, db, context, ct);
+            await TargetEndpoints.PublishAfterMappingDecisionAsync(batchId, db, context, ct, auth.Binding.TargetVersion);
             return Results.Ok(new { decisionId = r.DecisionId, approvedTargetIds = r.TargetIds, approvedCount = r.TargetIds!.Count, resultVersion = auth.Binding.ResultVersion });
         }).RequireAuthorization(Policies.AdminOnly);
 
@@ -193,9 +194,16 @@ public static class DecisionEndpoints
             // 2026-11-22(일) [매핑 되돌림도 같은 권한 검사를 거치게] 통과하면 장부에 되돌림을 남기도록 수정
             if (d.Stage == StageMapping)
             {
-                if (!(await authority.CheckAsync(batchId, ct)).Allowed) return MappingAuthorityRequired();
+                var gate = await authority.CheckAsync(batchId, ct);
+                if (!gate.Allowed || gate.Binding is null) return MappingAuthorityRequired();
+                var revision = gate.Binding.TargetVersion;
+                if (!await db.MappingApprovals.AsNoTracking().AnyAsync(a => a.BatchId == batchId &&
+                    a.TargetVersion == revision && (a.DecisionId == decisionId || a.BulkDecisionId == decisionId), ct))
+                    return Results.Conflict(new { code = "AI_MAPPING_STALE_VERSION" });
                 return LedgerResponse(await ledger.UndoAsync(batchId, decisionId, u.Identity?.Name ?? "", ct));
             }
+            if (d.Stage == TargetEndpoints.StageTarget && (d.Action == TargetEndpoints.SelectDesign || d.Action == TargetEndpoints.Confirm))
+                return Results.Conflict(new { code = "TARGET_SCOPE_CHANGED", message = "타겟 관리 화면에서 판본을 선택하거나 확정을 취소해 주세요." });
             if (d.Action == Undo || d.RevertedByDecisionId != null) return Results.Conflict(new { message = "이미 되돌렸거나 되돌릴 수 없는 결정이에요." });
             // 2026-11-20(금) [Silver에 반영을 시작한 뒤에는 되돌릴 수 없어서] 반영 시작 기록과, 반영을 시작한 파일의 승인은 되돌리지 못하게 추가
             if (d.Stage == StageDq && (d.Action == SilverLoad.StartAction || (SilverLoad.IsApprove(d.Action) && (await SilverLoad.LatestStartsAsync(db, batchId, default)).ContainsKey(d.Target))))

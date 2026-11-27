@@ -41,10 +41,11 @@ const unknown = (reason: string) => ({ state: 'unknown' as const, reason });
 const isComplete = (value: MappingReadiness | null) =>
   value?.canEnter === true && value.standardization.state === 'complete' && value.dq.state === 'complete';
 
-export function MappingReadinessPanel({ targetLabel, targetPicker, entryBlocked = false, autoEnterKey, onEnter, onPreviewEnter, compact = false, renderCompact }: {
+export function MappingReadinessPanel({ targetLabel, targetPicker, targetVersion, entryBlocked = false, autoEnterKey, onEnter, onPreviewEnter, compact = false, renderCompact }: {
   compact?: boolean;
   renderCompact?: (status: ReactNode, actions: ReactNode) => ReactNode;
   targetLabel?: string;
+  targetVersion?: string;
   targetPicker?: ReactNode;
   entryBlocked?: boolean;
   autoEnterKey?: string;
@@ -59,24 +60,25 @@ export function MappingReadinessPanel({ targetLabel, targetPicker, entryBlocked 
   const [refreshKey, setRefreshKey] = useState(0);
   const [assumeDqForPreview, setAssumeDqForPreview] = useState(false);
   const canDemoPreview = import.meta.env.MODE === 'development' && !!onPreviewEnter;
+  const scopeKey = JSON.stringify([batchId, targetVersion]);
   const [requestedBatch, setRequestedBatch] = useState<string>();
   const active = useRef<AbortController>();
-  const result = entry?.batchId === batchId ? entry : null;
-  const busy = !!batchId && (pending || requestedBatch !== batchId) && !!read;
+  const result = entry?.batchId === batchId && requestedBatch === scopeKey ? entry : null;
+  const busy = !!batchId && (pending || requestedBatch !== scopeKey) && !!read;
   useEffect(() => {
     setAssumeDqForPreview(false);
     setEntry(null);
-    setRequestedBatch(batchId);
+    setRequestedBatch(scopeKey);
     if (!batchId || !read) return;
     const controller = new AbortController();
     active.current = controller;
     setPending(true);
-    void read(batchId, controller.signal).then(value => {
+    void read(batchId, controller.signal, targetVersion).then(value => {
       if (!controller.signal.aborted) setEntry(value);
     }).catch(() => { if (!controller.signal.aborted) setEntry(null); })
       .finally(() => { if (!controller.signal.aborted) setPending(false); });
     return () => active.current?.abort();
-  }, [batchId, read, refreshKey]);
+  }, [batchId, read, refreshKey, scopeKey, targetVersion]);
 
   async function enter() {
     if (!batchId || !read || busy || entryBlocked || !isComplete(result)) return;
@@ -85,7 +87,7 @@ export function MappingReadinessPanel({ targetLabel, targetPicker, entryBlocked 
     active.current = controller;
     setPending(true);
     try {
-      const next = await read(batchId, controller.signal);
+      const next = await read(batchId, controller.signal, targetVersion);
       if (controller.signal.aborted) return;
       setEntry(next);
       if (next.batchId === batchId && isComplete(next)) onEnter(batchId);

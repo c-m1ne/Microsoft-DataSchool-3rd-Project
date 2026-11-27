@@ -305,11 +305,11 @@ export function createOperationalMappingReviewApi(baseUrl: string, auth: () => P
     return response;
   }
   return {
-    start: async (batchId: string, signal?: AbortSignal) => {
-      await request(root(batchId) + '/mapping/start', { method: 'POST', signal });
+    start: async (batchId: string, signal?: AbortSignal, expectedTargetVersion?: string) => {
+      await request(root(batchId) + '/mapping/start' + (expectedTargetVersion ? '?expectedTargetVersion=' + encodeURIComponent(expectedTargetVersion) : ''), { method: 'POST', signal });
     },
-    recommend: async (batchId: string, signal?: AbortSignal) => {
-      await request(root(batchId) + '/mapping/start?recommend=true', { method: 'POST', signal });
+    recommend: async (batchId: string, signal?: AbortSignal, expectedTargetVersion?: string) => {
+      await request(root(batchId) + '/mapping/start?recommend=true' + (expectedTargetVersion ? '&expectedTargetVersion=' + encodeURIComponent(expectedTargetVersion) : ''), { method: 'POST', signal });
     },
     ask: async (snapshot: OperationalReview, tableId: string, question: string, recentTurns: {role: 'user' | 'assistant'; text: string}[]) => {
       const response = await request(root(snapshot.batchId) + '/mapping/ask', { method: 'POST',
@@ -340,7 +340,7 @@ export function createOperationalMappingReviewApi(baseUrl: string, auth: () => P
     },
     publish: async (snapshot: OperationalReview) => {
       if (!canPublishMapping(snapshot)) throw new Error('현재 판본의 원본 컬럼을 모두 결정해 주세요.');
-      const response = await request(root(snapshot.batchId) + '/target/publish-model-with-mapping', { method: 'POST' });
+      const response = await request(root(snapshot.batchId) + '/target/publish-model-with-mapping?expectedTargetVersion=' + encodeURIComponent(snapshot.binding.targetVersion), { method: 'POST' });
       if (response.status !== 204) throw new Error('서버 전달 완료 응답을 검증하지 못했어요.');
     },
     undo: async (snapshot: OperationalReview, decisionId: string) => {

@@ -21,9 +21,9 @@ export type DirectCsvWorkspace = {
   /** Reviewed physical type and label, keyed by the exact server draft column ID. */
   physicalColumns?: Record<string, { dataType: string; logicalLabel: string }>;
 };
-export type ReviewDraft = { preview: DirectSourceCsvResult; workspace: DirectCsvWorkspace; reviewedAll?: boolean; e2eConfirmed?: boolean };
-const Context = createContext<{ drafts: ReviewDraft[]; rememberDraft: (next?: ReviewDraft) => void; openDraft: (draft: ReviewDraft) => void; removeTargetDraft: (tableId: string) => void; markE2eTarget: (previewId: string) => boolean; markAllDevE2eTargets: () => boolean; invalidateE2eTargets: () => void; invalidateDraftReview: (previewId: string) => void; e2eTargetReady: boolean; e2eAllTargetsReady: boolean; preview: Preview; workspace?: DirectCsvWorkspace; setPreview: (result: Preview, workspace?: DirectCsvWorkspace) => void }>({
-  preview: undefined, setPreview: () => {}, drafts: [], rememberDraft: () => {}, openDraft: () => {}, removeTargetDraft: () => {}, markE2eTarget: () => false, markAllDevE2eTargets: () => false, invalidateE2eTargets: () => {}, invalidateDraftReview: () => {}, e2eTargetReady: false, e2eAllTargetsReady: false,
+export type ReviewDraft = { preview: DirectSourceCsvResult; workspace: DirectCsvWorkspace; reviewedAll?: boolean; e2eConfirmed?: boolean; persistedRevision?: string };
+const Context = createContext<{ drafts: ReviewDraft[]; rememberDraft: (next?: ReviewDraft) => void; markPersisted: (previewIds: readonly string[], revision: string) => void; openDraft: (draft: ReviewDraft) => void; removeTargetDraft: (tableId: string) => void; markE2eTarget: (previewId: string) => boolean; markAllDevE2eTargets: () => boolean; invalidateE2eTargets: () => void; invalidateDraftReview: (previewId: string) => void; e2eTargetReady: boolean; e2eAllTargetsReady: boolean; preview: Preview; workspace?: DirectCsvWorkspace; setPreview: (result: Preview, workspace?: DirectCsvWorkspace) => void }>({
+  preview: undefined, setPreview: () => {}, drafts: [], rememberDraft: () => {}, markPersisted: () => {}, openDraft: () => {}, removeTargetDraft: () => {}, markE2eTarget: () => false, markAllDevE2eTargets: () => false, invalidateE2eTargets: () => {}, invalidateDraftReview: () => {}, e2eTargetReady: false, e2eAllTargetsReady: false,
 });
 
 export function DirectCsvSessionProvider({ children }: { children: ReactNode }) {
@@ -86,6 +86,12 @@ export function DirectCsvSessionProvider({ children }: { children: ReactNode }) 
         : previous);
       setEntry(previous => previous && previous.session === session && previous.batchId === batchId &&
         previous.workspace?.physicalName.trim() === tableId ? undefined : previous);
+    },
+    markPersisted: (previewIds, revision) => {
+      if (session?.role !== 'admin' || !batchId) return;
+      setArchive(previous => previous && previous.session === session && previous.batchId === batchId
+        ? { ...previous, drafts: previous.drafts.map(draft => previewIds.includes(draft.preview.previewId)
+          ? { ...draft, persistedRevision: revision } : draft) } : previous);
     },
     openDraft: draft => {
       if (!drafts.includes(draft)) return;

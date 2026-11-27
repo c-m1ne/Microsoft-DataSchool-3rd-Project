@@ -279,10 +279,15 @@ public static class MappingResultEndpoints
         // A stored envelope carries one dictionary origin; a project-basis result has no stored counterpart yet.
         if (basis == "project") return Error(422, "MAPPING_BASIS_UNSUPPORTED");
 
-        var record = await db.MappingResultRecords.AsNoTracking().Where(x => x.BatchId == batchId)
-            .OrderByDescending(x => x.Sequence).FirstOrDefaultAsync(ct);
-        if (record is null) return Results.NoContent();
         var active = await TargetEndpoints.ActiveAsync(db, batchId, ct);
+        var records = db.MappingResultRecords.AsNoTracking().Where(x => x.BatchId == batchId);
+        if (active is not null)
+        {
+            var others = TargetEndpoints.OtherConfirmedRevisions(db, batchId, active.Target);
+            records = records.Where(x => !others.Contains(x.TargetVersion));
+        }
+        var record = await records.OrderByDescending(x => x.Sequence).FirstOrDefaultAsync(ct);
+        if (record is null) return Results.NoContent();
         if (active is null) return Error(409, "MAPPING_TARGET_NOT_CONFIRMED");
         if (active.Target != record.TargetVersion || active.Note != record.StructureFingerprint)
             return Error(409, "MAPPING_RESULT_STALE_TARGET");

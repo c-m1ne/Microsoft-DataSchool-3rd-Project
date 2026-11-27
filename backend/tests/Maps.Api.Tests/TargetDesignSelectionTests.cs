@@ -72,9 +72,9 @@ public class TargetDesignSelectionTests
     }
 
     static object Body(string? key, string? type = null, string? otherType = null,
-        string requestId = "synthetic-request", TargetKeyPolicy? keyPolicy = null) => new
+        string requestId = "synthetic-request", TargetKeyPolicy? keyPolicy = null, bool additionalDesign = false) => new
     {
-        requestId, customerProvided = false,
+        requestId, customerProvided = false, additionalDesign,
         tables = new[] { new { tableId = "ENTITY", name = "Entity", primaryKeyColumnId = key,
             keyPolicy,
             columns = new object[] {
@@ -82,6 +82,34 @@ public class TargetDesignSelectionTests
                 new { columnId = "c2", name = "ALT_ID", dataType = "string", reviewed = true, isNew = true, physicalDataType = otherType, logicalLabel = otherType is null ? null : "Alternate" },
             } } },
     };
+
+    [Fact]
+    public async Task Additional_design_is_saved_and_selected_without_removing_previous_revision()
+    {
+        using var app = new App();
+        using var client = await app.StartAsync();
+        var first = await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1"));
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var firstRevision = (await ReadJson(first)).GetProperty("revision").GetString()!;
+        var before = app.Objects.Items.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
+        var second = await client.PostAsJsonAsync(app.Route + "/confirm",
+            Body("c2", requestId: "second-design", additionalDesign: true));
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        var secondRevision = (await ReadJson(second)).GetProperty("revision").GetString()!;
+        Assert.NotEqual(firstRevision, secondRevision);
+        Assert.Equal(firstRevision, (await ReadJson(await client.GetAsync(app.Route))).GetProperty("revision").GetString());
+        var route = $"/api/companies/{app.CompanyId}/target-tables";
+        var rows = (await ReadJson(await client.GetAsync(route))).GetProperty("tables").EnumerateArray().ToArray();
+        Assert.Equal(2, rows.Length);
+        Assert.True(rows.Single(r => r.GetProperty("revision").GetString() == firstRevision).GetProperty("isActive").GetBoolean());
+        Assert.False(rows.Single(r => r.GetProperty("revision").GetString() == secondRevision).GetProperty("isActive").GetBoolean());
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(app.Route + "/select/" + secondRevision, null)).StatusCode);
+        Assert.Equal(secondRevision, (await ReadJson(await client.GetAsync(app.Route))).GetProperty("revision").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync(app.Route + "/select/" + firstRevision, null)).StatusCode);
+        Assert.Equal(firstRevision, (await ReadJson(await client.GetAsync(app.Route))).GetProperty("revision").GetString());
+        foreach (var kv in before) Assert.Equal(kv.Value, app.Objects.Items[kv.Key]);
+        Assert.Equal(2, (await ReadJson(await client.GetAsync(route))).GetProperty("tables").GetArrayLength());
+    }
 
     static async Task<JsonElement> ReadJson(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
