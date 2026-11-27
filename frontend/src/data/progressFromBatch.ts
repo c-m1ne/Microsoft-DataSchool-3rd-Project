@@ -90,8 +90,11 @@ export function buildProgress(summary: BatchSummary, profiling: ProfilingResult 
       }
     }
 
-    if (!todo && stages.some((s) => s.state === 'run')) {
-      todo = { title: '자동 단계를 실행하고 있어요', description: '프로파일링과 DQ 검사가 끝나면 프로파일링 리뷰로 이어져요', ctaLabel: '진행 보기', targetStage: 2 };
+    // 2026-11-28(토) [어느 단계가 실행 중인지 문구에 보이게 해 달라는 요청]으로 자동 단계 문구를 프로파일링 · 실버 테이블 적재 단계 이름으로 나누도록 수정
+    if (!todo && stages[4].state === 'run') {
+      todo = { title: '실버 테이블 적재 단계를 실행하고 있어요', description: '적재가 끝나면 다음 단계로 이어져요', ctaLabel: '진행 보기', targetStage: 4 };
+    } else if (!todo && stages.some((s) => s.state === 'run')) {
+      todo = { title: '프로파일링 단계를 실행하고 있어요', description: '프로파일링과 DQ 검사가 끝나면 프로파일링 리뷰로 이어져요', ctaLabel: '진행 보기', targetStage: 2 };
     }
   }
 

@@ -201,3 +201,11 @@
     height: min(900px, calc(100vh - 10px));
   }
 }
+
+/* 2026-11-28(토) [타겟 설계 에이전트를 채팅 형식으로 정리해 달라는 요청]으로 이름 · 말풍선 · 첫 안내 주의 문구 스타일 추가, 입력창을 눌렀을 때 굵은 검정 테두리 제거 */
+.maps-agent-name{font-size:11.5px;font-weight:600;color:#6e6e73;}
+.maps-agent-bubble{background:#f5f5f7;border-radius:4px 14px 14px 14px;padding:12px 14px;display:flex;flex-direction:column;gap:12px;}
+.maps-agent-ask{font-size:14px;font-weight:650;line-height:1.5;}
+.maps-agent-caution{font-size:12px;line-height:1.7;color:var(--danger,#c0392b);}
+.maps-agent-caution b{display:block;font-weight:700;}
+.maps-agent-composer>textarea:focus,.maps-agent-composer>textarea:focus-visible{outline:none;}

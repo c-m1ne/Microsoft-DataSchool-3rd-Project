@@ -4,20 +4,23 @@ import { AlertIcon } from '../layout/icons';
 
 interface Props {
   title: string;
-  items: ReactNode[];
+  items?: ReactNode[];
 }
 
-export function DangerNotice({ title, items }: Props) {
+// 2026-11-28(토) [실버 반영 팝업에서 제목만 있는 주의 표시가 필요해서] items를 생략할 수 있도록 수정
+export function DangerNotice({ title, items = [] }: Props) {
   return (
     <div role="note" style={{ display: 'flex', gap: 12, marginTop: 16, padding: '14px 16px', borderRadius: 14, background: 'var(--danger-bg)' }}>
       <AlertIcon size={20} style={{ flex: 'none', marginTop: 1, color: 'var(--danger)' }} />
       <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--danger)' }}>{title}</div>
-        <ul style={{ margin: '6px 0 0', padding: '0 0 0 18px', fontSize: 14, lineHeight: 1.7, color: 'var(--f1D1D1F)' }}>
-          {items.map((item, i) => (
-            <li key={i}>{item}</li>
-          ))}
-        </ul>
+        {items.length > 0 && (
+          <ul style={{ margin: '6px 0 0', padding: '0 0 0 18px', fontSize: 14, lineHeight: 1.7, color: 'var(--f1D1D1F)' }}>
+            {items.map((item, i) => (
+              <li key={i}>{item}</li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );

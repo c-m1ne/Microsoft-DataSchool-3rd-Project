@@ -33,14 +33,32 @@ test('종료하면 모두 완료이고 반려는 등록 카드에 반려를 표�
   assert.equal(memberTiles('rejected')[0].footText, '반려');
 });
 
+// 2026-11-28(토) [처리 이력에 프로파일링부터 타겟 DB로 내보내기까지 전체 단계를 보여 달라는 요청]으로 전체 단계 이력 테스트로 수정
 test('처리 이력은 시각이 있는 단계를 완료로, 첫 빈 단계를 지금으로 둔다', () => {
   const rows = memberTimeline(batch({ startedAt: '2026-11-26 16:00' }));
-  assert.deepEqual(rows.map((r) => [r.text, r.state]), [['업로드 완료', 'done'], ['적재 시작', 'done'], ['적재 확인', 'now'], ['종료', 'next']]);
+  assert.deepEqual(rows.map((r) => [r.text, r.state]), [
+    ['데이터 업로드 완료', 'done'], ['브론즈 테이블 적재 시작', 'done'], ['브론즈 적재 확인', 'now'], ['프로파일링', 'next'], ['프로파일링 리뷰 확인', 'next'],
+    ['실버 테이블 적재', 'next'], ['타겟 모델 설계', 'next'], ['AI 매핑', 'next'], ['골드 테이블 적재', 'next'], ['타겟 DB로 내보내기', 'next'],
+  ]);
+});
+
+test('프로파일링 이후 이력은 단계 카드 상태를 따른다', () => {
+  const done = batch({ phase: 'profiling', startedAt: '2026-11-26 16:00', reviewedAt: '2026-11-26 16:10', stages: { profiling: 'done', silver: 'done', target: 'now', mapping: 'next' } });
+  const rows = memberTimeline(done);
+  assert.deepEqual(rows.map((r) => r.state), ['done', 'done', 'done', 'done', 'done', 'done', 'now', 'next', 'next', 'next']);
+  const profiling = memberTimeline(batch({ phase: 'profiling', startedAt: 'a', reviewedAt: 'b' }));
+  assert.deepEqual(profiling.slice(3, 6).map((r) => r.state), ['now', 'next', 'next']);
+});
+
+test('종료한 건의 처리 이력은 모두 완료이고 내보내기에 종료 시각이 보인다', () => {
+  const rows = memberTimeline(batch({ phase: 'finished', startedAt: 'a', reviewedAt: 'b', finishedAt: 'c' }));
+  assert.ok(rows.every((r) => r.state === 'done'));
+  assert.equal(rows.at(-1).time, 'c');
 });
 
 test('반려한 건의 처리 이력은 반려로 끝난다', () => {
   const rows = memberTimeline(batch({ rejectedAt: '2026-11-27 09:10', finishedAt: '2026-11-27 09:10' }));
-  assert.deepEqual(rows.map((r) => [r.text, r.state]), [['업로드 완료', 'done'], ['반려', 'bad']]);
+  assert.deepEqual(rows.map((r) => [r.text, r.state]), [['데이터 업로드 완료', 'done'], ['반려', 'bad']]);
 });
 
 test('진행 문구와 진행 중 여부', () => {
