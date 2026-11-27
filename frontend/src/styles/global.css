@@ -196,9 +196,8 @@ a{color:var(--f1D1D1F)}a:hover{color:var(--f6E6E73)}
 :root[data-theme="brand"] .app-header .wa-icon:hover:not(:disabled){background:rgba(255,255,255,.18)}
 :root[data-theme="brand"] .app-header .wa-icon[aria-expanded="true"]{background:rgba(255,255,255,.28) !important}
 :root[data-theme="brand"] .app-header :focus-visible{outline-color:#FFFFFF}
-/* 2026-11-27(금) [MAPS 글자를 감싼 흰 박스가 별로라는 요청]으로 브랜드 모드 로고 박스를 없애고 글자 색은 그대로 두되 흰 윤곽을 줘서 오렌지 바 위에서도 보이게 수정 */
-:root[data-theme="brand"] .app-header button[aria-label="MAPS 홈"]{background:transparent !important;padding:0 4px !important}
-:root[data-theme="brand"] .app-header .lp-logo{filter:drop-shadow(0 0 1px #FFFFFF) drop-shadow(0 0 1px #FFFFFF)}
+/* 2026-11-27(금) [로고를 감싼 흰 박스가 별로라는 요청]으로 브랜드 모드 로고 박스를 흰색 계열에서 브랜드 오렌지보다 조금 연한 팔레트 색으로 수정 */
+:root[data-theme="brand"] .app-header button[aria-label="MAPS 홈"]{background:#E3A299 !important;border-radius:4px;padding:5px 10px !important}
 /* 2026-11-27(금) [브랜드 모드에 초록 · 갈색 글자가 남아 팔레트를 벗어나서] 매핑 화면의 완료(초록)와 확인 필요(갈색) 표시를 회색으로 수정 */
 :root[data-theme="brand"] .am-source-state,:root[data-theme="brand"] .maps-demo-mapping .am-gate-result.assumed{background:#F2F2F4;color:#48484A}
 :root[data-theme="brand"] .am-gate-card.done .am-gate-state,:root[data-theme="brand"] .am-source-state.done{background:#F2F2F4;color:#48484A}
