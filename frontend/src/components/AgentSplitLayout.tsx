@@ -12,6 +12,8 @@ type AgentSplitLayoutProps = {
   minAgentWidth?: number;
   /** 패널 안의 접기 버튼으로 패널을 접고, 오른쪽 아래 버튼으로 다시 펼친다 */
   collapsible?: boolean;
+  /** 기본 폭을 바꿨을 때 이전에 저장된 폭을 버리려고 올린다 */
+  storageVersion?: string;
   /** 접었을 때 다시 펼치는 버튼 이름 */
   reopenLabel?: string;
 };
@@ -23,7 +25,7 @@ export function useAgentSplit() { return useContext(SplitCtx); }
 type DragSnapshot = { pointerId: number; startX: number; startWidth: number };
 
 /** Resizable presentation only; does not affect data, approvals, or agent execution. */
-export function AgentSplitLayout({ children, agent, agentOpen = true, storageKey, defaultAgentWidth, minAgentWidth = 290, collapsible = false, reopenLabel = '에이전트 열기' }: AgentSplitLayoutProps) {
+export function AgentSplitLayout({ children, agent, agentOpen = true, storageKey, defaultAgentWidth, minAgentWidth = 290, collapsible = false, storageVersion = '', reopenLabel = '에이전트 열기' }: AgentSplitLayoutProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragSnapshot | null>(null);
   const widthRef = useRef(defaultAgentWidth);
@@ -31,7 +33,7 @@ export function AgentSplitLayout({ children, agent, agentOpen = true, storageKey
   const [isDragging, setIsDragging] = useState(false);
   const [folded, setFolded] = useState(false);
   const split = useMemo(() => collapsible ? { fold: () => setFolded(true), unfold: () => setFolded(false) } : null, [collapsible]);
-  const storeKey = `maps-agent-panel-width-${storageKey}`;
+  const storeKey = `maps-agent-panel-width-${storageKey}${storageVersion}`;
   const [agentWidth, setAgentWidth] = useState(() => {
     try {
       const stored = Number(window.localStorage.getItem(storeKey));
