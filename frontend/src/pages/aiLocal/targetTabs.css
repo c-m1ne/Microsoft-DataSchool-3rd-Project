@@ -140,8 +140,8 @@
 
 /* 2026-11-26(목) [에이전트를 작업 영역 오른쪽에 붙이려고] 떠 있는 창 스타일을 붙박이 패널 스타일로 수정 */
 .mt-page .maps-agent-split { column-gap: 4px; }
-/* 2026-11-27(금) [AI 에이전트 창이 짧아 보기 불편하다는 요청]으로 창 높이를 위아래로 늘리도록 수정 */
-.mt-page .maps-agent-panel { border-radius: 2px; top: 12px; height: min(940px, calc(100vh - 92px)); min-height: 620px; }
+/* 2026-11-27(금) [AI 에이전트 창이 아직도 작다는 요청]으로 창 높이를 화면 높이에 맞춰 더 키우고, 아래 모서리를 끌어 직접 늘릴 수 있게 수정 */
+.mt-page .maps-agent-panel { border-radius: 2px; top: 12px; height: clamp(660px, calc(100vh - 110px), 1200px); min-height: 560px; max-height: none; resize: vertical; }
 .mt-page .maps-agent-header { background: var(--bF5F5F7); }
 
 .mt-cell-note { display: block; padding: 2px 8px 0; font-size: 12px; color: var(--f6E6E73); line-height: 1.4; }
@@ -166,3 +166,22 @@
 .mt-table tr.dragging { opacity: .45; }
 .mt-table tr.drop-before > td { box-shadow: inset 0 2px 0 var(--mark); }
 .mt-table tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--mark); }
+
+/* 2026-11-27(금) [요청 용어 칸의 긴 설명이 한 글자씩 줄바꿈되고 오류 글이 칸을 밀어 보기 불편하다는 요청]으로 표 최소 너비 · 설명 2줄 줄임 · 오류 빨간 박스 · 원본 목록 · 카드 팝업 스타일 추가 */
+.mt-tablewrap { overflow-x: auto; }
+.mt-table { min-width: 1016px; }
+.mt-term-box { border: 1px solid transparent; border-radius: 8px; padding: 2px; }
+.mt-term-box.has-issue { border-color: var(--danger); background: var(--danger-bg); }
+.mt-issue-btn { display: inline-flex; align-items: center; margin: 2px 4px 4px; padding: 2px 8px; border: 0; border-radius: 10px; background: var(--danger-solid); color: #fff; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.mt-issue-btn:focus-visible { outline: 2px solid var(--f1D1D1F); outline-offset: 2px; }
+.mt-cell-note.mt-note-btn { width: 100%; border: 0; background: transparent; font: inherit; font-size: 12px; text-align: left; cursor: pointer; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; word-break: keep-all; }
+.mt-cell-note.mt-note-btn:hover { color: var(--f1D1D1F); text-decoration: underline; }
+.mt-src-list { list-style: none; margin: 0; padding: 4px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.mt-src-list li { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; word-break: keep-all; padding: 2px 8px; border-radius: 6px; background: var(--bF2F2F4); align-self: flex-start; max-width: 100%; }
+.mt-src-list li:has(> .mt-src-more) { background: transparent; padding: 0; }
+.mt-src-more { border: 0; background: transparent; padding: 2px 0; font: inherit; font-size: 12px; color: var(--f6E6E73); text-decoration: underline; cursor: pointer; }
+.mt-info-card { width: min(480px, calc(100vw - 48px)); }
+.mt-info-card ul { margin: 8px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.7; }
+.mt-info-card.error { border-top: 4px solid var(--danger-solid); }
+.mt-info-card.error li { color: var(--danger); }
+.mt-info-text { margin: 8px 0 0; font-size: 14px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; word-break: keep-all; }

@@ -83,8 +83,8 @@
 .maps-unified-mapping .am-unified-fields select { border-radius: 0; min-height: 36px; font-size: 14px; }
 .maps-unified-mapping .am-unified-fields label { font-size: 12px; }
 .maps-unified-mapping .maps-agent-split { column-gap: 4px; }
-/* 2026-11-27(금) [AI 에이전트 창이 짧아 보기 불편하다는 요청]으로 창 높이를 위아래로 늘리도록 수정 */
-.maps-unified-mapping .maps-agent-panel { border-radius: 2px; top: 12px; height: min(940px, calc(100vh - 92px)); min-height: 620px; }
+/* 2026-11-27(금) [AI 에이전트 창이 아직도 작다는 요청]으로 창 높이를 화면 높이에 맞춰 더 키우고, 아래 모서리를 끌어 직접 늘릴 수 있게 수정 */
+.maps-unified-mapping .maps-agent-panel { border-radius: 2px; top: 12px; height: clamp(660px, calc(100vh - 110px), 1200px); min-height: 560px; max-height: none; resize: vertical; }
 .maps-unified-mapping .maps-agent-header { background: var(--bF5F5F7); color: var(--f1D1D1F); }
 .maps-unified-mapping .maps-agent-header-title span { color: var(--f6E6E73); }
 .maps-unified-mapping .maps-local-target-empty-icon { border-radius: 2px; border: 1px solid var(--fE5E5EA); }
