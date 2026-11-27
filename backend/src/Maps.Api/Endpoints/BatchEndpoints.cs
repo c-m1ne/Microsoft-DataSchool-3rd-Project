@@ -509,10 +509,16 @@ public static partial class BatchEndpoints
                 try
                 {
                     // 2026-11-27(금) [관리자가 AI 매핑 중인데 회원사 화면은 실버 적재로 보이던 문제]로 매핑 기록이 있으면 AI 매핑 진행 중으로 알리도록 수정
+                    // 2026-11-27(금) [타겟 확정과 매핑엔진 성공이라는 명확한 성공 기록이 있는데 회원사 화면이 못 따르던 문제]로 타겟 확정 · 매핑엔진 성공 기록도 읽도록 수정
                     var mappingStarted = await db.MappingApprovals.AsNoTracking().AnyAsync(x => x.BatchId == b.Id, ct)
                         || await db.MappingResultRecords.AsNoTracking().AnyAsync(x => x.BatchId == b.Id, ct)
                         || await db.MappingExecutionReleases.AsNoTracking().AnyAsync(x => x.BatchId == b.Id, ct);
-                    stages[b.Id] = MemberStages.WithMapping(MemberStages.From(await ResultEndpoints.ReadReviewAsync(b, db, results, fabric, cache, log, ct)), mappingStarted);
+                    var targetConfirmed = await TargetEndpoints.ActiveAsync(db, b.Id, ct) is not null;
+                    var candidateReady = await db.MappingExecutionReleases.AsNoTracking().AnyAsync(x => x.BatchId == b.Id &&
+                        x.CompletedAt != null && x.RevokedAt == null &&
+                        (x.ExecutionStatus == "CANDIDATE_READY" || x.ExecutionStatus == "CANDIDATE_READY_WITH_QUARANTINE"), ct);
+                    stages[b.Id] = MemberStages.WithMapping(MemberStages.From(await ResultEndpoints.ReadReviewAsync(b, db, results, fabric, cache, log, ct)),
+                        new MappingSignals(targetConfirmed, mappingStarted, candidateReady));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "회원사 진행 단계를 읽지 못했어요. batch={BatchId}", b.Id); }
             }

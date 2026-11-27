@@ -37,9 +37,20 @@ public static class MemberStages
     }
 
     /// <summary>
-    /// 매핑 승인 · 결과 · 실행 기록이 하나라도 있으면 타겟 설계는 끝났고 AI 매핑이 진행 중인 것으로 본다.
-    /// 타겟 확정 문서와 매핑 실행의 성공 여부는 읽지 않아서 타겟 설계 진행 중과 매핑 완료는 구분하지 못한다.
+    /// 실버 적재가 끝난 뒤의 두 단계는 서버에 남은 성공 기록으로 정한다.
+    /// 타겟 설계는 타겟 확정 기록이 있으면 끝, 없으면 지금 단계이고, AI 매핑은 매핑엔진이 성공(후보 준비)하면 끝이다.
+    /// 골드 적재는 시작 · 성공 기록을 저장하지 않아서 여기서 정하지 않고 대기로 둔다.
     /// </summary>
-    public static MemberStageDto WithMapping(MemberStageDto stages, bool mappingStarted) =>
-        mappingStarted && stages.Silver == "done" ? stages with { Target = "done", Mapping = "run" } : stages;
+    // 2026-11-27(금) [타겟 확정과 매핑엔진 성공이라는 명확한 성공 기록이 있는데 회원사 화면이 못 따르던 문제]로 타겟 확정 · 매핑엔진 성공 기록까지 반영하도록 수정
+    public static MemberStageDto WithMapping(MemberStageDto stages, MappingSignals signals)
+    {
+        if (stages.Silver != "done") return stages;
+        var targetDone = signals.TargetConfirmed || signals.MappingStarted;
+        if (!targetDone) return stages with { Target = "now" };
+        var mapping = signals.CandidateReady ? "done" : signals.MappingStarted ? "run" : "now";
+        return stages with { Target = "done", Mapping = mapping };
+    }
 }
+
+/// <summary>한 건에 남은 타겟 확정 · 매핑 · 매핑엔진 성공 기록 여부</summary>
+public record MappingSignals(bool TargetConfirmed, bool MappingStarted, bool CandidateReady);

@@ -25,6 +25,7 @@ import { AgentIcon } from './AgentIcons';
 import { AiAgentPanel } from './AiAgentPanel';
 import { ROUTES } from '../../routes';
 import { StepFooter, TARGET_TAB_ROUTE, TargetFrame, type TargetStep } from './TargetTabs';
+import { TARGET_CONFIRMED_EVENT } from '../../layout/useMappingGate';
 
 const paths = {
   dictionary: ROUTES.publicTermSnapshot,
@@ -659,6 +660,8 @@ export function FinalReviewPage() {
       const draftKey = JSON.stringify([batchId, { ...body, additionalDesign: undefined }]);
       if (pendingRequest.current?.key !== draftKey) pendingRequest.current = { key: draftKey, id: crypto.randomUUID() };
       const confirmation = await targetApi.confirm(batchId, { ...body, requestId: pendingRequest.current.id });
+      // 2026-11-27(금) [타겟모델 저장 중 다른 화면에 갔다 오면 AI 매핑 메뉴가 막히던 제보]로 저장이 끝나면 화면을 떠났어도 AI 매핑 열림 상태를 다시 읽게 알림 추가
+      window.dispatchEvent(new Event(TARGET_CONFIRMED_EVENT));
       const latest = await targetApi.get(batchId);
       const listing = await targetApi.listCustomerTables(companyId);
       if (currentScope.current.batchId !== batchId || currentScope.current.companyId !== companyId ||

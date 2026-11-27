@@ -17,7 +17,8 @@ const SILVER_FOOT: Partial<Record<StageState, string>> = { now: '관리자 확�
 /**
  * 제출 기록의 시각만으로 알 수 있는 만큼만 보여 준다.
  * 프로파일링을 시작한 뒤에는 서버가 준 stages(프로파일링 · 실버)를 따른다.
- * 타겟 설계 · AI 매핑 · 골드는 이 기록에 없어서 대기로 둔다.
+ * 타겟 설계 · AI 매핑도 서버가 타겟 확정 · 매핑엔진 성공 기록으로 정해 준 stages를 따른다.
+ * 골드는 시작 · 성공 기록이 없어서 대기로 둔다.
  */
 // 2026-11-27(금) [회원사 진행 상황이 관리자 진행 현황과 같은 단계를 보이게 하려고] 프로파일링 이후에는 stages로 프로파일링 · 실버 카드 상태를 정하도록 수정
 export function memberTiles(phase: MemberBatchPhase, stages?: MemberStages | null): MemberTile[] {
@@ -36,7 +37,7 @@ export function memberTiles(phase: MemberBatchPhase, stages?: MemberStages | nul
       // 2026-11-27(금) [관리자가 AI 매핑 중인데 회원사 화면은 실버 적재로 보이던 문제]로 타겟 설계 · AI 매핑 칸도 stages를 따르도록 수정
       const target = stages?.target ?? 'next';
       const mapping = stages?.mapping ?? 'next';
-      return [T('done'), T('done'), T(profiling, PROFILING_FOOT[profiling]), T(silver, SILVER_FOOT[silver]), T(target), T(mapping, mapping === 'run' ? '관리자가 처리 중' : undefined), T('next')];
+      return [T('done'), T('done'), T(profiling, PROFILING_FOOT[profiling]), T(silver, SILVER_FOOT[silver]), T(target, target === 'now' ? '관리자가 설계 중' : undefined), T(mapping, mapping === 'run' || mapping === 'now' ? '관리자가 처리 중' : undefined), T('next')];
     }
     case 'finished':
       return Array.from({ length: TILE_COUNT }, () => T('done'));
@@ -57,7 +58,10 @@ export interface MemberHeadline {
 export function memberHeadline(phase: MemberBatchPhase, stages?: MemberStages | null): MemberHeadline {
   if (phase === 'profiling' && stages) {
     // 2026-11-27(금) [관리자가 AI 매핑 중인데 회원사 화면은 실버 적재로 보이던 문제]로 AI 매핑 진행 중 문구 추가
-    if (stages.mapping === 'run') return { title: '데이터를 목표 형식에 맞추고 있어요', description: '관리자가 AI 매핑을 진행하고 있어요. 따로 하실 일은 없어요.', chip: '진행 중 · AI 매핑', tone: 'run' };
+    // 2026-11-27(금) [타겟 확정과 매핑엔진 성공이라는 명확한 성공 기록이 있는데 회원사 화면이 못 따르던 문제]로 AI 매핑 완료 · 타겟 설계 중 문구 추가
+    if (stages.mapping === 'done') return { title: 'AI 매핑을 마쳤어요', description: '골드 테이블 적재를 준비하고 있어요. 따로 하실 일은 없어요.', chip: '진행 중 · AI 매핑 완료', tone: 'run' };
+    if (stages.target === 'now') return { title: '타겟 모델을 설계하고 있어요', description: '관리자가 타겟 모델을 설계하고 있어요. 따로 하실 일은 없어요.', chip: '진행 중 · 타겟 설계', tone: 'run' };
+    if (stages.mapping === 'run' || stages.mapping === 'now') return { title: '데이터를 목표 형식에 맞추고 있어요', description: '관리자가 AI 매핑을 진행하고 있어요. 따로 하실 일은 없어요.', chip: '진행 중 · AI 매핑', tone: 'run' };
     if (stages.silver === 'done') return { title: '실버 테이블에 적재했어요', description: '다음 단계를 준비하고 있어요. 따로 하실 일은 없어요.', chip: '진행 중 · 실버 적재 완료', tone: 'run' };
     if (stages.silver === 'run' || stages.silver === 'now' || stages.silver === 'err') {
       return { title: '정리된 데이터를 실버 테이블에 옮기고 있어요', description: '관리자가 확인하고 적재하고 있어요. 따로 하실 일은 없어요.', chip: '진행 중 · 실버 적재', tone: 'run' };
