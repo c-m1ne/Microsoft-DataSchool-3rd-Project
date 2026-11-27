@@ -422,7 +422,8 @@ export function TargetDesignPage() {
             <input id="mt-table-physical" className="mt-input mono" value={flow.physicalName} readOnly={viewOnly} aria-invalid={!outputNames} maxLength={60} placeholder="예: TB_C" autoCapitalize="characters"
               onChange={event => flow.setPhysicalName(event.target.value)} /></div>
         </div>
-        <div className="mt-muted" style={{ marginTop: 8 }}>{outputNames
+        {/* 2026-11-28(토) [물리명 입력 조건 안내가 눈에 안 띈다는 요청]으로 조건 안내를 빨간색으로 강조 */}
+        <div className={outputNames ? 'mt-muted' : 'mt-muted mt-rule-red'} style={{ marginTop: 8 }}>{outputNames
           ? `JSON: ${outputNames.jsonFileName} · Gold 기본 이름: ${outputNames.goldBaseName}`
           : 'A–Z, 0–9, 밑줄(_)만 쓸 수 있고 첫 글자는 영문 대문자여야 해요.'}</div>
         <div className="mt-divider">
