@@ -92,7 +92,8 @@ export function BronzePage() {
     }
   };
 
-  const actLabel = '데이터 준비하러 가기';
+  // 2026-11-27(금) [이 버튼이 가는 곳이 프로파일링 화면이라] 데이터 준비하러 가기를 프로파일링 하러 가기로 수정
+  const actLabel = '프로파일링 하러 가기';
   const actions = result && !holding ? (
     <button
       type="button"
@@ -217,7 +218,7 @@ function BronzeBody({ result, hold }: { result: BronzeResult; hold: boolean }) {
           <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 18, padding: '12px 16px', borderRadius: 12, background: 'var(--bF5F5F7)', fontSize: 14 }}>
             <Check />
             <span>
-              아래 테이블을 확인한 뒤 오른쪽 위 <b>[데이터 준비하러 가기]</b>를 누르면 프로파일링 화면으로 가요. 프로파일링은 거기서 시작해요.
+              아래 테이블을 확인한 뒤 오른쪽 위 <b>[프로파일링 하러 가기]</b>를 누르면 프로파일링 화면으로 가요. 프로파일링은 거기서 시작해요.
             </span>
           </div>
         )}

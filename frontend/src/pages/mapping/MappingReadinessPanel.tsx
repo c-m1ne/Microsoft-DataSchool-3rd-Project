@@ -119,6 +119,7 @@ export function MappingReadinessPanel({ targetLabel, targetPicker, targetVersion
         const content = <><span className="am-header-readiness-icon" aria-hidden="true">
           <AgentIcon name={complete ? 'check' : 'lock'} size={12} />
         </span><span>{title} {stateLabel}</span></>;
+        // 2026-11-27(금) [오른쪽 위 완료 표시를 깔끔하게 바꿔 달라는 요청]으로 완료는 체크 알약, 미완료는 점선 알약으로 구분하도록 수정
         const className = 'am-header-readiness-item' + (complete ? ' done' : '');
         return complete || busy ? <span key={item.key} className={className}>{content}</span> :
           <Link key={item.key} className={className} to={item.path}

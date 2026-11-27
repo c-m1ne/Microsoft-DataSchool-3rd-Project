@@ -98,11 +98,12 @@ test('mapping delivery actions precede the shared log without changing the execu
   const workbook = readFileSync(new URL('../src/pages/mapping/OperationalWorkbookButton.tsx', import.meta.url), 'utf8');
   const execution = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../src/pages/mapping/mapping.css', import.meta.url), 'utf8');
-  assert.match(ledger, /className="am-finish-toolbar"[\s\S]*?\{workbookButton\}[\s\S]*?completeReview\(\)[\s\S]*?publish\(\)[\s\S]*?\{executionButtons\}[\s\S]*?className="am-finish-log"[\s\S]*?\{workbookLog\}[\s\S]*?\{executionLog\}/);
+  // 2026-11-27(금) [저장 및 실행 영역을 위 줄(엑셀 다운로드 · 매핑결과 DB저장)과 아래 줄(타겟모델저장 · 매핑엔진실행)로 나눠서] 순서 확인을 수정
+  assert.match(ledger, /am-finish-toolbar-top"[\s\S]*?\{workbookButton\}[\s\S]*?completeReview\(\)[\s\S]*?className="am-finish-toolbar"[\s\S]*?publish\(\)[\s\S]*?\{executionButtons\}[\s\S]*?className="am-finish-log"[\s\S]*?\{workbookLog\}[\s\S]*?\{executionLog\}/);
   assert.match(ledger, /disabled=\{busy \|\| executionBusy \|\| !allReviewed \|\| !drafts.length\}/);
   assert.match(ledger, /disabled=\{busy \|\| executionBusy \|\| !complete\}/);
   assert.match(workbook, /render\(button, log\)/);
-  assert.match(execution, /render\(buttons, log\)/);
+  assert.match(execution, /render\(buttons, log, \{ text: statusText, tone: statusTone \}\)/);
   assert.match(execution, /release\?\.releaseId/);
   assert.match(execution, /release\?\.fabricJobId/);
   assert.match(execution, /release\?\.fabricStatus/);

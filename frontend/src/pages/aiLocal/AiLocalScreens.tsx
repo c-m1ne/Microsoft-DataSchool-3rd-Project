@@ -342,7 +342,7 @@ export function TargetDesignPage() {
     active="design" meta={meta} done={done} locked={locked} lockHint="컬럼을 하나 이상 추가하면 열려요" onGo={step => void steps.go(step)}
     agent={<AiAgentPanel viewOnly={!!viewOnly} onNotice={setNotification} externalPrompt={prompt} />}
     footer={<StepFooter hint={flow.busy ? '처리 중이에요…' : `확정 ${confirmed} / ${flow.columns.length}`}
-      right={<button type="button" className="mt-btn primary" disabled={steps.empty || flow.busy} onClick={() => void steps.go('review')}>다음 · 타겟 검토</button>} />}>
+      right={<button type="button" className="mt-btn primary" disabled={steps.empty || flow.busy} onClick={() => void steps.go('review')}>타겟 검토</button>} />}>
     <BronzeSourcePicker disabled={viewOnly} />
     {!metaReady && <div className="mt-banner warn" role="status"><span><strong>Source 스키마를 확인한 뒤 설계를 시작할 수 있어요.</strong> 위 Source 목록에서 준비 상태를 확인해 주세요. 메타데이터가 없다면 데이터 준비 단계에서 Schema Registry와 자료형 추론이 끝난 뒤 다시 확인해 주세요.</span>
       <Link to={ROUTES.progress} className="mt-btn small">진행 현황으로</Link></div>}
@@ -450,7 +450,7 @@ export function TargetReviewPage() {
     active="review" meta={meta} done={done} locked={locked} lockHint="컬럼을 하나 이상 추가하면 열려요" onGo={step => void steps.go(step)}
     footer={<StepFooter hint={ready ? (issues.length ? `확인 필요 ${issues.length}건` : '모든 항목이 통과했어요') : undefined}
       left={<button type="button" className="mt-btn" onClick={() => navigate(TARGET_TAB_ROUTE.design)}>타겟 설계</button>}
-      right={<button type="button" className="mt-btn primary" disabled={steps.empty || flow.busy} onClick={() => void steps.go('confirm')}>다음 · 타겟 확정</button>} />}>
+      right={<button type="button" className="mt-btn primary" disabled={steps.empty || flow.busy} onClick={() => void steps.go('confirm')}>타겟 확정</button>} />}>
     {!flow.result && <div className="mt-banner warn" role="alert"><span>Source 분석 결과가 필요해요. 타겟 설계 탭에서 Source를 연결해 주세요.</span></div>}
     {flow.designError && <p className="mt-banner error" role="alert"><span>{flow.designError}</span></p>}
     {ready && <section className={`mt-summary${issues.length ? ' error' : ''}`} aria-label="검토 요약">

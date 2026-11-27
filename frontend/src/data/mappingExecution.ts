@@ -87,6 +87,19 @@ export function executionDisplay(release?: MappingExecutionRelease): { text: str
   return { text: '실행 릴리스가 등록됐어요. Fabric에 진행 중인 작업이 없는지 확인한 후 실행 패키지를 준비할 수 있어요.' };
 }
 
+// 2026-11-27(금) [저장 및 실행 상태를 진행 현황처럼 한 줄 단계로 보여 달라는 요청]으로 실행 상태의 단계 색을 정하는 함수 추가
+export type StatusTone = 'done' | 'run' | 'now' | 'err' | 'next';
+
+export function executionTone(release?: MappingExecutionRelease): StatusTone {
+  if (!release) return 'next';
+  if (release.executionStatus === 'FAILED' || failedFabric(release.fabricStatus)) return 'err';
+  if (release.preparationRetryAllowed && !release.revokedAt && !release.dispatchedAt) return 'err';
+  if (release.completedAt) return 'done';
+  if (executionDisplay(release).polling) return 'run';
+  if (release.approvedAt || isPrepared(release)) return 'now';
+  return 'next';
+}
+
 const blockers: Record<string, string> = {
   target_delivery_design_metadata_required: '타겟의 기본 키와 물리 자료형을 확정해 주세요.',
   TRANSFORM_ARGUMENTS_UNRESOLVED: '변환 연산자와 필요한 인자를 확정해 주세요. 날짜 변환에는 원본 날짜 형식이 필요할 수 있어요.',

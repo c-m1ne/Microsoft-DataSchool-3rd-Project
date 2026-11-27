@@ -1,17 +1,15 @@
 import type { ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { ROUTES } from '../../routes';
-import { useDirectCsvSession } from '../ai/DirectCsvSession';
 
 export function TargetBranchNav() {
-  const { drafts } = useDirectCsvSession();
+  // 2026-11-27(금) [세션 검토 안내 문구를 빼 달라는 요청]으로 직접 CSV · 세션 검토 Target 개수 표시 제거
   return <div className="maps-local-nav-outer maps-local-branch-nav">
     <span className="maps-local-branch-label">타겟 설계 분기</span>
     <nav className="maps-local-nav" aria-label="타겟 설계 단계">
       <NavLink end to={ROUTES.aiTargetPreview} className={({ isActive }) => `maps-local-nav-link${isActive ? ' active' : ''}`}>① Target 설계</NavLink>
       <NavLink to={ROUTES.aiTargetFinal} className={({ isActive }) => `maps-local-nav-link${isActive ? ' active' : ''}`}>② 최종 검토</NavLink>
     </nav>
-    <span className="maps-local-nav-note">직접 CSV · 세션 검토 Target {drafts.length}개</span>
   </div>;
 }
 
