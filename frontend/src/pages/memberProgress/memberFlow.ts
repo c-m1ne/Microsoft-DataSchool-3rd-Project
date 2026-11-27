@@ -1,5 +1,5 @@
 // 2026-11-26(목) [회원사가 올린 업로드의 진행 상태를 관리자 메인과 같은 단계 카드로 보여 달라는 요청]으로 제출 기록의 단계(phase)를 7단계 카드 상태 · 처리 이력 · 안내 문구로 바꾸는 계산 추가
-import type { MemberBatch, MemberBatchPhase, StageState } from '../../data/types';
+import type { MemberBatch, MemberBatchPhase, MemberStages, StageState } from '../../data/types';
 
 export const TILE_COUNT = 7;
 
@@ -11,11 +11,16 @@ export interface MemberTile {
 
 const T = (state: StageState, footText?: string): MemberTile => ({ state, footText });
 
+const PROFILING_FOOT: Partial<Record<StageState, string>> = { run: '진행 중', err: '관리자가 확인 중' };
+const SILVER_FOOT: Partial<Record<StageState, string>> = { now: '관리자 확인 대기', run: '적재 중', err: '관리자가 확인 중' };
+
 /**
  * 제출 기록의 시각만으로 알 수 있는 만큼만 보여 준다.
- * 프로파일링을 시작한 뒤의 세부 단계(실버 · 타겟 설계 · AI 매핑 · 골드)는 이 기록에 없어서 대기로 둔다.
+ * 프로파일링을 시작한 뒤에는 서버가 준 stages(프로파일링 · 실버)를 따른다.
+ * 타겟 설계 · AI 매핑 · 골드는 이 기록에 없어서 대기로 둔다.
  */
-export function memberTiles(phase: MemberBatchPhase): MemberTile[] {
+// 2026-11-27(금) [회원사 진행 상황이 관리자 진행 현황과 같은 단계를 보이게 하려고] 프로파일링 이후에는 stages로 프로파일링 · 실버 카드 상태를 정하도록 수정
+export function memberTiles(phase: MemberBatchPhase, stages?: MemberStages | null): MemberTile[] {
   const next = () => T('next');
   const rest = (n: number) => Array.from({ length: n }, next);
   switch (phase) {
@@ -25,8 +30,11 @@ export function memberTiles(phase: MemberBatchPhase): MemberTile[] {
       return [T('done'), T('run', '관리자가 처리 중'), ...rest(5)];
     case 'prep':
       return [T('done'), T('done'), ...rest(5)];
-    case 'profiling':
-      return [T('done'), T('done'), T('run', '진행 중'), ...rest(4)];
+    case 'profiling': {
+      const profiling = stages?.profiling ?? 'run';
+      const silver = stages?.silver ?? 'next';
+      return [T('done'), T('done'), T(profiling, PROFILING_FOOT[profiling]), T(silver, SILVER_FOOT[silver]), ...rest(3)];
+    }
     case 'finished':
       return Array.from({ length: TILE_COUNT }, () => T('done'));
     case 'rejected':
@@ -42,7 +50,14 @@ export interface MemberHeadline {
   tone: 'wait' | 'run' | 'done' | 'rej';
 }
 
-export function memberHeadline(phase: MemberBatchPhase): MemberHeadline {
+// 2026-11-27(금) [회원사 진행 상황이 관리자 진행 현황과 같은 단계를 보이게 하려고] 프로파일링 이후 실버 적재 단계의 제목 · 칩 문구를 stages로 나누도록 수정
+export function memberHeadline(phase: MemberBatchPhase, stages?: MemberStages | null): MemberHeadline {
+  if (phase === 'profiling' && stages) {
+    if (stages.silver === 'done') return { title: '실버 테이블에 적재했어요', description: '다음 단계를 준비하고 있어요. 따로 하실 일은 없어요.', chip: '진행 중 · 실버 적재 완료', tone: 'run' };
+    if (stages.silver === 'run' || stages.silver === 'now' || stages.silver === 'err') {
+      return { title: '정리된 데이터를 실버 테이블에 옮기고 있어요', description: '관리자가 확인하고 적재하고 있어요. 따로 하실 일은 없어요.', chip: '진행 중 · 실버 적재', tone: 'run' };
+    }
+  }
   switch (phase) {
     case 'waiting':
       return { title: '업로드를 잘 받았어요', description: '관리자가 확인한 뒤 처리를 시작해요. 따로 하실 일은 없어요.', chip: '관리자 확인 대기', tone: 'wait' };
@@ -92,10 +107,11 @@ export function memberTimeline(b: MemberBatch): TimelineRow[] {
 }
 
 /** "N단계 중 M단계 완료" 문구. 반려는 진행하지 않은 것으로 본다 */
-export function memberProgressText(phase: MemberBatchPhase): string {
+// 2026-11-27(금) [회원사 진행 상황이 관리자 진행 현황과 같은 단계를 보이게 하려고] 완료 단계 수를 stages까지 반영하도록 수정
+export function memberProgressText(phase: MemberBatchPhase, stages?: MemberStages | null): string {
   if (phase === 'rejected') return '진행하지 않음';
   if (phase === 'finished') return `${TILE_COUNT}단계 모두 완료`;
-  const done = memberTiles(phase).filter((t) => t.state === 'done').length;
+  const done = memberTiles(phase, stages).filter((t) => t.state === 'done').length;
   return `${TILE_COUNT}단계 중 ${done}단계 완료`;
 }
 

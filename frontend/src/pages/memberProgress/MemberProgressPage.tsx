@@ -30,8 +30,9 @@ function Svg({ d, size = 16, sw = 1.8 }: { d: string; size?: number; sw?: number
   );
 }
 
-function Chip({ phase }: { phase: MemberBatch['phase'] }) {
-  const h = memberHeadline(phase);
+// 2026-11-27(금) [회원사 진행 상황이 관리자 진행 현황과 같은 단계를 보이게 하려고] 칩 문구에 단계 상태(stages)를 반영하도록 수정
+function Chip({ phase, stages }: { phase: MemberBatch['phase']; stages?: MemberBatch['stages'] }) {
+  const h = memberHeadline(phase, stages);
   return <span style={{ ...TONE[h.tone], display: 'inline-flex', alignItems: 'center', height: 22, padding: '0 8px', borderRadius: 2, fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>{h.chip}</span>;
 }
 
@@ -136,8 +137,8 @@ export function MemberProgressPage() {
     );
   }
 
-  const h = memberHeadline(current.phase);
-  const states = memberTiles(current.phase);
+  const h = memberHeadline(current.phase, current.stages);
+  const states = memberTiles(current.phase, current.stages);
   const allDone = current.phase === 'finished';
   const tiles: FlowTile[] = states.map((t, i) => {
     const big = i === 0 ? { big: String(current.fileCount), unit: '개 파일' } : { big: '—', unit: '' };
@@ -168,7 +169,7 @@ export function MemberProgressPage() {
         >
           <b style={{ fontWeight: 600 }}>{uploadLabel(current)}</b>
           <span style={{ color: 'var(--f6E6E73)' }}>파일 {current.fileCount}개</span>
-          <Chip phase={current.phase} />
+          <Chip phase={current.phase} stages={current.stages} />
           {current.id === list[0].id && many && <span style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>최근 업로드</span>}
           {many && (
             <span style={{ marginLeft: 'auto', display: 'flex', color: 'var(--f6E6E73)' }}>
@@ -197,7 +198,7 @@ export function MemberProgressPage() {
                   <b style={{ fontWeight: 600 }}>{uploadLabel(b)}</b>
                   <span style={{ color: 'var(--f6E6E73)' }}> · 파일 {b.fileCount}개{i === 0 ? ' · 최근 업로드' : ''}</span>
                 </span>
-                <Chip phase={b.phase} />
+                <Chip phase={b.phase} stages={b.stages} />
               </button>
             ))}
           </div>
@@ -212,7 +213,7 @@ export function MemberProgressPage() {
           <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600, lineHeight: 1.35 }}>{h.title}</h2>
           <p style={{ margin: '4px 0 0', fontSize: 14, color: 'var(--f6E6E73)', lineHeight: 1.6 }}>{h.description}</p>
         </div>
-        <span style={{ display: 'inline-flex', alignItems: 'center', height: 28, padding: '0 10px', border: '1px solid var(--fE5E5EA)', borderRadius: 4, fontSize: 13, fontWeight: 600 }}>{memberProgressText(current.phase)}</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', height: 28, padding: '0 10px', border: '1px solid var(--fE5E5EA)', borderRadius: 4, fontSize: 13, fontWeight: 600 }}>{memberProgressText(current.phase, current.stages)}</span>
       </section>
 
       <section aria-label="처리 단계">
