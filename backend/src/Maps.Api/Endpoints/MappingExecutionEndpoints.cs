@@ -405,7 +405,8 @@ public static class MappingExecutionEndpoints
         if (!CandidateReady(row)) return Conflict("gold_load_mapping_not_ready");
         var input = await store.CurrentAsync(row, ct);
         if (input is null) return Conflict(Rejected);
-        if (resolver.Resolve(row) is not { Length: > 0 } mappingRunId) return Unavailable("gold_load_mapping_run_unconfirmed");
+        // 2026-11-27(금) [mapping.mapping_run에서 매핑 실행 ID를 읽게 되어서] 읽기를 비동기로 수정
+        if (await resolver.ResolveAsync(row, ct) is not { Length: > 0 } mappingRunId) return Unavailable("gold_load_mapping_run_unconfirmed");
         try
         {
             var jobId = await jobs.StartGoldLoadAsync(input.Request(releaseId), mappingRunId, ct);
