@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { agentWidthLimits, clampAgentWidth } from './agentSplitLayoutMath.mjs';
 import './agentSplitLayout.css';
 
@@ -8,32 +8,46 @@ type AgentSplitLayoutProps = {
   agentOpen?: boolean;
   storageKey: 'target' | 'mapping' | 'dictionary';
   defaultAgentWidth: number;
+  /** 에이전트 패널이 이보다 좁아지지 않게 한다 (기본 290) */
+  minAgentWidth?: number;
+  /** 패널 안의 접기 버튼으로 패널을 접고, 오른쪽 아래 버튼으로 다시 펼친다 */
+  collapsible?: boolean;
+  /** 기본 폭을 바꿨을 때 이전에 저장된 폭을 버리려고 올린다 */
+  storageVersion?: string;
+  /** 접었을 때 다시 펼치는 버튼 이름 */
+  reopenLabel?: string;
 };
+
+// 2026-11-28(토) [에이전트 창 접기 버튼을 만들어 달라는 요청]으로 패널 안에서 접기 · 펼치기를 부르는 컨텍스트 추가
+const SplitCtx = createContext<{ fold: () => void; unfold: () => void } | null>(null);
+export function useAgentSplit() { return useContext(SplitCtx); }
 
 type DragSnapshot = { pointerId: number; startX: number; startWidth: number };
 
 /** Resizable presentation only; does not affect data, approvals, or agent execution. */
-export function AgentSplitLayout({ children, agent, agentOpen = true, storageKey, defaultAgentWidth }: AgentSplitLayoutProps) {
+export function AgentSplitLayout({ children, agent, agentOpen = true, storageKey, defaultAgentWidth, minAgentWidth = 290, collapsible = false, storageVersion = '', reopenLabel = '에이전트 열기' }: AgentSplitLayoutProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragSnapshot | null>(null);
   const widthRef = useRef(defaultAgentWidth);
   const [containerWidth, setContainerWidth] = useState(1280);
   const [isDragging, setIsDragging] = useState(false);
-  const storeKey = `maps-agent-panel-width-${storageKey}`;
+  const [folded, setFolded] = useState(false);
+  const split = useMemo(() => collapsible ? { fold: () => setFolded(true), unfold: () => setFolded(false) } : null, [collapsible]);
+  const storeKey = `maps-agent-panel-width-${storageKey}${storageVersion}`;
   const [agentWidth, setAgentWidth] = useState(() => {
     try {
       const stored = Number(window.localStorage.getItem(storeKey));
-      return Number.isFinite(stored) && stored >= 290 && stored <= 680 ? stored : defaultAgentWidth;
+      return Number.isFinite(stored) && stored >= minAgentWidth && stored <= 680 ? stored : defaultAgentWidth;
     } catch {
       return defaultAgentWidth;
     }
   });
 
   const updateWidth = useCallback((requestedWidth: number) => {
-    const nextWidth = clampAgentWidth(requestedWidth, containerRef.current?.getBoundingClientRect().width ?? containerWidth);
+    const nextWidth = clampAgentWidth(requestedWidth, containerRef.current?.getBoundingClientRect().width ?? containerWidth, minAgentWidth);
     widthRef.current = nextWidth;
     setAgentWidth(nextWidth);
-  }, [containerWidth]);
+  }, [containerWidth, minAgentWidth]);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -42,7 +56,7 @@ export function AgentSplitLayout({ children, agent, agentOpen = true, storageKey
       const width = element.getBoundingClientRect().width;
       setContainerWidth(width);
       setAgentWidth(current => {
-        const clamped = clampAgentWidth(current, width);
+        const clamped = clampAgentWidth(current, width, minAgentWidth);
         widthRef.current = clamped;
         return clamped;
       });
@@ -55,7 +69,7 @@ export function AgentSplitLayout({ children, agent, agentOpen = true, storageKey
     }
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
-  }, []);
+  }, [minAgentWidth]);
 
   const persistWidth = () => {
     try { window.localStorage.setItem(storeKey, String(widthRef.current)); } catch { /* Storage is optional. */ }
@@ -81,7 +95,7 @@ export function AgentSplitLayout({ children, agent, agentOpen = true, storageKey
     persistWidth();
   };
   const handleKeyboard = (event: KeyboardEvent<HTMLDivElement>) => {
-    const limits = agentWidthLimits(containerWidth);
+    const limits = agentWidthLimits(containerWidth, minAgentWidth);
     let next: number | null = null;
     if (event.key === 'ArrowLeft') next = agentWidth + (event.shiftKey ? 60 : 24);
     if (event.key === 'ArrowRight') next = agentWidth - (event.shiftKey ? 60 : 24);
@@ -90,13 +104,13 @@ export function AgentSplitLayout({ children, agent, agentOpen = true, storageKey
     if (next === null) return;
     event.preventDefault();
     updateWidth(next);
-    const resolved = clampAgentWidth(next, containerWidth);
+    const resolved = clampAgentWidth(next, containerWidth, minAgentWidth);
     try { window.localStorage.setItem(storeKey, String(resolved)); } catch { /* Storage is optional. */ }
   };
 
-  const limits = agentWidthLimits(containerWidth);
+  const limits = agentWidthLimits(containerWidth, minAgentWidth);
   const style = { '--maps-agent-panel-width': `${agentWidth}px` } as CSSProperties;
-  return <div ref={containerRef} className={`maps-agent-split${agentOpen ? '' : ' agent-hidden'}${isDragging ? ' is-resizing' : ''}`} style={style}>
+  return <div ref={containerRef} className={`maps-agent-split${agentOpen ? '' : ' agent-hidden'}${agentOpen && folded ? ' agent-folded' : ''}${isDragging ? ' is-resizing' : ''}`} style={style}>
     <div className="maps-agent-split-editor">{children}</div>
     {agentOpen && <>
       <div className="maps-agent-split-divider" role="separator" aria-orientation="vertical"
@@ -108,7 +122,10 @@ export function AgentSplitLayout({ children, agent, agentOpen = true, storageKey
         title="드래그로 너비 조절 · 방향키로 미세 조정 · 더블클릭으로 초기화">
         <span className="maps-agent-split-grip" aria-hidden="true">⋮</span>
       </div>
-      <div className="maps-agent-split-panel">{agent}</div>
+      <div className="maps-agent-split-panel"><SplitCtx.Provider value={split}>{agent}</SplitCtx.Provider></div>
+      {folded && <button type="button" className="maps-agent-reopen" onClick={() => setFolded(false)}>
+        <img src={`${import.meta.env.BASE_URL}claude-mark.png`} alt="" width={20} height={20} />{reopenLabel}
+      </button>}
     </>}
   </div>;
 }

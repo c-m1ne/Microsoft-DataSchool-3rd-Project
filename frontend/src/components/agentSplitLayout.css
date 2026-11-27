@@ -61,3 +61,10 @@
   .maps-agent-split { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .maps-agent-split-divider { display: none; }
 }
+
+/* 2026-11-28(토) [에이전트 창 접기 버튼을 만들어 달라는 요청]으로 접힌 상태와 다시 펼치는 버튼 스타일 추가 */
+.maps-agent-split.agent-folded { grid-template-columns: minmax(0, 1fr); }
+.maps-agent-split.agent-folded .maps-agent-split-divider,
+.maps-agent-split.agent-folded .maps-agent-split-panel { display: none; }
+.maps-agent-reopen { position: fixed; right: 24px; bottom: 24px; z-index: 40; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px 0 10px; border: 1px solid var(--fE5E5EA, #e5e5ea); border-radius: 4px; background: var(--bFFFFFF, #fff); color: var(--f1D1D1F, #1d1d1f); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 8px 24px rgba(0, 0, 0, .16); }
+.maps-agent-reopen:hover { background: var(--bF2F2F4, #f2f2f4); }

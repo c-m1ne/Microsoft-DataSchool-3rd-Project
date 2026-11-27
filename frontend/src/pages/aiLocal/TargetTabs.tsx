@@ -47,7 +47,8 @@ export function TargetFrame({ title, active, meta, done = [], locked = [], lockH
   return <main className="maps-local-page mt-page">
     {/* 2026-11-27(금) [제목 위 · 아래 설명을 없애 달라는 요청]으로 경로와 설명 문구 제거 */}
     <div className="mt-head"><h1>{title}</h1></div>
-    {agent ? <AgentSplitLayout storageKey="target" defaultAgentWidth={400} agent={agent}>{folder}</AgentSplitLayout> : folder}
+    {/* 2026-11-28(토) [에이전트 창이 좁아지면 깨지고 접기 버튼이 필요하다는 요청]으로 최소 너비와 접기 사용, [기본 채팅창이 너무 크다는 요청]으로 이전에 저장된 폭을 버리고 기본 폭 400부터 다시 시작 */}
+    {agent ? <AgentSplitLayout storageKey="target" defaultAgentWidth={400} minAgentWidth={360} storageVersion="-v2" collapsible reopenLabel="MAPS 에이전트 열기" agent={agent}>{folder}</AgentSplitLayout> : folder}
   </main>;
 }
 
