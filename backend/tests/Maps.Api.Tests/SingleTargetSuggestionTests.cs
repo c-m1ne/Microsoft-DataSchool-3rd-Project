@@ -222,6 +222,54 @@ public sealed class SingleTargetSuggestionTests
         Assert.Equal(0, handler.RequestCount);
     }
 
+    [Fact]
+    public async Task Explicit_source_recommendation_retries_an_abstention_and_returns_model_fields()
+    {
+        var handler = new ModelHandler(Reply("""
+            {"status":"held","term":null,"reason":"업무 의미를 확인할 수 없습니다."}
+            """), Reply("""
+            {"status":"suggested","term":"분류명","physicalName":"MODEL_CATEGORY_NAME","dataType":"VARCHAR(73)","reason":"문자열 분류 명칭으로 추정했으며 검토가 필요합니다."}
+            """));
+        using var app = App(handler);
+        using var client = Client(app);
+        var previewId = await Prepare(client);
+        using var response = await client.PostAsJsonAsync(Route + "/assistant", new
+        {
+            previewId, sourceId = "__single__", candidateId = (string?)null,
+            text = "inbound_type 추천해줘", preferredSourceId = "column-2"
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("ai_new", result.GetProperty("recommendationSource").GetString());
+        Assert.Equal("column-2", result.GetProperty("singleSourceId").GetString());
+        Assert.Equal("분류명", result.GetProperty("suggestedTerm").GetString());
+        var target = result.GetProperty("independentTarget");
+        Assert.Equal("MODEL_CATEGORY_NAME", target.GetProperty("physicalName").GetString());
+        Assert.Equal("VARCHAR(73)", target.GetProperty("dataType").GetString());
+        Assert.Equal(2, handler.RequestCount);
+        Assert.DoesNotContain("SYNTHETIC_PRIVATE_ROW", handler.Body!);
+        using var sent = JsonDocument.Parse(handler.Body!);
+        Assert.Contains("Do not ask for clarification or respond with held", sent.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!);
+    }
+
+    [Fact]
+    public async Task Repeated_abstention_is_an_explicit_error_without_fabricated_candidate()
+    {
+        var handler = new ModelHandler(Reply("""
+            {"status":"held","term":null,"reason":"업무 의미 미확인"}
+            """));
+        using var app = App(handler);
+        using var client = Client(app);
+        var previewId = await Prepare(client);
+        using var response = await client.PostAsJsonAsync(Route + "/assistant", new
+        {
+            previewId, sourceId = "__single__", candidateId = (string?)null,
+            text = "inbound_type 추천해줘", preferredSourceId = "column-2"
+        });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(2, handler.RequestCount);
+    }
+
     private static WebApplicationFactory<Program> App(ModelHandler handler)
     {
         var app = new WebApplicationFactory<Program>();
@@ -270,7 +318,7 @@ public sealed class SingleTargetSuggestionTests
             ValueTask.FromResult(GetToken(context, token));
     }
 
-    private sealed class ModelHandler(string response) : HttpMessageHandler
+    private sealed class ModelHandler(string response, string? retryResponse = null) : HttpMessageHandler
     {
         public int RequestCount { get; private set; }
         public string? Body { get; private set; }
@@ -278,7 +326,7 @@ public sealed class SingleTargetSuggestionTests
         {
             RequestCount++;
             Body = await request.Content!.ReadAsStringAsync(token);
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(response) };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(RequestCount > 1 && retryResponse is not null ? retryResponse : response) };
         }
     }
 }
