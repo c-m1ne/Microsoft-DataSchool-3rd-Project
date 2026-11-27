@@ -11,6 +11,7 @@ import { targetExampleQuestion, toggleTargetProposalSelection, type ColumnPropos
 import { sourceRefLabel } from './schemaMetadata';
 import { AgentIcon } from './AgentIcons';
 import { useSession } from '../../session/SessionContext';
+import { useAgentSplit } from '../../components/AgentSplitLayout';
 import './aiAgent.css';
 
 type Command = 'recommend' | 'schema' | 'ddl' | 'help';
@@ -45,6 +46,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
   const request = useRef<AbortController>();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const split = useAgentSplit();
   const [paletteIndex, setPaletteIndex] = useState(0);
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -72,6 +74,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
   useEffect(() => {
     if (!externalPrompt || externalPrompt.nonce === lastNonce.current) return;
     lastNonce.current = externalPrompt.nonce;
+    split?.unfold();
     send(externalPrompt.text);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalPrompt?.nonce]);
@@ -167,17 +170,12 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
         </div>
         <span className="maps-agent-live"><i className={running ? 'pulse' : ''} />{running ? '답변을 준비하고 있어요' : '질문을 기다리고 있어요'}</span>
       </div>
-      {running ? <button type="button" className="maps-agent-tool" onClick={stop}><AgentIcon name="stop" size={16} />중지</button> : <>
-        <button type="button" className="maps-agent-tool" aria-expanded={historyOpen} aria-label={`대화 기록 ${history.length}개`} title="대화 기록" onClick={() => setHistoryOpen(open => !open)}>
-          <AgentIcon name="history" />{history.length > 0 && <span className="maps-agent-tool-count">{history.length}</span>}<span className="maps-agent-tool-label">기록</span>
-        </button>
-        <button type="button" className="maps-agent-tool" aria-label="새 채팅" title="새 채팅" disabled={!!running} onClick={() => { flow.newChat('target'); setHistoryOpen(false); setInput(''); }}>
-          <AgentIcon name="newChat" /><span className="maps-agent-tool-label">새 채팅</span>
-        </button>
+      <div className="maps-agent-header-actions">
+        {split && !expanded && <button type="button" className="maps-agent-tool icon-only" aria-label="접기" title="접기" onClick={split.fold}><AgentIcon name="fold" /></button>}
         <button type="button" className="maps-agent-tool icon-only" aria-label={expanded ? '작게 보기' : '크게 보기'} title={expanded ? '작게 보기' : '크게 보기'} onClick={() => setExpanded(v => !v)}>
           <AgentIcon name={expanded ? 'collapse' : 'expand'} />
         </button>
-      </>}
+      </div>
     </header>
     <div className="maps-agent-context">
       <span>참조</span>
@@ -255,7 +253,15 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
       <div className="maps-agent-composer-footer"><div>
         <button type="button" aria-label="명령 메뉴 열기" title="명령" onClick={() => { setInput('/'); textareaRef.current?.focus(); }}>/</button>
         <button type="button" aria-label="추천 용어 열기" title="추천 용어" onClick={() => { setInput(prev => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}@`); textareaRef.current?.focus(); }}>@</button>
-        <span>{modelStatus}</span></div>
+        {running ? <button type="button" className="maps-agent-foot-tool" onClick={stop}><AgentIcon name="stop" size={14} />중지</button> : <>
+          <button type="button" className="maps-agent-foot-tool" aria-expanded={historyOpen} aria-label={`대화 기록 ${history.length}개`} title="대화 기록" onClick={() => setHistoryOpen(open => !open)}>
+            <AgentIcon name="history" size={15} />기록{history.length > 0 && <span className="maps-agent-tool-count">{history.length}</span>}
+          </button>
+          <button type="button" className="maps-agent-foot-tool" aria-label="새 채팅" title="새 채팅" onClick={() => { flow.newChat('target'); setHistoryOpen(false); setInput(''); }}>
+            <AgentIcon name="newChat" size={15} />새 채팅
+          </button>
+        </>}
+        <span className="maps-agent-model-status">{modelStatus}</span></div>
         <button type="button" className="maps-agent-send" onClick={() => send(input)} disabled={!input.trim() || !!running} aria-label="메시지 보내기"><AgentIcon name="send" size={17} strokeWidth={2.2} /></button></div>
     </div>
   </aside>;

@@ -211,7 +211,8 @@
 .maps-agent-composer>textarea:focus,.maps-agent-composer>textarea:focus-visible{outline:none;}
 
 /* 2026-11-28(토) [에이전트임을 한눈에 알 수 있는 목업을 적용해 달라는 요청]으로 타겟 설계 에이전트 패널의 어두운 헤더 · 흰 원형 아이콘 · MAPS 글자 색 · 상태 줄 · 연회색 대화 배경 · 버튼과 입력창 둥글기 축소 스타일 추가 */
-.maps-agent-panel.maps-agent-hero{border:2px solid var(--b1D1D1F);box-shadow:0 18px 48px rgba(var(--ink-rgb),.22);}
+/* 2026-11-28(토) [채팅창을 감싸는 검정 선이 너무 튄다는 요청]으로 굵은 검정 테두리를 옅은 선으로 수정 */
+.maps-agent-panel.maps-agent-hero{border:1px solid var(--claude-line);box-shadow:0 10px 32px rgba(var(--ink-rgb),.12);}
 .maps-agent-panel.maps-agent-hero .maps-agent-header{background:var(--b1D1D1F);color:var(--on-strong);border-bottom:0;min-height:68px;padding:14px 16px;gap:12px;}
 .maps-agent-hero .maps-agent-logo{width:40px;height:40px;border-radius:50%;background:#fff;color:#1d1d1f;animation:maps-agent-ring 2s infinite;}
 @keyframes maps-agent-ring{0%{box-shadow:0 0 0 0 rgba(255,255,255,.5);}100%{box-shadow:0 0 0 12px rgba(255,255,255,0);}}
@@ -245,3 +246,15 @@
 .maps-agent-hero .maps-agent-palette{border-radius:4px;}
 /* 2026-11-28(토) [헤더 아이콘을 Claude 공식 이미지로 바꿔 달라는 요청]으로 이미지 크기 스타일 추가 */
 .maps-agent-hero .maps-agent-logo img{display:block;width:24px;height:24px;}
+
+/* 2026-11-28(토) [좁아지면 헤더가 깨지고 기록 · 새 채팅을 입력창 아래로 옮겨 달라는 요청]으로 헤더 오른쪽 버튼 묶음, 입력창 아래 도구 버튼, 한 줄 말줄임 스타일 추가 */
+.maps-agent-hero .maps-agent-header-actions{margin-left:auto;display:flex;gap:6px;flex:none;}
+.maps-agent-hero .maps-agent-header-title{min-width:0;}
+.maps-agent-hero .maps-agent-header-title strong,.maps-agent-hero .maps-agent-live{white-space:nowrap;}
+.maps-agent-hero .maps-agent-live{overflow:hidden;text-overflow:ellipsis;}
+.maps-agent-hero .maps-agent-logo{flex:none;}
+.maps-agent-hero .maps-agent-composer-footer>div:first-child{flex:1;}
+.maps-agent-hero .maps-agent-composer-footer .maps-agent-foot-tool{position:relative;width:auto;height:28px;padding:0 8px;gap:4px;font-size:12px;font-weight:600;white-space:nowrap;flex:none;}
+.maps-agent-hero .maps-agent-composer-footer .maps-agent-foot-tool:hover,.maps-agent-hero .maps-agent-composer-footer .maps-agent-foot-tool[aria-expanded="true"]{background:#f2f2f4;}
+.maps-agent-hero .maps-agent-composer-footer .maps-agent-foot-tool .maps-agent-tool-count{margin:0;top:-7px;left:auto;right:-5px;background:#1d1d1f;color:#fff;}
+.maps-agent-hero .maps-agent-composer-footer .maps-agent-model-status{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
