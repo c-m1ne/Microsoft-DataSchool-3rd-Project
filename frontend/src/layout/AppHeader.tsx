@@ -1,14 +1,12 @@
+// 2026-11-27(금) [처리 중인 회원사를 하단 상태 줄로 옮겨 달라는 요청]으로 상단 막대의 회원사 선택 버튼 제거
 // 2026-11-27(금) [우리 브랜드 색이 화면 곳곳에 자연스럽게 녹아들게 하려고] MAPS 로고를 마이크로소프트 로고 색으로(관리자 화면도 Logo 사용), 브랜드 모드 상단 바를 오렌지로 하려고 className 추가
 // 2026-11-25(수) [목업과 같게 해 달라는 요청]으로 상단 막대를 바로가기(점 9개) · 처리 중인 회원사 · 검색 · 보안 · 알림 · 설정 · 계정 순서로 다시 만듦
 // 2026-11-04(수) [화면설계서 CMN-001~005 구현]로 상단 헤더(주 메뉴 · 알림 · 모드 · 계정) 추가
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useBatchPicker } from '../components/BatchPicker';
 import { env } from '../config/env';
 import { useMasking } from '../masking/MaskingContext';
 import { railFor, ROUTES } from '../routes';
-import { useSelectedBatch } from '../session/selectedBatch';
-import { useSelectedLinked } from '../session/selectedLinked';
 import { useUploadCompany } from '../session/uploadCompany';
 import { useSession } from '../session/SessionContext';
 import { ROLE_LABEL } from '../session/types';
@@ -56,7 +54,6 @@ const I = {
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4',
   gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14 M20 20l-4-4',
-  chevron: 'M6 9l6 6 6-6',
   logout: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10',
   ext: 'M7 17L17 7 M9 7h8v8',
   monitor: 'M4 20V4 M4 20h16 M8 16v-5 M12 16V8 M16 16v-3',
@@ -82,10 +79,6 @@ export function AppHeader({ notifications, security }: Props) {
   const { session, signOut } = useSession();
   const { theme, setTheme } = useTheme();
   const { maskPii, setMaskPii } = useMasking();
-  const picker = useBatchPicker();
-  const selectedBatch = useSelectedBatch();
-  const selectedLinked = useSelectedLinked();
-  const selected = selectedBatch ?? selectedLinked;
   const uploadCompany = useUploadCompany();
   const live = useLiveStages(true);
   const navigate = useNavigate();
@@ -124,20 +117,6 @@ export function AppHeader({ notifications, security }: Props) {
             <Logo size={20} />
           )}
         </button>
-        {!isRequester && (
-          <button type="button" aria-label={selected ? `처리 중인 회원사 ${selected.company}, 눌러서 변경` : '처리할 회원사 선택'} onClick={picker.open} className="wa-btn" style={{ height: 32, padding: '0 12px', borderRadius: 4, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', gap: 8, fontSize: 13, whiteSpace: 'nowrap' }}>
-            <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: selected ? 'var(--success)' : 'var(--danger)' }} />
-            {selected ? (
-              <>
-                <span style={{ color: 'var(--f6E6E73)' }}>처리 중인 회원사</span>
-                <b style={{ fontWeight: 600 }}>{selected.company}</b>
-              </>
-            ) : (
-              <span style={{ color: 'var(--f6E6E73)' }}>처리할 회원사를 선택해 주세요</span>
-            )}
-            <Ico d={I.chevron} size={12} sw={2} />
-          </button>
-        )}
         <div style={{ flex: '1 1 0' }} />
         {/* 2026-11-26(목) [어떤 회원사로 업로드 중인지 우측에 보여 달라는 요청]으로 초록 점 · 회원사 이름 · 업로드 중 표시 추가 */}
         {isRequester && uploadCompany && (

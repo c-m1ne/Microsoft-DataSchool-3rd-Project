@@ -71,7 +71,7 @@ export function AppShell() {
     >
       <BatchPickerProvider>
         <AppHeader notifications={NO_NOTIFICATIONS} security={NO_STATUS.security} />
-        <StatusBar info={NO_STATUS} />
+        <StatusBar />
         <div style={{ display: 'flex', alignItems: 'flex-start' }}>
           <AppRail />
           {requesterUpload && <SidePane title="데이터 등록" items={uploadItems} />}

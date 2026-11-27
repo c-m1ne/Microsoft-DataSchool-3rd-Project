@@ -1,3 +1,4 @@
+// 2026-11-27(금) [분야별 에이전트 표시를 없애고 처리 중인 회원사 선택을 상태 줄로 옮기라는 요청]으로 에이전트 버튼 제거, 회원사 버튼 추가
 // 2026-11-25(수) [목업의 상태 줄과 같게] 회원사 선택은 상단 막대로, 보안 상태는 상단 보안 아이콘으로 옮기고 에이전트 · 연결 상태만 남김
 // 2026-11-24(화) [시스템 연동 회원사도 위쪽 처리할 회원사 표시에 보이게] 제출 없이 고른 연동 회원사 이름도 표시하도록 수정
 // 2026-11-04(수) [화면설계서 CMN-006 구현]로 보안 · 에이전트 · 연결 상태 줄 추가
@@ -5,9 +6,12 @@ import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 // 2026-11-04(수) [개인정보 가림 해제 버튼을 모든 화면에 둘 필요]로 가림 설정 연결 추가
 import { useMasking } from '../masking/MaskingContext';
 import { useDataProvider } from '../data/DataProviderContext';
+import { useBatchPicker } from '../components/BatchPicker';
+import { useSelectedBatch } from '../session/selectedBatch';
+import { useSelectedLinked } from '../session/selectedLinked';
 import { useSession } from '../session/SessionContext';
 import { HEADER_H, STATUS_H } from './chrome';
-import { BotIcon, LockIcon, WifiOffIcon } from './icons';
+import { LockIcon, WifiOffIcon } from './icons';
 
 export interface SecurityRow {
   key: string;
@@ -45,10 +49,14 @@ const btn: CSSProperties = {
   padding: 0,
 };
 
-export function StatusBar({ info }: { info: StatusInfo }) {
+export function StatusBar() {
   const { session } = useSession();
   const { maskPii, setMaskPii } = useMasking();
   const provider = useDataProvider();
+  const picker = useBatchPicker();
+  const selectedBatch = useSelectedBatch();
+  const selectedLinked = useSelectedLinked();
+  const selected = selectedBatch ?? selectedLinked;
   const check = provider.checkConnection;
   const [browserOnline, setBrowserOnline] = useState(() => navigator.onLine);
   const [server, setServer] = useState<{ ok: boolean; ms: number } | null>(null);
@@ -89,7 +97,6 @@ export function StatusBar({ info }: { info: StatusInfo }) {
 
   if (!session) return null;
   const isRequester = session.role === 'requester';
-  const agent = info.agent;
   const net: Net = !browserOnline ? 'off' : !check ? 'ok' : server === null ? 'checking' : server.ok ? 'ok' : 'off';
   const netTitle = !browserOnline ? '인터넷 연결 안 됨' : !check ? '인터넷 연결됨' : net === 'checking' ? '서버 확인 중' : net === 'ok' ? '서버 연결됨' : '서버 연결 안 됨';
   const netDetail = net === 'ok' && server?.ok ? `응답 ${server.ms}ms` : '';
@@ -97,12 +104,19 @@ export function StatusBar({ info }: { info: StatusInfo }) {
   return (
     <>
       <div role="region" aria-label="시스템 상태" style={{ position: 'sticky', top: HEADER_TOP, zIndex: 4, minHeight: STATUS_H, boxSizing: 'border-box', background: 'var(--bFFFFFF)', borderBottom: '1px solid var(--fE5E5EA)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 16px', padding: '4px 20px', fontSize: 13 }}>
+        {/* 2026-11-27(금) [분야별 에이전트를 없애고 그 자리에 처리 중인 회원사를 두라는 요청]으로 상단 막대의 회원사 선택 버튼을 이쪽으로 이동 */}
         {!isRequester && (
-          <button type="button" aria-label="분야별 에이전트" style={{ ...btn, minWidth: 0, height: 28, padding: '0 10px', borderRadius: 2 }}>
-            <BotIcon size={15} />
-            {agent?.running && <span className="e-agdot" aria-hidden="true" />}
-            <b style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{agent?.label ?? '분야별 에이전트'}</b>
-            <span style={{ color: 'var(--f6E6E73)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{agent?.activity ?? '프로파일링 후 데이터 분야를 판별해요'}</span>
+          <button type="button" aria-label={selected ? `처리 중인 회원사 ${selected.company}, 눌러서 변경` : '처리할 회원사 선택'} onClick={picker.open} className="wa-btn" style={{ height: 28, padding: '0 12px', borderRadius: 4, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', gap: 8, fontSize: 13, whiteSpace: 'nowrap', minWidth: 0 }}>
+            <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: selected ? 'var(--success)' : 'var(--danger)' }} />
+            {selected ? (
+              <>
+                <span style={{ color: 'var(--f6E6E73)' }}>처리 중인 회원사</span>
+                <b style={{ fontWeight: 600 }}>{selected.company}</b>
+              </>
+            ) : (
+              <span style={{ color: 'var(--f6E6E73)' }}>처리할 회원사를 선택해 주세요</span>
+            )}
+            <svg viewBox="0 0 24 24" width={12} height={12} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
           </button>
         )}
         <div style={{ flex: '1 1 0' }} />
