@@ -21,6 +21,7 @@ import { PageHeading } from '../aiLocal/DevTargetLayout';
 import { AgentIcon } from '../aiLocal/AgentIcons';
 import '../aiLocal/aiLocal.css';
 import './mappingWebPreview.css';
+import { useConfirm } from '../../components/Confirm';
 
 const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 const ROW = 60; // 카드 높이 50 + 간격 10 (연결선 좌표 계산에 쓴다)
@@ -39,6 +40,7 @@ function sourceBindingKey(row: CustomerTargetRow): string | undefined {
 }
 
 export function OperationalMappingPage() {
+  const confirm = useConfirm();
   const location = useLocation();
   const provider = useDataProvider();
   const { session } = useSession();
@@ -98,11 +100,12 @@ export function OperationalMappingPage() {
     return () => controller.abort();
   }, [useInventory, targetApi, companyId, session, inventoryRefresh]);
 
-  function selectCustomerTarget(key: string) {
+  async function selectCustomerTarget(key: string) {
     const row = rows.find(item => customerMappingTargetKey(item) === key);
     if (!row || !batch || selectionBusy || inventoryBusy) return;
+    // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
     if (row.batchId !== batch.id && drafts.length &&
-        !window.confirm('다른 배치로 이동하면 현재 세션 설계 초안이 사라질 수 있어요. 이동할까요?')) return;
+        !(await confirm({ title: '다른 배치로 이동할까요?', message: '다른 배치로 이동하면 현재 세션 설계 초안이 사라질 수 있어요.', confirmLabel: '이동', cancelLabel: '머무르기' }))) return;
     if (selectedTarget && customerMappingTargetKey(selectedTarget) === key && enteredBatch === batch.id) return;
     setEnteredBatch(undefined);
     setEnteredTarget(undefined);
@@ -121,17 +124,18 @@ export function OperationalMappingPage() {
     if (key) sourceGroups.set(key, [...(sourceGroups.get(key) ?? []), row]);
   }
 
-  function selectCustomerSource(key: string) {
+  async function selectCustomerSource(key: string) {
     const matches = sourceGroups.get(key);
     if (!matches?.length || !batch || selectionBusy || inventoryBusy) return;
     if (selectedTarget && sourceBindingKey(selectedTarget) === key) return;
     if (matches.length === 1) {
-      selectCustomerTarget(customerMappingTargetKey(matches[0]));
+      await selectCustomerTarget(customerMappingTargetKey(matches[0]));
       return;
     }
     const row = matches[0];
+    // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
     if (row.batchId !== batch.id && drafts.length &&
-        !window.confirm('다른 배치로 이동하면 현재 세션 설계 초안이 사라질 수 있어요. 이동할까요?')) return;
+        !(await confirm({ title: '다른 배치로 이동할까요?', message: '다른 배치로 이동하면 현재 세션 설계 초안이 사라질 수 있어요.', confirmLabel: '이동', cancelLabel: '머무르기' }))) return;
     setEnteredBatch(undefined);
     setEnteredTarget(undefined);
     setEnteredInventory([]);

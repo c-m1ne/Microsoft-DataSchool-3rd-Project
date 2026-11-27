@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { bronzeStateLabels, type BronzeSourceList, type BronzeSourceSummary } from '../../data/bronzeSource';
 import { useDevAiFlow } from './DevAiFlow';
 import type { DirectSourceCsvResult } from '../../data/directSourceCsv';
+import { useConfirm } from '../../components/Confirm';
 
 const MAX_COLUMNS = 64;
 
@@ -29,6 +30,7 @@ function sourceRef(source: BronzeSourceSummary) {
 }
 
 export function BronzeSourcePicker({ disabled }: { disabled: boolean }) {
+  const confirm = useConfirm();
   const flow = useDevAiFlow();
   const api = flow.bronzeSources;
   const batchId = flow.batchId;
@@ -105,9 +107,10 @@ export function BronzeSourcePicker({ disabled }: { disabled: boolean }) {
           {source.reason === 'schema_metadata_missing' ? <span className="maps-local-secondary">등록 파일은 확인됐지만 이 파일의 스키마가 아직 생성되지 않았어요. 데이터 준비 단계 완료 후 다시 확인해 주세요.</span> : source.reason && ` (${source.reason})`}
           {source.columnCount !== null && source.columnCount > MAX_COLUMNS && ' · 컬럼 64개 초과'}
           {activeSource ? <span role="status"> · 설계 입력 연결됨</span> : <> {' '}<button type="button" className="maps-local-link-button" disabled={disabled || !usableSource(source) || flow.busy || loading}
-            onClick={() => {
+            // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
+            onClick={async () => {
               if ((flow.columns.length || flow.file || flow.contextUploads?.customer_metadata || flow.contextUploads?.business_concept) &&
-                  !window.confirm('현재 작업 중인 설계와 참조 자료가 변경될 수 있어요. 이 Source로 전환할까요?')) return;
+                  !(await confirm({ title: '이 Source로 전환할까요?', message: '현재 작업 중인 설계와 참조 자료가 변경될 수 있어요.', confirmLabel: '전환' }))) return;
               void flow.analyzeBronze(sourceRef(source));
             }}>
             {selected ? '이 Source 다시 분석' : '이 Source로 설계'}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
 import { describeExecutionCode, executionDisplay, executionError, executionTone, isPrepared, type MappingExecutionRelease, type StatusTone } from '../../data/mappingExecution';
 import { canPublishMapping, reviewDeliveryKey } from '../../data/operationalMappingReview';
+import { useConfirm } from '../../components/Confirm';
 
 export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliveryRefresh, disabled, onWorkingChange, render }: {
   batchId: string;
@@ -14,6 +15,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
   render?: (buttons: ReactNode, log: ReactNode, status?: { text: string; tone: StatusTone }) => ReactNode;
 }) {
   const { mappingExecution: api, operationalMappingReview } = useDataProvider();
+  const confirm = useConfirm();
   const [release, setRelease] = useState<MappingExecutionRelease>();
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -139,14 +141,16 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
           : latest
           ? '기존 릴리스에 진행 중인 준비 작업이 없는지 확인했나요? 확인했다면 Fabric에서 실행 패키지 준비를 요청합니다.'
           : '현재 확정된 타겟과 매핑으로 Fabric 실행 패키지를 준비할까요?';
-        if (!window.confirm(prompt)) return;
+        // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
+        if (!(await confirm({ title: '실행 준비를 요청할까요?', message: prompt, confirmLabel: '요청' }))) return;
         setProgress('서버 입력 검증 및 Fabric 준비 작업 접수 요청 중…');
         const requested = await api.prepare(batchId, targetVersion);
         setProgress('접수된 실행 릴리스 상태를 확인하는 중…');
         setRelease(await api.read(batchId, requested.releaseId));
         return;
       }
-      if (!window.confirm('현재 확정된 타겟과 매핑의 실행을 승인하고 Fabric 매핑엔진을 실행할까요?')) return;
+      // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
+      if (!(await confirm({ title: '매핑엔진을 실행할까요?', message: '현재 확정된 타겟과 매핑의 실행을 승인하고 Fabric 매핑엔진을 실행해요.', confirmLabel: '실행' }))) return;
       setProgress('실행 승인 및 Fabric 매핑엔진 요청 중…');
       if (!latest.approvedAt) await api.transition(batchId, latest.releaseId, 'approve');
       if (!latest.activatedAt) await api.transition(batchId, latest.releaseId, 'activate');

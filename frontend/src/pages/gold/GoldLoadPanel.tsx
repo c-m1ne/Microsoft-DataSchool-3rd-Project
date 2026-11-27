@@ -3,10 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
 import { executionError, goldLoadDisplay, isCandidateReady, type MappingExecutionRelease } from '../../data/mappingExecution';
 import { useSelectedBatch } from '../../session/selectedBatch';
+import { useConfirm } from '../../components/Confirm';
 
 const card = { background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '18px 24px', marginBottom: 16 } as const;
 
 export function GoldLoadPanel() {
+  const confirm = useConfirm();
   const { mappingExecution: api, operationalMappingReview } = useDataProvider();
   const batchId = useSelectedBatch()?.id;
   const [release, setRelease] = useState<MappingExecutionRelease | null | undefined>(undefined);
@@ -45,7 +47,8 @@ export function GoldLoadPanel() {
 
   async function start() {
     if (!api || !batchId || !release || locked.current || !ready) return;
-    if (!window.confirm('매핑 결과를 골드 테이블에 적재할까요? Fabric 파이프라인이 실행돼요.')) return;
+    // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
+    if (!(await confirm({ title: '골드 테이블에 적재할까요?', message: '매핑 결과를 골드 테이블에 적재해요. Fabric 파이프라인이 실행돼요.', confirmLabel: '적재' }))) return;
     locked.current = true;
     setWorking(true);
     setError('');

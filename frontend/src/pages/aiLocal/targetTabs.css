@@ -155,3 +155,14 @@
 .mt-card .maps-local-alert { margin: 0; }
 .mt-confirm-note { font-size: 13px; color: var(--f6E6E73); line-height: 1.7; }
 .mt-confirm-note div::before { content: '· '; }
+
+/* 2026-11-27(금) [타겟 설계의 컬럼 순서를 마우스로 바꾸게 해 달라는 요청]으로 순서 손잡이와 놓을 자리 표시 스타일 추가 */
+.mt-rank { display: inline-flex; align-items: center; gap: 2px; }
+.mt-drag { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--f8E8E93); cursor: grab; }
+.mt-drag:hover:not(:disabled) { background: var(--bF2F2F4); color: var(--f1D1D1F); }
+.mt-drag:active { cursor: grabbing; }
+.mt-drag:disabled { opacity: .3; cursor: default; }
+.mt-drag:focus-visible { outline: 2px solid var(--mark); outline-offset: 1px; }
+.mt-table tr.dragging { opacity: .45; }
+.mt-table tr.drop-before > td { box-shadow: inset 0 2px 0 var(--mark); }
+.mt-table tr.drop-after > td { box-shadow: inset 0 -2px 0 var(--mark); }
