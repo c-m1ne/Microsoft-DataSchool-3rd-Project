@@ -1,4 +1,4 @@
-// 2026-11-27(금) [브랜드 모드에서 왼쪽 메뉴의 선택 표시를 오렌지로 보이게 하려고] 선택 막대 색을 --rail-bar로 수정
+// 2026-11-27(금) [브랜드 모드에서 왼쪽 메뉴의 선택 표시를 오렌지로 보이게 하려고] 선택 막대 색을 --mark로 수정
 // 2026-11-25(수) [작업 영역 요청]으로 상단 주 메뉴를 왼쪽 아이콘 메뉴로 옮김
 import { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -97,7 +97,7 @@ export function AppRail() {
             onClick={() => navigate(it.kind === 'work' ? workAreaEntry(live) : it.path)}
             style={{ flexDirection: 'column', gap: 2, width: 52, padding: '8px 0 6px', borderRadius: 2, fontSize: 10, lineHeight: 1.2, textAlign: 'center', background: active ? 'rgba(var(--ink-rgb),.07)' : undefined }}
           >
-            <span aria-hidden="true" style={{ position: 'absolute', left: -4, top: 10, width: 3, height: 24, background: active ? 'var(--rail-bar)' : 'transparent' }} />
+            <span aria-hidden="true" style={{ position: 'absolute', left: -4, top: 10, width: 3, height: 24, background: active ? 'var(--mark)' : 'transparent' }} />
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d={RAIL_ICON[it.kind]} />
             </svg>
@@ -126,7 +126,7 @@ export function AppRail() {
                     }}
                     style={{ flexDirection: 'column', gap: 2, width: 52, padding: '8px 0 6px', borderRadius: 2, fontSize: 10, lineHeight: 1.2, textAlign: 'center', background: active ? 'rgba(var(--ink-rgb),.07)' : undefined }}
                   >
-                    <span aria-hidden="true" style={{ position: 'absolute', left: -4, top: 10, width: 3, height: 24, background: active ? 'var(--rail-bar)' : 'transparent' }} />
+                    <span aria-hidden="true" style={{ position: 'absolute', left: -4, top: 10, width: 3, height: 24, background: active ? 'var(--mark)' : 'transparent' }} />
                     {/* 2026-11-26(목) [회원사 이름 첫 글자 대신 사람 한 명 아이콘을 쓰라는 요청]으로 타일 내용 수정 */}
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d={MEMBER_ONE_ICON} />

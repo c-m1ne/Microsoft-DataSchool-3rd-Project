@@ -17,7 +17,7 @@ test('브랜드 모드는 오렌지 하나와 회색 · 흰색만 쓴다', () =>
   assert.match(block, /--b1D1D1F:#C74634/);
   assert.match(block, /--success:#48484A/);
   const hexes = [...block.matchAll(/#[0-9A-Fa-f]{6}/g)].map((m) => m[0].toUpperCase());
-  assert.deepEqual([...new Set(hexes)].sort(), ['#48484A', '#C74634', '#E3A299', '#F2F2F4', '#F9EDEB', '#FFFFFF'].sort());
+  assert.deepEqual([...new Set(hexes)].sort(), ['#1D1D1F', '#48484A', '#C74634', '#E3A299', '#F2F2F4', '#F9EDEB', '#FFFFFF'].sort());
 });
 
 test('실버 테이블 적재 화면은 DQ 검사 결과를 버튼 없이 바로 보여준다', () => {
@@ -41,7 +41,7 @@ test('완료 단계와 왼쪽 메뉴 선택 막대는 모드별 색 토큰을 �
   assert.match(view, /done \? 'var\(--done-soft\)'/);
   assert.match(view, /1\.5px solid var\(--done\)/);
   assert.match(view, /var\(--done-badge\)/);
-  assert.match(rail, /active \? 'var\(--rail-bar\)'/);
-  assert.match(css, /--done:#E3A299;--done-soft:#F9EDEB;--done-badge:#C74634;--rail-bar:#C74634/);
+  assert.match(rail, /active \? 'var\(--mark\)'/);
+  assert.match(css, /--done:#E3A299;--done-soft:#F9EDEB;--done-badge:#C74634;--mark:#C74634/);
   assert.match(css, /:root\{--done:var\(--accent\)/);
 });

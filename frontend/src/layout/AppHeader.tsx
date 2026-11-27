@@ -1,3 +1,4 @@
+// 2026-11-27(금) [우리 브랜드 색이 화면 곳곳에 자연스럽게 녹아들게 하려고] MAPS 로고 글자색을 --mark로 수정
 // 2026-11-25(수) [목업과 같게 해 달라는 요청]으로 상단 막대를 바로가기(점 9개) · 처리 중인 회원사 · 검색 · 보안 · 알림 · 설정 · 계정 순서로 다시 만듦
 // 2026-11-04(수) [화면설계서 CMN-001~005 구현]로 상단 헤더(주 메뉴 · 알림 · 모드 · 계정) 추가
 import { useState, type CSSProperties, type ReactNode } from 'react';
@@ -111,7 +112,7 @@ export function AppHeader({ notifications, security }: Props) {
             </svg>
           </IconBtn>
         )}
-        <button type="button" aria-label="MAPS 홈" onClick={() => navigate(isRequester ? ROUTES.landing : ROUTES.progress)} style={{ font: 'inherit', border: 0, background: 'transparent', padding: '0 4px', cursor: 'pointer', fontWeight: 700, fontSize: 15, color: 'var(--f1D1D1F)' }}>
+        <button type="button" aria-label="MAPS 홈" onClick={() => navigate(isRequester ? ROUTES.landing : ROUTES.progress)} style={{ font: 'inherit', border: 0, background: 'transparent', padding: '0 4px', cursor: 'pointer', fontWeight: 700, fontSize: 15, color: 'var(--mark)' }}>
           {/* 2026-11-26(목) [회원사 화면 로고를 소개 문구로 바꿔 달라는 요청]으로 회원사에게는 문구를 표시 */}
           {/* 2026-11-26(목) [문구 앞에 A가 회색인 MAPS 로고가 있어야 한다는 요청]으로 로고 추가 */}
           {isRequester ? (
