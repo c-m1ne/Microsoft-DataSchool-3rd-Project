@@ -268,19 +268,24 @@ public sealed class TargetPublicSearchTests
         {
             previewId = Read(preview, "previewId"), sourceId = "__target__", text = "신규항목 추천해줘",
         });
-        response.EnsureSuccessStatusCode();
-        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(valid ? "ai_new" : "held", Read(result, "recommendationSource"));
-        var fields = result.GetProperty("independentTarget");
         if (valid)
         {
+            response.EnsureSuccessStatusCode();
+            var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("ai_new", Read(result, "recommendationSource"));
+            var fields = result.GetProperty("independentTarget");
             Assert.Equal(physicalName, Read(fields, "physicalName"));
             Assert.Equal(dataType, Read(fields, "dataType"));
+            Assert.Single(model.Requests);
         }
-        else Assert.Equal(JsonValueKind.Null, fields.ValueKind);
-        var systemPrompt = Read(model.Requests.Single().GetProperty("messages")[0], "content");
-        Assert.Contains("even with incomplete context or no Source field", systemPrompt);
-        Assert.Contains("reasonable provisional type", systemPrompt);
+        else
+        {
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            Assert.Equal(2, model.Requests.Count);
+        }
+        var systemPrompt = Read(model.Requests.First().GetProperty("messages")[0], "content");
+        Assert.Contains("are NOT prerequisites", systemPrompt);
+        Assert.Contains("Do not ask for clarification or respond with held", systemPrompt);
         Assert.Empty(search.Requests);
     }
 

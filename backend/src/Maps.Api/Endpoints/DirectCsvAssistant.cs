@@ -354,8 +354,8 @@ internal static class DirectCsvAssistant
         AiDraftCandidate draft;
         try
         {
-            draft = await AzureOpenAiCandidateAssistant.GenerateAsync(
-                context, concept, null, null, null, targetOnly: true);
+            draft = await AzureOpenAiCandidateAssistant.GenerateRequiredAsync(
+                context, concept, null, null, null, concept, targetOnly: true);
         }
         catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
         var suggested = draft.Term is not null;
@@ -403,7 +403,25 @@ internal static class DirectCsvAssistant
         var dialog = new SingleQueryContext(preferredSourceId, excludedSourceIds,
             recentTurns.Where(turn => turn.Role == "user").ToArray());
         SingleQueryResult suggestion;
-        try { suggestion = await AzureOpenAiSingleQueryAssistant.GenerateAsync(context, question, sourceColumns, dialog); }
+        try
+        {
+            var explicitConcept = TargetPublicSearch.RequestedConcept(question);
+            var preferred = explicitConcept is null || preferredSourceId is null ||
+                excludedSourceIds.Contains(preferredSourceId, StringComparer.Ordinal) ? null :
+                sourceColumns.FirstOrDefault(row => row.Id == preferredSourceId);
+            if (preferred is not null)
+            {
+                // The Source ID is already validated. Generate a review-only design
+                // instead of asking the conversational model whether to abstain.
+                var draft = await AzureOpenAiCandidateAssistant.GenerateRequiredAsync(context,
+                    preferred.Name, preferred.Type, preferred.Metadata, preferred.Definition, question);
+                suggestion = new("suggested", preferred.Id, draft.Term, draft.Reason, null, draft.Target);
+            }
+            else
+            {
+                suggestion = await AzureOpenAiSingleQueryAssistant.GenerateAsync(context, question, sourceColumns, dialog);
+            }
+        }
         catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
         var source = suggestion.SourceId is null ? null :
             sourceColumns.FirstOrDefault(row => row.Id == suggestion.SourceId);
