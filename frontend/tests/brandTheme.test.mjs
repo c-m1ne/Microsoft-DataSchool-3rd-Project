@@ -59,11 +59,11 @@ test('브랜드 모드 상단 바는 오렌지이고 로고는 마이크로소�
 });
 
 // 2026-11-27(금) [로고 배경을 옅은 색으로, 분야별 에이전트 자리에 처리 중인 회원사를 두라는 요청]으로 테스트 추가
-test('로고 배경은 옅은 브랜드 색이고 처리 중인 회원사 선택은 상태 줄에 있다', () => {
+test('로고 박스는 브랜드 오렌지보다 조금 연한 색이고 처리 중인 회원사 선택은 상태 줄에 있다', () => {
   const css = read('../src/styles/global.css');
   const header = read('../src/layout/AppHeader.tsx');
   const status = read('../src/layout/StatusBar.tsx');
-  assert.match(css, /button\[aria-label="MAPS 홈"\]\{background:#F9EDEB !important/);
+  assert.match(css, /button\[aria-label="MAPS 홈"\]\{background:#E3A299 !important/);
   assert.doesNotMatch(header, /aria-label=\{selected/);
   assert.match(status, /처리 중인 회원사 \$\{selected\.company\}/);
   assert.doesNotMatch(status, /aria-label="분야별 에이전트"/);
