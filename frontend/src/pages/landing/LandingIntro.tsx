@@ -14,7 +14,8 @@ export function LandingIntro() {
           표준화된 데이터 형식으로 옮기는 서비스입니다
         </p>
       </section>
-      <FeatureRow kind="데이터 등록" title={'어떤 형식이든,\n업로드만 하면'} desc={'상담 기록 표, 통화 텍스트, 챗봇 로그까지\n파일을 끌어다 놓으면 형식을 알아보고 그대로 적재합니다'} caption="등록한 파일 (예시)" visual={<FilesVisual />} />
+      {/* 2026-11-27(금) [소개 문구를 '데이터를 업로드만 하면'으로 바꿔 달라는 요청]으로 제목 수정 */}
+      <FeatureRow kind="데이터 등록" title={'데이터를\n업로드만 하면'} desc={'상담 기록 표, 통화 텍스트, 챗봇 로그까지\n파일을 끌어다 놓으면 형식을 알아보고 그대로 적재합니다'} caption="등록한 파일 (예시)" visual={<FilesVisual />} />
       <FeatureRow flip kind="브론즈 테이블 적재" title={'원본 그대로\n쌓아 둡니다'} desc={'변환하기 전에 원본을 그대로 적재합니다\n이후의 모든 단계는 이 원본에서 시작합니다'} caption="원본 적재 결과 (예시)" visual={<BronzeVisual />} />
       <FeatureRow kind="프로파일링" title={'버리지 않고,\n가려냅니다'} desc={'품질 규칙에 맞지 않는 데이터는 지우지 않고 격리합니다\n위반한 규칙과 함께 보관합니다'} caption="파일별 정상 비율 (예시)" visual={<BarsVisual />} />
       <FeatureRow flip kind="프로파일링 리뷰" title={'사람이 먼저\n검토합니다'} desc={'점검 결과를 담당자가 확인하고\n실버 테이블 적재 여부를 결정합니다'} caption="담당자 결정 (예시)" visual={<ReviewVisual />} />
