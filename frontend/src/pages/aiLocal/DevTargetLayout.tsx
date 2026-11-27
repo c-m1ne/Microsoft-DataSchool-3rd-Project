@@ -13,9 +13,10 @@ export function TargetBranchNav() {
   </div>;
 }
 
-export function PageHeading({ number, title, subtitle, right }: { number: string; title: string; subtitle: string; right?: ReactNode }) {
+// 2026-11-27(금) [AI 매핑 제목 위 · 아래 설명을 없애 달라는 요청]으로 경로(number)와 설명(subtitle)을 선택 값으로 수정
+export function PageHeading({ number, title, subtitle, right }: { number?: string; title: string; subtitle?: string; right?: ReactNode }) {
   return <div className="maps-local-heading">
-    <div><div className="maps-local-kicker">{number}</div><h1>{title}</h1><p>{subtitle}</p></div>
+    <div>{number && <div className="maps-local-kicker">{number}</div>}<h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>
     {right && <div className="maps-local-heading-actions">{right}</div>}
   </div>;
 }

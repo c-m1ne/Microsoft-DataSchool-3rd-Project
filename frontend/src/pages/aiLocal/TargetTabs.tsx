@@ -2,7 +2,6 @@
 // 2026-11-26(목) [에이전트를 떠 있는 창 대신 작업 영역 오른쪽에 붙이려고] 떠 있는 에이전트를 빼고 TargetFrame에 agent 추가
 import type { ReactNode } from 'react';
 import { ROUTES } from '../../routes';
-import { useDevAiFlow } from './DevAiFlow';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { AgentIcon } from './AgentIcons';
 import './targetTabs.css';
@@ -18,13 +17,12 @@ export const TARGET_TAB_ROUTE: Record<TargetStep, string> = {
 const TAB_LABEL: Record<TargetStep, string> = { design: '타겟 설계', review: '타겟 검토', confirm: '타겟 확정' };
 const STEPS: TargetStep[] = ['design', 'review', 'confirm'];
 
-export function TargetFrame({ title, subtitle, active, meta, done = [], locked = [], lockHint, onGo, children, footer, agent }: {
-  title: string; subtitle: string; active: TargetStep; meta: ReactNode;
+export function TargetFrame({ title, active, meta, done = [], locked = [], lockHint, onGo, children, footer, agent }: {
+  title: string; active: TargetStep; meta: ReactNode;
   done?: TargetStep[]; locked?: TargetStep[]; lockHint?: string;
   onGo: (step: TargetStep) => void;
   children: ReactNode; footer?: ReactNode; agent?: ReactNode;
 }) {
-  const flow = useDevAiFlow();
   const folder = <div className="mt-folder">
     <div className="mt-tabbar">
       <div className="mt-tablist" role="tablist" aria-label="타겟 모델 설계 단계">
@@ -47,8 +45,8 @@ export function TargetFrame({ title, subtitle, active, meta, done = [], locked =
     </div>
   </div>;
   return <main className="maps-local-page mt-page">
-    <div className="mt-crumb">작업 영역 / {flow.customerName} / 타겟 모델 설계</div>
-    <div className="mt-head"><h1>{title}</h1><p>{subtitle}</p></div>
+    {/* 2026-11-27(금) [제목 위 · 아래 설명을 없애 달라는 요청]으로 경로와 설명 문구 제거 */}
+    <div className="mt-head"><h1>{title}</h1></div>
     {agent ? <AgentSplitLayout storageKey="target" defaultAgentWidth={400} agent={agent}>{folder}</AgentSplitLayout> : folder}
   </main>;
 }

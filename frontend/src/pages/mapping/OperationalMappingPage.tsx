@@ -250,8 +250,7 @@ export function OperationalMappingPage() {
       autoEnterKey={!reviewing && selectedTarget && customerMappingTargetKey(selectedTarget) === autoEntryKey ? autoEntryKey : undefined}
       entryBlocked={reviewing || !selectedTarget || inventoryBusy || selectionBusy}
       renderCompact={(status, actions) => <main className="maps-local-page maps-unified-mapping">
-      <PageHeading number="작업 영역 / AI 매핑" title="AI 매핑"
-        subtitle="타겟과 고객 원본을 선택하고 컬럼 연결을 검토·확정해 주세요." right={status} />
+      <PageHeading title="AI 매핑" right={status} />
       {reviewing && batchId && enteredTarget ? <MappingLedgerReviewPanel
         key={customerMappingTargetKey(enteredTarget)} batchId={batchId} initialTarget={enteredTarget}
         inventoryRows={enteredInventory} onExit={exitOperationalMapping} renderScopePicker={renderScopePicker} /> : <>
