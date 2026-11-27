@@ -5,7 +5,7 @@ import { WaitingCard } from '../../components/WaitingCard';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { CustomerTargetRow } from '../../data/targetConfirm';
 import { verifiedMappingSourceName } from './customerMappingTargets';
-import { allowsIdentity, buildRecommendedChoices, buildReviewDecision, canPublishMapping, confirmableRecommendationLinks, dateParser, overlayReviewDrafts, remainingExclusion, reviewComplete, reviewDeliveryKey, reviewTargetLinks, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
+import { allowsIdentity, buildRecommendedChoices, buildReviewDecision, canPublishMapping, confirmableRecommendationLinks, dateParser, overlayReviewDrafts, remainingUnlinkedExclusion, reviewComplete, reviewDeliveryKey, reviewTargetLinks, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
 import { AgentIcon } from '../aiLocal/AgentIcons';
 import { OperationalWorkbookButton } from './OperationalWorkbookButton';
 import { MappingExecutionPanel } from './MappingExecutionPanel';
@@ -40,6 +40,8 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
   const [executionBusy, setExecutionBusy] = useState(false);
   const [operation, setOperation] = useState<'save' | 'publish'>();
   const [deliveryProgress, setDeliveryProgress] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [publishError, setPublishError] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const locked = useRef(false);
@@ -62,6 +64,8 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     setDrafts([]);
     setOperation(undefined);
     setDeliveryProgress('');
+    setSaveError('');
+    setPublishError('');
     setDeliveryKey(undefined);
     setReview(undefined);
     setAgentTopic('links');
@@ -188,6 +192,8 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     if (!api || !serverSnapshot || !snapshot || !drafts.length || locked.current || !reviewComplete(snapshot)) return;
     locked.current = true;
     setOperation('save');
+    setSaveError('');
+    setPublishError('');
     setDeliveryProgress('전체 검토 결정을 DB에 저장하는 중입니다.');
     setBusy(true);
     setError('');
@@ -205,7 +211,9 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
       if (!canPublishMapping(latest)) throw new Error('저장은 응답했지만 현재 판본을 다시 확인해 주세요.');
       setMessage('전체 컬럼의 검토 결정을 DB에 저장했어요. 데이터팀 전달은 아래 버튼으로 진행하세요.');
     } catch (e) {
-      setError(e instanceof Error ? e.message : '전체 검토 저장 결과를 확인하지 못했어요.');
+      const detail = e instanceof Error ? e.message : '전체 검토 저장 결과를 확인하지 못했어요.';
+      setSaveError(detail);
+      setError(detail);
     } finally { locked.current = false; setBusy(false); setOperation(undefined); setDeliveryProgress(''); }
   }
 
@@ -222,6 +230,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     if (!api || !snapshot || drafts.length || locked.current || executionBusy || !canPublishMapping(snapshot)) return;
     locked.current = true;
     setOperation('publish');
+    setPublishError('');
     setDeliveryProgress('현재 서버 승인 장부와 판본을 확인하는 중입니다.');
     setBusy(true);
     setError('');
@@ -244,7 +253,9 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
       setDeliveryKey(expected);
       setMessage('서버가 Target 모델·컬럼 매핑·Receipt 저장 및 읽기 검증을 완료했어요. 데이터팀 수신과 Gold 실행은 별도 확인이 필요합니다.');
     } catch (e) {
-      setError(e instanceof Error ? e.message : '전달 결과를 확인하지 못했어요.');
+      const detail = e instanceof Error ? e.message : '전달 결과를 확인하지 못했어요.';
+      setPublishError(detail);
+      setError(detail);
     } finally {
       locked.current = false;
       setBusy(false);
@@ -291,7 +302,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
       };
       const complete = canPublishMapping(snapshot);
       const allReviewed = reviewComplete(snapshot);
-      const remaining = remainingExclusion(snapshot);
+      const remaining = remainingUnlinkedExclusion(snapshot);
       const delivered = deliveryKey === reviewDeliveryKey(snapshot);
       const linked = new Set(links.flatMap(l => l.source ? [l.source.columnId] : []));
       const visible = snapshot.scope.sources.filter(s => showAll || linked.has(s.columnId));
@@ -396,7 +407,12 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
                 </div>
               </div>
               {unlinked.length>0 && <button type="button" className="am-unused-source-toggle" disabled={busy} aria-expanded={showAll} onClick={()=>setShowAll(v=>!v)}><span className="am-unused-source-count">미연결 원본 <b>{unlinked.length}</b></span><span className="am-unused-source-action">{showAll?'모두 접기':'모두 펼치기'}</span></button>}
-              <div className="am-operational-legend"><span>━ 서버 승인</span><span>┄ 검토 후보·미저장 결정</span><span>사용하지 않는 원본은 일괄 이행 제외할 수 있어요.</span></div>
+              <div className="am-unlinked-review-actions">
+                <div><strong>미연결 검토</strong><p>현재 전체 Target에서 연결 후보가 없는 미검토 원본 {remaining.length}개를 일괄 확정할 수 있어요. 기존 승인과 다른 Target의 후보는 유지합니다.</p></div>
+                <button type="button" className="maps-local-button dark" disabled={busy || asking || executionBusy || !remaining.length}
+                  onClick={() => setExcludeReview({key: reviewDeliveryKey(snapshot), reason: ''})}>미연결 검토 일괄확정 · {remaining.length}개</button>
+              </div>
+              <div className="am-operational-legend"><span>━ 서버 승인</span><span>┄ 검토 후보·미저장 결정</span><span>일괄확정된 미연결 원본은 이행 제외 초안으로 기록합니다.</span></div>
               {pending.length>0 && <button type="button" className="maps-local-button" disabled={busy} onClick={()=>openSource(pending[0].columnId)}>다음 미검토 원본 · {pending.length}개</button>}
             </section>
           </div>
@@ -419,34 +435,41 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
           </div>
         </Modal>}
         {excludeReview && <Modal label="미연결 원본 일괄 이행 제외" width={620} onClose={() => { if (!busy) setExcludeReview(undefined); }}>
-          <h3>미검토 원본 {remaining.length}개를 이행 제외할까요?</h3>
+          <h3>미연결 원본 {remaining.length}개를 이행 제외로 확정할까요?</h3>
           <p>아래 원본은 Gold로 이행하지 않도록 EXCLUDE / NONE 초안으로 반영됩니다. 전체 컬럼 확정 시에만 DB에 저장합니다.</p>
           <div style={{maxHeight: 180, overflow: 'auto'}}>{remaining.map(s => <div key={s.columnId}>{s.name}</div>)}</div>
-          <label>제외 사유<textarea value={excludeReview.reason} maxLength={500} rows={2} disabled={busy}
+          <label>제외 사유 (선택)<textarea value={excludeReview.reason} maxLength={500} rows={2} disabled={busy}
             onChange={e => setExcludeReview({...excludeReview, reason: e.target.value})}/></label>
           <button type="button" className="maps-local-button" disabled={busy} onClick={() => setExcludeReview(undefined)}>돌아가기</button>
-          <button type="button" className="maps-local-button dark" disabled={busy || !remaining.length || !excludeReview.reason.trim() ||
+          <button type="button" className="maps-local-button dark" disabled={busy || asking || executionBusy || !remaining.length ||
             excludeReview.key !== reviewDeliveryKey(snapshot)} onClick={() => stageChoices(remaining.map(s => ({ action: 'exclude', sourceColumnId: s.columnId,
-              operation: 'COPY', format: '', reason: excludeReview.reason, requestId: crypto.randomUUID() })))}>일괄 이행 제외 확정</button>
+              operation: 'COPY', format: '', reason: excludeReview.reason, requestId: crypto.randomUUID() })))}>미연결 검토 일괄확정</button>
         </Modal>}
-        <section className="am-mapping-finish" aria-label="데이터팀 전달">
-          <div className="am-delivery-feedback" aria-live="polite">
-            <strong>{operation === 'publish' ? '데이터팀 전달 중' : operation === 'save' ? '전체 컬럼 저장 중' : delivered ? '서버 전달 저장·검증 완료' : complete ? '전체 컬럼 DB 저장 완료' : '데이터팀 전달 대기'}</strong>
-            <p>{deliveryProgress || (delivered ? 'OneLake 모델·매핑·Receipt의 저장과 읽기 검증을 확인했습니다. 데이터팀 수신은 별도 확인이 필요합니다.' : complete ? '추가 DB 저장은 필요하지 않아요. 데이터팀 전달 버튼으로 OneLake 저장을 진행하세요.' : allReviewed ? '전체 컬럼 확정 버튼을 눌러 DB에 저장해 주세요.' : `미검토 원본 ${snapshot.scope.sources.length-decisions.length}개 · 미저장 검토 ${drafts.length}개`)}</p>
-            {error && <p className="maps-local-alert" role="alert">{error}</p>}
-            {!error && message && <p>{message}</p>}
+        <section className="am-mapping-finish am-finish-workflow" aria-label="매핑 결과 저장 및 실행">
+          <div className="am-finish-heading"><strong>매핑 결과 저장 및 실행</strong><p>확정된 검토를 저장하고, 서버 전달과 매핑엔진 실행 상태를 확인하세요.</p></div>
+          <OperationalWorkbookButton batchId={batchId} expected={serverSnapshot} disabled={busy || executionBusy || !complete} />
+          <div className="am-finish-action" aria-live="polite">
+            <div><strong>매핑결과 DB 저장</strong><p>{operation === 'save' ? deliveryProgress : complete ? '전체 컬럼 DB 저장 완료' : allReviewed ? '전체 검토가 완료됐어요. DB에 저장해 주세요.' : `미검토 원본 ${snapshot.scope.sources.length-decisions.length}개 · 미저장 검토 ${drafts.length}개`}</p>
+              {saveError && <p role="alert">{saveError}</p>}
+              {drafts.length > 0 && <button type="button" className="am-finish-text-action" disabled={busy || executionBusy} onClick={discardDrafts}>미저장 초안 취소</button>}
+            </div>
+            <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !allReviewed || !drafts.length}
+              onClick={() => void completeReview()}>매핑결과 DB저장</button>
           </div>
-          <OperationalWorkbookButton batchId={batchId} expected={serverSnapshot} disabled={busy || !complete} />
-          {drafts.length > 0 && <button type="button" className="maps-local-button" disabled={busy} onClick={discardDrafts}>미저장 초안 취소</button>}
-          <button type="button" className={allReviewed && drafts.length ? "maps-local-button dark" : "maps-local-button"}
-            disabled={busy || !allReviewed || !drafts.length} onClick={() => void completeReview()}>{operation === 'save' ? 'DB 저장 중…' : complete ? '전체 컬럼 DB 저장 완료' : '전체 컬럼 확정 · DB 저장'}</button>
-          {remaining.length > 0 && <button type="button" className="maps-local-button" disabled={busy}
-            onClick={() => setExcludeReview({key: reviewDeliveryKey(snapshot), reason: '현재 타겟 설계에서 사용하지 않는 원본 컬럼'})}>미검토 원본 {remaining.length}개 일괄 이행 제외</button>}
-          <button type="button" className={complete ? "maps-local-button dark" : "maps-local-button"} disabled={busy || executionBusy || !complete}
-            onClick={() => void publish()}>{operation === 'publish' ? 'OneLake 전달 확인 중…' : delivered ? '전달 다시 확인' : '타겟 모델·매핑 데이터팀 전달'}</button>
-          {complete && <MappingExecutionPanel key={`${batchId}:${reviewDeliveryKey(snapshot)}`}
+          <div className="am-finish-action" aria-live="polite">
+            <div><strong>타겟모델 저장</strong><p>{operation === 'publish' ? deliveryProgress : delivered ? 'OneLake 모델·매핑·Receipt 저장 및 읽기 검증 완료. 데이터팀 수신은 별도 확인이 필요합니다.' : complete ? '확정된 모델과 매핑을 OneLake에 저장하고 읽기 검증합니다.' : '매핑결과 DB저장이 완료되면 저장할 수 있어요.'}</p>
+              {publishError && <p role="alert">{publishError}</p>}
+            </div>
+            <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !complete}
+              onClick={() => void publish()}>타겟모델저장</button>
+          </div>
+          {complete ? <MappingExecutionPanel key={`${batchId}:${reviewDeliveryKey(snapshot)}`}
             batchId={batchId} targetVersion={snapshot.binding.targetVersion}
-            reviewKey={reviewDeliveryKey(snapshot)} deliveryRefresh={deliveryRefresh} disabled={busy} onWorkingChange={setExecutionBusy} />}
+            reviewKey={reviewDeliveryKey(snapshot)} deliveryRefresh={deliveryRefresh} disabled={busy} onWorkingChange={setExecutionBusy} /> :
+            <div className="am-finish-action am-finish-execution"><div><strong>매핑엔진 실행</strong><p>매핑결과 DB저장이 완료되면 실행 릴리스 상태를 확인합니다.</p></div>
+              <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진실행</button>
+                <button type="button" className="maps-local-button" disabled>매핑엔진실행 재시도</button></div>
+            </div>}
         </section>
         <details className="am-operational-versions">
           <summary>서버 판본 정보</summary>
@@ -479,7 +502,6 @@ function ReviewRow({ source, snapshot, busy, preferredTarget, onDecide, onUndo }
 
   function decide(action: ReviewChoice['action']) {
     try {
-      if (!reason.trim()) throw new Error('검토 사유를 입력한 뒤 다시 눌러 주세요.');
       if (action === 'approve' && !target) throw new Error('매핑할 Target 컬럼을 선택해 주세요.');
       if (action === 'approve' && !selectedOperation) throw new Error('변환 방식을 선택해 주세요.');
       const choice = { action, sourceColumnId: source.columnId, target, operation: selectedOperation || 'COPY',
@@ -536,10 +558,10 @@ function ReviewRow({ source, snapshot, busy, preferredTarget, onDecide, onUndo }
         {copyBlocked && !parser &&
           <p><small>이 타겟 자료형은 변환 미확정으로 전달할 수 있습니다.</small></p>}
       </div>
-      <label style={{ display: 'block', marginTop: 10 }}>검토 사유
+      <label style={{ display: 'block', marginTop: 10 }}>검토 사유 (선택)
         <textarea style={{ display: 'block', width: '100%' }} value={reason} maxLength={500} rows={2}
-          disabled={busy} required placeholder="필수: 선택 또는 제외·반려 근거" onChange={e => { setReason(e.target.value); setValidation(''); }} />
-        <small>실제 서버 승인에는 검토 사유가 필요합니다.</small>
+          disabled={busy} placeholder="필요한 경우 선택 또는 제외·반려 근거를 입력해 주세요." onChange={e => { setReason(e.target.value); setValidation(''); }} />
+        <small>사유를 입력하지 않아도 검토를 확정할 수 있습니다.</small>
       </label>
       <p><small>COPY는 검토된 이행 의도이며 실제 엔진 자료형 호환성을 보장하지 않습니다. 지원되지 않는 변환은 반려 후 추가 검토해 주세요.</small></p>
       {validation && <p role="alert" className="maps-local-alert">{validation}</p>}

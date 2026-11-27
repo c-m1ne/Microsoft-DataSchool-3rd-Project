@@ -67,11 +67,11 @@ test('exclusion and rejection never invent a Target link', () => {
   assert.equal(rejected.body.targetTableId, undefined);
 });
 
-test('rejects stale scope, invalid target, missing reason and unsupported date format', () => {
+test('rejects stale scope, invalid target, oversized reason and unsupported date format', () => {
   assert.throws(() => validateOperationalReview({ ...snapshot, executionAllowed: true }, batchId));
   assert.throws(() => validateOperationalReview(snapshot, requestId));
   assert.throws(() => buildReviewDecision(snapshot, { ...choice, target: { ...target, tableId: 'WRONG' } }));
-  assert.throws(() => buildReviewDecision(snapshot, { ...choice, reason: '' }));
+  assert.throws(() => buildReviewDecision(snapshot, { ...choice, reason: 'x'.repeat(501) }));
   assert.throws(() => buildReviewDecision(snapshot, { ...choice, format: 'invalid!' }));
 });
 
@@ -152,7 +152,7 @@ test('remaining exclusion explicitly pins the inventory and current decisions', 
   assert.deepEqual(body.sourceColumnIds, ['column-2']);
   assert.deepEqual(body.expectedDecisionIds, [reviewed.decisions[0].decisionId]);
   assert.equal(body.resultFingerprint, reviewed.binding.resultFingerprint);
-  assert.throws(() => buildRemainingExclusion(partial, ''));
+  assert.equal(buildRemainingExclusion(partial, '').reason, 'Reviewer did not provide a written reason.');
   assert.throws(() => buildRemainingExclusion({ ...partial, decisions: [] }, 'Unused'));
 });
 
@@ -243,4 +243,32 @@ test('bulk confirmation is limited to the selected table and never excludes unli
   assert.equal(overlayReviewDrafts(base, choices).decisions.length, 1);
   const other = buildRecommendedChoices(base, otherTarget.tableId, () => batchId);
   assert.equal(other[0].operation, 'unresolved');
+});
+
+test('blank review reasons preserve the audit contract for every decision', () => {
+  for (const action of ['approve', 'exclude', 'reject']) {
+    const result = buildReviewDecision(snapshot, { ...choice, action, reason: '  ' });
+    assert.equal(result.body.overrideReason, 'Reviewer did not provide a written reason.');
+  }
+  assert.equal(buildReviewDecision(snapshot, { ...choice, reason: '  Reviewed  ' }).body.overrideReason, 'Reviewed');
+});
+
+test('unlinked bulk exclusion preserves reviewed sources and candidates in other tables', () => {
+  const { remainingUnlinkedExclusion, overlayReviewDrafts } = module.exports;
+  const unused = { ...source, columnId: 'unused', name: 'UNUSED' };
+  const other = { ...source, columnId: 'other', name: 'OTHER' };
+  const hint = { ...source, columnId: 'hint', name: 'HINT' };
+  const otherTarget = { ...target, tableId: 'OTHER_TABLE', columnId: 'target-2', name: 'HINT', isPrimaryKey: false };
+  const current = { ...reviewed, scope: { ...reviewed.scope, sources: [source, unused, other, hint],
+    targets: [{ ...target, isPrimaryKey: true }, otherTarget],
+    candidates: [{ sourceColumnId: other.columnId, targetTableId: otherTarget.tableId, targetColumnId: otherTarget.columnId, kind: 'ai' }] } };
+  assert.deepEqual(remainingUnlinkedExclusion(current).map(s => s.columnId), ['unused']);
+  assert.deepEqual(remainingUnlinkedExclusion({ ...current, decisions: [] }), []);
+  assert.deepEqual(remainingUnlinkedExclusion({ ...current, decisions: current.decisions.map(d => ({ ...d, stale: true })) }), []);
+  const staged = overlayReviewDrafts(current, [{ action: 'exclude', sourceColumnId: unused.columnId,
+    operation: 'COPY', format: '', reason: '', requestId: batchId }]);
+  assert.equal(staged.decisions.at(-1).status, 'excluded');
+  assert.equal(staged.decisions.at(-1).local, true);
+  assert.equal(current.decisions.length, 1);
+  assert.deepEqual(remainingUnlinkedExclusion(staged), []);
 });

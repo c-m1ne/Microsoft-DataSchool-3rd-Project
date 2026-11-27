@@ -13,8 +13,10 @@ export function OperationalWorkbookButton({ batchId, expected, disabled = false 
   const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
   useEffect(() => {
     setError('');
+    setMessage('');
     setBusy(false);
     return () => { request.current?.abort(); request.current = null; };
   }, [batchId, api, bronze]);
@@ -26,6 +28,7 @@ export function OperationalWorkbookButton({ batchId, expected, disabled = false 
     request.current = controller;
     setBusy(true);
     setError('');
+    setMessage('');
     try {
       const before = await api.read(batchId, controller.signal);
       if (!canPublishMapping(before) || (expected && reviewDeliveryKey(before) !== reviewDeliveryKey(expected)))
@@ -41,6 +44,7 @@ export function OperationalWorkbookButton({ batchId, expected, disabled = false 
           after.scope.tableId !== before.scope.tableId)
         throw new Error('검토 판본이 변경됐어요. 새로고침 후 다시 시도해 주세요.');
       downloadOperationalModelWorkbook(after, matches[0].displayName);
+      setMessage('타겟 구조와 확정 매핑 Excel 다운로드를 요청했어요.');
     } catch (e) {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '확정 Excel을 생성하지 못했어요.');
     } finally {
@@ -48,9 +52,12 @@ export function OperationalWorkbookButton({ batchId, expected, disabled = false 
     }
   }
 
-  return <div>
+  return <div className="am-finish-action" aria-live="polite">
+    <div><strong>타겟모델 Excel</strong>
+      <p>{busy ? '서버 확정 결과와 판본을 확인하는 중입니다.' : disabled ? '매핑결과 DB저장이 완료되면 다운로드할 수 있어요.' : message || '타겟 구조와 확정 매핑을 Excel로 다운로드합니다.'}</p>
+      {error && <p role="alert">{error}</p>}
+    </div>
     <button type="button" className="maps-local-button dark" disabled={disabled || busy}
-      onClick={() => void download()}>{busy ? '서버 확정 결과 확인 중…' : '확정 매핑 Excel 다운로드'}</button>
-    {error && <p role="alert">{error}</p>}
+      onClick={() => void download()}>타겟모델 Excel 다운로드</button>
   </div>;
 }
