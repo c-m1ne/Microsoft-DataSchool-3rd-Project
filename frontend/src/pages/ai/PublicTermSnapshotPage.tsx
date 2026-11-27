@@ -1,3 +1,4 @@
+// 2026-11-27(금) [표준사전 화면을 우리 UI 규칙(결정 이력과 같은 틀 · 애플 스타일 · 3가지 모드)에 맞춰 달라는 요청]으로 화면 구조와 스타일을 수정 (조회 · 설명 동작은 그대로)
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
@@ -5,10 +6,17 @@ import { useDataProvider } from '../../data/DataProviderContext';
 import type { SnapshotAnswer, SnapshotPage, SnapshotTerm } from '../../data/publicTermSnapshot';
 import { ROUTES } from '../../routes';
 import { useSession } from '../../session/SessionContext';
+import { PaneFrame, SidePane, type PaneItem } from '../../layout/SidePane';
 import './publicStandards.css';
-import './aiReview.css';
 
 const categories = ['표준용어', '표준단어', '표준도메인', '표준코드', '프로젝트표준'];
+const CATEGORY_ICON: Record<string, [string, string]> = {
+  표준용어: ['M5 4h14v16H5z', 'M9 9h6 M9 13h6'],
+  표준단어: ['M4 7V5h16v2', 'M12 5v14 M9 19h6'],
+  표준도메인: ['M12 3l9 5-9 5-9-5z', 'M3 13l9 5 9-5'],
+  표준코드: ['M9 8l-4 4 4 4 M15 8l4 4-4 4', 'M13 6l-2 12'],
+  프로젝트표준: ['M4 6h16v12H4z', 'M4 10h16'],
+};
 
 export function PublicTermSnapshotPage() {
   const { session } = useSession();
@@ -66,60 +74,59 @@ export function PublicTermSnapshotPage() {
     });
   }
 
-  return <main className="ai-review maps-public-standards">
-    <div className="ai-heading"><div><p>AI 추천과 검토</p><h1>표준사전</h1></div>
-      <button type="button" disabled={!api || pending || category !== categories[0]} onClick={() => void search(query.trim(), 1)}>새로 조회</button>
-    </div>
-    <nav className="ai-tabs" aria-label="AI 화면">
-      <Link to={ROUTES.aiTargetPreview}>타겟 설계</Link><Link to={ROUTES.publicTermSnapshot} aria-current="page">표준사전</Link>
+  const paneItems: PaneItem[] = categories.map(label => ({
+    key: label, label, icon: CATEGORY_ICON[label], active: category === label,
+    onClick: () => { clear(); setCategory(label); },
+  }));
+
+  return <PaneFrame pane={<SidePane title="사전 종류" items={paneItems} />} title="표준사전"
+    sub="서버에 있는 공공표준을 조회해요. Azure 실시간 사전과 프로젝트표준은 아직 연결되지 않았어요."
+    actions={<button type="button" className="dict-btn" disabled={!api || pending || category !== categories[0]} onClick={() => void search(query.trim(), 1)}>새로 조회</button>}>
+    <nav className="dict-seg" aria-label="AI 화면">
+      <Link to={ROUTES.aiTargetPreview}>타겟 설계</Link>
+      <Link to={ROUTES.publicTermSnapshot} aria-current="page">표준사전</Link>
       <Link to={ROUTES.aiMapping}>Source–Target 매핑</Link>
     </nav>
-    <p>서버 공공표준 스냅샷 · 조회용. Azure 실시간 사전과 프로젝트표준은 이 화면에서 미연결 상태입니다.</p>
-    <AgentSplitLayout storageKey="dictionary" defaultAgentWidth={360} agent={<aside className="maps-public-card" aria-label="AI Agent">
+    <AgentSplitLayout storageKey="dictionary" defaultAgentWidth={360} agent={<aside className="dict-agent" aria-label="AI Agent">
       <h2>AI Agent · 사전 근거 도우미</h2>
-      <p className="maps-public-meta">서버에 있는 선택 용어를 설명합니다. LLM 미사용.</p>
-      {selected && <p><strong>{selected.label}</strong> · {page?.version}</p>}
-      <div className="maps-public-actions">
-        <button type="button" disabled={!selected || pending} onClick={() => void ask('overview')}>선택 용어 설명</button>
-        <button type="button" disabled={!answers.length || pending} onClick={() => void ask('scope')}>범위 후속 질문</button>
+      <p className="dict-sub">서버에 있는 선택 용어를 설명해요. LLM은 쓰지 않아요.</p>
+      {selected && <p className="dict-picked"><strong>{selected.label}</strong><span>{page?.version}</span></p>}
+      <div className="dict-actions">
+        <button type="button" className="dict-btn small" disabled={!selected || pending} onClick={() => void ask('overview')}>선택 용어 설명</button>
+        <button type="button" className="dict-btn small" disabled={!answers.length || pending} onClick={() => void ask('scope')}>범위 후속 질문</button>
       </div>
-      {!!answers.length && <ol className="maps-public-turns" aria-label="사전 대화">{answers.map(({ kind, reply }, i) =>
+      {!!answers.length && <ol className="dict-turns" aria-label="사전 대화">{answers.map(({ kind, reply }, i) =>
         <li key={i}><strong>{kind === 'overview' ? '용어 설명' : '범위 후속 질문'}</strong><p>{reply.text}</p><small>{reply.version}</small></li>)}</ol>}
     </aside>}>
-      <section className="ai-panel" aria-label="공개 표준 검색">
-        <h2>사전 조회</h2>
-        <div className="ai-actions">
-          <select aria-label="사전 종류" value={category} onChange={event => { clear(); setCategory(event.target.value); }}>
-            {categories.map(label => <option key={label}>{label}</option>)}
-          </select>
-        </div>
-        {category !== categories[0] ? <p role="status">{category} 서버 사전이 아직 연결되지 않았어요.</p> : <>
-          <form className="maps-public-form" onSubmit={event => { event.preventDefault(); void search(query.trim(), 1); }}>
-            <label htmlFor="snapshot-term-query">용어 검색</label>
-            <input id="snapshot-term-query" value={query} maxLength={120} onChange={event => setQuery(event.target.value)} placeholder="용어 또는 별칭" />
-            <div className="maps-public-actions">
-              <button className="maps-public-primary" disabled={!api || pending}>검색</button>
-              <button type="button" onClick={() => { clear(); setQuery(''); }}>초기화</button>
+      <section className="dict-panel" aria-label="공개 표준 검색">
+        <h2>{category} 조회</h2>
+        {category !== categories[0] ? <p className="dict-note" role="status">{category} 서버 사전이 아직 연결되지 않았어요.</p> : <>
+          <form className="dict-form" onSubmit={event => { event.preventDefault(); void search(query.trim(), 1); }}>
+            <label className="dict-sr" htmlFor="snapshot-term-query">용어 검색</label>
+            <div className="dict-field">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg>
+              <input id="snapshot-term-query" className="dict-input" value={query} maxLength={120} onChange={event => setQuery(event.target.value)} placeholder="용어 또는 별칭" />
             </div>
+            <button className="dict-btn primary" disabled={!api || pending}>검색</button>
+            <button type="button" className="dict-btn" onClick={() => { clear(); setQuery(''); }}>초기화</button>
           </form>
-          {!api && <p role="status">표준사전 API 연결을 확인해 주세요.</p>}
-          {pending && <p role="status">서버 근거를 확인하고 있어요.</p>}
-          {error && <p role="alert">{error}</p>}
-          {page && <><p role="status">{page.total.toLocaleString()}건 · {page.catalog} · {page.version}</p>
-            {!page.terms.length && <p>일치하는 공개 표준용어가 없어요.</p>}
-            <div className="ai-scroll"><table>
+          {!api && <p className="dict-note" role="status">표준사전 API 연결을 확인해 주세요.</p>}
+          {pending && <p className="dict-note" role="status">서버 근거를 확인하고 있어요.</p>}
+          {error && <p className="dict-note err" role="alert">{error}</p>}
+          {page && <><p className="dict-meta" role="status">{page.total.toLocaleString()}건 · {page.catalog} · {page.version}</p>
+            {!page.terms.length ? <p className="dict-empty">일치하는 공개 표준용어가 없어요.</p> : <div className="dict-table-wrap"><table className="dict-table">
               <thead><tr><th>표준용어</th><th>별칭</th><th>출처</th></tr></thead>
-              <tbody>{page.terms.map(term => <tr key={term.id}><td><button type="button" aria-pressed={selected?.id === term.id}
+              <tbody>{page.terms.map(term => <tr key={term.id} className={selected?.id === term.id ? 'on' : undefined}><td><button type="button" className="dict-term" aria-pressed={selected?.id === term.id}
                 onClick={() => { setSelected(term); setAnswers([]); }}>{term.label}</button></td>
                 <td>{term.aliases.join(', ') || '—'}</td><td>서버 공공표준</td></tr>)}</tbody>
-            </table></div>
-            <div className="maps-public-actions" aria-label="검색 페이지">
-              <button type="button" disabled={page.page <= 1 || pending} onClick={() => void search(submitted, page.page - 1)}>이전</button>
-              <button type="button" disabled={page.page * page.pageSize >= page.total || pending} onClick={() => void search(submitted, page.page + 1)}>다음</button>
+            </table></div>}
+            <div className="dict-pager" aria-label="검색 페이지">
+              <button type="button" className="dict-btn small" disabled={page.page <= 1 || pending} onClick={() => void search(submitted, page.page - 1)}>이전</button>
+              <button type="button" className="dict-btn small" disabled={page.page * page.pageSize >= page.total || pending} onClick={() => void search(submitted, page.page + 1)}>다음</button>
             </div>
           </>}
         </>}
       </section>
     </AgentSplitLayout>
-  </main>;
+  </PaneFrame>;
 }

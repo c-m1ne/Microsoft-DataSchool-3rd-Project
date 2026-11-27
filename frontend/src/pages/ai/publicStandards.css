@@ -1,28 +1,49 @@
-.maps-public-standards{max-width:1360px;margin:auto;padding:32px 40px 100px;color:var(--f1D1D1F)}
-.maps-public-standards a{color:inherit}
-.maps-public-standards h1{font-size:28px;font-weight:600;margin:10px 0 24px}
-.maps-public-standards h2{font-size:18px;margin:0 0 16px}
-.maps-public-card{background:var(--bFFFFFF);border:1px solid var(--fE5E5EA);border-radius:18px;padding:24px;min-width:0}
-.maps-public-form{display:grid;gap:10px}
-.maps-public-form label{font-weight:600}
-.maps-public-form input,.maps-public-form button{font:inherit;min-height:38px;border:1px solid var(--fE5E5EA);border-radius:9px;padding:8px 12px;color:inherit;background:var(--bFFFFFF)}
-.maps-public-form button:disabled{opacity:.55}
-.maps-public-form .maps-public-primary{background:var(--b1D1D1F);color:var(--fFFFFFF)}
-.maps-public-actions{display:flex;flex-wrap:wrap;gap:8px}
-.maps-public-results{margin:20px 0 0}
-.maps-public-results div{border-top:1px solid var(--fE5E5EA);padding:12px 0}
-.maps-public-results dt{font-weight:600}
-.maps-public-results dd{margin:5px 0;overflow-wrap:anywhere}
-.maps-public-meta{font-size:13px;color:var(--f6E6E73)}
-.maps-public-answer{white-space:pre-wrap;overflow-wrap:anywhere}
-.maps-public-turns{list-style:none;padding:0;margin:16px 0}
-.maps-public-turns>li{border-top:1px solid var(--fE5E5EA);padding:12px 0}
-.maps-public-question{overflow-wrap:anywhere}
-.maps-public-follow-up button{font:inherit;min-height:38px;border:1px solid var(--fE5E5EA);border-radius:9px;padding:8px 12px;color:inherit;background:var(--bFFFFFF)}
-.maps-public-follow-up button:disabled{opacity:.55}
-@media(max-width:850px){.maps-public-standards{padding:24px 16px 80px}.maps-public-card{padding:18px}}
+/* 2026-11-27(금) [표준사전 화면을 우리 UI 규칙(결정 이력과 같은 틀 · 애플 스타일 · 3가지 모드)에 맞춰 달라는 요청]으로 스타일을 새로 작성 */
+.dict-seg{display:inline-flex;background:var(--bE8E8ED);border-radius:9px;padding:2px;margin:0 0 18px;max-width:100%;overflow-x:auto}
+.dict-seg a{font-size:14px;line-height:32px;padding:0 16px;border-radius:7px;color:var(--f6E6E73);text-decoration:none;white-space:nowrap}
+.dict-seg a:hover{color:var(--f1D1D1F)}
+.dict-seg a[aria-current="page"]{background:var(--bFFFFFF);color:var(--f1D1D1F);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.dict-seg a:focus-visible,.dict-btn:focus-visible,.dict-input:focus-visible,.dict-term:focus-visible{outline:2px solid var(--f1D1D1F);outline-offset:2px}
 
-.maps-public-card .maps-target-table-wrap { overflow: auto; }
-.maps-public-card table { width:100%; text-align:left; border-collapse:collapse; }
-.maps-public-card td, .maps-public-card th { padding:8px; border-bottom:1px solid var(--fE5E5EA); }
-.maps-public-actions button[aria-pressed=true] { font-weight:700; }
+.dict-panel{min-width:0}
+.dict-panel h2,.dict-agent h2{margin:0 0 14px;font-size:17px;font-weight:600;letter-spacing:-.2px}
+.dict-form{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center}
+.dict-form .dict-field{position:relative;min-width:0}
+.dict-form .dict-field svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);stroke:var(--f6E6E73)}
+.dict-input{width:100%;box-sizing:border-box;height:40px;padding:0 12px 0 38px;font:inherit;font-size:14px;color:var(--f1D1D1F);background:var(--bFFFFFF);border:1px solid var(--fE5E5EA);border-radius:9px}
+.dict-input::placeholder{color:var(--f8E8E93)}
+.dict-btn{font:inherit;font-size:14px;height:40px;padding:0 16px;border-radius:9px;border:1px solid var(--fE5E5EA);background:var(--bFFFFFF);color:var(--f1D1D1F);cursor:pointer;white-space:nowrap}
+.dict-btn:hover:not(:disabled){background:var(--bF2F2F4)}
+.dict-btn:disabled{opacity:.45;cursor:not-allowed}
+.dict-btn.primary{background:var(--b1D1D1F);border-color:var(--b1D1D1F);color:var(--on-strong)}
+.dict-btn.primary:hover:not(:disabled){background:var(--b1D1D1F);filter:brightness(1.12)}
+.dict-btn.small{height:34px;font-size:13px;padding:0 14px}
+
+.dict-note{margin:14px 0 0;font-size:14px;color:var(--f6E6E73);line-height:1.6}
+.dict-note.err{color:var(--danger)}
+.dict-meta{margin:18px 0 8px;font-size:13px;color:var(--f6E6E73)}
+.dict-empty{padding:36px 0;text-align:center;font-size:14px;color:var(--f6E6E73)}
+.dict-table-wrap{border:1px solid var(--fE5E5EA);border-radius:12px;overflow:auto;background:var(--bFFFFFF)}
+.dict-table{width:100%;border-collapse:collapse;font-size:14px;text-align:left}
+.dict-table th{padding:0 16px;height:42px;font-size:13px;font-weight:500;color:var(--f6E6E73);white-space:nowrap;border-bottom:1px solid var(--fE5E5EA);background:var(--bFFFFFF)}
+.dict-table td{padding:0 16px;height:50px;border-bottom:1px solid var(--fE5E5EA);color:var(--f3A3A3C);vertical-align:middle}
+.dict-table tbody tr:last-child td{border-bottom:0}
+.dict-table tbody tr:hover{background:rgba(var(--ink-rgb),.04)}
+.dict-table tbody tr.on{background:rgba(var(--ink-rgb),.07)}
+.dict-term{font:inherit;font-weight:500;padding:6px 0;border:0;background:transparent;color:var(--f1D1D1F);cursor:pointer;text-align:left}
+.dict-term[aria-pressed="true"]{font-weight:700}
+.dict-term:hover{text-decoration:underline;text-underline-offset:3px}
+.dict-pager{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+
+.dict-agent{background:var(--bF2F2F4);border-radius:14px;padding:22px;min-width:0}
+.dict-agent .dict-sub{margin:0 0 14px;font-size:13px;color:var(--f6E6E73);line-height:1.6}
+.dict-agent .dict-picked{display:inline-flex;align-items:center;gap:6px;margin:0 0 14px;padding:5px 10px;border-radius:7px;background:var(--bFFFFFF);font-size:13px}
+.dict-agent .dict-picked span{color:var(--f6E6E73)}
+.dict-agent .dict-actions{display:flex;flex-wrap:wrap;gap:8px}
+.dict-turns{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:10px}
+.dict-turns li{background:var(--bFFFFFF);border-radius:10px;padding:12px 14px}
+.dict-turns strong{font-size:13px}
+.dict-turns p{margin:6px 0;font-size:14px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.dict-turns small{font-size:12px;color:var(--f6E6E73)}
+.dict-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media(max-width:850px){.dict-form{grid-template-columns:minmax(0,1fr) auto}.dict-form .dict-btn:last-child{grid-column:2}}
