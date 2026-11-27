@@ -43,6 +43,8 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
   const [busy, setBusy] = useState(Boolean(api));
   const [recommending, setRecommending] = useState(false);
   const [executionBusy, setExecutionBusy] = useState(false);
+  // 2026-11-27(금) [매핑엔진 실행 준비 중에는 타겟모델 엑셀과 타겟모델저장이 눌리면 안 된다는 요청]으로 실행 상태 확인 · 준비 중 상태 추가
+  const [executionPreparing, setExecutionPreparing] = useState(false);
   const [operation, setOperation] = useState<'save' | 'publish'>();
   const [deliveryProgress, setDeliveryProgress] = useState('');
   const [saveError, setSaveError] = useState('');
@@ -412,7 +414,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
             </section>
           </div>,
         finish: <>
-        <OperationalWorkbookButton batchId={batchId} expected={serverSnapshot} disabled={busy || executionBusy || !complete}
+        <OperationalWorkbookButton batchId={batchId} expected={serverSnapshot} disabled={busy || executionBusy || executionPreparing || !complete}
           render={(workbookButton, workbookLog) => {
             // 2026-11-27(금) [저장 및 실행 영역 버튼을 보기 쉽게 나누고 상태를 한 줄로 보여 달라는 요청]으로 위 줄에 엑셀 다운로드 · 매핑결과저장, 아래 줄에 타겟모델저장 · 매핑엔진실행을 두고 상태는 3칸 한 줄로 수정
             const renderFinish = (executionButtons: ReactNode, executionLog: ReactNode, executionStatus?: { text: string; tone: StatusTone; candidateReady: boolean }) => {
@@ -431,7 +433,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
                   onClick={() => void completeReview()}>매핑결과저장</button>
               </div>
               <div className="am-finish-toolbar" role="group" aria-label="타겟모델 저장 및 매핑엔진 실행 버튼">
-                <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !complete}
+                <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || executionPreparing || !complete}
                   onClick={() => void publish()}>타겟모델저장</button>
                 {executionButtons}
               </div>
@@ -462,7 +464,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
             };
             return complete ? <MappingExecutionPanel key={`${batchId}:${reviewDeliveryKey(snapshot)}`}
               batchId={batchId} targetVersion={snapshot.binding.targetVersion}
-              reviewKey={reviewDeliveryKey(snapshot)} deliveryRefresh={deliveryRefresh} disabled={busy} onWorkingChange={setExecutionBusy}
+              reviewKey={reviewDeliveryKey(snapshot)} deliveryRefresh={deliveryRefresh} disabled={busy} onWorkingChange={setExecutionBusy} onPreparingChange={setExecutionPreparing}
               render={renderFinish} /> : renderFinish(
                 <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진실행</button>
                   <RetryIconButton disabled onClick={() => undefined} /></div>,

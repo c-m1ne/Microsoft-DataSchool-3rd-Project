@@ -101,7 +101,7 @@ test('mapping delivery actions precede the shared log without changing the execu
   // 2026-11-27(금) [저장 및 실행 영역을 위 줄(엑셀 다운로드 · 매핑결과 DB저장)과 아래 줄(타겟모델저장 · 매핑엔진실행)로 나눠서] 순서 확인을 수정
   assert.match(ledger, /am-finish-toolbar-top"[\s\S]*?\{workbookButton\}[\s\S]*?completeReview\(\)[\s\S]*?className="am-finish-toolbar"[\s\S]*?publish\(\)[\s\S]*?\{executionButtons\}[\s\S]*?className="am-finish-bar[\s\S]*?className="am-finish-details"[\s\S]*?\{workbookLog\}[\s\S]*?\{executionLog\}/);
   assert.match(ledger, /disabled=\{busy \|\| executionBusy \|\| !allReviewed \|\| !drafts.length\}/);
-  assert.match(ledger, /disabled=\{busy \|\| executionBusy \|\| !complete\}/);
+  assert.match(ledger, /disabled=\{busy \|\| executionBusy \|\| executionPreparing \|\| !complete\}/);
   assert.match(workbook, /render\(button, log\)/);
   assert.match(execution, /render\(buttons, log, \{ text: statusText, tone: statusTone, candidateReady: [^}]*\}\)/);
   assert.match(execution, /release\?\.releaseId/);
@@ -135,4 +135,14 @@ test('저장 및 실행 영역은 컬럼 연결 검토 위에 있고 버튼 이�
 // 2026-11-27(금) [매핑엔진 테스트에서 REQUIRED_TARGET_UNMAPPED가 영어 코드 그대로 보인다는 제보]로 안내 문구 시험 추가
 test('REQUIRED_TARGET_UNMAPPED는 한국어 안내로 바뀐다', () => {
   assert.match(exports.describeExecutionCode('REQUIRED_TARGET_UNMAPPED'), /필수 타겟 컬럼/);
+});
+
+// 2026-11-27(금) [매핑엔진 실행 준비 중에는 타겟모델 엑셀과 타겟모델저장이 눌리면 안 된다는 요청]으로 시험 추가
+test('매핑엔진 실행 상태를 확인하거나 준비하는 동안 타겟모델 엑셀 다운로드와 타겟모델저장이 막힌다', () => {
+  const ledger = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
+  const exec = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
+  assert.match(exec, /const preparing = working \|\| loading \|\| Boolean\(release\?\.preparationPending\)/);
+  assert.match(ledger, /onPreparingChange=\{setExecutionPreparing\}/);
+  assert.match(ledger, /<OperationalWorkbookButton[^>]*disabled=\{busy \|\| executionBusy \|\| executionPreparing \|\| !complete\}/);
+  assert.match(ledger, /disabled=\{busy \|\| executionBusy \|\| executionPreparing \|\| !complete\}\s*onClick=\{\(\) => void publish\(\)\}/);
 });

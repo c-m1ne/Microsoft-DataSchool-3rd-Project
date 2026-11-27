@@ -4,13 +4,15 @@ import { describeExecutionCode, executionDisplay, executionError, executionTone,
 import { canPublishMapping, reviewDeliveryKey } from '../../data/operationalMappingReview';
 import { useConfirm } from '../../components/Confirm';
 
-export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliveryRefresh, disabled, onWorkingChange, render }: {
+export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliveryRefresh, disabled, onWorkingChange, onPreparingChange, render }: {
   batchId: string;
   targetVersion: string;
   reviewKey: string;
   deliveryRefresh: number;
   disabled: boolean;
   onWorkingChange?: (working: boolean) => void;
+  // 2026-11-27(금) [매핑엔진 실행 준비 중에는 타겟모델 엑셀과 타겟모델저장이 눌리면 안 된다는 요청]으로 실행 상태를 확인하거나 준비하는 동안을 알려 주는 콜백 추가
+  onPreparingChange?: (preparing: boolean) => void;
   // 2026-11-27(금) [저장 및 실행 상태를 진행 현황처럼 한 줄 단계로 보여 달라는 요청]으로 실행 상태 문구와 단계 색을 세 번째 값으로 넘기도록 수정
   render?: (buttons: ReactNode, log: ReactNode, status?: { text: string; tone: StatusTone; candidateReady: boolean }) => ReactNode;
 }) {
@@ -25,6 +27,11 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     onWorkingChange?.(working);
     return () => onWorkingChange?.(false);
   }, [working, onWorkingChange]);
+  const preparing = working || loading || Boolean(release?.preparationPending);
+  useEffect(() => {
+    onPreparingChange?.(preparing);
+    return () => onPreparingChange?.(false);
+  }, [preparing, onPreparingChange]);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const requestKey = JSON.stringify([batchId, targetVersion, reviewKey, deliveryRefresh, reload]);
