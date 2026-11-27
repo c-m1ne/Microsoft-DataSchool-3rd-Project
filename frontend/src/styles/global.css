@@ -178,9 +178,18 @@ a{color:var(--f1D1D1F)}a:hover{color:var(--f6E6E73)}
 @media (prefers-reduced-motion: reduce){.wa-pulse{animation:none}}
 
 /* 2026-11-25(수) [목업과 같은 색 · 모서리를 쓰려고] 강조색(--accent)과 로그인 후 화면의 모서리 줄이기 추가 */
-:root{--accent:#117865;--accent-soft:#EEF7F4}
+:root{--accent:#117865;--accent-soft:#EEF7F4;--accent-on:#5FD3B8}
 :root[data-theme="light"]{--accent:#117865;--accent-soft:#EEF7F4}
 :root[data-theme="dark"]{--accent:#3FC1A5;--accent-soft:#1C2B27}
+/* 2026-11-27(금) [브랜드 컬러(오렌지 · 회색 · 흰색) 모드를 추가해 달라는 요청]으로 brand 모드 색 추가: 기본 모드의 회색 · 흰색은 그대로 두고 검정 채움(--b1D1D1F)을 브랜드 오렌지로, 초록 · 빨강 상태색은 회색 · 오렌지로 바꿈 */
+:root[data-theme="brand"]{--b1D1D1F:#C74634;--on-strong:#FFFFFF;--accent:#48484A;--accent-soft:#F2F2F4;--accent-on:#FFFFFF;--success:#48484A;--danger:#C74634;--danger-solid:#C74634;--danger-bg:rgba(var(--ink-rgb),.08)}
+/* 2026-11-27(금) [브랜드 모드에서 AI 브리핑 카드까지 오렌지가 되지 않게] 카드는 진한 회색으로 두고 진행 막대만 오렌지로 수정 */
+:root[data-theme="brand"] .am-brief{background:#1D1D1F !important}
+:root[data-theme="brand"] .am-bfill{background:#C74634 !important}
+/* 2026-11-27(금) [브랜드 모드에 초록 · 갈색 글자가 남아 팔레트를 벗어나서] 매핑 화면의 완료(초록)와 확인 필요(갈색) 표시를 회색으로 수정 */
+:root[data-theme="brand"] .am-source-state,:root[data-theme="brand"] .maps-demo-mapping .am-gate-result.assumed{background:#F2F2F4;color:#48484A}
+:root[data-theme="brand"] .am-gate-card.done .am-gate-state,:root[data-theme="brand"] .am-source-state.done{background:#F2F2F4;color:#48484A}
+:root[data-theme="brand"] .am-target-picker-status.done{color:#48484A}
 .maps-sq [style*="border-radius: 7px"],.maps-sq [style*="border-radius: 8px"],.maps-sq [style*="border-radius: 9px"],.maps-sq [style*="border-radius: 10px"],.maps-sq [style*="border-radius: 11px"],.maps-sq [style*="border-radius: 12px"],.maps-sq [style*="border-radius: 13px"],.maps-sq [style*="border-radius: 14px"],.maps-sq [style*="border-radius: 16px"],.maps-sq [style*="border-radius: 18px"],.maps-sq [style*="border-radius: 20px"],.maps-sq [style*="border-radius: 22px"],.maps-sq [style*="border-radius: 24px"],.maps-sq [style*="border-radius: 28px"],.maps-sq [style*="border-radius: 32px"],.maps-sq [style*="border-radius: 44px"],.maps-sq [style*="border-radius: 999px"]{border-radius:2px!important}
 .maps-sq [role="switch"],.maps-sq [role="switch"] *{border-radius:999px!important}
 .maps-sq [role="dialog"]{border-radius:4px!important}

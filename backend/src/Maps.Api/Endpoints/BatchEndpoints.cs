@@ -5,6 +5,7 @@ using Maps.Api.Data;
 using Maps.Api.Domain;
 using Maps.Api.Integrations;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Maps.Api.Endpoints;
 
@@ -479,7 +480,8 @@ public static partial class BatchEndpoints
         }).RequireAuthorization(Policies.RequesterOnly);
 
         // 2026-11-26(목) [회원사가 올린 업로드가 어디까지 진행됐는지 보게 하려고] 내 회원사의 제출 목록(최근 20건)과 현재 단계(phase) 조회 추가. Fabric은 읽지 않고 제출 기록의 시각만으로 단계를 정한다
-        g.MapGet("mine", async (Guid? companyId, MapsDbContext db, ClaimsPrincipal u, CancellationToken ct) =>
+        // 2026-11-27(금) [회원사 화면이 프로파일링 이후에도 실버 적재까지 보이게] 프로파일링을 시작한 진행 중인 최근 3건은 DQ 리뷰 · 실버 반영 상태를 읽어 프로파일링 · 실버 단계 상태(stages)를 함께 준다. 못 읽으면 null
+        g.MapGet("mine", async (Guid? companyId, MapsDbContext db, ProfilingResultService results, IFabricGateway fabric, IMemoryCache cache, ILogger<Program> log, ClaimsPrincipal u, CancellationToken ct) =>
         {
             var me = u.Identity?.Name ?? "";
             var (access, mine) = await CompanyAccess.ResolveAsync(u, db, ct);
@@ -501,9 +503,15 @@ public static partial class BatchEndpoints
                 : b.ReviewedAt is not null ? "prep"
                 : b.StartedAt is not null ? "bronze"
                 : "waiting";
+            var stages = new Dictionary<Guid, MemberStageDto>();
+            foreach (var b in rows.Where(x => Phase(x) == "profiling").Take(3))
+            {
+                try { stages[b.Id] = MemberStages.From(await ResultEndpoints.ReadReviewAsync(b, db, results, fabric, cache, log, ct)); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "회원사 진행 단계를 읽지 못했어요. batch={BatchId}", b.Id); }
+            }
             return Results.Ok(rows.Select(b => new
             {
-                id = b.Id, runId = b.RunId, phase = Phase(b), fileCount = b.Files.Count,
+                id = b.Id, runId = b.RunId, phase = Phase(b), stages = stages.GetValueOrDefault(b.Id), fileCount = b.Files.Count,
                 files = b.Files.Select(f => f.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray(),
                 submittedAt = Time(b.SubmittedAt), startedAt = Time(b.StartedAt), reviewedAt = Time(b.ReviewedAt), finishedAt = Time(b.FinishedAt), rejectedAt = Time(b.RejectedAt),
             }));

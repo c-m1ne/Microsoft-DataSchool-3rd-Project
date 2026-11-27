@@ -52,3 +52,19 @@ test('진행 문구와 진행 중 여부', () => {
   assert.equal(isActivePhase('finished'), false);
   assert.equal(memberHeadline('rejected').tone, 'rej');
 });
+
+// 2026-11-27(금) [회원사 진행 상황이 관리자 진행 현황과 같은 단계를 보이게 하려고] 프로파일링 이후 실버 적재 단계 반영 테스트 추가
+test('프로파일링 뒤에는 서버가 준 단계 상태로 프로파일링과 실버 카드를 정한다', () => {
+  assert.deepEqual(memberTiles('profiling', { profiling: 'done', silver: 'run' }).map((t) => t.state), ['done', 'done', 'done', 'run', 'next', 'next', 'next']);
+  assert.deepEqual(memberTiles('profiling', { profiling: 'done', silver: 'now' }).map((t) => t.state).slice(2, 4), ['done', 'now']);
+  assert.equal(memberTiles('profiling', { profiling: 'done', silver: 'now' })[3].footText, '관리자 확인 대기');
+  assert.deepEqual(memberTiles('profiling', null).map((t) => t.state), ['done', 'done', 'run', 'next', 'next', 'next', 'next']);
+});
+
+test('실버 적재 중이면 제목과 칩이 실버 적재로 바뀌고 완료 단계 수가 늘어난다', () => {
+  const stages = { profiling: 'done', silver: 'run' };
+  assert.equal(memberHeadline('profiling', stages).chip, '진행 중 · 실버 적재');
+  assert.equal(memberHeadline('profiling', { profiling: 'done', silver: 'done' }).chip, '진행 중 · 실버 적재 완료');
+  assert.equal(memberHeadline('profiling', { profiling: 'run', silver: 'next' }).chip, '진행 중 · 데이터 준비');
+  assert.equal(memberProgressText('profiling', stages), '7단계 중 3단계 완료');
+});

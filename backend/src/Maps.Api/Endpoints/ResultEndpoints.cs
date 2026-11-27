@@ -2,6 +2,7 @@
 using System.Security.Claims;
 using Maps.Api.Auth;
 using Maps.Api.Data;
+using Maps.Api.Domain;
 using Maps.Api.Integrations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -27,13 +28,27 @@ public static class ResultEndpoints
         g.MapGet("{batchId:guid}/dq-review", async (Guid batchId, MapsDbContext db, ProfilingResultService results, IFabricGateway fabric, IMemoryCache cache, ILogger<Program> log, CancellationToken ct) =>
         {
             // 2026-11-20(금) [승인과 반영을 나눠서] 반영 시작 기록은 결정과 따로 읽고, Silver 적재 실행 상태를 합쳐서 반영 중 · 완료 · 실패를 보여주도록 수정
-            var active = (await db.Decisions.AsNoTracking()
-                    .Where(d => d.BatchId == batchId && d.Stage == "DQ 리뷰" && d.Action != "되돌림" && d.Action != SilverLoad.StartAction && d.RevertedByDecisionId == null)
-                    .OrderBy(d => d.At).ToListAsync(ct))
-                .GroupBy(d => d.Target).ToDictionary(x => x.Key, x => x.Last().Action);
+            var active = await ActiveDecisionsAsync(db, batchId, ct);
             var silver = await SilverLoad.StatusesAsync(db, fabric, cache, batchId, log, ct);
             return await Read(batchId, db, results, log, ct, s => ResultsMapper.ToDqReview(s, active, silver));
         }).RequireAuthorization(Policies.AdminOrViewer);
+    }
+
+    // 2026-11-27(금) [DQ 리뷰 화면과 회원사 진행 상황이 같은 결정 목록을 쓰게] 지금 유효한 결정을 모으는 부분을 함수로 분리
+    static async Task<Dictionary<string, string>> ActiveDecisionsAsync(MapsDbContext db, Guid batchId, CancellationToken ct) =>
+        (await db.Decisions.AsNoTracking()
+                .Where(d => d.BatchId == batchId && d.Stage == "DQ 리뷰" && d.Action != "되돌림" && d.Action != SilverLoad.StartAction && d.RevertedByDecisionId == null)
+                .OrderBy(d => d.At).ToListAsync(ct))
+            .GroupBy(d => d.Target).ToDictionary(x => x.Key, x => x.Last().Action);
+
+    // 2026-11-27(금) [회원사 진행 상황이 관리자 진행 현황과 같은 단계를 보이게 하려고] 관리자 DQ 리뷰 화면과 같은 방식으로 파일별 상태를 읽는 함수 추가. 읽을 수 없으면 null
+    internal static async Task<DqReviewDto?> ReadReviewAsync(Batch b, MapsDbContext db, ProfilingResultService results, IFabricGateway fabric, IMemoryCache cache, ILogger log, CancellationToken ct)
+    {
+        var (status, snap) = await results.GetAsync(b, ct);
+        if (status != ResultsLookup.Ok || snap is null) return null;
+        var active = await ActiveDecisionsAsync(db, b.Id, ct);
+        var silver = await SilverLoad.StatusesAsync(db, fabric, cache, b.Id, log, ct);
+        return ResultsMapper.ToDqReview(snap, active, silver);
     }
 
     static async Task<IResult> Read<T>(Guid batchId, MapsDbContext db, ProfilingResultService results, ILogger<Program> log, CancellationToken ct, Func<ResultsSnapshot, T?> map) where T : class

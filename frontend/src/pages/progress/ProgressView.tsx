@@ -1,3 +1,5 @@
+// 2026-11-27(금) [브랜드 모드에서 완료 표시 색도 모드별로 바뀌게] 현재 단계 위의 완료 글자색을 --accent-on으로 수정
+// 2026-11-27(금) [잠긴 AI 매핑 카드를 빨간색이 아니라 회색으로 보이게 해 달라는 요청]으로 잠김 표시 색을 빨강에서 회색으로 수정
 // 2026-11-26(목) [회원사 진행 상황도 관리자 메인과 같은 워크플로를 보여 달라는 요청]으로 단계 카드 격자를 StageFlow로 빼고 누를 수 없는 읽기 전용(readOnly)과 하단 문구 바꾸기(footText) 추가
 // 2026-11-26(목) [잠긴 AI 매핑 카드를 완료 카드처럼 빨간색으로 보이게 해 달라는 요청]으로 잠김 표시 색을 빨강으로 수정
 // 2026-11-26(목) [타겟 모델 설계를 프로파일링 · 실버 아래 두 번째 줄로 옮기고 AI 매핑을 잠가 달라는 요청]으로 단계 카드를 6칸 2줄(작은 카드 + 전체 높이 카드)로 바꾸고 AI 매핑 잠금 표시 추가
@@ -331,7 +333,7 @@ function StageTile({ i, s, allDone, locked, lockLabel, caption, agent, compact, 
   const next = s.state === 'next';
   const on = allDone || now || run;
   const mute = on ? 'var(--fA1A1A6)' : 'var(--f6E6E73)';
-  const doneFg = on ? '#5FD3B8' : 'var(--accent)';
+  const doneFg = on ? 'var(--accent-on)' : 'var(--accent)';
   const foot = footText ?? (lockLabel ? '잠김' : now ? s.nowCta ?? '' : run ? '실행 중' : er ? '오류 · 다시 실행 필요' : done ? `완료${s.completedAt ? ` · ${s.completedAt}` : ''}` : '대기 중');
   const footPath = lockLabel ? LOCK_PATH : footIcon(s.state);
   const red = !!lockLabel;
@@ -347,9 +349,9 @@ function StageTile({ i, s, allDone, locked, lockLabel, caption, agent, compact, 
     boxShadow: '0 1px 3px rgba(0,0,0,.10)',
     cursor: readOnly ? 'default' : locked ? 'not-allowed' : 'pointer',
     opacity: locked && !red ? 0.5 : 1,
-    background: red ? 'var(--danger-bg)' : on ? 'var(--b1D1D1F)' : done ? 'var(--accent-soft)' : 'var(--bFFFFFF)',
+    background: red ? 'var(--bF2F2F4)' : on ? 'var(--b1D1D1F)' : done ? 'var(--accent-soft)' : 'var(--bFFFFFF)',
     color: on ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)',
-    border: red ? '1.5px solid var(--danger)' : allDone ? '0' : next ? '1.5px dashed var(--fC7C7CC)' : on ? '0' : done ? '1.5px solid var(--accent)' : er ? '1.5px solid var(--f8E8E93)' : '1px solid var(--fE5E5EA)',
+    border: red ? '1.5px solid var(--f8E8E93)' : allDone ? '0' : next ? '1.5px dashed var(--fC7C7CC)' : on ? '0' : done ? '1.5px solid var(--accent)' : er ? '1.5px solid var(--f8E8E93)' : '1px solid var(--fE5E5EA)',
   };
   const title = locked ? lockLabel ?? (i === 0 ? '데이터 등록은 회원사가 하는 단계예요' : undefined) : compact ? `${item.title} · ${caption}` : undefined;
   const Root = (readOnly ? 'div' : 'button') as 'button';
@@ -405,7 +407,7 @@ function StageTile({ i, s, allDone, locked, lockLabel, caption, agent, compact, 
         </span>
       )}
       {red && (
-        <span aria-hidden="true" style={{ position: 'absolute', top: 0, left: 0, width: 22, height: 22, background: 'var(--danger)', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <span aria-hidden="true" style={{ position: 'absolute', top: 0, left: 0, width: 22, height: 22, background: 'var(--b6E6E73)', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Icon d={LOCK_PATH} size={13} sw={2.6} />
         </span>
       )}
@@ -429,10 +431,10 @@ function StageTile({ i, s, allDone, locked, lockLabel, caption, agent, compact, 
       )}
       <span aria-hidden="true" style={{ flex: '1 1 auto' }} />
       <span aria-hidden="true" style={{ position: 'relative', display: 'block', alignSelf: 'stretch', height: 6, marginTop: 8, overflow: 'hidden', background: on ? 'rgba(255,255,255,.22)' : next ? 'transparent' : 'var(--bE8E8ED)', border: next && !red ? '1.5px dashed var(--fC7C7CC)' : 0, boxSizing: 'border-box' }}>
-        {(done || allDone || red) && <span style={{ position: 'absolute', inset: 0, background: red ? 'var(--danger)' : done && !allDone ? doneFg : on ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }} />}
+        {(done || allDone || red) && <span style={{ position: 'absolute', inset: 0, background: red ? 'var(--bAEAEB2)' : done && !allDone ? doneFg : on ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }} />}
         {(now || run) && <span className="e-mv" style={{ borderRadius: 0, background: 'var(--fFFFFFF)' }} />}
       </span>
-      <span style={{ marginTop: 10, paddingTop: 10, alignSelf: 'stretch', borderTop: `1px solid ${on ? 'rgba(255,255,255,.16)' : 'var(--fE5E5EA)'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 12, color: red ? 'var(--danger)' : done && !allDone ? doneFg : 'inherit', fontWeight: red || now || er ? 600 : 500 }}>
+      <span style={{ marginTop: 10, paddingTop: 10, alignSelf: 'stretch', borderTop: `1px solid ${on ? 'rgba(255,255,255,.16)' : 'var(--fE5E5EA)'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 12, color: red ? 'var(--f6E6E73)' : done && !allDone ? doneFg : 'inherit', fontWeight: red || now || er ? 600 : 500 }}>
         {run ? <RunIcon size={16} /> : <Icon d={footPath} size={16} sw={2} />}
         {foot}
       </span>

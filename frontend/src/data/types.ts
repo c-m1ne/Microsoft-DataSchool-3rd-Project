@@ -569,10 +569,18 @@ export interface UploadSummary {
 /** waiting = 관리자가 적재를 시작하기 전, bronze = 적재 중이거나 적재 확인 대기, prep = 적재 확인 뒤 프로파일링 시작 전, profiling = 프로파일링 이후, finished = 종료, rejected = 반려 */
 export type MemberBatchPhase = 'waiting' | 'bronze' | 'prep' | 'profiling' | 'finished' | 'rejected';
 
+// 2026-11-27(금) [회원사 진행 상황이 관리자 진행 현황과 같은 단계를 보이게 하려고] 프로파일링 · 실버 테이블 적재 단계 상태 타입 추가
+export interface MemberStages {
+  profiling: StageState;
+  silver: StageState;
+}
+
 export interface MemberBatch {
   id: string;
   runId: string;
   phase: MemberBatchPhase;
+  // 2026-11-27(금) [회원사 진행 상황이 관리자 진행 현황과 같은 단계를 보이게 하려고] 프로파일링 이후 단계 상태 추가. 서버가 읽지 못하면 null
+  stages?: MemberStages | null;
   fileCount: number;
   files: string[];
   submittedAt: string | null;
