@@ -149,7 +149,9 @@ public sealed class SingleTargetSuggestionTests
             StringComparison.OrdinalIgnoreCase);
         using var user = JsonDocument.Parse(messages[1].GetProperty("content").GetString()!);
         Assert.Equal("column-1", user.RootElement.GetProperty("excludedSourceIds")[0].GetString());
-        Assert.Equal(2, user.RootElement.GetProperty("recentTurns").GetArrayLength());
+        var turns = user.RootElement.GetProperty("recentTurns");
+        Assert.Equal("user", turns.EnumerateArray().Single().GetProperty("role").GetString());
+        Assert.DoesNotContain("원본 컬럼 정보를 검토했습니다.", handler.Body);
         Assert.DoesNotContain("SYNTHETIC_PRIVATE_ROW", handler.Body!);
     }
 

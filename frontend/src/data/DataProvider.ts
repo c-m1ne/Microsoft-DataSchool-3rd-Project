@@ -15,6 +15,7 @@ export interface DataProvider {
   mappingExecution?: ReturnType<typeof import('./mappingExecution').createMappingExecutionApi>;
   getRagWebReview?: ReturnType<typeof import('./ragWebReview').createRagWebReviewApi>;
   getMappingReadiness?: (batchId: string, signal: AbortSignal) => Promise<import('../pages/mapping/MappingReadinessPanel').MappingReadiness>;
+  publicTargetSearch?: ReturnType<typeof import('./directSourceCsv').createPublicTargetSearchApi>;
   directCsvAssistant?: ReturnType<typeof import('./directSourceCsv').createDirectCsvAssistantApi>;
   directSourceCsv?: ReturnType<typeof import('./directSourceCsv').createDirectSourceCsvApi>;
   // 2026-11-23(Mon) [AI Target design accepts Fabric Bronze sources] added the optional Bronze source client

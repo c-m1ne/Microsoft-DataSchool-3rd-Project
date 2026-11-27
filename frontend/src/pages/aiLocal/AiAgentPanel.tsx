@@ -280,7 +280,7 @@ function ProposalCard({ turn, picked, viewOnly, existing, onToggle, onEdit, onAp
   return <div className="maps-agent-apply maps-agent-proposals">
     <div className="maps-agent-apply-head"><strong>표에 추가할 컬럼</strong><span className="maps-agent-badge">{proposals.length}개 제안 · 검토 전 후보</span></div>
     {separate && proposals.some(p => p.sourceId) && !proposals.some(p => p.basis === 'public') &&
-      <div className="maps-agent-proposal"><strong>공공표준 추천</strong><p>선택 가능한 정확 일치 표준 후보 없음 · 상세 근거 확인 필요</p><div className="maps-agent-apply-actions"><button type="button" disabled>공공표준 추천 표에 추가</button></div></div>}
+      <div className="maps-agent-proposal"><strong>공공표준 추천</strong><p>선택 가능한 공공표준 후보가 없습니다.</p><div className="maps-agent-apply-actions"><button type="button" disabled>공공표준 추천 표에 추가</button></div></div>}
     {proposals.map(p => {
       const done = applied.includes(p.key);
       const sourceUsed = !!(p.sourceId && existing.includes(p.sourceId));
@@ -289,20 +289,23 @@ function ProposalCard({ turn, picked, viewOnly, existing, onToggle, onEdit, onAp
         <label className="maps-agent-proposal-check">
           <input type="checkbox" hidden={separate} checked={done || (!sourceUsed && picked.includes(p.key))} disabled={blocked || viewOnly || !!p.standardUnavailable || separate} onChange={() => onToggle(p.key)} aria-label={`${p.basis === 'public' ? '공공표준 추천' : p.basis === 'project' ? '프로젝트표준 추천' : 'AI 자율 추천'} ${p.logicalName} 선택`} />
           <span><strong>{p.logicalName}</strong>
-            {p.basis === 'public' && <em>공공표준 추천 · 내장 사전</em>}
+            {p.basis === 'public' && <em>공공표준 추천 · {p.searchPreviewId ? 'Azure AI Search' : '로컬 사전'}</em>}
             {p.basis === 'project' && <em>프로젝트표준 추천</em>}
             {p.basis === 'unregistered' && <em>AI 자율 추천 · 표준 등록 미확인</em>}
+            {p.fallbackFields && <em>물리명·자료형은 화면 기본값</em>}
             {done ? <em>표에 추가됨</em> : sourceUsed ? <em>해당 Source 사용됨</em> : null}</span>
         </label>
         <div className="maps-agent-proposal-fields">
-          {p.matched || done ? <code>{p.physicalName || '미확인'}</code> : <input aria-label={`${p.logicalName} 물리명`} value={p.physicalName} disabled={viewOnly}
+          {p.matched || p.basis === 'public' || done ? <code>{p.physicalName || '미확인'}</code> : <input aria-label={`${p.logicalName} 물리명`} value={p.physicalName} disabled={viewOnly}
             onChange={event => onEdit(p.key, { physicalName: event.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') })} />}
           <span>{p.type || '미확인'}</span>
         </div>
         <div className="maps-agent-proposal-sources">{p.sources.length
           ? p.sources.slice(0, 4).map(ref => <span key={`${ref.tableId}-${ref.column}`} className="maps-agent-badge">{sourceRefLabel(ref)}</span>)
-          : <span className="maps-agent-badge warning">원본 없음 · 명명 초안</span>}
+          : <span className="maps-agent-badge warning">Source 미연결 · Target 초안</span>}
           {p.sources.length > 4 && <span className="maps-agent-badge">+{p.sources.length - 4}</span>}</div>
+        {p.standard && <p>{p.standard.domainName}{p.searchVersion ? ` · ${p.searchVersion}` : ''}</p>}
+        {p.definition && <p>{p.definition}</p>}
         {p.basis === 'public' && !p.standard && <p>표준 물리명·도메인 자료형을 확인하지 못했습니다. Source를 다시 분석해 주세요.</p>}
         {separate && <div className="maps-agent-apply-actions"><button type="button"
           disabled={viewOnly || blocked || !!p.standardUnavailable}

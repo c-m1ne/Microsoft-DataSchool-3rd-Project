@@ -1,7 +1,7 @@
 // 2026-11-04(수) [백엔드 골격이 생겨 회원사 · 회원사 선택을 실제 API로 받을 필요]로 API 데이터 제공자 추가
 import { createPublicTermSnapshotApi } from './publicTermSnapshot';
 import { emptyProvider, type DataProvider } from './DataProvider';
-import { createAiMappingSuggestionsApi, createDirectCsvAssistantApi, createDirectSourceCsvApi } from './directSourceCsv';
+import { createAiMappingSuggestionsApi, createDirectCsvAssistantApi, createDirectSourceCsvApi, createPublicTargetSearchApi } from './directSourceCsv';
 import { createBronzeSourceApi } from './bronzeSource';
 import { createTargetConfirmApi } from './targetConfirm';
 import { createMappingWebPreviewApi } from './mappingWebPreview';
@@ -154,6 +154,7 @@ export function createApiProvider(
       if (result.batchId !== batchId) throw new Error('다른 배치의 상태가 반환됐어요.');
       return result;
     },
+    publicTargetSearch: allowDirectCsv ? createPublicTargetSearchApi(baseUrl, authHeaders) : undefined,
     directCsvAssistant: allowDirectCsv ? createDirectCsvAssistantApi(baseUrl, authHeaders) : undefined,
     directSourceCsv: allowDirectCsv ? createDirectSourceCsvApi(baseUrl, authHeaders) : undefined,
     bronzeSources: allowDirectCsv ? createBronzeSourceApi(baseUrl, authHeaders) : undefined,

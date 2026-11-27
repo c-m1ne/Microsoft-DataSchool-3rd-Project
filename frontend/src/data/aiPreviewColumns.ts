@@ -89,7 +89,7 @@ function evidenceCodes(value: unknown): string[] {
   return value.map(code => string(code, 512));
 }
 
-function parsePublicStandard(value: unknown): PublicStandardMetadata | undefined {
+export function parsePublicStandard(value: unknown): PublicStandardMetadata | undefined {
   if (value === undefined || value === null) return undefined;
   const entry = object(value);
   const optional = (key: string) => entry[key] == null ? null : string(entry[key], 20000);

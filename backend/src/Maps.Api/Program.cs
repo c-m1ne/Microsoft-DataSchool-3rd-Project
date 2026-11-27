@@ -103,6 +103,8 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<DirectCsvPreviewCache>();
 // The Azure model client is opt-in and never called during application startup.
 builder.Services.AddHttpClient("maps-openai", client => client.Timeout = TimeSpan.FromSeconds(25));
+builder.Services.AddHttpClient("maps-search", client => client.Timeout = TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<BronzeSnapshotService>();
 builder.Services.AddScoped<ProfilingResultService>();
 // 2026-11-23(Mon) [AI Target design reads Bronze source schema metadata] registered the read-only Schema Registry reader

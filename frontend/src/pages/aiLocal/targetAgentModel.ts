@@ -9,6 +9,10 @@ export interface ColumnProposal {
   sourceUnbound?: boolean;
   basis?: 'public' | 'project' | 'unregistered';
   candidateId?: string;
+  searchPreviewId?: string;
+  searchVersion?: string;
+  searchRank?: number;
+  fallbackFields?: boolean;
   needsPhysicalNameReview?: boolean;
   standard?: PublicStandardMetadata;
   standardUnavailable?: boolean;
