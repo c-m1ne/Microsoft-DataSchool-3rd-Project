@@ -1,3 +1,4 @@
+// 2026-11-27(금) [우리 브랜드 색이 화면 곳곳에 자연스럽게 녹아들게 하려고] 백엔드 로그 실패 건수 배지 색을 모드별 토큰으로 수정
 // 2026-11-09(월) [백엔드 응답이 화면에 안 보여 원인 파악이 어려워서] 화면별 응답 확인 버튼 · 팝업 추가
 import { useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -31,16 +32,17 @@ export function ApiInspector() {
       <button
         type="button"
         onClick={() => { setPick(null); setOpen(true); }}
-        aria-label="백엔드 로그 보기"
+        aria-label="백엔드 로그"
         // 2026-11-26(목) [MAPS 에이전트 버튼과 겹쳐서] 백엔드 로그 보기 버튼을 오른쪽 아래에서 왼쪽 아래(레일 · 작업 영역 목록 오른쪽)로 이동
-        style={{ position: 'fixed', left: 320, bottom: 20, zIndex: 60, border: 0, borderRadius: 999, padding: '10px 16px', font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer', background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', boxShadow: '0 6px 20px rgba(0,0,0,.22)' }}
+        // 2026-11-27(금) [버튼 이름을 줄이고 더 왼쪽에 두라는 요청]으로 이름을 '백엔드 로그'로, 위치를 왼쪽 메뉴 바로 오른쪽(left 72)으로 수정
+        style={{ position: 'fixed', left: 72, bottom: 20, zIndex: 60, border: 0, borderRadius: 999, padding: '10px 16px', font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer', background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', boxShadow: '0 6px 20px rgba(0,0,0,.22)' }}
       >
-        백엔드 로그 보기{shown.length > 0 && <span style={{ marginLeft: 8, padding: '1px 7px', borderRadius: 999, background: failed ? '#FF453A' : 'rgba(255,255,255,.22)', fontSize: 12 }}>{shown.length}</span>}
+        백엔드 로그{shown.length > 0 && <span style={{ marginLeft: 8, padding: '1px 7px', borderRadius: 999, background: failed ? 'var(--inspector-fail, #FF453A)' : 'rgba(255,255,255,.22)', fontSize: 12 }}>{shown.length}</span>}
       </button>
       {open && (
-        <Modal label="백엔드 로그 보기" width={1040} onClose={() => setOpen(false)}>
+        <Modal label="백엔드 로그" width={1040} onClose={() => setOpen(false)}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-            <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>백엔드 로그 보기</h2>
+            <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>백엔드 로그</h2>
             <span style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>{all ? '모든 화면' : '이 화면'}</span>
             <button type="button" onClick={() => setAll(!all)} style={{ marginLeft: 'auto', font: 'inherit', fontSize: 13, border: 0, borderRadius: 8, padding: '6px 12px', cursor: 'pointer', background: 'var(--bF2F2F4)', color: 'var(--f1D1D1F)' }}>{all ? '이 화면만 보기' : '모든 화면 보기'}</button>
             <button type="button" onClick={() => apiLog.clear()} style={{ font: 'inherit', fontSize: 13, border: 0, borderRadius: 8, padding: '6px 12px', cursor: 'pointer', background: 'var(--bF2F2F4)', color: 'var(--f1D1D1F)' }}>비우기</button>
