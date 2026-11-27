@@ -11,6 +11,8 @@ export interface TargetColumn {
   /** Explicit user selection in the Target design preview; never inferred from a name. */
   primaryKey?: boolean;
   candidateId?: string;
+  searchPreviewId?: string;
+  searchVersion?: string;
   standard?: PublicStandardMetadata;
   needsPhysicalNameReview?: boolean;
   mappingStatus?: 'unmapped' | 'ambiguous' | 'candidate' | 'type_review';

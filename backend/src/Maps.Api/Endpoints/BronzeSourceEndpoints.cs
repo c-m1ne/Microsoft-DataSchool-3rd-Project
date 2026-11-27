@@ -122,7 +122,7 @@ public static class BronzeSourceEndpoints
             var outcome = await MappingResultRegistrar.RegisterAsync(context.RequestServices, new WebResultInput(MappingResultRegistrar.RuleKind, body.BatchId,
                 null, file.Id.ToString("D"), view, targetDraft, PublicEdition(response), response, null, context.User.Identity?.Name ?? ""), ct);
             return outcome.Fields();
-        }, ct);
+        }, ct, (body.BatchId, file.Id.ToString("D")));
     }
 
     internal static string? PublicEdition(JsonElement result) =>

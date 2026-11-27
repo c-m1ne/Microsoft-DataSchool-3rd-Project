@@ -168,9 +168,11 @@ test('a held suggestion advances to the next Source without fabricating IDs', ()
   });
 });
 
-test('the next-column flow uses conversational Azure OpenAI rather than legacy per-column dictionary lookup', () => {
+test('the next-column flow requests independent public and conversational recommendations', () => {
   const implementation = readFileSync(new URL('../src/pages/aiLocal/DevAiFlow.tsx', import.meta.url), 'utf8');
-  assert.match(implementation, /const answer = await provider\.directCsvAssistant\(result, '__single__'/);
+  assert.match(implementation, /await askRecommendations\(result, '__single__'/);
+  assert.match(implementation, /provider\.publicTargetSearch\?\.\(result, scope/);
+  assert.match(implementation, /provider\.directCsvAssistant!\(result, scope, null/);
   assert.doesNotMatch(implementation, /directCsvAssistant\(result, remaining\[0\]/);
   assert.match(implementation, /orderedNextTargetContext\(/);
   assert.match(implementation, /recordTargetSuggestionAttempt\(/);

@@ -4,7 +4,7 @@ import type { ReviewDraft } from '../pages/ai/DirectCsvSession';
 export interface TargetConfirmColumn {
   columnId: string; name: string; dataType: string;
   candidateId: string | null; dictionaryVersion: string | null; reviewed: boolean; isNew: boolean;
-  physicalDataType?: string; logicalLabel?: string; reviewedNewTerm?: string;
+  physicalDataType?: string; logicalLabel?: string; reviewedNewTerm?: string; searchPreviewId?: string;
 }
 export type TargetKeyPolicy = { strategy: 'FROM_SOURCE'; onDuplicateInBatch: 'QUARANTINE_ALL' };
 export const sourceQuarantineKeyPolicy: TargetKeyPolicy = {
@@ -41,6 +41,7 @@ const messages: Record<string, string> = {
   TARGET_EXECUTION_RELEASE_EXISTS: '실행 승인 이력이 있는 배치의 타겟은 삭제할 수 없어요.',
   TARGET_DOCUMENT_UNVERIFIED: '확정 타겟의 저장 판본을 확인할 수 없어요.',
   TARGET_STORE_FAILED: '타겟 저장소 요청을 처리하지 못했어요.',
+  SEARCH_CANDIDATE_STALE: '공공표준 후보의 판본이나 미리보기가 달라졌어요. 다시 추천받고 검토해 주세요.',
   INVALID_TARGET: '타겟 이름이나 자료형을 확인해 주세요.',
   INVALID_TARGET_KEY_POLICY: 'PK 컬럼과 중복 처리 정책을 확인해 주세요.',
   TARGET_PHYSICAL_TYPES_REQUIRED: '화면을 새로고침하고 설계에서 선택한 자료형으로 다시 확정해 주세요.',
@@ -122,9 +123,10 @@ export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string,
         columns: (preview.targetDraft?.columns ?? []).map(column => {
           // 2026-11-24(화) [소스에도 표준사전에도 없는 새 컬럼도 확정할 수 있어서] Source 없는 컬럼은 isNew로 보내도록 수정
           // 2026-11-23(월) [Source 없는 컬럼은 sourceId가 null이라 타입 검사가 실패해서] null이거나 빈 후보는 후보 없음으로 보내도록 수정
-          const candidateId = (column.sourceId ? workspace.fields[column.sourceId]?.candidateId : undefined) || null;
-          const version = candidateId === null ? null : preview.standardization.find(item => item.id === column.sourceId)
-            ?.candidates.find(item => item.id === candidateId)?.version ?? null;
+          const search = column.searchCandidate;
+          const candidateId = search?.candidateId ?? (column.sourceId ? workspace.fields[column.sourceId]?.candidateId : undefined) ?? null;
+          const version = search?.version ?? (candidateId === null ? null : preview.standardization.find(item => item.id === column.sourceId)
+            ?.candidates.find(item => item.id === candidateId)?.version ?? null);
           // The native draft explicitly distinguishes a reviewed, Source-bound new term
           // from a dictionary candidate and a genuinely Source-free Target column.
           const reviewedNewTerm = reviewedAll === true && typeof column.sourceId === 'string' &&
@@ -137,7 +139,8 @@ export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string,
             ? column.logicalName.trim() : undefined;
           const physical = workspace.physicalColumns?.[column.id];
           return { columnId: column.id, name: column.name, dataType: column.type,
-            candidateId, dictionaryVersion: version, reviewed: reviewedAll === true, isNew: !column.sourceId,
+            candidateId, dictionaryVersion: version, reviewed: reviewedAll === true, isNew: !column.sourceId && !search,
+            ...(search ? { searchPreviewId: preview.previewId } : {}),
             ...(reviewedNewTerm ? { reviewedNewTerm } : {}),
             ...(physical ? { physicalDataType: physical.dataType, logicalLabel: physical.logicalLabel } : {}) };
         }),

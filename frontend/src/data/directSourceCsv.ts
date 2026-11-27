@@ -1,4 +1,4 @@
-import { parseAiReviewColumns, type AiPreviewColumn } from './aiPreviewColumns';
+import { parseAiReviewColumns, parsePublicStandard, type AiPreviewColumn, type PublicStandardMetadata } from './aiPreviewColumns';
 
 export const DIRECT_CSV_MAX_BYTES = 1024 * 1024;
 
@@ -12,6 +12,8 @@ export interface DirectMapping {
 export type CsvReferenceProvider = 'local' | 'azure_search';
 
 export type DirectTargetSelection =
+  | { sourceId: string | null; candidateId: string; name: string; type: string; version: string;
+      searchPreviewId: string; physicalDataType: string; logicalLabel: string; reviewAcknowledged: true }
   | { sourceId: string; candidateId: string; name: string; type: string; version: string }
   | { sourceId: string; candidateId: null; name: string; type: string; version: null;
       aiTerm: string; reviewAcknowledged: true }
@@ -30,7 +32,7 @@ export interface DirectSourceCsvResult {
   newStandardColumnIds: string[];
   mapping: DirectMapping | null;
   targetDraft: { columns: Array<{ id: string; sourceId: string | null; name: string; type: string;
-    logicalName?: string | null; standardVerified?: boolean }>; confirmed: false } | null;
+    logicalName?: string | null; standardVerified?: boolean; searchCandidate?: SearchTargetCandidate }>; confirmed: false } | null;
   standardization: AiPreviewColumn[];
   inferredColumns: Array<{ id: string; type: string; status: string; nullable: boolean }>;
   // 2026-11-23(Mon) [previews built from Fabric Bronze metadata must keep their source identity] added the optional Bronze source identity
@@ -55,6 +57,7 @@ const errors: Record<string, string> = {
   AZURE_SEARCH_NOT_CONFIGURED: 'Azure 공공표준 검색 인덱스가 설정되지 않았어요.',
   AZURE_SEARCH_VERSION_MISMATCH: 'Azure 검색 사전의 판본 또는 용어 수가 기준 스냅샷과 달라요.',
   AZURE_SEARCH_FAILED: 'Azure 공공표준 검색에 실패했어요.',
+  SEARCH_CANDIDATE_STALE: '공공표준 사전 또는 후보 상태가 바뀌었어요. 다시 추천받고 검토해 주세요.',
   INVALID_DRAFT: '현재 표준 후보와 Target 컬럼 이름·자료형을 확인해 주세요.',
   INVALID_TARGET: 'Target 메타데이터의 CSV/JSON 형식, 컬럼 이름과 자료형을 확인해 주세요.',
   INVALID_SIZE: '1 MiB 이하의 비어 있지 않은 CSV를 선택해 주세요.',
@@ -150,6 +153,22 @@ export function validateSourceAnalysis(value: any, check: SourceAnalysisCheck): 
           column && typeof column.id === 'string' && column.sourceId === selection.sourceId &&
           column.name === selection.name && column.type === selection.type)))) || (!draft && targetDraft !== null))
       throw new Error('Target 초안이 일치하지 않아요.');
+    if (targetDraft) {
+      targetDraft.columns = targetDraft.columns.map((column: NonNullable<DirectSourceCsvResult['targetDraft']>['columns'][number]) => {
+        const selection = draft?.selections.find(item => item.name === column.name && item.sourceId === column.sourceId);
+        if (selection && 'searchPreviewId' in selection) {
+          const candidate = parseSearchCandidate(column.searchCandidate, ids, references.public);
+          if (candidate.candidateId !== selection.candidateId || candidate.sourceId !== selection.sourceId ||
+              candidate.standard.physicalName !== selection.name || candidate.standard.sqlType !== selection.physicalDataType ||
+              candidate.logicalName !== selection.logicalLabel || column.standardVerified !== true ||
+              column.logicalName !== candidate.logicalName)
+            throw new Error('검증한 공공표준 후보가 Target 초안과 일치하지 않아요.');
+          return { ...column, searchCandidate: candidate };
+        }
+        if (column.searchCandidate !== undefined) throw new Error('선택하지 않은 검색 후보가 Target 초안에 포함되었어요.');
+        return column;
+      });
+    }
     return { previewId: value.previewId, revision: value.revision, rowCount: value.rowCount, standardization, inferredColumns,
       references, referenceProvider, azureSearchUsed: value.azureSearchUsed, searchedColumns: value.searchedColumns,
       newStandardColumnIds: value.newStandardColumnIds, mapping, targetDraft };
@@ -174,9 +193,76 @@ export type DirectCsvQuestionContext = { customerMetadata?: string; businessDefi
   excludedSourceIds?: string[];
   recentTurns?: Array<{ role: 'user' | 'assistant'; text: string }>;
 };
+export type IndependentTargetFields = { physicalName: string; dataType: string };
+export type SearchTargetCandidate = {
+  sourceId: string | null; candidateId: string; version: string; logicalName: string;
+  standard: PublicStandardMetadata; rank: number;
+};
+const searchStatuses = ['suggested', 'held', 'no_match', 'disabled', 'permission_denied', 'version_mismatch', 'unavailable'] as const;
+export type PublicTargetSearchOutcome = {
+  sourceId: string | null;
+  status: typeof searchStatuses[number];
+  candidates: SearchTargetCandidate[];
+  searched: boolean;
+};
+export type PublicTargetSearchAnswer = { azureSearchUsed: boolean; outcomes: PublicTargetSearchOutcome[] };
+
+function parseSearchCandidate(value: any, ids: Set<string>, version: string): SearchTargetCandidate {
+  const standard = parsePublicStandard(value?.standard);
+  if (!standard || typeof value.candidateId !== 'string' || !/^search-public-term-[0-9]+$/.test(value.candidateId) ||
+      value.version !== version || typeof value.logicalName !== 'string' || !value.logicalName ||
+      value.logicalName.length > 128 || (value.sourceId !== null && !ids.has(value.sourceId)) ||
+      !Number.isInteger(value.rank) || value.rank < 1 || value.rank > 8)
+    throw new Error('Azure AI Search 공공표준 후보를 확인하지 못했어요.');
+  return { sourceId: value.sourceId, candidateId: value.candidateId, version, logicalName: value.logicalName, standard, rank: value.rank };
+}
+
+export function createPublicTargetSearchApi(base: string, auth: () => Promise<Record<string, string>>) {
+  return async (result: DirectSourceCsvResult, scope: '__single__' | '__all__' | '__target__', text: string,
+    signal: AbortSignal, context: DirectCsvQuestionContext = {}): Promise<PublicTargetSearchAnswer> => {
+    const response = await fetch(base + '/api/ai-validation/source-csv/assistant', {
+      method: 'POST', cache: 'no-store', signal,
+      headers: { ...await auth(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ previewId: result.previewId, sourceId: scope, text, searchPublic: true,
+        preferredSourceId: context.preferredSourceId, excludedSourceIds: context.excludedSourceIds,
+        columnContexts: context.columnContexts }),
+    });
+    if (!response.ok) throw new Error('Azure AI Search 공공표준 응답을 확인하지 못했어요.');
+    const value = await response.json();
+    if (value?.mode !== 'public_target_search' || value.previewId !== result.previewId || value.revision !== result.revision ||
+        typeof value.azureSearchUsed !== 'boolean' || !Array.isArray(value.outcomes) ||
+        value.outcomes.length > (scope === '__all__' ? result.standardization.length : 1))
+      throw new Error('선택한 Source의 공공표준 검색 응답과 일치하지 않아요.');
+    const ids = new Set(result.standardization.map(row => row.id));
+    const sources = new Set<string | null>();
+    const outcomes = value.outcomes.map((entry: any): PublicTargetSearchOutcome => {
+      if (!entry || (entry.sourceId !== null && !ids.has(entry.sourceId)) || sources.has(entry.sourceId) ||
+          !searchStatuses.includes(entry.status) || typeof entry.searched !== 'boolean' ||
+          !Array.isArray(entry.candidates) || entry.candidates.length !== (entry.status === 'suggested' ? 1 : 0))
+        throw new Error('공공표준 검색 상태를 확인하지 못했어요.');
+      sources.add(entry.sourceId);
+      const candidates: SearchTargetCandidate[] = entry.candidates.map((candidate: unknown) =>
+        parseSearchCandidate(candidate, ids, result.references.public));
+      if (candidates.some(candidate => !entry.searched || candidate.candidateId !== entry.selectedCandidateId ||
+          (candidate.sourceId !== null && (candidate.sourceId !== entry.sourceId || scope === '__target__' ||
+            context.excludedSourceIds?.includes(candidate.sourceId)))))
+        throw new Error('공공표준 후보의 Source 연결을 확인하지 못했어요.');
+      return { sourceId: entry.sourceId, status: entry.status, candidates, searched: entry.searched };
+    });
+    if (value.azureSearchUsed !== outcomes.some((entry: PublicTargetSearchOutcome) => entry.searched))
+      throw new Error('공공표준 검색 실행 여부가 일치하지 않아요.');
+    return { azureSearchUsed: value.azureSearchUsed, outcomes };
+  };
+}
+
+function validIndependentTarget(value: any): boolean {
+  return value == null || (typeof value.physicalName === 'string' && /^[A-Z][A-Z0-9_]{0,59}$/.test(value.physicalName) &&
+    typeof value.dataType === 'string' && /^(?:VARCHAR|CHAR)\([1-9][0-9]{0,3}\)$|^DECIMAL\([1-9][0-9]?(?:,[0-9]{1,2})?\)$|^(?:INTEGER|BIGINT|DATE|DATETIME|BOOLEAN)$/.test(value.dataType));
+}
+
 export type BulkReviewRecommendation = {
   sourceId: string; sourceName: string; status: 'suggested' | 'held';
-  term: string | null; reason: string;
+  term: string | null; reason: string; independentTarget?: IndependentTargetFields | null;
 };
 
 export type DirectCsvRecommendationSource = 'not_applicable' | 'existing_standard' | 'ai_new' | 'held';
@@ -187,6 +273,8 @@ export type DirectCsvAnswer = {
   recommendationSource: DirectCsvRecommendationSource;
   suggestedTerm: string | null;
   bulkRecommendations?: BulkReviewRecommendation[];
+  independentTarget?: IndependentTargetFields | null;
+  independentReason?: string;
   singleSourceId?: string | null;
   singleSourceName?: string | null;
   referenceVersion: string;
@@ -215,7 +303,9 @@ export function createDirectCsvAssistantApi(base: string, auth: () => Promise<Re
     if (value?.mode !== 'evidence_assistant' || typeof value.modelUsed !== 'boolean' || value.azureSearchUsed !== false ||
         value.previewId !== result.previewId || value.revision !== result.revision ||
         value.referenceVersion !== result.references.public || value.referenceProvider !== result.referenceProvider ||
-        typeof value.answer !== 'string' || !value.answer ||
+        typeof value.answer !== 'string' || !value.answer || !validIndependentTarget(value.independentTarget) ||
+        (value.independentTarget != null && value.recommendationSource !== 'ai_new') ||
+        (value.independentReason !== undefined && (typeof value.independentReason !== 'string' || value.independentReason.length > 160)) ||
         !['not_applicable', 'existing_standard', 'ai_new', 'held'].includes(value.recommendationSource) ||
         (value.suggestedTerm !== null && (typeof value.suggestedTerm !== 'string' || value.suggestedTerm.length > 40)) ||
         (value.recommendationSource === 'ai_new' && (!value.modelUsed || !value.suggestedTerm)) ||
@@ -233,7 +323,8 @@ export function createDirectCsvAssistantApi(base: string, auth: () => Promise<Re
             ['suggested', 'held'].includes(item.status) &&
             (item.status === 'held' ? item.term === null :
               typeof item.term === 'string' && item.term.length >= 2 && item.term.length <= 40) &&
-            typeof item.reason === 'string' && item.reason.length > 0 && item.reason.length <= 160))
+            typeof item.reason === 'string' && item.reason.length > 0 && item.reason.length <= 160 &&
+            validIndependentTarget(item.independentTarget) && (item.status !== 'held' || item.independentTarget == null)))
         throw new Error('전체 컬럼 추천 근거를 검증하지 못했어요.');
     } else if (bulk !== undefined) {
       throw new Error('전체 컬럼 응답이 단일 컬럼 결과와 혼합되었습니다.');
@@ -254,6 +345,7 @@ export function createDirectCsvAssistantApi(base: string, auth: () => Promise<Re
     }
     return { answer: value.answer, modelUsed: value.modelUsed, recommendationSource: value.recommendationSource,
       suggestedTerm: value.suggestedTerm, bulkRecommendations: bulk,
+      independentTarget: value.independentTarget, independentReason: value.independentReason,
       singleSourceId: value.singleSourceId, singleSourceName: value.singleSourceName,
       referenceVersion: value.referenceVersion, evidence: value.evidence };
   };

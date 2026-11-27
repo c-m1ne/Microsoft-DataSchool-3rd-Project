@@ -12,8 +12,8 @@ namespace Maps.Api.Endpoints;
 internal static partial class DirectCsvNative
 {
     const int MaxFile = 1024 * 1024;
-    const string Edition = "maps-conversion-2026-11-11";
-    const string Catalog = "public-standard-2025-11";
+    internal const string Edition = "maps-conversion-2026-11-11";
+    internal const string Catalog = "public-standard-2025-11";
     static readonly UTF8Encoding Utf8 = new(false, true);
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     static readonly HashSet<string> Types = ["string", "integer", "decimal", "boolean", "date", "datetime"];
@@ -21,13 +21,19 @@ internal static partial class DirectCsvNative
     internal sealed record Request(string Csv, string? BusinessContext, string? ReferenceProvider, string? Target, string? TargetFormat, Draft? Draft);
     internal sealed record Draft(string SourceRevision, Selection[] Selections);
     internal sealed record Selection(string? SourceId, string? CandidateId, string Name, string Type,
-        string? Version, string? AiTerm = null, bool ReviewAcknowledged = false);
+        string? Version, string? AiTerm = null, bool ReviewAcknowledged = false,
+        string? SearchPreviewId = null, string? PhysicalDataType = null, string? LogicalLabel = null);
     // Public reference fields: MOIS common standard terms and domains, 2025-11 edition.
     // https://www.data.go.kr/data/15156379/fileData.do
     // https://www.data.go.kr/data/15156442/fileData.do
-    sealed record Term(string Id, string Label, string[] Aliases, JsonElement Standard);
+    internal sealed record Term(string Id, string Label, string[] Aliases, JsonElement Standard);
     static readonly Lazy<Term[]> CatalogTerms = new(() => Terms.Value.SelectMany(group => group)
         .DistinctBy(term => term.Id).OrderBy(term => term.Label, StringComparer.Ordinal).ThenBy(term => term.Id, StringComparer.Ordinal).ToArray());
+
+    static readonly Lazy<Dictionary<string, Term>> TermsById = new(() =>
+        CatalogTerms.Value.ToDictionary(term => term.Id, StringComparer.Ordinal));
+
+    internal static Term? FindPublicTerm(string? id) => id is null ? null : TermsById.Value.GetValueOrDefault(id);
 
     internal static object BrowseTerms(string query, int page)
     {
@@ -54,11 +60,11 @@ internal static partial class DirectCsvNative
         string[] MatchEvidence, string[] Evidence, object Confidence, JsonElement Standard);
     sealed record Review(string Id, string TableId, string SourceName, string State,
         string? SelectedCandidateId, Candidate[] Candidates);
-    sealed record Target(string Id, string Name, string Type, string? SourceId, string? CandidateId, string? Term, bool ExplicitlyUnbound = false);
+    sealed record Target(string Id, string Name, string Type, string? SourceId, string? CandidateId, string? Term, bool ExplicitlyUnbound = false, PublicSearchCandidate? SearchCandidate = null);
     sealed record Link(string SourceId, string Evidence, string? TermVersion, string? Transform);
     sealed record Mapped(string Id, string Name, string Type, string Status, Link[] Candidates);
-    sealed record NativeError(string Code, int Status = 400);
-    sealed class InvalidPreview(string code, int status = 400) : Exception
+    internal sealed record NativeError(string Code, int Status = 400);
+    internal sealed class InvalidPreview(string code, int status = 400) : Exception
     {
         internal NativeError Error { get; } = new(code, status);
     }
@@ -74,14 +80,15 @@ internal static partial class DirectCsvNative
         {
             var request = await context.Request.ReadFromJsonAsync<Request>(context.RequestAborted);
             if (request is null) return Error("INVALID_CSV");
-            return DirectCsvAssistant.Publish(context, Analyze(request, context.RequestAborted));
+            var verified = await TargetSearchDraft.VerifyAsync(context, request.Draft, null);
+            return DirectCsvAssistant.Publish(context, Analyze(request, context.RequestAborted, verified));
         }
         catch (InvalidPreview ex) { return Results.Json(ex.Error, statusCode: ex.Error.Status); }
         catch (JsonException) { return Error("INVALID_CSV"); }
         catch (InvalidDataException) { return Error("REFERENCE_UNAVAILABLE", 503); }
     }
 
-    internal static JsonElement Analyze(Request request, CancellationToken ct)
+    internal static JsonElement Analyze(Request request, CancellationToken ct, TargetSearchDraft? verified = null)
     {
         if (request.ReferenceProvider is not (null or "local"))
             throw new InvalidPreview("AZURE_SEARCH_DISABLED", 503);
@@ -119,7 +126,7 @@ internal static partial class DirectCsvNative
             review[index] = ReviewFor(id, "Source CSV", names[index], kind, request.BusinessContext);
         }
         var revision = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        return Compose("direct_csv", names, columns, review, rows.Length, revision, request, ct);
+        return Compose("direct_csv", names, columns, review, rows.Length, revision, request, ct, verified);
     }
 
     // 2026-11-23(Mon) [Fabric Bronze sources must reuse the same public-term candidate rules as direct CSV] extracted per-column candidate building
@@ -142,7 +149,7 @@ internal static partial class DirectCsvNative
     internal sealed record SchemaColumn(string Name, string Type, string Status, bool Nullable);
 
     internal static JsonElement AnalyzeSchema(IReadOnlyList<SchemaColumn> source, long? rowCount, string revision,
-        string? businessContext, Draft? draft, CancellationToken ct)
+        string? businessContext, Draft? draft, CancellationToken ct, TargetSearchDraft? verified = null)
     {
         if (businessContext is { Length: > 512 } || businessContext?.Contains('\0') is true)
             throw new InvalidPreview("INVALID_CONTEXT");
@@ -165,7 +172,7 @@ internal static partial class DirectCsvNative
             review[index] = ReviewFor(id, "Fabric Bronze", names[index], kind, businessContext);
         }
         var request = new Request("", businessContext, "local", null, null, draft);
-        return Compose("fabric_bronze", names, columns, review, rowCount, revision, request, ct);
+        return Compose("fabric_bronze", names, columns, review, rowCount, revision, request, ct, verified);
     }
 
     internal static IResult PublishSchema(HttpContext context, IReadOnlyList<SchemaColumn> source,
@@ -179,11 +186,13 @@ internal static partial class DirectCsvNative
     // 2026-11-24(Tue) [Bronze analysis results must carry ResultVersion and ResultFingerprint] added PublishSchemaAsync, which registers the final result before publishing it; the analysis itself is unchanged
     internal static async Task<IResult> PublishSchemaAsync(HttpContext context, IReadOnlyList<SchemaColumn> source,
         long? rowCount, string revision, string? businessContext, Draft? draft, Func<JsonElement, JsonElement> decorate,
-        Func<JsonElement, Task<IReadOnlyDictionary<string, object?>?>> register, CancellationToken ct)
+        Func<JsonElement, Task<IReadOnlyDictionary<string, object?>?>> register, CancellationToken ct,
+        (Guid BatchId, string FileId)? binding = null)
     {
         try
         {
-            var result = decorate(AnalyzeSchema(source, rowCount, revision, businessContext, draft, ct));
+            var verified = await TargetSearchDraft.VerifyAsync(context, draft, binding);
+            var result = decorate(AnalyzeSchema(source, rowCount, revision, businessContext, draft, ct, verified));
             return DirectCsvAssistant.Publish(context, result, await register(result));
         }
         catch (InvalidPreview ex) { return Results.Json(ex.Error, statusCode: ex.Error.Status); }
@@ -191,16 +200,15 @@ internal static partial class DirectCsvNative
     }
 
     static JsonElement Compose(string mode, string[] names, Inferred[] columns, Review[] review, long? rowCount,
-        string revision, Request request, CancellationToken ct)
+        string revision, Request request, CancellationToken ct, TargetSearchDraft? verified)
     {
-        Target[]? targets = request.Draft is not null ? DraftTargets(request.Draft, revision, columns, review)
+        Target[]? targets = request.Draft is not null ? DraftTargets(request.Draft, revision, columns, review, verified)
             : request.Target is not null ? ParseTargets(request.Target, request.TargetFormat, ct) : null;
         var mapped = targets is null ? null : Map(targets, columns, review);
         object? targetDraft = request.Draft is null ? null : new
         {
-            columns = targets!.Select(row => new { row.Id, row.SourceId, row.Name, row.Type,
-                logicalName = row.Term, standardCandidateId = row.CandidateId,
-                standardVerified = row.CandidateId is not null }),
+            columns = targets!.Select(row => new DraftColumn(row.Id, row.SourceId, row.Name, row.Type,
+                row.Term, row.CandidateId, row.CandidateId is not null, row.SearchCandidate)),
             confirmed = false
         };
         var linked = mapped?.SelectMany(row => row.Candidates).Select(row => row.SourceId).ToHashSet();
@@ -215,7 +223,12 @@ internal static partial class DirectCsvNative
         }, Json);
     }
 
-    static Target[] DraftTargets(Draft draft, string revision, Inferred[] columns, Review[] review)
+    sealed record DraftColumn(string Id, string? SourceId, string Name, string Type, string? LogicalName,
+        string? StandardCandidateId, bool StandardVerified,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        PublicSearchCandidate? SearchCandidate);
+
+    static Target[] DraftTargets(Draft draft, string revision, Inferred[] columns, Review[] review, TargetSearchDraft? verified)
     {
         if (draft.SourceRevision != revision || draft.Selections is null || draft.Selections.Length is < 1 or > 64)
             throw new InvalidPreview("INVALID_DRAFT");
@@ -227,6 +240,18 @@ internal static partial class DirectCsvNative
                 !Types.Contains(item.Type) || !names.Add(item.Name) ||
                 (item.SourceId is not null && !sourceIds.Add(item.SourceId)))
                 throw new InvalidPreview("INVALID_DRAFT");
+
+            if (item.CandidateId?.StartsWith(TargetPublicSearch.Prefix, StringComparison.Ordinal) == true)
+            {
+                var searchCandidate = verified?.Find(item);
+                if (searchCandidate is null || (item.SourceId is not null &&
+                    !columns.Any(row => row.Id == item.SourceId && row.Status == "inferred")))
+                    throw new InvalidPreview("INVALID_DRAFT");
+                var canonicalId = TargetPublicSearch.CanonicalId(searchCandidate.CandidateId);
+                return new Target($"target-{index + 1}", item.Name, item.Type, item.SourceId, canonicalId,
+                    searchCandidate.LogicalName, item.SourceId is null, searchCandidate);
+            }
+            if (item.SearchPreviewId is not null) throw new InvalidPreview("INVALID_DRAFT");
 
             // An explicitly unbound Target is a reviewed schema proposal, not a Source mapping.
             if (item.SourceId is null && item.AiTerm is null)

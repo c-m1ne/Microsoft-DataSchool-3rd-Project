@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Maps.Api.Endpoints;
 
-public record TargetColumnBody(string? ColumnId, string? Name, string? DataType, string? CandidateId, string? DictionaryVersion, bool Reviewed = false, bool IsNew = false, string? PhysicalDataType = null, string? LogicalLabel = null, string? ReviewedNewTerm = null);
+public record TargetColumnBody(string? ColumnId, string? Name, string? DataType, string? CandidateId, string? DictionaryVersion, bool Reviewed = false, bool IsNew = false, string? PhysicalDataType = null, string? LogicalLabel = null, string? ReviewedNewTerm = null, string? SearchPreviewId = null);
 public record TargetTableBody(string? TableId, string? Name, List<TargetColumnBody>? Columns,
     string? PrimaryKeyColumnId = null, TargetKeyPolicy? KeyPolicy = null);
 public record TargetConfirmBody(string? RequestId, bool CustomerProvided, List<TargetTableBody>? Tables, Stage12TargetPolicy? Stage12Policy = null, List<TargetSourceReference>? SourceReferences = null, bool AutoPhysicalTypes = false,
@@ -150,7 +150,7 @@ public static partial class TargetEndpoints
     }
 
     static async Task<IResult> ConfirmAsync(Guid batchId, TargetConfirmBody b, MapsDbContext db, ITargetStore store,
-        ILoggerFactory loggers, ClaimsPrincipal u, HttpResponse response, IServiceProvider services,
+        ILoggerFactory loggers, ClaimsPrincipal u, HttpResponse response, IServiceProvider services, HttpContext context,
         CancellationToken ct)
     {
         response.Headers.CacheControl = "no-store";
@@ -159,9 +159,11 @@ public static partial class TargetEndpoints
         var requestId = b.RequestId?.Trim();
         if (string.IsNullOrEmpty(requestId) || requestId.Length > 64) return Bad("requestId를 확인해 주세요.");
         var revision = RevisionFor(batchId, requestId);
-        var (failure, structure) = Build(b, revision);
+        var hasSearch = b.Tables?.Any(table => table?.Columns?.Any(column =>
+            column?.SearchPreviewId is not null ||
+            column?.CandidateId?.StartsWith(TargetPublicSearch.Prefix, StringComparison.Ordinal) == true) == true) == true;
+        var (failure, structure) = hasSearch ? (null, null) : Build(b, revision);
         if (failure is not null) return failure;
-        var fingerprint = TargetFingerprint.Compute(structure!);
         var scope = new TargetScope(batch.CompanyId.ToString("D"), batch.Id.ToString("D"));
         var policy = b.Stage12Policy;
         if (policy?.TableSources is not null || (b.TableSources is not null && b.SourceReferences is null))
@@ -182,6 +184,14 @@ public static partial class TargetEndpoints
             if (sources is null) return Conflict("TARGET_SOURCE_UNVERIFIED", "현재 배치의 Bronze Source와 스키마 판본을 다시 확인해 주세요.");
             policy = new Stage12TargetPolicy(policy?.TableOrder, policy?.Constants, sources, b.TableSources?.ToArray());
         }
+        if (hasSearch)
+        {
+            var (verifiedBody, searchFailure) = await VerifySearchSelectionsAsync(batchId, b, policy, services, u, context);
+            if (searchFailure is not null) return searchFailure;
+            (failure, structure) = Build(verifiedBody, revision);
+            if (failure is not null) return failure;
+        }
+        var fingerprint = TargetFingerprint.Compute(structure!);
         var selections = policy is not null || b.Tables!.Any(t => t.PrimaryKeyColumnId is not null ||
             t.Columns!.Any(c => c.PhysicalDataType is not null))
             ? b.Tables!.Select(t => new TargetKeySelection(t.TableId!, t.PrimaryKeyColumnId,

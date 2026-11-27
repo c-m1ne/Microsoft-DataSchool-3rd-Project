@@ -45,7 +45,9 @@ export function validateTargetDraft(input: {
     let allowed = true;
     const fail = (reason: string) => { issue(row.id, label, reason); allowed = false; };
     if (!name) fail('물리명이 비어 있거나 SQL 식별자 규칙에 맞지 않습니다.');
+    const search = row.searchPreviewId !== undefined;
     if (name && codePhysicalName(row.logicalName, name) !== name &&
+        !(search && row.standard?.physicalName === name) &&
         !(row.dictionary === 'public' && row.candidateId && sources.get(row.sourceId ?? '')?.candidates.some(c => c.id === row.candidateId && c.basis === 'public' && c.standard?.physicalName === name)))
       fail('코드 용어의 물리명은 _CD로 끝나야 합니다.');
     if (name && seenNames.has(name)) fail('같은 Target 안에서 물리명이 중복됩니다.');
@@ -57,13 +59,17 @@ export function validateTargetDraft(input: {
     const source = row.sourceId ? sources.get(row.sourceId) : undefined;
     const unbound = row.sourceUnbound === true && !row.sourceId;
     if (!source && !unbound) fail('현재 Source 스키마에 연결된 검증용 컬럼이 없습니다.');
-    if (unbound && (row.dictionary !== 'unregistered' || row.candidateId))
+    if (unbound && !search && (row.dictionary !== 'unregistered' || row.candidateId))
       fail('원본 미연결 Target은 기존 사전 후보 승인으로 표시할 수 없습니다.');
     if (row.sourceId && seenSources.has(row.sourceId)) fail('같은 Source 컬럼을 두 번 선택했습니다.');
     if (row.sourceId) seenSources.add(row.sourceId);
 
     const candidate = row.candidateId ? source?.candidates.find(c => c.id === row.candidateId) : undefined;
-    if (row.candidateId) {
+    if (search) {
+      if (row.dictionary !== 'public' || !row.candidateId?.startsWith('search-public-') || !row.searchVersion ||
+          !row.standard || row.standard.physicalName !== name || row.standard.sqlType !== row.type || !row.logicalName.trim())
+        fail('검색으로 확인한 표준 물리명·자료형과 후보 정보를 유지해 주세요.');
+    } else if (row.candidateId) {
       if (!candidate || candidate.basis !== row.dictionary) fail('현재 서버 사전 후보와 컬럼 선택이 일치하지 않습니다.');
     } else if (row.dictionary !== 'unregistered') {
       fail('표준사전 후보 선택 근거를 다시 확인하세요.');
@@ -71,6 +77,12 @@ export function validateTargetDraft(input: {
       fail('GPT 신규 후보의 논리명은 2~40자로 확인하세요.');
     }
     if (!allowed || !name || !type) continue;
+    if (search && row.candidateId && row.searchPreviewId && row.searchVersion) {
+      selections.push({ sourceId: source?.id ?? null, candidateId: row.candidateId, version: row.searchVersion,
+        name, type, searchPreviewId: row.searchPreviewId, physicalDataType: row.type,
+        logicalLabel: row.logicalName.trim(), reviewAcknowledged: true });
+      continue;
+    }
     if (unbound) {
       selections.push({ sourceId: null, candidateId: null, name, type, version: null,
         aiTerm: row.logicalName.trim(), reviewAcknowledged: true });

@@ -146,3 +146,20 @@ test('code labels require a CD suffix and recommendations depend on column seman
   assert.equal(rules.exports.recommendTargetPhysicalType('Synthetic일시', 'datetime'), 'TIMESTAMP');
   assert.equal(rules.exports.recommendTargetPhysicalType('Synthetic수량', 'integer'), 'INTEGER');
 });
+
+test('reviewed Azure Search standards remain public and preserve unbound identity and metadata', () => {
+  const proof = { candidateId: 'search-public-term-1', searchPreviewId: 'a'.repeat(64), searchVersion: 'edition-1' };
+  const column = row('target-only-1', 'STD_NAME', 'approved-preview', {
+    sourceId: undefined, sourceUnbound: true, dictionary: 'public', logicalName: '합성명',
+    standard: { physicalName: 'STD_NAME', sqlType: 'VARCHAR(100)' }, ...proof,
+  });
+  const valid = validateTargetDraft(draft([column]));
+  assert.deepEqual(valid.issues, []);
+  assert.deepEqual(valid.selections, [{
+    sourceId: null, candidateId: proof.candidateId, version: proof.searchVersion, name: 'STD_NAME',
+    type: 'string', searchPreviewId: proof.searchPreviewId, physicalDataType: 'VARCHAR(100)',
+    logicalLabel: '합성명', reviewAcknowledged: true,
+  }]);
+  assert.equal(validateTargetDraft(draft([{ ...column, type: 'VARCHAR(40)' }])).selections.length, 0);
+  assert.equal(validateTargetDraft(draft([{ ...column, decision: 'pending' }])).selections.length, 0);
+});

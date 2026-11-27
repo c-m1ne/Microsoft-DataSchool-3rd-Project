@@ -14,7 +14,26 @@ internal sealed class DirectCsvPreviewCache : IDisposable
     static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
     readonly MemoryCache entries = new(new MemoryCacheOptions { SizeLimit = Capacity });
     readonly object sync = new();
-    internal sealed record Preview(string Owner, JsonElement Result);
+    internal sealed record Preview(string Owner, JsonElement Result)
+    {
+        readonly Dictionary<(string?, string), PublicSearchCandidate> candidates = new();
+
+        internal bool Register(PublicSearchCandidate candidate)
+        {
+            lock (candidates)
+            {
+                var key = (candidate.SourceId, candidate.CandidateId);
+                if (candidates.Count >= 256 && !candidates.ContainsKey(key)) return false;
+                candidates[key] = candidate;
+                return true;
+            }
+        }
+
+        internal PublicSearchCandidate? Candidate(string? sourceId, string candidateId)
+        {
+            lock (candidates) return candidates.GetValueOrDefault((sourceId, candidateId));
+        }
+    }
 
     internal bool Put(string id, Preview preview)
     {
@@ -42,7 +61,7 @@ internal static class DirectCsvAssistant
         string? CustomerMetadata = null, string? BusinessDefinition = null,
         ColumnContext[]? ColumnContexts = null,
         string? PreferredSourceId = null, string[]? ExcludedSourceIds = null,
-        SingleQueryTurn[]? RecentTurns = null);
+        SingleQueryTurn[]? RecentTurns = null, bool SearchPublic = false);
     sealed record ColumnContext(string? SourceId, string? CustomerMetadata, string? BusinessDefinition);
     // 2026-11-24(Tue) [a retried suggestion request must not create a second result version] added optional RequestId
     sealed record MappingSuggestionQuestion(string? PreviewId, string? RequestId = null);
@@ -53,8 +72,19 @@ internal static class DirectCsvAssistant
     {
         var previewId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         var ownedResult = result.Clone();
-        if (!context.RequestServices.GetRequiredService<DirectCsvPreviewCache>().Put(previewId,
-            new DirectCsvPreviewCache.Preview(Owner(context.User), ownedResult)))
+        var entry = new DirectCsvPreviewCache.Preview(Owner(context.User), ownedResult);
+        if (ownedResult.TryGetProperty("targetDraft", out var draft) && draft.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var column in draft.GetProperty("columns").EnumerateArray())
+            {
+                if (column.TryGetProperty("searchCandidate", out var search))
+                {
+                    var candidate = search.Deserialize<PublicSearchCandidate>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                    if (candidate is not null) entry.Register(candidate);
+                }
+            }
+        }
+        if (!context.RequestServices.GetRequiredService<DirectCsvPreviewCache>().Put(previewId, entry))
             return Error(503, "PREVIEW_UNAVAILABLE");
         var payload = ownedResult.EnumerateObject().ToDictionary(field => field.Name, field => (object)field.Value);
         payload.Add("previewId", previewId);
@@ -92,6 +122,8 @@ internal static class DirectCsvAssistant
             return Error(404, "PREVIEW_UNAVAILABLE");
 
         var result = preview.Result;
+        if (request.SearchPublic)
+            return await RecommendPublicAsync(context, id, preview, request, question);
         if (request.SourceId == "__all__")
         {
             if (request.CandidateId is not null || Classify(question) != "candidate" ||
@@ -110,11 +142,11 @@ internal static class DirectCsvAssistant
         }
         if (request.SourceId == "__single__")
         {
-            if (request.CandidateId is not null || request.ColumnContexts is { Length: > 0 } ||
+            if (request.CandidateId is not null ||
                 request.CustomerMetadata is not null || request.BusinessDefinition is not null)
                 return Error(400, "INVALID_QUESTION");
             return await RecommendSingleAsync(context, id, result, question, request.PreferredSourceId,
-                request.ExcludedSourceIds ?? [], request.RecentTurns ?? []);
+                request.ExcludedSourceIds ?? [], request.RecentTurns ?? [], request.ColumnContexts ?? []);
         }
         if (request.ColumnContexts is { Length: > 0 } || request.PreferredSourceId is not null ||
             request.ExcludedSourceIds is { Length: > 0 } || request.RecentTurns is { Length: > 0 })
@@ -252,27 +284,73 @@ internal static class DirectCsvAssistant
             referenceVersion = version, referenceProvider = Read(result, "referenceProvider") });
     }
 
+    private static async Task<IResult> RecommendPublicAsync(HttpContext context, string previewId,
+        DirectCsvPreviewCache.Preview preview, Question request, string question)
+    {
+        if (request.CandidateId is not null || request.RecentTurns is { Length: > 0 })
+            return Error(400, "INVALID_QUESTION");
+        var result = preview.Result;
+        var review = result.GetProperty("standardization").EnumerateArray().ToArray();
+        var inferred = result.GetProperty("inferredColumns");
+        var eligible = review.Where(row => Read(Find(inferred, Read(row, "id")!), "status") == "inferred").ToArray();
+        var provided = request.ColumnContexts ?? [];
+        if (provided.DistinctBy(item => item.SourceId).Count() != provided.Length ||
+            provided.Any(item => !review.Any(row => Read(row, "id") == item.SourceId)))
+            return Error(400, "INVALID_QUESTION");
+        async Task<PublicSearchResult> Recommend(string concept, JsonElement source)
+        {
+            var id = Read(source, "id");
+            var name = Read(source, "sourceName");
+            var supplied = provided.FirstOrDefault(item => item.SourceId == id);
+            var outcome = await TargetPublicSearch.RecommendAsync(context, concept, id, name,
+                supplied?.CustomerMetadata, supplied?.BusinessDefinition, !StringComparer.OrdinalIgnoreCase.Equals(concept, name));
+            return outcome.Candidates.All(preview.Register) ? outcome : outcome with { Status = "unavailable", Candidates = [], SelectedCandidateId = null };
+        }
+
+        PublicSearchResult[] outcomes;
+        if (request.SourceId == "__all__")
+        {
+            if (request.PreferredSourceId is not null || request.ExcludedSourceIds is { Length: > 0 })
+                return Error(400, "INVALID_QUESTION");
+            using var concurrency = new SemaphoreSlim(4);
+            outcomes = await Task.WhenAll(eligible.Select(async source =>
+            {
+                await concurrency.WaitAsync(context.RequestAborted);
+                try { return await Recommend(Read(source, "sourceName")!, source); }
+                finally { concurrency.Release(); }
+            }));
+        }
+        else if (request.SourceId is "__single__" or "__target__")
+        {
+            var bound = request.PreferredSourceId is { } preferred
+                ? eligible.FirstOrDefault(row => Read(row, "id") == preferred) : default;
+            if (request.PreferredSourceId is not null && !review.Any(row => Read(row, "id") == request.PreferredSourceId) ||
+                request.ExcludedSourceIds?.Any(id => !review.Any(row => Read(row, "id") == id)) == true)
+                return Error(400, "INVALID_QUESTION");
+            if (request.SourceId == "__target__" ||
+                request.ExcludedSourceIds?.Contains(request.PreferredSourceId ?? "", StringComparer.Ordinal) == true)
+                bound = default;
+            var concept = TargetPublicSearch.RequestedConcept(question) ?? Read(bound, "sourceName");
+            outcomes = concept is null ? [] : [await Recommend(concept, bound)];
+        }
+        else return Error(400, "INVALID_QUESTION");
+
+        return Results.Ok(new
+        {
+            mode = "public_target_search", previewId, revision = Read(result, "revision"),
+            azureSearchUsed = outcomes.Any(outcome => outcome.Searched), outcomes
+        });
+    }
+
     private static async Task<IResult> RecommendUnboundTargetAsync(
         HttpContext context, string previewId, JsonElement result, string question)
     {
-        var request = System.Text.RegularExpressions.Regex.Match(question.Trim(),
-            @"^(?<label>[\p{L}\p{N} _·()\-]{2,40}?)\s*(?:컬럼|필드|항목)?\s*(?:추천해줘|제안해줘|추가해줘)$",
-            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-        if (!request.Success) return Error(400, "INVALID_QUESTION");
-        var concept = request.Groups["label"].Value.Trim();
-        if (concept.Length is < 2 or > 40 || concept is "전체" or "공통" or "Target" or "타겟")
-            return Error(400, "INVALID_QUESTION");
+        var concept = TargetPublicSearch.RequestedConcept(question);
+        if (concept is null) return Error(400, "INVALID_QUESTION");
         if (!AzureOpenAiEvidenceAssistant.IsEnabled(
             context.RequestServices.GetRequiredService<IConfiguration>()))
             return Error(503, "AZURE_OPENAI_UNAVAILABLE");
 
-        // Public dictionary matches are reference evidence only, not registration or Source bindings.
-        var catalog = JsonSerializer.SerializeToElement(DirectCsvNative.BrowseTerms(concept, 1));
-        var exact = catalog.GetProperty("terms").EnumerateArray().Where(row =>
-            StringComparer.OrdinalIgnoreCase.Equals(Read(row, "Label"), concept) ||
-            row.GetProperty("Aliases").EnumerateArray().Any(alias =>
-                StringComparer.OrdinalIgnoreCase.Equals(alias.GetString(), concept))).Take(3)
-            .Select(row => Read(row, "Label")).Where(label => label is not null).ToArray();
         AiDraftCandidate draft;
         try
         {
@@ -281,9 +359,7 @@ internal static class DirectCsvAssistant
         }
         catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
         var suggested = draft.Term is not null;
-        var evidence = exact.Length > 0
-            ? new[] { new Evidence("공공표준 사전에서 요청 용어와 동일한 후보가 발견됐지만 Target 등록 및 Source 매핑은 확인되지 않았습니다.", Read(result.GetProperty("references"), "public")) }
-            : new[] { new Evidence("Source 스키마에 연결되지 않은 신규 Target 설계 후보이며, 사전 등록과 매핑을 별도로 검토해야 합니다.") };
+        var evidence = new[] { new Evidence("Source 스키마에 연결되지 않은 신규 Target 설계 후보입니다.") };
         var answer = suggested
             ? $"[MAPSgent 신규 Target 후보 · 미검증]\n요청: {concept}\n추천 논리명: {draft.Term}\n추천 이유: {draft.Reason}\n" +
               "원본 Source ID를 생성하거나 자동 매핑하지 않습니다. 물리명·자료형을 확인하고 사람이 확정하세요."
@@ -293,7 +369,7 @@ internal static class DirectCsvAssistant
             mode = "evidence_assistant", modelUsed = true, azureSearchUsed = false,
             previewId, revision = Read(result, "revision"), kind = "candidate", answer,
             evidence, recommendationSource = suggested ? "ai_new" : "held",
-            suggestedTerm = suggested ? draft.Term : null,
+            suggestedTerm = suggested ? draft.Term : null, independentTarget = draft.Target, independentReason = draft.Reason,
             referenceVersion = Read(result.GetProperty("references"), "public"),
             referenceProvider = Read(result, "referenceProvider")
         });
@@ -301,22 +377,31 @@ internal static class DirectCsvAssistant
 
     private static async Task<IResult> RecommendSingleAsync(
         HttpContext context, string previewId, JsonElement result, string question,
-        string? preferredSourceId, string[] excludedSourceIds, SingleQueryTurn[] recentTurns)
+        string? preferredSourceId, string[] excludedSourceIds, SingleQueryTurn[] recentTurns, ColumnContext[] suppliedContexts)
     {
         if (!AzureOpenAiEvidenceAssistant.IsEnabled(
             context.RequestServices.GetRequiredService<IConfiguration>()))
             return Error(503, "AZURE_OPENAI_UNAVAILABLE");
         var inferred = result.GetProperty("inferredColumns");
-        var sourceColumns = result.GetProperty("standardization").EnumerateArray()
-            .Select(row => new SingleQuerySource(Read(row, "id")!, Read(row, "sourceName")!,
-                Read(Find(inferred, Read(row, "id")!), "type") ?? "unknown")).ToArray();
+        var sourceColumns = result.GetProperty("standardization").EnumerateArray().Select(row =>
+        {
+            var sourceId = Read(row, "id")!;
+            var col = Find(inferred, sourceId);
+            var supplied = suppliedContexts.FirstOrDefault(item => item.SourceId == sourceId);
+            return new SingleQuerySource(sourceId, Read(row, "sourceName")!, Read(col, "type") ?? "unknown",
+                supplied?.CustomerMetadata, supplied?.BusinessDefinition, col.GetProperty("nullable").GetBoolean(), Read(col, "status"));
+        }).ToArray();
         if (sourceColumns.Length is < 1 or > 64) return Error(400, "INVALID_QUESTION");
         var identifiers = sourceColumns.Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
         if (preferredSourceId is not null && !identifiers.Contains(preferredSourceId) ||
             excludedSourceIds.Any(value => !identifiers.Contains(value)) ||
-            excludedSourceIds.Distinct(StringComparer.Ordinal).Count() != excludedSourceIds.Length)
+            excludedSourceIds.Distinct(StringComparer.Ordinal).Count() != excludedSourceIds.Length ||
+            suppliedContexts.Any(item => !identifiers.Contains(item.SourceId!)) ||
+            suppliedContexts.DistinctBy(item => item.SourceId).Count() != suppliedContexts.Length)
             return Error(400, "INVALID_QUESTION");
-        var dialog = new SingleQueryContext(preferredSourceId, excludedSourceIds, recentTurns);
+        // Assistant turns can contain public recommendations; only prior user questions reach the independent model.
+        var dialog = new SingleQueryContext(preferredSourceId, excludedSourceIds,
+            recentTurns.Where(turn => turn.Role == "user").ToArray());
         SingleQueryResult suggestion;
         try { suggestion = await AzureOpenAiSingleQueryAssistant.GenerateAsync(context, question, sourceColumns, dialog); }
         catch (AzureEvidenceUnavailableException) { return Error(503, "AZURE_OPENAI_UNAVAILABLE"); }
@@ -338,7 +423,7 @@ internal static class DirectCsvAssistant
             previewId, revision = Read(result, "revision"), kind = suggestion.Status == "answered" ? "answer" : "candidate",
             answer, evidence = Array.Empty<Evidence>(),
             recommendationSource = found ? "ai_new" : suggestion.Status == "answered" ? "not_applicable" : "held",
-            suggestedTerm = found ? suggestion.Term : null,
+            suggestedTerm = found ? suggestion.Term : null, independentTarget = suggestion.Target, independentReason = suggestion.Reason,
             singleSourceId = found ? source!.Id : null,
             singleSourceName = found ? source!.Name : null,
             referenceVersion = Read(result.GetProperty("references"), "public"),
@@ -464,7 +549,7 @@ internal static class DirectCsvAssistant
         return Results.Json(body);
     }
 
-    static (Guid BatchId, string FileId)? BoundSource(JsonElement result) =>
+    internal static (Guid BatchId, string FileId)? BoundSource(JsonElement result) =>
         result.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.Object && Read(source, "kind") == "fabric_bronze" &&
         Guid.TryParse(Read(source, "batchId"), out var batchId) && Read(source, "fileId") is { } fileId ? (batchId, fileId) : null;
 
@@ -473,7 +558,7 @@ internal static class DirectCsvAssistant
     {
         var review = result.GetProperty("standardization").EnumerateArray().ToArray();
         var inferred = result.GetProperty("inferredColumns").EnumerateArray()
-            .ToDictionary(item => Read(item, "id")!, item => Read(item, "type"));
+            .ToDictionary(item => Read(item, "id")!);
         if (review.Length is < 1 or > 64) return Error(400, "INVALID_QUESTION");
         var validIds = review.Select(item => Read(item, "id")!).ToHashSet(StringComparer.Ordinal);
         var contexts = new Dictionary<string, ColumnContext>(StringComparer.Ordinal);
@@ -489,8 +574,9 @@ internal static class DirectCsvAssistant
         {
             var sourceId = Read(item, "id")!;
             contexts.TryGetValue(sourceId, out var supplied);
-            return new BulkSourceColumn(sourceId, Read(item, "sourceName")!, inferred[sourceId],
-                supplied?.CustomerMetadata, supplied?.BusinessDefinition);
+            return new BulkSourceColumn(sourceId, Read(item, "sourceName")!, Read(inferred[sourceId], "type"),
+                supplied?.CustomerMetadata, supplied?.BusinessDefinition,
+                inferred[sourceId].GetProperty("nullable").GetBoolean(), Read(inferred[sourceId], "status"));
         }).ToArray();
         IReadOnlyDictionary<string, AiDraftCandidate> aiDrafts;
         try
@@ -538,7 +624,7 @@ internal static class DirectCsvAssistant
                     sourceName = source.Name,
                     status = recommendation.Term is null ? "held" : "suggested",
                     term = recommendation.Term,
-                    reason = recommendation.Reason
+                    reason = recommendation.Reason, independentTarget = recommendation.Target
                 };
             }).ToArray()
         });
@@ -634,7 +720,7 @@ internal static class DirectCsvAssistant
         item.ValueKind == JsonValueKind.Object && item.TryGetProperty(property, out var value) &&
         value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    static string Owner(ClaimsPrincipal user) => string.Join('|', user.Identity?.AuthenticationType,
+    internal static string Owner(ClaimsPrincipal user) => string.Join('|', user.Identity?.AuthenticationType,
         user.FindFirstValue("tid") ?? user.FindFirstValue("http://schemas.microsoft.com/identity/claims/tenantid"),
         user.FindFirstValue("oid") ?? user.FindFirstValue("http://schemas.microsoft.com/identity/claims/objectidentifier") ??
         user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.Identity?.Name);
