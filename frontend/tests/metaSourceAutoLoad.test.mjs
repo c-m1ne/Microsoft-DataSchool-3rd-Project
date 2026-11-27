@@ -27,6 +27,8 @@ function mount({ response = list(), flowOverrides = {}, disabled = false, pendin
   const imports = {
     react: { useEffect: f => effects.push(f), useRef: current => ({ current }), useState: initial => [initial, () => {}] },
     'react/jsx-runtime': { jsx: () => null, jsxs: () => null, Fragment: Symbol('Fragment') },
+    // 2026-11-27(금) [브라우저 확인 창을 사이트 안 팝업으로 바꿔서] 확인 팝업 훅을 시험용 값으로 대체
+    '../../components/Confirm': { useConfirm: () => async () => true },
     '../../data/bronzeSource': { bronzeStateLabels: {} }, './DevAiFlow': { useDevAiFlow: () => flow },
   };
   new Function('exports', 'require', 'module', code.outputText)(module.exports, name => {

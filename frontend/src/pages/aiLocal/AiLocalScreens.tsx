@@ -173,8 +173,19 @@ function RowMenu({ row, viewOnly, busy, confirmed, registered, onClose, onPk, on
   </div>;
 }
 
-function TargetTableRow({ row, index, viewOnly, selected, onSelect, onConfirm, onDelete, onAsk }: {
-  row: TargetColumn; index: number; viewOnly: boolean; selected: boolean;
+// 2026-11-27(금) [타겟 설계의 컬럼 순서를 마우스로 바꾸게 해 달라는 요청]으로 행 끌어서 옮기기(손잡이 · 놓을 자리 표시 · 키보드) 추가
+interface RowDrag {
+  dragging: boolean;
+  mark?: 'before' | 'after';
+  onStart: (id: string) => void;
+  onEnd: () => void;
+  onOver: (id: string, after: boolean) => void;
+  onDrop: (id: string) => void;
+  onKey: (id: string, step: -1 | 1) => void;
+}
+
+function TargetTableRow({ row, index, viewOnly, selected, drag, onSelect, onConfirm, onDelete, onAsk }: {
+  row: TargetColumn; index: number; viewOnly: boolean; selected: boolean; drag: RowDrag;
   onSelect: (id: string, checked: boolean) => void;
   onConfirm: (id: string, confirmed: boolean) => void;
   onDelete: (row: TargetColumn) => void;
@@ -190,9 +201,30 @@ function TargetTableRow({ row, index, viewOnly, selected, onSelect, onConfirm, o
   const validName = !!physicalSqlIdentifier(row.physicalName);
   const typeOk = validTargetType(row.type);
   const canReview = validName && targetColumnPhysicalName(row) === row.physicalName && !row.needsPhysicalNameReview;
-  return <tr className={selected ? 'selected' : undefined}>
+  const rowClass = [selected ? 'selected' : '', drag.dragging ? 'dragging' : '', drag.mark ? `drop-${drag.mark}` : ''].filter(Boolean).join(' ') || undefined;
+  return <tr className={rowClass}
+    onDragOver={event => {
+      if (viewOnly) return;
+      event.preventDefault();
+      const box = event.currentTarget.getBoundingClientRect();
+      drag.onOver(row.id, event.clientY > box.top + box.height / 2);
+    }}
+    onDrop={event => { event.preventDefault(); drag.onDrop(row.id); }}>
     <td><input type="checkbox" checked={selected} aria-label={`${row.logicalName || index + 1} 행 선택`} onChange={event => onSelect(row.id, event.target.checked)} /></td>
-    <td className="num">{index + 1}</td>
+    <td className="num">
+      <span className="mt-rank">
+        <button type="button" className="mt-drag" draggable={!viewOnly} disabled={viewOnly}
+          aria-label={`${row.logicalName || index + 1} 순서 이동 (끌어서 옮기거나 Alt+위·아래 화살표)`} title="끌어서 순서를 바꿔요"
+          onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', row.id); drag.onStart(row.id); }}
+          onDragEnd={drag.onEnd}
+          onKeyDown={event => {
+            if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+            event.preventDefault();
+            drag.onKey(row.id, event.key === 'ArrowUp' ? -1 : 1);
+          }}><AgentIcon name="dots" size={14} /></button>
+        {index + 1}
+      </span>
+    </td>
     <td>
       <div className="mt-cell">
         <input className="mt-cell-input" aria-label={`${index + 1}번 요청 용어`} value={row.logicalName} readOnly={viewOnly}
@@ -300,6 +332,8 @@ export function TargetDesignPage() {
   const [notification, setNotification] = useState('');
   const [pendingDelete, setPendingDelete] = useState<TargetColumn | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(null);
   const [prompt, setPrompt] = useState<{ text: string; nonce: number } | null>(null);
   const [sqlOpen, setSqlOpen] = useState(false);
   const [contextError, setContextError] = useState('');
@@ -386,13 +420,25 @@ export function TargetDesignPage() {
       </div>}
       <div className="mt-tablewrap" aria-label="타겟 컬럼 설계">
         {flow.columns.length > 0 ? <table className="mt-table">
-          <colgroup><col style={{ width: 40 }} /><col style={{ width: 44 }} /><col /><col /><col style={{ width: 150 }} /><col /><col style={{ width: 110 }} /><col style={{ width: 52 }} /></colgroup>
+          <colgroup><col style={{ width: 40 }} /><col style={{ width: 64 }} /><col /><col /><col style={{ width: 150 }} /><col /><col style={{ width: 110 }} /><col style={{ width: 52 }} /></colgroup>
           <thead><tr>
             <th><input type="checkbox" checked={allSelected} aria-label="전체 선택" onChange={event => setSelectedIds(event.target.checked ? flow.columns.map(row => row.id) : [])} /></th>
             <th>#</th><th>요청 용어</th><th>물리명</th><th>데이터 타입</th><th>원본 근거</th><th>상태</th><th aria-label="더보기" />
           </tr></thead>
           <tbody>{flow.columns.map((row, index) => <TargetTableRow key={row.id} row={row} index={index} viewOnly={rowsReadOnly}
             selected={selectedIds.includes(row.id)}
+            drag={{
+              dragging: dragId === row.id,
+              mark: dragId && dragId !== row.id && dropAt?.id === row.id ? (dropAt.after ? 'after' : 'before') : undefined,
+              onStart: setDragId,
+              onEnd: () => { setDragId(null); setDropAt(null); },
+              onOver: (id, after) => setDropAt(prev => prev?.id === id && prev.after === after ? prev : { id, after }),
+              onDrop: id => {
+                if (dragId && flow.moveColumn(dragId, id, dropAt?.id === id ? dropAt.after : false)) setNotification('컬럼 순서를 바꿨어요.');
+                setDragId(null); setDropAt(null);
+              },
+              onKey: (id, step) => { if (flow.moveColumnBy(id, step)) setNotification('컬럼 순서를 바꿨어요.'); },
+            }}
             onSelect={(id, checked) => setSelectedIds(ids => checked ? [...ids, id] : ids.filter(item => item !== id))}
             onConfirm={(id, value) => flow.confirmColumns([id], value)} onDelete={setPendingDelete}
             onAsk={item => ask(`${item.logicalName} 원본 컬럼 다시 찾아줘`)} />)}</tbody>

@@ -13,6 +13,7 @@ import type { StatusTone } from '../../data/mappingExecution';
 import '../aiLocal/aiAgent.css';
 import './mapping.css';
 import './mappingWebPreview.css';
+import { useConfirm } from '../../components/Confirm';
 
 const targetKey = (table: string, column: string) => JSON.stringify([table, column]);
 function assertSelectedTarget(snapshot: OperationalReview, target?: CustomerTargetRow): void {
@@ -27,6 +28,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
   renderScopePicker?: (blocked: boolean) => ReactNode;
 }) {
   const api = useDataProvider().operationalMappingReview;
+  const confirm = useConfirm();
   const [serverSnapshot, setSnapshot] = useState<OperationalReview>();
   const [drafts, setDrafts] = useState<ReviewChoice[]>([]);
   const snapshot = serverSnapshot ? overlayReviewDrafts(serverSnapshot, drafts) : undefined;
@@ -165,7 +167,8 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
 
   async function askAgent(table: string) {
     if (!api || !serverSnapshot || busy || asking || !question.trim()) return;
-    if (!window.confirm('Azure AI에 질문을 전송할까요? 모델 호출 비용이 발생할 수 있으므로 개인정보나 실제 데이터 값은 입력하지 마세요.')) return;
+    // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
+    if (!(await confirm({ title: 'Azure AI에 질문할까요?', message: '모델 호출 비용이 발생할 수 있으므로 개인정보나 실제 데이터 값은 입력하지 마세요.', confirmLabel: '질문 보내기' }))) return;
     const prompt = question.trim();
     setAsking(true); setAskError('');
     try {
@@ -218,8 +221,10 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     } finally { locked.current = false; setBusy(false); setOperation(undefined); setDeliveryProgress(''); }
   }
 
-  function discardDrafts() {
-    if (locked.current || !drafts.length || !window.confirm('저장하지 않은 컬럼 검토 초안을 취소할까요? 기존 DB 결정은 유지됩니다.')) return;
+  async function discardDrafts() {
+    if (locked.current || !drafts.length) return;
+    // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
+    if (!(await confirm({ title: '초안을 취소할까요?', message: '저장하지 않은 컬럼 검토 초안을 취소해요. 기존 DB 결정은 유지돼요.', confirmLabel: '초안 취소', cancelLabel: '돌아가기' }))) return;
     setDrafts([]);
     setReview(undefined);
     setExcludeReview(undefined);
@@ -276,14 +281,15 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
       const links = reviewTargetLinks(snapshot, currentTable);
       const confirmable = confirmableRecommendationLinks(snapshot, currentTable);
       const confirmableIds = new Set(confirmable.map(link => link.target.columnId));
-      const confirmRecommendations = (columnId?: string) => {
+      const confirmRecommendations = async (columnId?: string) => {
         if (busy || asking || locked.current) return;
         try {
           const choices = buildRecommendedChoices(snapshot, currentTable, () => crypto.randomUUID(), columnId);
           if (!choices.length) return;
           const unresolved = choices.filter(choice => choice.operation !== 'COPY').length;
-          if ((columnId === undefined || unresolved > 0) && !window.confirm(
-            `추천 연결 ${choices.length}개를 확정할까요? ${unresolved ? `변환 미확정 ${unresolved}개는 연결만 확정합니다. ` : ''}미연결 원본은 유지되며 전체 컬럼 확정 전에는 DB에 저장하지 않습니다.`)) return;
+          // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
+          if ((columnId === undefined || unresolved > 0) && !(await confirm({ title: '추천 연결을 확정할까요?',
+            message: `추천 연결 ${choices.length}개를 확정해요. ${unresolved ? `변환 미확정 ${unresolved}개는 연결만 확정해요. ` : ''}미연결 원본은 유지되며 전체 컬럼 확정 전에는 DB에 저장하지 않아요.`, confirmLabel: '확정' }))) return;
           stageChoices(choices);
         } catch (e) {
           setError(e instanceof Error ? e.message : '추천 연결을 확정하지 못했어요.');
@@ -503,7 +509,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
   return <section className="am-operational-review" aria-label="운영 매핑 검토" aria-busy={busy}>
     {renderScopePicker?.(busy || asking || executionBusy || drafts.length > 0)}
     <div className="am-operational-actions" aria-label="매핑 화면 이동 및 조회">
-      {!renderScopePicker && <button type="button" className="maps-local-button" onClick={() => { if (!drafts.length || window.confirm('미저장 검토가 사라집니다. 이전 화면으로 이동할까요?')) onExit(); }} disabled={busy || asking || executionBusy}>이전</button>}
+      {!renderScopePicker && <button type="button" className="maps-local-button" onClick={async () => { if (!drafts.length || await confirm({ title: '이전 화면으로 이동할까요?', message: '저장하지 않은 검토가 사라져요.', confirmLabel: '이동', cancelLabel: '머무르기' })) onExit(); }} disabled={busy || asking || executionBusy}>이전</button>}
       <button type="button" className="maps-local-button" onClick={() => void perform()} disabled={busy || asking || executionBusy || !api || drafts.length > 0}>새로고침</button>
     </div>
     {message && <p role="status">{message}</p>}

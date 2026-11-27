@@ -11,6 +11,7 @@ import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggest
 import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind, type CustomerContextUpload } from './customerContext';
 import { validateTargetDraft } from './targetDraftValidation';
 import type { BronzeSourceRef } from '../../data/bronzeSource';
+import { moveRow, moveRowBy } from './columnOrder';
 
 type Scope = 'target' | 'mapping';
 export interface ChatTurn {
@@ -605,6 +606,21 @@ function useFlowState() {
             physicalSqlIdentifier(changes.physicalName)) updated.needsPhysicalNameReview = false;
         return updated;
       })); }
+    },
+    // 2026-11-27(금) [타겟 설계의 컬럼 순서를 마우스로 바꾸게 해 달라는 요청]으로 컬럼 순서 바꾸기 추가 (다른 편집처럼 검토 초안을 무효로 한다)
+    moveColumn: (id: string, targetId: string, after: boolean) => {
+      if (!admin || busy) return false;
+      const next = moveRow(columns, id, targetId, after);
+      if (next === columns) return false;
+      state.invalidateDraftReview(activeDesignId); setActiveDesign(''); setDesignError(''); setColumns([...next]);
+      return true;
+    },
+    moveColumnBy: (id: string, step: -1 | 1) => {
+      if (!admin || busy) return false;
+      const next = moveRowBy(columns, id, step);
+      if (next === columns) return false;
+      state.invalidateDraftReview(activeDesignId); setActiveDesign(''); setDesignError(''); setColumns([...next]);
+      return true;
     },
     removeColumn: (id: string) => {
       if (!admin) return false;

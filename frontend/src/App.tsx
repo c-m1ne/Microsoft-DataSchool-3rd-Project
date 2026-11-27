@@ -10,6 +10,7 @@ import { PublicTermSnapshotPage } from './pages/ai/PublicTermSnapshotPage';
 import { AppShell } from './layout/AppShell';
 import { DataProviderRoot } from './data/DataProviderContext';
 import { ToastProvider } from './components/Toast';
+import { ConfirmProvider } from './components/Confirm';
 import { RegistrationPage } from './pages/registration/RegistrationPage';
 // 2026-11-23(월) [한 계정이 여러 회원사에 속할 때 먼저 고르게] 회원사 선택 화면 추가
 import { SelectCompanyPage } from './pages/selectCompany/SelectCompanyPage';
@@ -78,6 +79,7 @@ export function App() {
       <SessionProvider>
       <ProviderBridge>
         <ToastProvider>
+        <ConfirmProvider>
         <MaskingProvider>
         <BrowserRouter>
           <Routes>
@@ -123,6 +125,7 @@ export function App() {
           </Routes>
         </BrowserRouter>
         </MaskingProvider>
+        </ConfirmProvider>
         </ToastProvider>
       </ProviderBridge>
       </SessionProvider>
