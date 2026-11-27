@@ -110,7 +110,13 @@ test('mapping recommendation uses the shared spinner only while the recommendati
   assert.match(panel, /import \{ WaitingCard \} from '\.\.\/\.\.\/components\/WaitingCard';/);
   assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId, controller\.signal\);\s*\} finally \{\s*if \(!controller\.signal\.aborted\) setRecommending\(false\);/);
   assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId\);\s*\} finally \{\s*setRecommending\(false\);/);
-  assert.match(panel, /busy && \(!snapshot \|\| recommending\) && <WaitingCard ring minHeight=\{240\} title=\{recommending \? 'AI\uAC00 \uB9E4\uD551\uC744 \uCD94\uCC9C\uC911\uC785\uB2C8\uB2E4\.\.\.\.' : 'AI\uAC00 \uCD94\uCC9C \uC911\uC785\uB2C8\uB2E4\.\.\.'\}/);
+  assert.match(panel, /const waiting = busy && \(!snapshot \|\| recommending\)/);
+  assert.match(panel, /<AgentSplitLayout storageKey="mapping"[\s\S]*?agent=\{agent\}>[\s\S]*?\{waiting \? <section[\s\S]*?<WaitingCard ring minHeight=\{240\}/);
+  assert.match(panel, /const agent = <aside className="maps-agent-panel maps-agent-mapping"/);
+  assert.match(panel, /\{workspace\?\.agentContent\}/);
+  assert.match(panel, /disabled=\{asking \|\| busy \|\| !workspace\}/);
+  assert.match(panel, /renderScopePicker\?\.\(busy \|\| asking \|\| executionBusy \|\| drafts.length > 0\)/);
+  assert.match(panel, /\{workspace\?\.after\}/);
   const waiting = readFileSync(new URL('../src/components/WaitingCard.tsx', import.meta.url), 'utf8');
   assert.match(waiting, /ring = false/);
   assert.match(waiting, /<circle cx="12" cy="12" r="9" stroke="var\(--fE5E5EA\)"/);
