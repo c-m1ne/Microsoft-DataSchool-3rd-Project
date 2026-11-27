@@ -402,7 +402,7 @@ export function TargetDesignPage() {
   const contextLine = (label: string, value?: { linked: number; unmatched: number; ambiguous: number }) => value &&
     <div className="mt-muted">{label}: 연결 {value.linked}개 · 미연결 {value.unmatched}개 · 중복 {value.ambiguous}개</div>;
 
-  return <PageGuard><TargetFrame title="타겟 모델 설계" subtitle="요청 용어를 컬럼으로 정리하고, 하나씩 확정해 주세요."
+  return <PageGuard><TargetFrame title="타겟 모델 설계"
     active="design" meta={meta} done={done} locked={locked} lockHint="컬럼을 하나 이상 추가하면 열려요" onGo={step => void steps.go(step)}
     agent={<AiAgentPanel viewOnly={!!viewOnly} onNotice={setNotification} externalPrompt={prompt} />}
     footer={<StepFooter hint={flow.busy ? '처리 중이에요…' : `확정 ${confirmed} / ${flow.columns.length}`}
@@ -522,7 +522,7 @@ export function TargetReviewPage() {
   const code = reportTab === 'json' ? json : sql;
   const ready = !!flow.result && flow.columns.length > 0;
 
-  return <PageGuard><TargetFrame title="타겟 모델 설계" subtitle="확정하기 전에 막히는 곳이 없는지 확인해요."
+  return <PageGuard><TargetFrame title="타겟 모델 설계"
     active="review" meta={meta} done={done} locked={locked} lockHint="컬럼을 하나 이상 추가하면 열려요" onGo={step => void steps.go(step)}
     footer={<StepFooter hint={ready ? (issues.length ? `확인 필요 ${issues.length}건` : '모든 항목이 통과했어요') : undefined}
       left={<button type="button" className="mt-btn" onClick={() => navigate(TARGET_TAB_ROUTE.design)}>타겟 설계</button>}
@@ -741,7 +741,7 @@ export function FinalReviewPage() {
     : !allReviewed ? '모든 타겟 초안의 컬럼을 검토하고 세션에 저장하면 확정할 수 있어요.'
     : '확정하면 타겟 설계가 서버에 기록돼요.';
   const goStep = (step: TargetStep) => navigate(TARGET_TAB_ROUTE[step]);
-  return <PageGuard><TargetFrame title="타겟 모델 설계" subtitle="설계한 타겟을 확인하고 서버에 확정해요."
+  return <PageGuard><TargetFrame title="타겟 모델 설계"
     active="confirm" meta={<>타겟 {e2eSession.drafts.length}개 · 검토 완료 {reviewedTargetCount}개</>}
     done={isConfirmed && !hasPendingDesign ? ['design', 'review', 'confirm'] : currentSaved ? ['design', 'review'] : []} onGo={goStep}
     footer={<StepFooter hint={isConfirmed && !hasPendingDesign ? undefined : statusNote}
