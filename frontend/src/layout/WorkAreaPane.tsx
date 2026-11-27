@@ -103,7 +103,8 @@ export function WorkAreaPane() {
       <div role="list" aria-label="단계" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         {WORK_ITEMS.map((it) => {
           const active = isItemActive(it, pathname);
-          const state = itemState(it, live);
+          // 2026-11-27(금) [AI 매핑이 열린 건은 타겟 모델 설계도 끝난 것이라 체크 표시가 필요하다는 요청]으로 타겟 모델 설계의 완료 표시를 서버 타겟 확정 여부에서 가져오도록 수정
+          const state = it.route === ROUTES.aiTargetPreview ? (gate.applies && gate.targetDone ? 'done' as const : undefined) : itemState(it, live);
           const mappingLocked = it.route === ROUTES.aiMapping && gate.locked;
           const locked = (lockRegistration && it.route === '/data-registration') || mappingLocked;
           const label = mappingLocked ? `${it.title}, 잠김` : state ? `${it.title}, ${STATE_TEXT[state]}` : it.title;
