@@ -1,4 +1,5 @@
 // 2026-11-28(토) [에이전트임을 한눈에 알 수 있는 목업을 적용해 달라는 요청]으로 어두운 헤더 · 흰 원형 아이콘 · MAPS 글자 색 · 상태 줄 · 둥글기 축소 추가
+// 2026-11-28(토) [헤더 아이콘을 Claude 공식 이미지로, MAPS 글자 뒤 흰 배경은 없애 달라는 요청]으로 아이콘 이미지 교체
 // 2026-11-28(토) [맨 위 첫 안내에 같은 버튼이 있어서] 대화 아래쪽 추천 버튼 3개 제거
 // 2026-11-28(토) [에이전트 대화를 채팅 형식으로 정리해 달라는 요청]으로 이름을 MAPS 에이전트로 바꾸고 첫 안내를 대화 안에 두며 답변은 표에 추가할 컬럼만 보이도록 수정
 // 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
@@ -157,7 +158,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
 
   const panel = <aside className="maps-agent-panel maps-agent-hero" aria-label="MAPS 에이전트 대화 패널">
     <header className="maps-agent-header">
-      <span className="maps-agent-logo"><AgentIcon name="sparkle" size={22} /></span>
+      <span className="maps-agent-logo"><img src={`${import.meta.env.BASE_URL}claude-mark.png`} alt="" width={24} height={24} /></span>
       <div className="maps-agent-header-title">
         <div className="maps-agent-title-row">
           <strong><span className="maps-agent-wordmark" aria-label="MAPS"><i>M</i><i>A</i><i>P</i><i>S</i></span>에이전트</strong>

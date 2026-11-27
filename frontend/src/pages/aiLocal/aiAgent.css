@@ -218,7 +218,7 @@
 .maps-agent-hero .maps-agent-header-title{gap:3px;}
 .maps-agent-hero .maps-agent-title-row{display:flex;align-items:center;gap:8px;}
 .maps-agent-hero .maps-agent-header-title strong{display:inline-flex;align-items:center;gap:6px;font-size:16px;font-weight:700;letter-spacing:-.2px;color:var(--on-strong);}
-.maps-agent-hero .maps-agent-wordmark{display:inline-flex;background:#fff;border-radius:4px;padding:1px 6px;font-size:15px;font-weight:800;letter-spacing:.2px;}
+.maps-agent-hero .maps-agent-wordmark{display:inline-flex;font-size:16px;font-weight:800;letter-spacing:.2px;}
 .maps-agent-hero .maps-agent-wordmark i{font-style:normal;}
 .maps-agent-hero .maps-agent-wordmark i:nth-child(1){color:#F25022;}
 .maps-agent-hero .maps-agent-wordmark i:nth-child(2){color:#7FBA00;}
@@ -242,3 +242,5 @@
 .maps-agent-hero .maps-agent-composer-footer{border-radius:0 0 4px 4px;}
 .maps-agent-hero .maps-agent-composer-footer button,.maps-agent-hero .maps-agent-composer-footer .maps-agent-send{border-radius:4px;}
 .maps-agent-hero .maps-agent-palette{border-radius:4px;}
+/* 2026-11-28(토) [헤더 아이콘을 Claude 공식 이미지로 바꿔 달라는 요청]으로 이미지 크기 스타일 추가 */
+.maps-agent-hero .maps-agent-logo img{display:block;width:24px;height:24px;}
