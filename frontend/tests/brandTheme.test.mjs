@@ -57,3 +57,14 @@ test('브랜드 모드 상단 바는 오렌지이고 로고는 마이크로소�
   assert.match(header, /<Logo size=\{20\} \/>\s*\)\}/);
   assert.match(env, /\|\| 'https:\/\/app\.fabric\.microsoft\.com\/monitoringhub'/);
 });
+
+// 2026-11-27(금) [로고 배경을 옅은 색으로, 분야별 에이전트 자리에 처리 중인 회원사를 두라는 요청]으로 테스트 추가
+test('로고 배경은 옅은 브랜드 색이고 처리 중인 회원사 선택은 상태 줄에 있다', () => {
+  const css = read('../src/styles/global.css');
+  const header = read('../src/layout/AppHeader.tsx');
+  const status = read('../src/layout/StatusBar.tsx');
+  assert.match(css, /button\[aria-label="MAPS 홈"\]\{background:#F9EDEB !important/);
+  assert.doesNotMatch(header, /aria-label=\{selected/);
+  assert.match(status, /처리 중인 회원사 \$\{selected\.company\}/);
+  assert.doesNotMatch(status, /aria-label="분야별 에이전트"/);
+});
