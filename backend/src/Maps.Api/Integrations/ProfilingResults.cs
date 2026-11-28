@@ -62,7 +62,11 @@ public class ProfilingResultService(IFabricGateway fabric, BronzeSnapshotService
 
 // 2026-11-28(토) [프로파일링 리뷰 화면 목업 반영]으로 컬럼별 집계값(전체 · NULL · 빈값 · 형식 검사 건수 · 값 유형)을 이름 그대로 전달하도록 추가
 public record ProfilingColumnDto(string Name, bool Pii, string InferredFormat, int? MatchRate, string[] Samples, long Unique, string Range,
-    long? Total = null, long? NullCount = null, long? EmptyCount = null, long? BlankCount = null, long? TypeInvalidCount = null, long? StandardCount = null, long? NormalizableCount = null, long? InvalidCount = null, string? SemanticType = null, string? SemanticStatus = null);
+    long? Total = null, long? NullCount = null, long? EmptyCount = null, long? BlankCount = null, long? TypeInvalidCount = null, long? StandardCount = null, long? NormalizableCount = null, long? InvalidCount = null, string? SemanticType = null, string? SemanticStatus = null, string? DisplayType = null,
+    string? ValueDistributionStatus = null, ValueDistributionDto? ValueDistribution = null);
+// 2026-11-29(일) [값 분포 컬럼이 생겨서] column_profile.value_distribution(JSON)을 화면용으로 풀어 전달. 필드 이름은 한 컬럼의 실제 값에서 본 것이고 뜻은 데이터 팀 확인 전
+public record ValueDistributionDto(long? ValidCount, long? MissingCount, long? DistinctCount, int? TopLimit, ValueCountDto[] TopValues, long? OtherCount, long? OtherDistinctCount, double? OtherRatio);
+public record ValueCountDto(string Value, long Count, double? Ratio);
 public record ProfilingFileDto(string Id, string Label, string KindText, ProfilingColumnDto[] Columns, int? CategoricalCount);
 public record ProcessingFileDto(string Id, string Name, string KindText, int ProfilingPercent, int DqPercent, string Status, string? QuarantineSummary);
 // 2026-11-19(목) [파일이 하나일 때 끝나기 전까지 게이지가 0%라 진행을 알 수 없어서] 실행 시작 시각(StartedAt)과 지금 하는 일(StepText) 추가
@@ -115,6 +119,30 @@ public static partial class ResultsMapper
         return c.MinLength is { } lo && c.MaxLength is { } hi ? $"{lo}~{hi}자" : "-";
     }
 
+    /// <summary>value_distribution JSON을 푼다. 비었거나 모양이 다르면 null (화면은 데이터 없음으로 보인다)</summary>
+    internal static ValueDistributionDto? ParseDistribution(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var r = doc.RootElement;
+            if (r.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+            long? L(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Number && v.TryGetInt64(out var x) ? x : null;
+            double? D(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Number ? v.GetDouble() : null;
+            var tops = new List<ValueCountDto>();
+            if (r.TryGetProperty("top_values", out var arr) && arr.ValueKind == System.Text.Json.JsonValueKind.Array)
+                foreach (var e in arr.EnumerateArray())
+                {
+                    if (e.ValueKind != System.Text.Json.JsonValueKind.Object || !e.TryGetProperty("count", out var c) || !c.TryGetInt64(out var count)) continue;
+                    var value = e.TryGetProperty("value", out var v) ? (v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : v.ToString()) : "";
+                    tops.Add(new ValueCountDto(value ?? "", count, e.TryGetProperty("ratio", out var rt) && rt.ValueKind == System.Text.Json.JsonValueKind.Number ? rt.GetDouble() : null));
+                }
+            return new ValueDistributionDto(L("valid_count"), L("missing_count"), L("distinct_count"), (int?)L("top_limit"), tops.ToArray(), L("other_count"), L("other_distinct_count"), D("other_ratio"));
+        }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+
     public static ProfilingDto ToProfiling(ResultsSnapshot s)
     {
         var states = States(s);
@@ -123,7 +151,7 @@ public static partial class ResultsMapper
         var files = states.Where(f => f.Profiled).Select(f => new ProfilingFileDto(
             f.Id, f.Label, Kind(f),
             f.Columns.Select(c => new ProfilingColumnDto(c.Name, false, c.InferredType ?? "알 수 없음", null, [], c.DistinctCount, RangeOf(c),
-                c.TotalCount, c.NullCount, c.EmptyCount, c.BlankCount, c.TypeInvalidCount, c.StandardCount, c.NormalizableCount, c.InvalidCount, c.SemanticType, c.SemanticStatus)).ToArray(),
+                c.TotalCount, c.NullCount, c.EmptyCount, c.BlankCount, c.TypeInvalidCount, c.StandardCount, c.NormalizableCount, c.InvalidCount, c.SemanticType, c.SemanticStatus, c.DisplayType, c.ValueDistributionStatus, ParseDistribution(c.ValueDistribution))).ToArray(),
             null)).ToArray();
 
         var allDone = states.Count > 0 && states.All(f => f.DqDone);

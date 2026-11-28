@@ -1,7 +1,7 @@
 // 2026-11-28(토) [프로파일링 리뷰 화면 목업 반영]으로 누락률 · 형식 불일치 · 100% 막대 · 필터 계산 테스트 추가
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { badCount, filterRows, missRate, segments, summarize } from '../src/pages/profiling/profileReview.mjs';
+import { badCount, distributionNote, filterRows, hasDistribution, missRate, segments, summarize, valueType } from '../src/pages/profiling/profileReview.mjs';
 
 const col = (name, over = {}) => ({ name, total: 1000, nullCount: 0, emptyCount: 0, invalidCount: 0, ...over });
 
@@ -21,13 +21,23 @@ test('형식 불일치 건수는 invalid_count이고 없으면 null이다', () =
   assert.equal(badCount(col('a', { invalidCount: undefined })), null);
 });
 
-test('100% 막대는 네 값이 모두 있어야 만들고 합이 전체 행과 같은지 알려 준다', () => {
-  const ok = segments(col('a', { standardCount: 900, normalizableCount: 53, invalidCount: 12, blankCount: 35 }));
+// 2026-11-29(일) [보련님 답변: total_count = null + blank + standard + normalizable + invalid]으로 막대 시험을 다섯 값 기준으로 수정
+test('100% 막대는 다섯 값이 모두 있어야 만들고 합이 전체 행과 같은지 알려 준다', () => {
+  const ok = segments(col('a', { standardCount: 900, normalizableCount: 53, invalidCount: 12, nullCount: 20, blankCount: 15 }));
   assert.equal(ok.sum, 1000);
   assert.equal(ok.matchesTotal, true);
-  assert.deepEqual(ok.items.map((i) => i.label), ['표준 형식', '정규화 가능', '형식 불일치', '누락']);
-  assert.equal(segments(col('a', { standardCount: 900, normalizableCount: 53, invalidCount: 12 })), null);
-  assert.equal(segments(col('a', { standardCount: 900, normalizableCount: 53, invalidCount: 12, blankCount: 30 })).matchesTotal, false);
+  assert.deepEqual(ok.items.map((i) => i.label), ['표준 형식', '정규화 가능', '형식 불일치', 'NULL', '빈 값']);
+  assert.equal(segments(col('a', { standardCount: 900, normalizableCount: 53, invalidCount: 12, nullCount: 20 })), null);
+  assert.equal(segments(col('a', { standardCount: 900, normalizableCount: 53, invalidCount: 12, nullCount: 20, blankCount: 30 })).matchesTotal, false);
+});
+
+test('값 유형은 display_type을 먼저, 없으면 semantic_type을 쓴다', () => {
+  assert.deepEqual(valueType(col('a', { displayType: 'IDENTIFIER_CANDIDATE', semanticType: 'EMAIL' })), { label: '식별자 후보', status: null });
+  assert.deepEqual(valueType(col('a', { displayType: 'URL' })), { label: 'URL', status: null });
+  assert.deepEqual(valueType(col('a', { semanticType: 'PHONE', semanticStatus: 'checked' })), { label: '전화번호', status: 'checked' });
+  assert.deepEqual(valueType(col('a', { semanticType: 'DATE_OF_BIRTH' })), { label: '생년월일', status: null });
+  assert.equal(valueType(col('a')), null);
+  assert.equal(valueType(col('a', { displayType: 'NEW_KIND' })).label, 'NEW_KIND');
 });
 
 test('요약 카드는 컬럼마다 값이 있을 때만 센다', () => {
@@ -48,4 +58,29 @@ test('컬럼 찾기 · 누락 있음 · 형식 불일치 필터와 정렬', () =
 // 2026-11-28(토) [결과가 없을 때 0으로 보이면 거짓이라] 컬럼이 없으면 요약이 모두 null인지 시험 추가
 test('컬럼이 하나도 없으면 요약은 모두 알 수 없음(null)', () => {
   assert.deepEqual(summarize([]), { rows: null, columns: null, missing: null, bad: null });
+});
+
+// 2026-11-29(일) [값 분포 컬럼이 column_profile에 생겨서] 값 분포 있음 판단 · 없는 이유 문구 · 필터 시험 추가
+test('값 분포는 상위 값이 하나라도 있어야 있는 것으로 본다', () => {
+  const dist = { topValues: [{ value: 'KO', count: 931, ratio: 0.931 }] };
+  assert.equal(hasDistribution(col('a', { valueDistribution: dist })), true);
+  assert.equal(hasDistribution(col('a', { valueDistribution: { topValues: [] } })), false);
+  assert.equal(hasDistribution(col('a', { valueDistribution: null })), false);
+  assert.equal(hasDistribution(col('a')), false);
+});
+
+test('값 분포가 없을 때 이유는 상태로 알려 주고 모르는 상태는 이름 그대로 보인다', () => {
+  assert.equal(distributionNote(col('a')), null);
+  assert.equal(distributionNote(col('a', { valueDistributionStatus: 'PROVIDED', valueDistribution: { topValues: [{ value: 'x', count: 1 }] } })), null);
+  assert.equal(distributionNote(col('a', { valueDistributionStatus: 'PROVIDED' })), '값 분포를 읽지 못했어요');
+  assert.match(distributionNote(col('a', { valueDistributionStatus: 'EXCLUDED_PERSONAL_DATA' })), /개인정보/);
+  assert.match(distributionNote(col('a', { valueDistributionStatus: 'EXCLUDED_PRIVACY_UNDETERMINED' })), /판단하지 못해/);
+  assert.match(distributionNote(col('a', { valueDistributionStatus: 'NOT_CANDIDATE' })), /만들지 않았어요/);
+  assert.equal(distributionNote(col('a', { valueDistributionStatus: 'SOMETHING_NEW' })), 'SOMETHING_NEW');
+});
+
+test('값 분포 있음 필터는 분포가 있는 컬럼만 남긴다', () => {
+  const dist = { topValues: [{ value: 'KO', count: 1 }] };
+  const cols = [col('ID'), col('LANG', { valueDistribution: dist })];
+  assert.deepEqual(filterRows(cols, { filter: 'dist' }).map((c) => c.name), ['LANG']);
 });
