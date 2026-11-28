@@ -204,3 +204,20 @@ test('another active release produces an explicit batch lock message', () => {
   assert.match(message, /다른 매핑 실행 릴리스/);
   assert.match(message, /잠금 해제/);
 });
+
+
+test('execution retry uses the exact previous job and a separate server gate', async () => {
+  const requests = [];
+  const api = createMappingExecutionApi(async (path, init) => { requests.push([path, init?.method]); });
+  await api.retryExecution('batch-a', 'release-a', 'old-job');
+  assert.deepEqual(requests, [['/api/batches/batch-a/mapping-execution/releases/release-a/retry-execution?expectedJobId=old-job', 'POST']]);
+  const release = { dispatchedAt: '2026-01-01', fabricStatus: 'Failed', executionStatus: 'DISPATCH_RESERVED' };
+  assert.equal(executionDisplay(release).text, '매핑엔진 실행 실패');
+  assert.match(executionDisplay({ ...release, executionRetryAllowed: true }).text, /재시도 가능/);
+  assert.doesNotMatch(executionDisplay({ ...release, executionRetryAllowed: true, completedAt: 'x' }).text, /재시도 가능/);
+  assert.doesNotMatch(executionDisplay({ ...release, executionRetryAllowed: true, revokedAt: 'x' }).text, /재시도 가능/);
+  const panel = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
+  assert.ok(panel.includes('latest.fabricJobId !== previousJobId'));
+  assert.ok(panel.includes('latest.executionRetryAllowed !== true'));
+  assert.ok(panel.includes('api.retryExecution(batchId, latest.releaseId, previousJobId)'));
+});

@@ -62,6 +62,18 @@ public static partial class MappingExecutionEndpoints
         row.ApprovedAt is null && row.ActivatedAt is null && row.DispatchId is null &&
         row.DispatchedAt is null && row.ClaimId is null && row.CompletedAt is null;
 
+    // Only a terminal, registered failure before any worker claimed the reservation is retryable.
+    public static bool CanRetryExecution(MappingExecutionRelease row, string? fabricStatus) =>
+        fabricStatus == "Failed" && row.BatchId != Guid.Empty && Active(row) &&
+        row.DispatchId is { } dispatch && dispatch != Guid.Empty &&
+        row.DispatchedAt is not null && row.DispatchedBy is { } actor && actor != Guid.Empty &&
+        Guid.TryParseExact(row.FabricJobId, "D", out var job) && job != Guid.Empty &&
+        row.ExecutionStatus == "DISPATCH_RESERVED" && row.ExecutionCode is null &&
+        row.ClaimId is null && row.ClaimedAt is null && row.CompletedAt is null &&
+        row.JoinBaseRows is null && row.JoinOutputRows is null &&
+        row.GoldMappingRunId is null && row.GoldDispatchId is null && row.GoldClaimId is null &&
+        row.GoldFabricJobId is null && row.GoldStatus is null && row.GoldCode is null && row.GoldCompletedAt is null;
+
     static IResult Busy() => Results.Conflict(new { code = "mapping_execution_concurrent_change" });
     static IResult Conflict(string code) => Results.Conflict(new { code });
     static IResult Unavailable(string code) => Results.Json(new { code }, statusCode: 503);
@@ -88,6 +100,7 @@ public static partial class MappingExecutionEndpoints
         admin.MapPost("/releases/{releaseId:guid}/activate", ActivateAsync);
         admin.MapPost("/releases/{releaseId:guid}/revoke", RevokeAsync);
         admin.MapPost("/releases/{releaseId:guid}/start", StartAsync);
+        admin.MapPost("/releases/{releaseId:guid}/retry-execution", RetryExecutionAsync);
         // 2026-11-26(목) [AI 매핑 다음 단계인 골드 테이블 적재 화면에서 적재를 시작하려고] 골드 적재 시작 · 상태 조회 추가
         admin.MapPost("/releases/{releaseId:guid}/gold-load", StartGoldLoadAsync);
         admin.MapGet("/releases/{releaseId:guid}/gold-load", CurrentGoldLoadAsync);
@@ -320,6 +333,7 @@ public static partial class MappingExecutionEndpoints
         row.ApprovedAt, row.ActivatedAt, row.RevokedAt, row.DispatchedAt, row.FabricJobId, row.ClaimedAt,
         preparationPending = terminalCode is null && row.PreparationCode == PreparationPending,
         preparationRetryAllowed = CanRetryPreparation(row, fabricStatus),
+        executionRetryAllowed = CanRetryExecution(row, fabricStatus),
         preparationJobRegistered = row.DispatchId is null && row.FabricJobId is not null,
         row.ExecutionStatus, row.ExecutionCode, row.CompletedAt, fabricStatus, row.JoinBaseRows, row.JoinOutputRows,
         mappingRunId = row.GoldMappingRunId,
@@ -448,6 +462,60 @@ public static partial class MappingExecutionEndpoints
         var input = await store.CurrentAsync(row, ct);
         if (input is null) return Conflict(Rejected);
 
+        return await DispatchExecutionAsync(batchId, releaseId, row, input, user, store, jobs, ct);
+    }
+
+    static async Task<IResult> RetryExecutionAsync(Guid batchId, Guid releaseId, Guid expectedJobId,
+        MapsDbContext db, ClaimsPrincipal user, IConfiguration settings, ExecutionReleaseStore store,
+        IHttpClientFactory http, CancellationToken ct)
+    {
+        if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
+        var jobs = FabricMappingJobs.Create(http, settings);
+        var packages = ExecutionPackageStore.Create(settings);
+        if (jobs is null || packages is null) return Unavailable("mapping_execution_configuration_required");
+        var row = await store.FindAsync(batchId, releaseId, ct);
+        if (row is null) return Results.NotFound();
+        if (!await AllowsCustomerAsync(db, batchId, row.CustomerId, ct)) return Results.Forbid();
+        if (!CanRetryExecution(row, "Failed") || row.FabricJobId != expectedJobId.ToString("D"))
+            return Conflict("mapping_execution_retry_not_allowed");
+
+        string? status;
+        try
+        {
+            status = await jobs.ReadStatusAsync(expectedJobId, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return Unavailable("mapping_execution_retry_status_unavailable");
+        }
+        if (status is null) return Unavailable("mapping_execution_retry_status_unavailable");
+        if (!CanRetryExecution(row, status)) return Conflict("mapping_execution_retry_not_allowed");
+
+        var input = await store.CurrentAsync(row, ct);
+        if (input is null) return Conflict(Rejected);
+        try
+        {
+            if (!await packages.VerifyDeliveryAsync(input.Delivery, ct) ||
+                !await packages.VerifyPreparedPackageAsync(row, ct))
+                return Conflict("mapping_execution_delivery_required");
+            // Archive the old reservation before replacing it. A stable write-once key preserves
+            // the observed failed job; the SQL version token protects against competing claims.
+            if (!await packages.ArchiveUnclaimedDispatchAsync(row, ct))
+                return Unavailable("mapping_execution_retry_archive_unavailable");
+        }
+        catch (Exception ex) when (ex is Azure.RequestFailedException or Azure.Identity.AuthenticationFailedException
+            or TargetStoreException or ResultStoreException)
+        {
+            return Unavailable("mapping_execution_retry_archive_unavailable");
+        }
+        // SaveAsync checks the original SQL concurrency token. ClaimAsync revalidates the pinned input.
+        return await DispatchExecutionAsync(batchId, releaseId, row, input, user, store, jobs, ct);
+    }
+
+    static async Task<IResult> DispatchExecutionAsync(Guid batchId, Guid releaseId, MappingExecutionRelease row,
+        MappingExecutionInput input, ClaimsPrincipal user, ExecutionReleaseStore store, FabricMappingJobs jobs,
+        CancellationToken ct)
+    {
         var dispatch = Guid.NewGuid();
         Actor(user, out var id);
         row.DispatchId = dispatch;

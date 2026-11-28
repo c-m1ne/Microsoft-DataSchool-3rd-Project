@@ -121,6 +121,37 @@ public sealed class ExecutionPackageStore(IJsonObjectStore writer, IJsonObjectRe
         await ReadPinnedAsync(delivery.ColumnMappingObjectKey, delivery.ColumnMappingSha256, ct) is not null &&
         await ReadPinnedAsync(delivery.ColumnMappingReceiptObjectKey, delivery.ColumnMappingReceiptSha256, ct) is not null;
 
+    public async Task<bool> VerifyPreparedPackageAsync(MappingExecutionRelease release, CancellationToken ct)
+    {
+        if (release.PackageSha256 is not { } sha || !Digest.IsMatch(sha)) return false;
+        var key = $"customers/{release.CustomerId:D}/projects/{release.BatchId:D}/mapping_release/{release.Id:D}/{sha}.json";
+        return release.PackageUri == $"{rootUri}/{key}" && await ReadPinnedAsync(key, sha, ct) is not null;
+    }
+
+    // A stable, write-once receipt preserves the previous failed dispatch outside the mutable SQL row.
+    public async Task<bool> ArchiveUnclaimedDispatchAsync(MappingExecutionRelease release, CancellationToken ct)
+    {
+        if (release.DispatchId is not { } dispatch || dispatch == Guid.Empty ||
+            !Guid.TryParseExact(release.FabricJobId, "D", out var job) || job == Guid.Empty ||
+            release.DispatchedAt is null || release.DispatchedBy is null ||
+            release.ExecutionStatus != "DISPATCH_RESERVED" || release.ClaimId is not null ||
+            release.ClaimedAt is not null || release.CompletedAt is not null)
+            return false;
+
+        var key = $"customers/{release.CustomerId:D}/projects/{release.BatchId:D}/mapping_execution_attempts/{release.Id:D}/{dispatch:D}.json";
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            schemaVersion = "maps-mapping-execution-attempt-1",
+            releaseId = release.Id, release.BatchId, release.CustomerId, release.FileId,
+            dispatchId = dispatch, fabricJobId = job, release.DispatchedAt, release.DispatchedBy,
+            release.InputDigest, release.PackageSha256, fabricStatus = "Failed",
+            executionStatus = "DISPATCH_RESERVED",
+        }, ExecutionReleaseStore.Json);
+        await writer.PutAsync(key, bytes, ct);
+        var readback = await reader.GetAsync(key, ct);
+        return readback is not null && readback.AsSpan().SequenceEqual(bytes);
+    }
+
     public async Task<string?> WriteAsync(Guid releaseId, MappingExecutionInput input, string? text, string? sha256,
         CancellationToken ct)
     {
