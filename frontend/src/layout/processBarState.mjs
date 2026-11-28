@@ -1,3 +1,4 @@
+// 2026-11-28(토) [하단바의 회원사 선택 안내에서 두 번째 줄 문구를 빼 달라는 요청]으로 회원사를 고르기 전 안내의 설명 문구 삭제
 // 2026-11-28(토) [어느 화면에서든 지금 실행 중인 작업을 하단바에서 보게 해 달라는 요청]으로 하단바 상태 계산 추가
 const PREP_FROM = 2;
 const PREP_TO = 4;
@@ -13,7 +14,7 @@ export function stageLabel(index, titles) {
  */
 export function processBarState({ company, snapshot, linked }, titles) {
   if (!company) {
-    return { kind: 'idle', title: '처리할 회원사를 선택해 주세요', sub: '파일을 업로드한 회원사를 위 버튼으로 골라요.', target: null, pick: true };
+    return { kind: 'idle', title: '처리할 회원사를 선택해 주세요', sub: '', target: null, pick: true };
   }
   if (!snapshot && linked) {
     return { kind: 'todo', title: `${company} 건을 처리하고 있어요`, sub: '단계 카드를 눌러 이어서 진행해요', target: null, pick: false };

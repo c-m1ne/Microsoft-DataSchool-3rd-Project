@@ -1,3 +1,4 @@
+// 2026-11-28(토) [하단바 위아래 크기를 줄여 달라는 요청]으로 아이콘 박스를 34px에서 30px로 수정
 // 2026-11-28(토) [어느 화면에서든 지금 실행 중인 작업을 확인하게 해 달라는 요청]으로 하단바를 검정 처리 상태 바로 교체하고, 회원사 선택과 서버 연결 상태는 상단바로 이동
 // 2026-11-27(금) [분야별 에이전트 표시를 없애고 처리 중인 회원사 선택을 상태 줄로 옮기라는 요청]으로 에이전트 버튼 제거, 회원사 버튼 추가
 // 2026-11-25(수) [목업의 상태 줄과 같게] 회원사 선택은 상단 막대로, 보안 상태는 상단 보안 아이콘으로 옮기고 에이전트 · 연결 상태만 남김
@@ -84,7 +85,7 @@ export function StatusBar({ conn }: { conn: Connection }) {
         <path d={ARROW} />
       </svg>
     );
-  const iconStyle = { width: 34, height: 34, flex: 'none', boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center', border: state.kind === 'err' ? '1px solid #FF8A80' : ICON_BORDER, borderRadius: 6, background: 'transparent', color: state.kind === 'err' ? '#FF8A80' : '#FFFFFF', padding: 0, font: 'inherit' } as const;
+  const iconStyle = { width: 30, height: 30, flex: 'none', boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center', border: state.kind === 'err' ? '1px solid #FF8A80' : ICON_BORDER, borderRadius: 6, background: 'transparent', color: state.kind === 'err' ? '#FF8A80' : '#FFFFFF', padding: 0, font: 'inherit' } as const;
 
   return (
     <>
