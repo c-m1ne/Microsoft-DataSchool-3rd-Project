@@ -71,7 +71,8 @@
 .maps-local-page code {font-size:11px;overflow-wrap:anywhere;}
 .maps-local-ddl {margin-top:14px;border-top:1px solid var(--fE5E5EA);padding:12px 4px 0;}
 .maps-local-ddl pre, .maps-local-code {white-space:pre-wrap;word-break:break-word;font-size:11.5px;line-height:1.6;border:1px solid var(--fE5E5EA);background:var(--bF5F5F7);border-radius:9px;padding:14px;overflow:auto;max-height:440px;color:var(--f1D1D1F);}
-.maps-local-chat {position:sticky;top:95px;}
+/* 2026-11-28(토) [하단바가 생겨 상단 고정 영역이 높아져서] 에이전트 패널의 위치와 높이를 --chrome-h 기준으로 수정 */
+.maps-local-chat {position:sticky;top:calc(var(--chrome-h,86px) + 9px);}
 .maps-local-chat.compact {position:static;padding:12px;margin:12px 0 0;}
 .maps-local-assistant-banner {background:var(--bF2F2F4);border:1px solid var(--fF0F0F2);border-radius:9px;padding:12px;margin:0 0 12px;font-size:12px;line-height:1.7;}
 .maps-local-chat-placeholder {border:1px dashed var(--fE5E5EA);border-radius:9px;color:var(--f8E8E93);padding:14px;font-size:12px;line-height:1.55;margin-bottom:10px;}
@@ -143,7 +144,7 @@
 /* 2026-11-16 Simplified AI Agent flow: one held column at a time, one primary action per step. */
 .maps-local-column.focused {background:var(--bF5F5F7);border-left-color:var(--f1D1D1F);}
 .maps-local-hold-reason {font-size:10.5px;color:#a15d21;font-weight:600;}
-.maps-local-agent {position:sticky;top:95px;display:flex;flex-direction:column;gap:12px;}
+.maps-local-agent {position:sticky;top:calc(var(--chrome-h,86px) + 9px);display:flex;flex-direction:column;gap:12px;}
 .maps-local-agent .maps-local-card-heading {margin:0;}
 .maps-local-agent .maps-local-assistant-banner {margin:0;}
 .maps-local-agent-queue {display:flex;flex-direction:column;border:1px solid var(--fE5E5EA);border-radius:10px;overflow:hidden;}

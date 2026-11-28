@@ -1,0 +1,6 @@
+/* 2026-11-28(토) [하단바 실행 중 표시를 옅은 빛이 천천히 지나가게 해 달라는 요청]으로 빛 이동 · 느린 회전 · 좁은 화면 규칙 추가 */
+@keyframes maps-bar-shimmer{0%{transform:translateX(-100%)}80%,100%{transform:translateX(200%)}}
+.maps-bar-shimmer{position:absolute;top:0;bottom:0;left:0;width:50%;pointer-events:none;background:linear-gradient(90deg,rgba(255,255,255,0) 0%,rgba(255,255,255,.07) 30%,rgba(255,255,255,.14) 50%,rgba(255,255,255,.07) 70%,rgba(255,255,255,0) 100%);animation:maps-bar-shimmer 4.5s cubic-bezier(.45,0,.55,1) infinite}
+.maps-bar-spin{animation:espin 1.8s linear infinite;transform-origin:center}
+@media (prefers-reduced-motion: reduce){.maps-bar-shimmer{display:none}.maps-bar-spin{animation:none!important}}
+@media (max-width:1180px){.maps-conn-detail,.maps-pick-label{display:none}}

@@ -1,3 +1,4 @@
+// 2026-11-28(토) [처리할 일 바를 하단바로 옮기는 개편]으로 연동 가져오기 상태의 처리할 일 문구(todo) 제거
 // 2026-11-26(목) [실버 테이블 적재와 타겟 모델 설계 전에는 AI 매핑을 잠그려고] AI 매핑 잠금과 타겟 설계 완료 표시 연결 추가
 // 2026-11-24(화) [시스템 연동 회원사는 업로드 대신 파이프라인으로 가져와서] 연동 회원사 선택 · 연동 데이터 가져오기 시작 · 진행 상태 확인 추가
 // 2026-11-22(일) [진행 현황을 A안 레이아웃으로 바꾸면서] 타겟 설계 카드의 다음 단계 선택(onSetBronzeNext) 연결 제거
@@ -114,10 +115,10 @@ export function ProgressPage() {
     !importTarget || !(linked || importStatus === 'running' || importStatus === 'unknown' || importStatus === 'failed')
       ? undefined
       : importStatus === 'running' || importStatus === 'unknown'
-        ? { state: 'run', caption: '연동 데이터를 가져오고 있어요', todo: { title: `${importTarget.company} 연동 데이터를 가져오고 있어요`, description: '끝나면 파일이 등록되고 다음 단계로 이어갈 수 있어요' }, onStart: () => undefined }
+        ? { state: 'run', caption: '연동 데이터를 가져오고 있어요', onStart: () => undefined }
         : importStatus === 'failed'
-          ? { state: 'err', caption: importRun?.message ?? '연동 데이터를 가져오지 못했어요', todo: { title: '연동 데이터를 가져오지 못했어요', description: '데이터 등록 카드에서 다시 가져와요' }, onStart: () => { setImportError(''); setConfirmImport(true); } }
-          : { state: 'now', caption: '연동 파이프라인으로 데이터를 가져와요', todo: { title: `${importTarget.company}은(는) 시스템 연동 회원사예요`, description: '데이터 등록 카드에서 연동 데이터를 가져와요' }, onStart: () => { setImportError(''); setConfirmImport(true); } };
+          ? { state: 'err', caption: importRun?.message ?? '연동 데이터를 가져오지 못했어요', onStart: () => { setImportError(''); setConfirmImport(true); } }
+          : { state: 'now', caption: '연동 파이프라인으로 데이터를 가져와요', onStart: () => { setImportError(''); setConfirmImport(true); } };
 
   const startImport = async () => {
     if (!importTarget || !provider.startLinkedImport) return;

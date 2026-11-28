@@ -1,3 +1,4 @@
+// 2026-11-28(토) [처리할 일 바를 모든 화면의 하단바로 옮기는 개편]으로 화면 안의 처리할 일 막대와 그 문구 계산, 연동 회원사 안내(todo) 제거
 // 2026-11-27(금) [브랜드 모드에서 완료 표시 색도 모드별로 바뀌게] 현재 단계 위의 완료 글자색을 --accent-on으로 수정
 // 2026-11-27(금) [브랜드 모드에서 진행된 단계를 연한 오렌지로 보이게 하려고] 완료 카드의 배경 · 테두리 · 막대 · 연결선 · 모서리 표시를 --done 계열 색으로 수정
 // 2026-11-27(금) [잠긴 AI 매핑 카드를 빨간색이 아니라 회색으로 보이게 해 달라는 요청]으로 잠김 표시 색을 빨강에서 회색으로 수정
@@ -21,7 +22,6 @@ import { I_ALERT, I_ARROW, I_CHECK, I_CLOCK, STAGE_IDLE_CAPTION } from './stages
 export interface ImportStageInfo {
   state: 'now' | 'run' | 'err';
   caption: string;
-  todo?: { title: string; description: string };
   onStart: () => void;
 }
 
@@ -124,17 +124,6 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
   if (importStage) stages[0] = { state: importStage.state, big: '—', unit: '', caption: importStage.caption, nowCta: '연동 데이터 가져오기' };
   const allDone = !!snapshot?.allDone;
   const halted = snapshot?.halted;
-  // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사를 안내]하려고 기본 "지금 할 일" 문구를 선택 여부에 따라 나누도록 수정
-  const picking = !!onPickMember;
-  const todo: NonNullable<ProgressSnapshot['todo']> =
-    snapshot?.todo ??
-    importStage?.todo ??
-    (picking && !selectedCompany
-      ? { title: '처리할 회원사를 선택해 주세요', description: '파일을 업로드한 회원사를 위 버튼으로 골라요.' }
-      : picking && selectedCompany
-        ? { title: `${selectedCompany} 건을 처리하고 있어요`, description: '단계 카드를 눌러 이어서 진행해요' }
-        : { title: '업로드를 기다리고 있어요', description: '회원사가 파일 업로드를 마치면 여기서 이어서 진행해요' });
-
   // 목업의 7칸: 등록, 브론즈, 프로파일링(프로파일링 + 리뷰), 실버, 타겟 모델 설계, AI 매핑, 골드
   const profState = mergeStates([stages[2].state, stages[3].state]);
   const aiStarted = stages[5].state === 'run' || stages[5].state === 'done' || stages[5].state === 'err';
@@ -225,24 +214,6 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
         )}
 
         <StageFlow tiles={tiles} allDone={allDone} />
-      </section>
-
-      <section style={{ borderTop: '1px solid var(--fE5E5EA)', paddingTop: 20 }}>
-        <h2 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 600 }}>처리할 일</h2>
-        <div style={{ background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', borderRadius: 4, padding: '16px 20px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16 }}>
-          <span style={{ width: 40, height: 40, borderRadius: 4, border: '1px solid rgba(255,255,255,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
-            <Icon d="M5 12h14 M13 6l6 6-6 6" size={20} sw={1.8} />
-          </span>
-          <div style={{ flex: '1 1 280px', minWidth: 0 }}>
-            <div style={{ fontWeight: 600, fontSize: 15 }}>{todo.title}</div>
-            <div style={{ marginTop: 2, fontSize: 13, opacity: 0.72 }}>{todo.description}</div>
-          </div>
-          {todo.ctaLabel && todo.targetStage !== undefined && (
-            <button type="button" onClick={() => onOpenStage(todo.targetStage as number)} style={{ ...btn, height: 36, padding: '0 18px', fontSize: 14, background: '#6E6E73', color: '#FFFFFF' }}>
-              {todo.ctaLabel}
-            </button>
-          )}
-        </div>
       </section>
 
       <section style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'stretch' }}>

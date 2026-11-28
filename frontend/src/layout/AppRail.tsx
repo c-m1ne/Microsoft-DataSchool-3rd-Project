@@ -1,3 +1,4 @@
+// 2026-11-28(토) [하단바 높이가 역할마다 달라서] 고정 영역 높이를 상수 대신 useChromeH로 수정
 // 2026-11-27(금) [브랜드 모드에서 왼쪽 메뉴의 선택 표시를 오렌지로 보이게 하려고] 선택 막대 색을 --mark로 수정
 // 2026-11-25(수) [작업 영역 요청]으로 상단 주 메뉴를 왼쪽 아이콘 메뉴로 옮김
 import { useEffect } from 'react';
@@ -8,7 +9,7 @@ import { addMyBatch, removeMyBatches, useMyBatches } from '../session/myBatches'
 import { setSelectedBatch, useSelectedBatch } from '../session/selectedBatch';
 import { setSelectedLinked } from '../session/selectedLinked';
 import { useSession } from '../session/SessionContext';
-import { CHROME_H } from './chrome';
+import { useChromeH } from './useChromeH';
 import { useLiveStages } from './useLiveStages';
 import { inWorkArea, workAreaEntry } from './workArea';
 
@@ -25,6 +26,7 @@ const MEMBER_ONE_ICON = 'M16 20v-1a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v1 M10 11a3.5 3.
 /** 왼쪽 아이콘 메뉴 (관리자 · 조회자) */
 export function AppRail() {
   const { session } = useSession();
+  const chromeH = useChromeH();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const live = useLiveStages(true);
@@ -74,9 +76,9 @@ export function AppRail() {
         padding: '10px 4px',
         boxSizing: 'border-box',
         position: 'sticky',
-        top: CHROME_H,
+        top: chromeH,
         alignSelf: 'flex-start',
-        height: `calc(100vh - ${CHROME_H}px)`,
+        height: `calc(100vh - ${chromeH}px)`,
         borderRight: '1px solid var(--fE5E5EA)',
         background: 'var(--bFFFFFF)',
         display: 'flex',

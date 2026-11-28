@@ -42,14 +42,13 @@ test('로고는 마이크로소프트 색이며 Fabric 모니터링 주소가 �
   assert.match(env, /\|\| 'https:\/\/app\.fabric\.microsoft\.com\/monitoringhub'/);
 });
 
-// 2026-11-27(금) [로고 배경을 옅은 색으로, 분야별 에이전트 자리에 처리 중인 회원사를 두라는 요청]으로 테스트 추가
-test('처리 중인 회원사 선택은 상태 줄에 있다', () => {
-  const css = read('../src/styles/global.css');
+// 2026-11-28(토) [처리 중인 회원사 선택을 상단바 왼쪽으로 옮기는 개편]으로 위치 시험을 상단바 기준으로 수정
+test('처리 중인 회원사 선택은 상단바에 있고 하단바에는 없다', () => {
   const header = read('../src/layout/AppHeader.tsx');
   const status = read('../src/layout/StatusBar.tsx');
-  assert.doesNotMatch(header, /aria-label=\{selected/);
-  assert.match(status, /처리 중인 회원사 \$\{selected\.company\}/);
-  assert.doesNotMatch(status, /aria-label="분야별 에이전트"/);
+  assert.match(header, /처리 중인 회원사 \$\{selected\.company\}/);
+  assert.doesNotMatch(status, /aria-label=\{selected/);
+  assert.doesNotMatch(header, /aria-label="분야별 에이전트"/);
 });
 
 // 2026-11-28(토) [브랜드 모드를 빼 달라는 요청]으로 브랜드 모드가 다시 생기지 않는지 확인하는 시험 추가

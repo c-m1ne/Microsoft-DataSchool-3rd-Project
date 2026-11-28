@@ -1,6 +1,7 @@
+// 2026-11-28(토) [하단바 높이가 역할마다 달라서] 고정 영역 높이를 상수 대신 useChromeH로 수정
 // 2026-11-25(수) [남은 화면도 작업 영역과 같은 틀 요청]으로 접을 수 있는 왼쪽 메뉴 패널과 제목 · 흰 카드 틀 추가
 import { useState, type ReactNode } from 'react';
-import { CHROME_H } from './chrome';
+import { useChromeH } from './useChromeH';
 
 export interface PaneItem {
   key: string;
@@ -33,6 +34,7 @@ export function PaneAction({ label, collapsed, onClick }: { label: string; colla
 /** 왼쪽 메뉴 패널: 제목 줄(접기) + 위쪽 버튼 + 항목 목록 */
 export function SidePane({ title, items, top }: { title: string; items: PaneItem[]; top?: (collapsed: boolean) => ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
+  const chromeH = useChromeH();
   return (
     <aside
       aria-label={title}
@@ -42,9 +44,9 @@ export function SidePane({ title, items, top }: { title: string; items: PaneItem
         boxSizing: 'border-box',
         padding: '20px 8px 24px 12px',
         position: 'sticky',
-        top: CHROME_H,
+        top: chromeH,
         alignSelf: 'flex-start',
-        maxHeight: `calc(100vh - ${CHROME_H}px)`,
+        maxHeight: `calc(100vh - ${chromeH}px)`,
         overflowY: 'auto',
         display: 'flex',
         flexDirection: 'column',

@@ -1,5 +1,6 @@
 /* MAPS conversational agent, matching the supplied six-state light-mode design. */
-.maps-agent-panel{--claude-ink:#1d1d1f;--claude-muted:#6e6e73;--claude-line:#e5e5ea;--claude-soft:#f5f5f7;color:var(--claude-ink);width:100%;height:min(840px,calc(100vh - 120px));min-height:580px;min-width:0;background:#fff;border:1px solid var(--claude-line);border-radius:15px;display:flex;flex-direction:column;overflow:hidden;position:sticky;top:90px;font-family:inherit;}
+/* 2026-11-28(토) [하단바가 생겨 상단 고정 영역이 높아져서] 에이전트 패널의 위치와 높이를 --chrome-h 기준으로 수정 */
+.maps-agent-panel{--claude-ink:#1d1d1f;--claude-muted:#6e6e73;--claude-line:#e5e5ea;--claude-soft:#f5f5f7;color:var(--claude-ink);width:100%;height:min(840px,calc(100vh - var(--chrome-h,86px) - 34px));min-height:580px;min-width:0;background:#fff;border:1px solid var(--claude-line);border-radius:15px;display:flex;flex-direction:column;overflow:hidden;position:sticky;top:calc(var(--chrome-h,86px) + 4px);font-family:inherit;}
 .maps-agent-panel *{box-sizing:border-box;}
 .maps-agent-panel button,.maps-agent-panel textarea{font-family:inherit;}
 .maps-agent-header{display:flex;align-items:center;gap:10px;min-height:57px;padding:12px 14px;border-bottom:1px solid var(--claude-line);flex:none;}

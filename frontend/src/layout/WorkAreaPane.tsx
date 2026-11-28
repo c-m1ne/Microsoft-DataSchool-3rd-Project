@@ -1,3 +1,4 @@
+// 2026-11-28(토) [하단바 높이가 역할마다 달라서] 고정 영역 높이를 상수 대신 useChromeH로 수정
 // 2026-11-27(금) [우리 브랜드 색이 화면 곳곳에 자연스럽게 녹아들게 하려고] 작업 영역 단계 목록의 완료 체크 · 진행 점 · 선택 막대 색을 --mark로 수정
 // 2026-11-26(목) [실버 테이블 적재와 타겟 모델 설계 전에는 AI 매핑을 잠그려고] AI 매핑 항목에 잠금 표시 추가
 // 2026-11-25(수) [작업 영역 요청]으로 단계 목록을 왼쪽에 두고 누르면 오른쪽에 그 화면이 뜨는 작업 영역 추가
@@ -9,7 +10,7 @@ import { useSelectedBatch } from '../session/selectedBatch';
 import { useSelectedLinked } from '../session/selectedLinked';
 import { useSession } from '../session/SessionContext';
 import { ROUTES } from '../routes';
-import { CHROME_H } from './chrome';
+import { useChromeH } from './useChromeH';
 import { MAPPING_LOCK_HINT, useMappingGate } from './useMappingGate';
 import { useLiveStages } from './useLiveStages';
 import { isItemActive, itemRoute, itemState, WORK_ITEMS } from './workArea';
@@ -34,6 +35,7 @@ function Marker({ state }: { state: StageState | undefined }) {
 /** 단계 목록 (관리자 · 조회자). 항목을 누르면 오른쪽에 그 단계 화면이 열린다 */
 export function WorkAreaPane() {
   const { session } = useSession();
+  const chromeH = useChromeH();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const picker = useBatchPicker();
@@ -54,9 +56,9 @@ export function WorkAreaPane() {
         boxSizing: 'border-box',
         padding: '20px 8px 24px 12px',
         position: 'sticky',
-        top: CHROME_H,
+        top: chromeH,
         alignSelf: 'flex-start',
-        maxHeight: `calc(100vh - ${CHROME_H}px)`,
+        maxHeight: `calc(100vh - ${chromeH}px)`,
         overflowY: 'auto',
         display: 'flex',
         flexDirection: 'column',

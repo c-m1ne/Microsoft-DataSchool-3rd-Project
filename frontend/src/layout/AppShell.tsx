@@ -1,3 +1,4 @@
+// 2026-11-28(토) [처리할 일 바를 하단바로 옮기는 개편]으로 서버 연결 상태를 상단바와 연결 끊김 안내가 함께 쓰도록 공유하고 고정 영역 높이를 CSS 변수(--chrome-h)로 제공
 // 2026-11-26(목) [회원사 진행 상황 화면 추가]로 요청사 왼쪽 메뉴에 진행 상황 항목과 화면 추가
 // 2026-11-25(수) [작업 영역 요청]으로 왼쪽 메뉴와 작업 영역 목록을 본문 옆에 추가
 // 2026-11-04(수) [로그인 후 모든 화면의 공통 틀 필요]로 헤더 · 상태 줄 · 본문 틀 추가
@@ -15,6 +16,8 @@ import { env } from '../config/env';
 import { AppHeader, type NotificationItem } from './AppHeader';
 import { StatusBar, type StatusInfo } from './StatusBar';
 import { AppRail } from './AppRail';
+import { chromeHeight } from './chrome';
+import { OfflineBanner, useConnection } from './connection';
 import { WorkAreaContext } from './WorkAreaContext';
 import { WorkAreaPane } from './WorkAreaPane';
 import { SidePane, type PaneItem } from './SidePane';
@@ -30,6 +33,7 @@ export function AppShell() {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   useSelectedBatchGuard();
+  const conn = useConnection();
 
   useEffect(() => {
     applyTo(!!session);
@@ -67,11 +71,13 @@ export function AppShell() {
         fontSize: 15,
         lineHeight: 1.45,
         position: 'relative',
+        ['--chrome-h' as string]: `${chromeHeight(session.role === 'requester')}px`,
       }}
     >
       <BatchPickerProvider>
-        <AppHeader notifications={NO_NOTIFICATIONS} security={NO_STATUS.security} />
+        <AppHeader notifications={NO_NOTIFICATIONS} security={NO_STATUS.security} conn={conn} />
         <StatusBar />
+        <OfflineBanner conn={conn} />
         <div style={{ display: 'flex', alignItems: 'flex-start' }}>
           <AppRail />
           {requesterUpload && <SidePane title="데이터 등록" items={uploadItems} />}
