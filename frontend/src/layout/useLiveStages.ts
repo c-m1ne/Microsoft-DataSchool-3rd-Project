@@ -1,3 +1,4 @@
+// 2026-11-28(토) [다른 화면에 있어도 하단바가 지금 실행 중인 작업을 보여주려고] 화면 이동 시 다시 읽기와 실행이 없을 때의 느린 주기 읽기 옵션 추가
 // 2026-11-20(금) [단계 표시줄이 지금 무엇을 하고 있는지 보여주려고] 선택한 회원사 건의 실제 단계 상태를 읽어 오는 훅 추가
 import { useEffect, useState } from 'react';
 import { useDataProvider } from '../data/DataProviderContext';
@@ -16,7 +17,7 @@ function readProgress(provider: DataProvider, id: string) {
 }
 
 /** 관리자 · 조회자가 선택한 회원사 건의 7단계 실제 상태. 읽을 수 없으면 null */
-export function useLiveStages(enabled: boolean, stopAfterSilverDone = false): ProgressSnapshot | null {
+export function useLiveStages(enabled: boolean, stopAfterSilverDone = false, watch?: { refreshKey?: string; idleMs?: number }): ProgressSnapshot | null {
   const provider = useDataProvider();
   const batchId = useSelectedBatch()?.id ?? '';
   const [got, setGot] = useState<{ id: string; snap: ProgressSnapshot | null } | null>(null);
@@ -32,7 +33,7 @@ export function useLiveStages(enabled: boolean, stopAfterSilverDone = false): Pr
     return () => {
       alive = false;
     };
-  }, [provider, batchId, enabled, tick]);
+  }, [provider, batchId, enabled, tick, watch?.refreshKey]);
 
   const snap = got && got.id === batchId ? got.snap : null;
   const running = enabled && !!snap?.stages.some((s) => s.state === 'run') &&
@@ -42,6 +43,14 @@ export function useLiveStages(enabled: boolean, stopAfterSilverDone = false): Pr
     const t = setInterval(() => setTick((x) => x + 1), 10000);
     return () => clearInterval(t);
   }, [running]);
+
+  // 2026-11-28(토) [실행이 없는 동안 다른 곳에서 시작된 작업도 하단바에 보이게] 실행이 없을 때도 정해진 주기로 다시 읽음
+  const idleMs = watch?.idleMs;
+  useEffect(() => {
+    if (!enabled || !batchId || running || !idleMs) return;
+    const t = setInterval(() => setTick((x) => x + 1), idleMs);
+    return () => clearInterval(t);
+  }, [enabled, batchId, running, idleMs]);
 
   return enabled ? snap : null;
 }

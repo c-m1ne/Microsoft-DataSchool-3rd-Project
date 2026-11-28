@@ -1,12 +1,16 @@
+// 2026-11-28(토) [회원사 선택과 서버 연결됨을 상단바로 올리고 검색을 가운데로 요청]으로 처리할 회원사 선택(좌) · 검색(가운데) · 서버 연결됨(검색 오른쪽) 배치로 수정
 // 2026-11-27(금) [처리 중인 회원사를 하단 상태 줄로 옮겨 달라는 요청]으로 상단 막대의 회원사 선택 버튼 제거
 // 2026-11-27(금) [우리 브랜드 색이 화면 곳곳에 자연스럽게 녹아들게 하려고] MAPS 로고를 마이크로소프트 로고 색으로(관리자 화면도 Logo 사용), 브랜드 모드 상단 바를 오렌지로 하려고 className 추가
 // 2026-11-25(수) [목업과 같게 해 달라는 요청]으로 상단 막대를 바로가기(점 9개) · 처리 중인 회원사 · 검색 · 보안 · 알림 · 설정 · 계정 순서로 다시 만듦
 // 2026-11-04(수) [화면설계서 CMN-001~005 구현]로 상단 헤더(주 메뉴 · 알림 · 모드 · 계정) 추가
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useBatchPicker } from '../components/BatchPicker';
 import { env } from '../config/env';
 import { useMasking } from '../masking/MaskingContext';
 import { railFor, ROUTES } from '../routes';
+import { useSelectedBatch } from '../session/selectedBatch';
+import { useSelectedLinked } from '../session/selectedLinked';
 import { useUploadCompany } from '../session/uploadCompany';
 import { useSession } from '../session/SessionContext';
 import { ROLE_LABEL } from '../session/types';
@@ -14,9 +18,12 @@ import { Logo } from '../pages/landing/LandingLayout';
 import { THEME_OPTIONS, useTheme } from '../theme/ThemeContext';
 import { HEADER_H } from './chrome';
 import { RAIL_ICON } from './AppRail';
+import { LockIcon } from './icons';
 import type { StatusInfo } from './StatusBar';
+import { NET_COLOR, type Connection } from './useConnection';
 import { useLiveStages } from './useLiveStages';
 import { workAreaEntry } from './workArea';
+import './appBars.css';
 
 export { HEADER_H };
 
@@ -31,6 +38,7 @@ export interface NotificationItem {
 interface Props {
   notifications: NotificationItem[];
   security?: StatusInfo['security'];
+  conn: Connection;
 }
 
 type Open = '' | 'apps' | 'bell' | 'sec' | 'gear' | 'acc';
@@ -75,11 +83,15 @@ function IconBtn({ label, on, onClick, children }: { label: string; on?: boolean
   );
 }
 
-export function AppHeader({ notifications, security }: Props) {
+export function AppHeader({ notifications, security, conn }: Props) {
   const { session, signOut } = useSession();
   const { theme, setTheme } = useTheme();
   const { maskPii, setMaskPii } = useMasking();
   const uploadCompany = useUploadCompany();
+  const picker = useBatchPicker();
+  const selectedBatch = useSelectedBatch();
+  const selectedLinked = useSelectedLinked();
+  const selected = selectedBatch ?? selectedLinked;
   const live = useLiveStages(true);
   const navigate = useNavigate();
   const [open, setOpen] = useState<Open>('');
@@ -97,61 +109,97 @@ export function AppHeader({ notifications, security }: Props) {
   return (
     <header className="app-header" style={{ position: 'sticky', top: 0, zIndex: 5, background: 'var(--bF2F2F4)', borderBottom: '1px solid var(--fE5E5EA)' }}>
       {open && <button type="button" aria-label="메뉴 닫기" onClick={() => setOpen('')} style={{ position: 'fixed', inset: 0, zIndex: 4, border: 0, background: 'transparent', cursor: 'default' }} />}
-      <div style={{ position: 'relative', zIndex: 5, height: HEADER_H, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 10 }}>
-        {!isRequester && (
-          <IconBtn label="바로가기" on={open === 'apps'} onClick={() => toggle('apps')}>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
-              {[5, 12, 19].flatMap((y) => [5, 12, 19].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.6" />))}
-            </svg>
-          </IconBtn>
-        )}
-        <button type="button" aria-label="MAPS 홈" onClick={() => navigate(isRequester ? ROUTES.landing : ROUTES.progress)} style={{ font: 'inherit', border: 0, background: 'transparent', padding: '0 4px', cursor: 'pointer', fontWeight: 700, fontSize: 15, color: 'var(--f1D1D1F)' }}>
-          {/* 2026-11-26(목) [회원사 화면 로고를 소개 문구로 바꿔 달라는 요청]으로 회원사에게는 문구를 표시 */}
-          {/* 2026-11-26(목) [문구 앞에 A가 회색인 MAPS 로고가 있어야 한다는 요청]으로 로고 추가 */}
-          {isRequester ? (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
-              <Logo size={20} />
-              <span>흩어진 데이터를, 하나의 표준으로</span>
-            </span>
-          ) : (
-            <Logo size={20} />
+      <div style={{ position: 'relative', zIndex: 5, height: HEADER_H, padding: '0 12px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          {!isRequester && (
+            <IconBtn label="바로가기" on={open === 'apps'} onClick={() => toggle('apps')}>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                {[5, 12, 19].flatMap((y) => [5, 12, 19].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.6" />))}
+              </svg>
+            </IconBtn>
           )}
-        </button>
-        <div style={{ flex: '1 1 0' }} />
-        {/* 2026-11-26(목) [어떤 회원사로 업로드 중인지 우측에 보여 달라는 요청]으로 초록 점 · 회원사 이름 · 업로드 중 표시 추가 */}
-        {isRequester && uploadCompany && (
-          <div role="status" aria-label={`${uploadCompany} 업로드 중`} style={{ height: 32, padding: '0 12px', borderRadius: 4, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, whiteSpace: 'nowrap', flex: 'none' }}>
-            <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: 'var(--success)' }} />
-            <b style={{ fontWeight: 600 }}>{uploadCompany}</b>
-            <span style={{ color: 'var(--f6E6E73)' }}>업로드 중</span>
-          </div>
-        )}
-        {!isRequester && (
-          <label style={{ position: 'relative', display: 'block', flex: '0 1 300px', minWidth: 120 }}>
+          <button type="button" aria-label="MAPS 홈" onClick={() => navigate(isRequester ? ROUTES.landing : ROUTES.progress)} style={{ font: 'inherit', border: 0, background: 'transparent', padding: '0 4px', cursor: 'pointer', fontWeight: 700, fontSize: 15, color: 'var(--f1D1D1F)' }}>
+            {/* 2026-11-26(목) [회원사 화면 로고를 소개 문구로 바꿔 달라는 요청]으로 회원사에게는 문구를 표시 */}
+            {/* 2026-11-26(목) [문구 앞에 A가 회색인 MAPS 로고가 있어야 한다는 요청]으로 로고 추가 */}
+            {isRequester ? (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+                <Logo size={20} />
+                <span>흩어진 데이터를, 하나의 표준으로</span>
+              </span>
+            ) : (
+              <Logo size={20} />
+            )}
+          </button>
+          {/* 2026-11-28(토) [처리할 회원사 선택을 상단바 좌측으로 이동 요청]으로 하단바에서 옮김 */}
+          {!isRequester && (
+            <button type="button" aria-label={selected ? `처리 중인 회원사 ${selected.company}, 눌러서 변경` : '처리할 회원사 선택'} onClick={picker.open} className="wa-btn" style={{ height: 32, padding: '0 12px', borderRadius: 4, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', gap: 8, fontSize: 13, whiteSpace: 'nowrap', minWidth: 0, flex: '0 1 auto' }}>
+              <span aria-hidden="true" style={{ flex: 'none', width: 8, height: 8, borderRadius: 4, background: selected ? 'var(--success)' : 'var(--danger)' }} />
+              {selected ? (
+                <>
+                  <span className="maps-hdr-wide" style={{ color: 'var(--f6E6E73)' }}>처리 중인 회원사</span>
+                  <b style={{ fontWeight: 600, minWidth: 0, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis' }}>{selected.company}</b>
+                </>
+              ) : (
+                <span style={{ color: 'var(--f6E6E73)' }}>처리할 회원사를 선택해 주세요</span>
+              )}
+              <svg viewBox="0 0 24 24" width={12} height={12} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: 'none' }}><path d="M6 9l6 6 6-6" /></svg>
+            </button>
+          )}
+        </div>
+        {isRequester ? (
+          <div />
+        ) : (
+          <label style={{ position: 'relative', display: 'block', width: 'clamp(160px, 28vw, 360px)' }}>
             <span style={{ position: 'absolute', left: 10, top: 8, color: 'var(--f6E6E73)', display: 'flex' }}>
               <Ico d={I.search} size={16} sw={1.8} />
             </span>
             <input type="search" aria-label="검색" placeholder="검색" style={{ width: '100%', height: 32, boxSizing: 'border-box', borderRadius: 4, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', padding: '0 12px 0 32px', font: 'inherit', fontSize: 14 }} />
           </label>
         )}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 2, flex: 'none' }}>
-          <IconBtn label="보안 상태" on={open === 'sec'} onClick={() => toggle('sec')}>
-            <Ico d={I.shield} />
-          </IconBtn>
-          {!isRequester && (
-            <IconBtn label="알림" on={open === 'bell'} onClick={() => toggle('bell')}>
-              <Ico d={I.bell} />
-              {notifications.length > 0 && (
-                <span style={{ position: 'absolute', top: 3, right: 3, minWidth: 16, height: 16, borderRadius: '50%', background: 'var(--accent)', color: '#fff', fontSize: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{notifications.length}</span>
-              )}
-            </IconBtn>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          {isRequester && <div style={{ flex: '1 1 0' }} />}
+          {/* 2026-11-26(목) [어떤 회원사로 업로드 중인지 우측에 보여 달라는 요청]으로 초록 점 · 회원사 이름 · 업로드 중 표시 추가 */}
+          {isRequester && uploadCompany && (
+            <div role="status" aria-label={`${uploadCompany} 업로드 중`} style={{ height: 32, padding: '0 12px', borderRadius: 4, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, whiteSpace: 'nowrap', flex: 'none' }}>
+              <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: 'var(--success)' }} />
+              <b style={{ fontWeight: 600 }}>{uploadCompany}</b>
+              <span style={{ color: 'var(--f6E6E73)' }}>업로드 중</span>
+            </div>
           )}
-          <IconBtn label="설정" on={open === 'gear'} onClick={() => toggle('gear')}>
-            <Ico d={I.gear} />
-          </IconBtn>
-          <button type="button" aria-label="계정과 권한" aria-expanded={open === 'acc'} onClick={() => toggle('acc')} className="wa-btn" style={{ marginLeft: 6, width: 32, height: 32, borderRadius: '50%', justifyContent: 'center', background: 'var(--b8E8E93)', color: '#FFFFFF' }}>
-            <Ico d="M12 5.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z M5 20a7 7 0 0 1 14 0" sw={1.8} />
-          </button>
+          {/* 2026-11-28(토) [요청사는 하단바가 없어서] 개인정보 가림 해제 버튼을 요청사 상단바에 둠 */}
+          {isRequester && maskPii && (
+            <button type="button" onClick={() => setMaskPii(false)} aria-label="개인정보 가림 해제" className="wa-btn" style={{ flex: 'none', height: 32, padding: '0 10px', borderRadius: 2, background: 'var(--bE8E8ED)', gap: 7, fontSize: 13, whiteSpace: 'nowrap' }}>
+              <LockIcon size={14} />
+              <b style={{ fontWeight: 600 }}>개인정보 가림 중</b>
+              <span style={{ color: 'var(--f6E6E73)' }}>해제</span>
+            </button>
+          )}
+          {/* 2026-11-28(토) [서버 연결됨을 검색창 오른쪽으로 이동 요청]으로 하단바에서 옮김 */}
+          <span role="status" aria-label="연결 상태" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, whiteSpace: 'nowrap', flex: 'none', padding: '0 4px' }}>
+            <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: NET_COLOR[conn.net] }} />
+            <b style={{ fontWeight: 600, color: conn.net === 'checking' ? 'var(--f6E6E73)' : NET_COLOR[conn.net] }}>{conn.title}</b>
+            {conn.detail && <span className="maps-hdr-wide" style={{ color: 'var(--f6E6E73)' }}>{conn.detail}</span>}
+          </span>
+          {!isRequester && <div style={{ flex: '1 1 0' }} />}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 2, flex: 'none' }}>
+            <IconBtn label="보안 상태" on={open === 'sec'} onClick={() => toggle('sec')}>
+              <Ico d={I.shield} />
+            </IconBtn>
+            {!isRequester && (
+              <IconBtn label="알림" on={open === 'bell'} onClick={() => toggle('bell')}>
+                <Ico d={I.bell} />
+                {notifications.length > 0 && (
+                  <span style={{ position: 'absolute', top: 3, right: 3, minWidth: 16, height: 16, borderRadius: '50%', background: 'var(--accent)', color: '#fff', fontSize: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{notifications.length}</span>
+                )}
+              </IconBtn>
+            )}
+            <IconBtn label="설정" on={open === 'gear'} onClick={() => toggle('gear')}>
+              <Ico d={I.gear} />
+            </IconBtn>
+            <button type="button" aria-label="계정과 권한" aria-expanded={open === 'acc'} onClick={() => toggle('acc')} className="wa-btn" style={{ marginLeft: 6, width: 32, height: 32, borderRadius: '50%', justifyContent: 'center', background: 'var(--b8E8E93)', color: '#FFFFFF' }}>
+              <Ico d="M12 5.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z M5 20a7 7 0 0 1 14 0" sw={1.8} />
+            </button>
+          </div>
         </div>
 
         {open === 'apps' && (

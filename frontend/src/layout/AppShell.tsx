@@ -1,3 +1,4 @@
+// 2026-11-28(토) [어느 화면에서든 처리 상태를 보게 해 달라는 요청]으로 서버 연결 확인을 셸로 올려 상단바와 하단바가 함께 쓰게 수정
 // 2026-11-26(목) [회원사 진행 상황 화면 추가]로 요청사 왼쪽 메뉴에 진행 상황 항목과 화면 추가
 // 2026-11-25(수) [작업 영역 요청]으로 왼쪽 메뉴와 작업 영역 목록을 본문 옆에 추가
 // 2026-11-04(수) [로그인 후 모든 화면의 공통 틀 필요]로 헤더 · 상태 줄 · 본문 틀 추가
@@ -15,6 +16,7 @@ import { env } from '../config/env';
 import { AppHeader, type NotificationItem } from './AppHeader';
 import { StatusBar, type StatusInfo } from './StatusBar';
 import { AppRail } from './AppRail';
+import { useConnection } from './useConnection';
 import { WorkAreaContext } from './WorkAreaContext';
 import { WorkAreaPane } from './WorkAreaPane';
 import { SidePane, type PaneItem } from './SidePane';
@@ -23,13 +25,14 @@ import { inWorkArea } from './workArea';
 const NO_NOTIFICATIONS: NotificationItem[] = [];
 const NO_STATUS: StatusInfo = {};
 
-/** 로그인 후 모든 화면의 틀: 상단 헤더 + 상태 줄 + 본문 */
+/** 로그인 후 모든 화면의 틀: 상단바 + 하단바(관리자 · 조회자, 처리 상태) + 본문 */
 export function AppShell() {
   const { session } = useSession();
   const { applyTo } = useTheme();
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   useSelectedBatchGuard();
+  const conn = useConnection(!!session);
 
   useEffect(() => {
     applyTo(!!session);
@@ -70,8 +73,8 @@ export function AppShell() {
       }}
     >
       <BatchPickerProvider>
-        <AppHeader notifications={NO_NOTIFICATIONS} security={NO_STATUS.security} />
-        <StatusBar />
+        <AppHeader notifications={NO_NOTIFICATIONS} security={NO_STATUS.security} conn={conn} />
+        <StatusBar conn={conn} />
         <div style={{ display: 'flex', alignItems: 'flex-start' }}>
           <AppRail />
           {requesterUpload && <SidePane title="데이터 등록" items={uploadItems} />}
