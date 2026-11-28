@@ -1,6 +1,10 @@
 // 2026-11-04(수) [화면설계서 SCR-004 형식 판별과 MSG-30 구현]로 파일 형식 판별 추가
 import { checkCsv, type CsvIssue } from './csvCheck';
-export type FileKind = 'table' | 'json' | 'text' | 'archive' | 'error';
+import { jsonShapeProblem } from './jsonCheck.mjs';
+import { UPLOAD_EXTENSIONS, extOf, sizeProblem } from './uploadRules.mjs';
+import { inspectXlsx } from './xlsxCheck.mjs';
+// 2026-11-28(토) [ZIP은 받지 않기로 해서] 압축 종류 제거
+export type FileKind = 'table' | 'json' | 'text' | 'error';
 
 export interface UploadFile {
   id: number;
@@ -26,16 +30,13 @@ export const KIND_LABEL: Record<FileKind, string> = {
   table: '표',
   json: 'JSON',
   text: '텍스트',
-  archive: '압축',
   error: '오류',
 };
 
 /** 한 파일을 통째로 읽어 구문을 검사하는 상한. 이보다 크면 검사하지 않는다 (확인 안 됨으로 둠). */
 const JSON_CHECK_LIMIT = 20 * 1024 * 1024;
 
-const TABLE = ['csv', 'tsv', 'xlsx', 'xls', 'parquet'];
 const AUDIO = ['wav', 'mp3', 'm4a', 'flac'];
-const JSON_EXT = ['json', 'jsonl'];
 
 function fmtSize(b: number): string {
   if (b >= 1e9) return `${(b / 1e9).toFixed(1)} GB`;
@@ -69,22 +70,40 @@ async function checkJson(file: File): Promise<UploadFile['errorContext'] | 'ok' 
   }
 }
 
-// 2026-11-16(월) [데이터 팀 노트북이 CSV만 읽고 다른 형식이 섞이면 배치 전체가 실패]해서 지금은 CSV만 받도록 허용 확장자 제한. 다른 형식을 다시 받을 때는 이 목록만 넓힌다
-const UPLOAD_ALLOWED = ['csv'];
+// 2026-11-28(토) [파이프라인이 csv · txt · xlsx · json을 받게 돼서] 허용 확장자를 CSV 하나에서 네 가지로 넓힘 (목록과 용량 한도는 uploadRules.mjs)
+const XLS_OLD = 'xls';
+
+async function readJson(file: File): Promise<{ problem: string; context?: UploadFile['errorContext'] } | null | 'unknown'> {
+  const r = await checkJson(file);
+  if (r === 'unknown') return 'unknown';
+  if (typeof r === 'object') {
+    return { problem: r.line > 0 ? `${r.line.toLocaleString('ko-KR')}번째 줄에서 JSON 형식이 깨졌어요` : 'JSON 형식이 맞지 않아요', context: r };
+  }
+  const shape = jsonShapeProblem(JSON.parse(await file.text()));
+  return shape ? { problem: shape } : null;
+}
 
 /** 확장자와 내용으로 파일 형식을 판별한다 (화면설계서 SCR-004 · MSG-30) */
 export async function classifyFile(file: File, id: number): Promise<UploadFile> {
-  const ext = (file.name.split('.').pop() ?? '').toLowerCase();
+  const ext = extOf(file.name);
   const base = { id, name: file.name, fmt: ext.toUpperCase(), size: fmtSize(file.size), file };
   if (file.size === 0) return { ...base, kind: 'error', note: '빈 파일이에요' };
-  // 2026-11-16(월) [CSV만 받도록 제한]하려고 CSV가 아닌 파일은 오류로 처리
-  if (!UPLOAD_ALLOWED.includes(ext)) {
-    // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 안내 문구의 올리기 · 적재 표현을 수정
-    return { ...base, kind: 'error', note: AUDIO.includes(ext) ? '음성 파일은 받지 않아요 · 텍스트로 변환한 CSV 파일을 업로드해 주세요' : '지금은 CSV 파일만 업로드할 수 있어요' };
+  // 2026-11-28(토) [허용 확장자를 넓혀서] 허용하지 않는 형식의 안내를 형식별로 나눔 (음성 · 옛 엑셀 · 그 외)
+  if (!UPLOAD_EXTENSIONS.includes(ext)) {
+    const note = AUDIO.includes(ext)
+      ? '음성 파일은 받지 않아요 · 텍스트로 변환한 파일(CSV · JSON · TXT)을 업로드해 주세요'
+      : ext === XLS_OLD
+        ? '옛 엑셀 형식(.xls)은 받지 않아요 · 엑셀에서 .xlsx로 저장해 주세요'
+        : '지원하지 않는 형식이에요 (CSV, XLSX, JSON, TXT)';
+    return { ...base, kind: 'error', note };
   }
+  const tooBig = sizeProblem(ext, file.size);
+  if (tooBig) return { ...base, kind: 'error', note: tooBig };
+
   // 2026-11-12(목) [데이터 팀 요청으로 CSV 업로드 전 검사]를 하려고 헤더 · 열 개수 · 따옴표 · UTF-8 검사 추가
-  if (ext === 'csv') {
-    const r = await checkCsv(file);
+  // 2026-11-28(토) [TXT는 탭 구분이라] CSV와 같은 검사를 탭 구분으로 실행
+  if (ext === 'csv' || ext === 'txt') {
+    const r = await checkCsv(file, ext === 'txt' ? '\t' : ',');
     if (r.issues.length > 0) {
       const first = r.issues[0];
       const rest = r.issues.length - 1;
@@ -92,25 +111,20 @@ export async function classifyFile(file: File, id: number): Promise<UploadFile> 
       const extra = r.more ? ' 외 문제가 더 있어요' : rest > 0 ? ` 외 ${rest}곳` : '';
       return { ...base, kind: 'error', note: `${where}${first.message}${extra}`, issues: r.issues, issuesMore: r.more, headerLine: r.headerLine, headerText: r.headerText };
     }
-  }
-  // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 안내 문구의 올리기 · 적재 표현을 수정
-  if (TABLE.includes(ext)) return { ...base, kind: 'table', note: '행 수는 업로드 후 확인' };
-  if (AUDIO.includes(ext)) {
-    // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 안내 문구의 올리기 · 적재 표현을 수정
-    return { ...base, kind: 'error', note: '음성 파일은 받지 않아요 · 텍스트로 변환한 파일(CSV · JSON · TXT)을 업로드해 주세요' };
-  }
-  if (JSON_EXT.includes(ext)) {
-    if (ext === 'json') {
-      const r = await checkJson(file);
-      if (typeof r === 'object') {
-        const note = r.line > 0 ? `${r.line.toLocaleString('ko-KR')}번째 줄에서 JSON 형식이 깨졌어요` : 'JSON 형식이 맞지 않아요';
-        return { ...base, kind: 'error', note, errorContext: r };
-      }
+    // 파이프라인은 구분자가 다른 파일을 반려하지 않고 컬럼 1개로 적재해 버린다
+    if (ext === 'txt' && r.headers?.length === 1 && r.headers[0].includes(',')) {
+      return { ...base, kind: 'error', note: '탭으로 구분된 파일이 아닌 것 같아요 · 첫 줄이 쉼표로 구분돼 있어요. 탭으로 구분해 저장하거나 CSV로 올려 주세요' };
     }
-    // 2026-11-18(수) [회원사 화면은 업로드 · 제출 용어만 쓰려고] 안내 문구의 올리기 · 적재 표현을 수정
+    return { ...base, kind: ext === 'txt' ? 'text' : 'table', note: ext === 'txt' ? '' : '행 수는 업로드 후 확인' };
+  }
+  if (ext === 'json') {
+    const r = await readJson(file);
+    if (r === 'unknown') return { ...base, kind: 'json', note: '건수와 구조는 업로드 후 확인' };
+    if (r) return { ...base, kind: 'error', note: r.problem, errorContext: r.context };
     return { ...base, kind: 'json', note: '건수는 업로드 후 확인' };
   }
-  if (ext === 'txt') return { ...base, kind: 'text', note: '' };
-  if (ext === 'zip') return { ...base, kind: 'archive', note: '압축 안의 파일을 풀어서 확인' };
-  return { ...base, kind: 'error', note: '지원하지 않는 형식이에요 (CSV, XLSX, JSON, TXT, ZIP)' };
+  // xlsx
+  const x = await inspectXlsx(async (a, b) => new Uint8Array(await file.slice(a, b).arrayBuffer()), file.size);
+  if ('problem' in x) return { ...base, kind: 'error', note: x.problem };
+  return { ...base, kind: 'table', note: '행 수는 업로드 후 확인' };
 }

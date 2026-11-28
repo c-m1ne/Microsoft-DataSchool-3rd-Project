@@ -1,5 +1,6 @@
 // 2026-11-12(목) [데이터 팀 요청으로 CSV 업로드 전 검사]를 하려고 헤더 · 열 개수 · 따옴표 · UTF-8 검사 추가
 // 2026-11-12(목) [어디가 문제인지 알기 어렵다는 피드백]으로 문제 줄 원문 · 해결 방법 · 헤더 줄 추가
+// 2026-11-28(토) [TXT(탭 구분)도 받게 돼서] 구분자를 고르게 하고, 헤더만 있는 파일과 헤더 칸 목록을 알려 주도록 수정
 export interface CsvIssue {
   /** 문제가 시작된 줄 번호 (1부터). 0이면 특정 줄이 아님 */
   line: number;
@@ -17,6 +18,8 @@ export interface CsvResult {
   /** 헤더 줄 번호와 원문 (헤더를 읽었을 때만) */
   headerLine?: number;
   headerText?: string;
+  /** 헤더 칸 이름들 (헤더를 읽었을 때만) */
+  headers?: string[];
   /** 문제가 더 있지만 5개까지만 모으고 멈췄다 */
   more: boolean;
 }
@@ -24,8 +27,10 @@ export interface CsvResult {
 const MAX_ISSUES = 5;
 const NUMERIC = /^[+-]?(\d+\.?\d*|\.\d+)$/;
 
-/** 문자열 조각들을 이어서 읽으며 CSV(콤마 구분)를 검사한다. 파일 전체를 메모리에 올리지 않는다. */
-export async function scanCsv(chunks: AsyncIterable<string>): Promise<CsvResult> {
+/** 문자열 조각들을 이어서 읽으며 CSV(기본 콤마 구분, TXT는 탭)를 검사한다. 파일 전체를 메모리에 올리지 않는다. */
+export async function scanCsv(chunks: AsyncIterable<string>, delimiter: ',' | '\t' = ','): Promise<CsvResult> {
+  const delim = delimiter.charCodeAt(0);
+  const dName = delimiter === '\t' ? '탭' : '콤마(,)';
   const issues: CsvIssue[] = [];
   let more = false;
   const add = (line: number, message: string, hint?: string, kind?: 'cols') => {
@@ -51,6 +56,7 @@ export async function scanCsv(chunks: AsyncIterable<string>): Promise<CsvResult>
   const cur: string[] = [];
   let skipLF = false;
   let first = true;
+  let dataRows = 0;
 
   const endField = () => {
     if (headers === null) cur.push(text);
@@ -89,8 +95,8 @@ export async function scanCsv(chunks: AsyncIterable<string>): Promise<CsvResult>
       headers = cur.slice();
       headerLine = rowLine;
       checkHeader(headers, rowLine);
-    } else if (cols !== headers.length) {
-      add(rowLine, `이 줄은 ${cols}칸인데 헤더는 ${headers.length}칸이에요`, '값 안에 콤마가 있으면 "값, 값"처럼 따옴표로 감싸 주세요. 콤마가 빠졌거나 더 들어가지 않았는지도 확인해 주세요', 'cols');
+    } else if (dataRows++, cols !== headers.length) {
+      add(rowLine, `이 줄은 ${cols}칸인데 헤더는 ${headers.length}칸이에요`, delimiter === ',' ? '값 안에 콤마가 있으면 "값, 값"처럼 따옴표로 감싸 주세요. 콤마가 빠졌거나 더 들어가지 않았는지도 확인해 주세요' : '값 안에 탭이 있으면 값을 따옴표로 감싸 주세요. 탭이 빠졌거나 더 들어가지 않았는지도 확인해 주세요', 'cols');
     }
     cols = 0;
   };
@@ -132,7 +138,7 @@ export async function scanCsv(chunks: AsyncIterable<string>): Promise<CsvResult>
         openLine = line;
         continue;
       }
-      if (c === 44) {
+      if (c === delim) {
         endField();
       } else if (c === 10 || c === 13) {
         endRecord(false);
@@ -155,7 +161,8 @@ export async function scanCsv(chunks: AsyncIterable<string>): Promise<CsvResult>
     endRecord(true);
   }
   if (headers === null && issues.length === 0) add(1, '첫 줄이 비어 있어요');
-  return { issues, more, headerLine };
+  if (headers !== null && dataRows === 0 && issues.length === 0) add(headerLine ?? 1, '데이터가 없어요. 헤더만 있어요', `헤더 아래에 ${dName}로 구분한 데이터가 한 줄 이상 있어야 해요`);
+  return { issues, more, headerLine, headers: headers ?? undefined };
 }
 
 async function* decode(file: File): AsyncGenerator<string> {
@@ -207,13 +214,13 @@ async function readLines(file: File, wanted: Set<number>): Promise<Map<number, s
 }
 
 /** 브라우저에서 CSV 파일을 검사한다. 문제가 없으면 issues가 비어 있다. */
-export async function checkCsv(file: File): Promise<CsvResult> {
+export async function checkCsv(file: File, delimiter: ',' | '\t' = ','): Promise<CsvResult> {
   let r: CsvResult;
   try {
-    r = await scanCsv(decode(file));
+    r = await scanCsv(decode(file), delimiter);
   } catch (e) {
     if (e instanceof TypeError) {
-      return { issues: [{ line: 0, message: 'UTF-8로 저장된 파일이 아니에요', hint: '엑셀에서는 "CSV UTF-8(쉼표로 분리)"로 저장해 주세요' }], more: false };
+      return { issues: [{ line: 0, message: 'UTF-8로 저장된 파일이 아니에요', hint: delimiter === ',' ? '엑셀에서는 "CSV UTF-8(쉼표로 분리)"로 저장해 주세요' : '텍스트 파일을 UTF-8로 저장해 주세요' }], more: false };
     }
     throw e;
   }

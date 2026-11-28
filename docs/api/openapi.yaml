@@ -252,7 +252,7 @@ paths:
       x-roles: [requester]
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
       description: |
-        허용 형식 CSV · XLSX · JSON · TXT · ZIP. 음성 파일은 거부한다. 용량 한도는 미정.
+        허용 형식 CSV · XLSX · JSON · TXT. 음성 파일은 거부한다. XLSX · JSON은 50 MiB까지(데이터 팀 잠정값, 초과하면 422 SIZE). CSV · TXT 한도는 미정.
         저장 위치: `stmapspoc01` / `data` / `_landing/{source}/{dataset}/ingest_date={YYYY-MM-DD}/{dataset}.{확장자}`
         (파일 이름은 데이터셋 이름으로 바꾸고, 원래 이름은 서버가 보관한다). URL은 사용자 위임 SAS, 쓰기 · 생성만, 15분.
         소스는 inbound · outbound · salesforce · homepage_complaint · chatbot (이름은 데이터 팀 확인 중).
@@ -260,7 +260,7 @@ paths:
       responses:
         '200': { description: SAS 목록, content: { application/json: { schema: { type: array, items: { type: object, properties: { fileId: { type: string }, uploadUrl: { type: string, format: uri }, blobPath: { type: string }, expiresAt: { type: string, format: date-time } } } } } } }
         '409': { description: "같은 이름의 파일이 이미 저장소에 있음 (code ALREADY_EXISTS, files), 또는 취소되었거나 종료된 제출이라 올릴 수 없음 (code BATCH_FINISHED, message \"취소된 제출이에요.\"). 2026-11-18(수) 수정" }
-        '422': { description: 지원하지 않는 형식 (MSG-30) }
+        '422': { description: 지원하지 않는 형식 (MSG-30) 또는 XLSX · JSON 용량 초과 (SIZE) }
   /api/batches/{batchId}/files/{fileId}/complete:
     post:
       tags: [데이터 등록 (SCR-004)]
