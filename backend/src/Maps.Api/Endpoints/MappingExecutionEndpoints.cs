@@ -34,7 +34,7 @@ public static class MappingExecutionEndpoints
             CompanyAccess.ObjectId(user) == objectId;
     }
 
-    internal static Task<bool> AllowsCustomerAsync(MapsDbContext db, Guid batchId, Guid customerId, CancellationToken ct) =>
+    public static Task<bool> AllowsCustomerAsync(MapsDbContext db, Guid batchId, Guid customerId, CancellationToken ct) =>
         db.Companies.AsNoTracking().AnyAsync(company =>
             customerId != Guid.Empty && batchId != Guid.Empty && company.Id == customerId &&
             company.Status == "활성" && !company.Archived &&
