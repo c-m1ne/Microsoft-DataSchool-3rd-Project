@@ -57,8 +57,11 @@ public static class MapsDictionaryEndpoints
         Regex.IsMatch(value, @"\A[A-Za-z_][A-Za-z0-9_]*\z", RegexOptions.CultureInvariant);
     internal static bool Matches(Entry entry, string query) =>
         Normalize(entry.Label) == Normalize(query) || Normalize(entry.PhysicalName) == Normalize(query);
-    internal static bool Conflicts(Entry left, Entry right) => left.Kind == right.Kind &&
-        (Normalize(left.Label) == Normalize(right.Label) || Normalize(left.PhysicalName) == Normalize(right.PhysicalName));
+    internal static bool Conflicts(Entry left, Entry right) =>
+        SharesName(left.Label, left.PhysicalName, right.Label, right.PhysicalName);
+    static bool SharesName(string leftLabel, string leftPhysical, string rightLabel, string rightPhysical) =>
+        new[] { Normalize(leftLabel), Normalize(leftPhysical) }
+            .Intersect(new[] { Normalize(rightLabel), Normalize(rightPhysical) }, StringComparer.Ordinal).Any();
     internal static bool Same(Entry left, Entry right) => left.Kind == right.Kind &&
         Normalize(left.Label) == Normalize(right.Label) && Normalize(left.PhysicalName) == Normalize(right.PhysicalName) &&
         StringComparer.OrdinalIgnoreCase.Equals(left.DataType, right.DataType);
@@ -192,6 +195,33 @@ public static class MapsDictionaryEndpoints
         return (batch, result);
     }
 
+    // Check both visible public categories. Never interpret failed or truncated Search as an empty dictionary.
+    static async Task<HashSet<string>?> PublicNamesAsync(HttpContext context, IEnumerable<Candidate> candidates)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var chunk in candidates.Chunk(16))
+        {
+            var exact = chunk.SelectMany(candidate => new[] { candidate.Label, Normalize(candidate.Label),
+                candidate.PhysicalName, Normalize(candidate.PhysicalName) }).Distinct(StringComparer.Ordinal).ToArray();
+            foreach (var kind in new[] { "standard_term", "standard_word" })
+            {
+                var check = await TargetPublicSearch.BrowseCatalogAsync(context, kind, "", 0, 100, exact);
+                if (check.Status != "ok" || check.Total != check.Rows.LongLength) return null;
+                foreach (var row in check.Rows)
+                {
+                    names.Add(Normalize(TargetPublicSearch.Text(row, "label")!));
+                    if (row.TryGetProperty("aliases", out var aliases) && aliases.ValueKind == JsonValueKind.Array)
+                        foreach (var alias in aliases.EnumerateArray().Where(value => value.ValueKind == JsonValueKind.String))
+                            names.Add(Normalize(alias.GetString()!));
+                }
+            }
+        }
+        return names;
+    }
+
+    static bool InPublic(HashSet<string> names, string label, string physicalName) =>
+        names.Contains(Normalize(label)) || names.Contains(Normalize(physicalName));
+
     static async Task<IResult> CandidatesAsync(Guid batchId, string revision, string tableId,
         HttpContext context, MapsDbContext db, ITargetDocumentReader targets, CancellationToken ct)
     {
@@ -200,7 +230,13 @@ public static class MapsDictionaryEndpoints
         {
             var (batch, candidates) = await ReadCandidatesAsync(batchId, revision, tableId, db, targets, ct);
             if (batch is null) return Error(404, "TARGET_NOT_FOUND");
-            return candidates is null ? Error(409, "TARGET_DICTIONARY_METADATA_UNAVAILABLE") : Results.Ok(candidates);
+            if (candidates is null) return Error(409, "TARGET_DICTIONARY_METADATA_UNAVAILABLE");
+            var existing = (await ReadAsync(db, null, ct)).Select(row => row.Entry).ToArray();
+            var remaining = candidates.Where(candidate => !existing.Any(entry =>
+                SharesName(entry.Label, entry.PhysicalName, candidate.Label, candidate.PhysicalName))).ToArray();
+            var publicNames = await PublicNamesAsync(context, remaining);
+            if (publicNames is null) return Error(503, "PUBLIC_DICTIONARY_CHECK_UNAVAILABLE");
+            return Results.Ok(remaining.Where(candidate => !InPublic(publicNames, candidate.Label, candidate.PhysicalName)).ToArray());
         }
         catch (Exception ex) when (ex is TargetStoreException or ResultStoreException or InvalidOperationException or JsonException)
         { return Error(503, "TARGET_DICTIONARY_METADATA_UNAVAILABLE"); }
@@ -232,27 +268,10 @@ public static class MapsDictionaryEndpoints
                     entries.Add(new(selection.Kind, candidate.Label, candidate.PhysicalName, candidate.DataType,
                         request.Revision, request.TableId, candidate.ColumnId));
                 }
-                var previous = (await ReadAsync(db, batch.CompanyId, ct)).Select(row => row.Entry).ToList();
-                // Check the selected names in at most one Search call per kind.
-                // Fail closed on truncation or unavailable public evidence.
-                var publicNames = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-                foreach (var group in entries.Where(entry => !previous.Any(row => Conflicts(row, entry))).GroupBy(entry => entry.Kind))
-                {
-                    var exact = group.SelectMany(entry => new[] { entry.Label, Normalize(entry.Label),
-                        entry.PhysicalName, Normalize(entry.PhysicalName) }).Distinct(StringComparer.Ordinal).ToArray();
-                    var check = await TargetPublicSearch.BrowseCatalogAsync(context, group.Key, "", 0, 100, exact);
-                    if (check.Status != "ok" || check.Total != check.Rows.LongLength)
-                        return Error(503, "PUBLIC_DICTIONARY_CHECK_UNAVAILABLE");
-                    var names = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (var row in check.Rows)
-                    {
-                        names.Add(Normalize(TargetPublicSearch.Text(row, "label")!));
-                        if (row.TryGetProperty("aliases", out var aliases) && aliases.ValueKind == JsonValueKind.Array)
-                            foreach (var alias in aliases.EnumerateArray().Where(value => value.ValueKind == JsonValueKind.String))
-                                names.Add(Normalize(alias.GetString()!));
-                    }
-                    publicNames.Add(group.Key, names);
-                }
+                var previous = (await ReadAsync(db, null, ct)).Select(row => row.Entry).ToList();
+                var publicNames = await PublicNamesAsync(context, entries.Where(entry => !previous.Any(row => Conflicts(row, entry)))
+                    .Select(entry => new Candidate(entry.ColumnId, entry.Label, entry.PhysicalName, entry.DataType)));
+                if (publicNames is null) return Error(503, "PUBLIC_DICTIONARY_CHECK_UNAVAILABLE");
                 var results = new List<object>();
                 foreach (var entry in entries)
                 {
@@ -260,8 +279,7 @@ public static class MapsDictionaryEndpoints
                     { results.Add(new { entry.ColumnId, entry.Label, status = "existing_project" }); continue; }
                     if (previous.Any(row => Conflicts(row, entry)))
                     { results.Add(new { entry.ColumnId, entry.Label, status = "conflict" }); continue; }
-                    if (publicNames.TryGetValue(entry.Kind, out var names) &&
-                        (names.Contains(Normalize(entry.Label)) || names.Contains(Normalize(entry.PhysicalName))))
+                    if (InPublic(publicNames, entry.Label, entry.PhysicalName))
                     { results.Add(new { entry.ColumnId, entry.Label, status = "existing_public" }); continue; }
                     db.Decisions.Add(new Decision
                     {

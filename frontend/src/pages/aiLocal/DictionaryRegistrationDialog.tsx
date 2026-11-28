@@ -1,81 +1,126 @@
 import { useEffect, useRef, useState } from 'react';
 import type { createPublicTermSnapshotApi, DictionaryCandidate, DictionaryKind, DictionaryRegistration } from '../../data/publicTermSnapshot';
-import type { CustomerTargetRow } from '../../data/targetConfirm';
+import type { CustomerTargetInventory, CustomerTargetRow } from '../../data/targetConfirm';
+
+type Api = ReturnType<typeof createPublicTermSnapshotApi>;
+type CandidateRow = { key: string; target: CustomerTargetRow; candidate: DictionaryCandidate };
+const keyFor = (target: CustomerTargetRow, candidate: DictionaryCandidate) =>
+  JSON.stringify([target.batchId, target.revision, target.tableId, candidate.columnId]);
 
 const statuses: Record<DictionaryRegistration['status'], string> = {
-  registered: '적재 완료', existing_public: '공공표준에 존재', existing_project: '이미 등록됨', conflict: '동일 고객사 표준과 충돌',
+  registered: '적재 완료', existing_public: '공공표준에 존재', existing_project: '이미 등록됨', conflict: '기존 맵스사전 표준과 충돌',
 };
 
-export function DictionaryRegistrationDialog({ api, row, onClose }: {
-  api: ReturnType<typeof createPublicTermSnapshotApi>; row: CustomerTargetRow; onClose: () => void;
+export function DictionaryRegistrationPanel({ api, inventory, inventoryLoading, inventoryError, customerName, disabled, onRefresh }: {
+  api?: Api; inventory?: CustomerTargetInventory; inventoryLoading: boolean; inventoryError: string;
+  customerName: string; disabled: boolean; onRefresh: () => void;
 }) {
-  const [candidates, setCandidates] = useState<DictionaryCandidate[]>([]);
+  const [rows, setRows] = useState<CandidateRow[]>([]);
   const [choices, setChoices] = useState<Record<string, DictionaryKind | ''>>({});
-  const [results, setResults] = useState<DictionaryRegistration[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [results, setResults] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [partial, setPartial] = useState<string[]>([]);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const active = useRef<AbortController>();
   useEffect(() => {
     const controller = new AbortController();
     active.current = controller;
-    setLoading(true); setError(''); setCandidates([]); setChoices({}); setResults([]);
-    api.registrationCandidates(row.batchId, row.revision, row.tableId, controller.signal)
-      .then(value => { if (!controller.signal.aborted) setCandidates(value); })
-      .catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '신규 표준 후보를 확인하지 못했어요.'); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    setRows([]); setChoices({}); setError(''); setPartial([]); setSaving(false);
+    if (!api || !inventory) {
+      setLoading(false);
+      return () => controller.abort();
+    }
+    const targets = inventory.tables.filter(target => target.status !== 'rejected');
+    setLoading(true);
+    async function load() {
+      const found: CandidateRow[] = [];
+      const unavailable: string[] = [];
+      // Limit concurrent requests while checking every confirmed table.
+      for (let index = 0; index < targets.length && !controller.signal.aborted; index += 3) {
+        const group = targets.slice(index, index + 3);
+        const replies = await Promise.allSettled(group.map(target =>
+          api!.registrationCandidates(target.batchId, target.revision, target.tableId, controller.signal)));
+        replies.forEach((reply, offset) => {
+          const target = group[offset];
+          if (reply.status === 'fulfilled') found.push(...reply.value.map(candidate => ({
+            key: keyFor(target, candidate), target, candidate,
+          })));
+          else unavailable.push(target.name + ': ' + (reply.reason instanceof Error ? reply.reason.message : '후보 확인 실패'));
+        });
+      }
+      if (!controller.signal.aborted) {
+        setRows(found); setPartial(unavailable); setLoading(false);
+      }
+    }
+    void load();
     return () => { active.current?.abort(); };
-  }, [api, row.batchId, row.revision, row.tableId]);
+  }, [api, inventory, refreshVersion]);
 
-  const selections = candidates.flatMap(candidate => {
-    const kind = choices[candidate.columnId];
-    return kind ? [{ columnId: candidate.columnId, kind }] : [];
-  });
-
+  const selected = rows.filter(row => !!choices[row.key]);
   async function submit() {
-    if (loading || saving || selections.length === 0) return;
+    if (!api || loading || saving || disabled || !selected.length) return;
     const controller = new AbortController();
     active.current = controller;
-    setSaving(true); setError('');
+    setSaving(true); setError(''); setResults([]);
+    const groups = new Map<string, CandidateRow[]>();
+    selected.forEach(row => {
+      const key = JSON.stringify([row.target.batchId, row.target.revision, row.target.tableId]);
+      groups.set(key, [...(groups.get(key) ?? []), row]);
+    });
+    const completed: string[] = [];
+    const failures: string[] = [];
     try {
-      const value = await api.register(row.batchId, row.revision, row.tableId, selections, controller.signal);
-      if (!controller.signal.aborted) {
-        setResults(value);
-        setChoices({});
+      for (const group of groups.values()) {
+        if (controller.signal.aborted) return;
+        const target = group[0].target;
+        try {
+          const value = await api.register(target.batchId, target.revision, target.tableId,
+            group.map(row => ({ columnId: row.candidate.columnId, kind: choices[row.key] as DictionaryKind })), controller.signal);
+          completed.push(...value.map(item => item.label + ' · ' + statuses[item.status]));
+        } catch (reason) {
+          if (controller.signal.aborted) return;
+          failures.push(target.name + ': ' + (reason instanceof Error ? reason.message : '적재 실패'));
+        }
       }
-    } catch (reason) {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '맵스사전 적재에 실패했어요.');
+      if (!controller.signal.aborted) {
+        setResults([...completed, ...failures]);
+        // Re-read the server after every submission, including partial failures.
+        setRefreshVersion(version => version + 1);
+      }
     } finally { if (!controller.signal.aborted) setSaving(false); }
   }
 
-  return <div className="mt-modal-overlay" role="presentation" onMouseDown={() => { if (!saving) onClose(); }}>
-    <section className="mt-modal" role="dialog" aria-modal="true" aria-labelledby="maps-dictionary-registration-title"
-      onMouseDown={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape' && !saving) onClose(); }}>
-      <h2 id="maps-dictionary-registration-title">맵스사전 신규 적재</h2>
-      <p><strong>{row.name}</strong> · {row.tableId}</p>
-      <p className="mt-muted">확정 타겟의 미등록 컬럼 중 재사용할 표준을 선택하세요. 단어는 독립적인 표준단어인 경우에만 등록하세요. 원본 행은 저장하지 않아요.</p>
-      {loading && <p role="status">확정 타겟의 신규 표준 후보를 조회하고 있어요.</p>}
-      {error && <p className="mt-banner error" role="alert">{error}</p>}
-      {!loading && !error && candidates.length === 0 && <p role="status">적재할 신규 표준 후보가 없어요.</p>}
-      {candidates.length > 0 && <div className="mt-tablewrap"><table className="mt-plain">
-        <thead><tr><th>논리명 / 물리명</th><th>자료형</th><th>등록 구분</th></tr></thead>
-        <tbody>{candidates.map(candidate => <tr key={candidate.columnId}>
-          <td>{candidate.label}<br /><code>{candidate.physicalName}</code>
-            {results.find(item => item.columnId === candidate.columnId) && <div className="mt-muted">
-              {statuses[results.find(item => item.columnId === candidate.columnId)!.status]}</div>}</td>
-          <td>{candidate.dataType}</td>
-          <td><select aria-label={candidate.label + ' 등록 구분'} value={choices[candidate.columnId] || ''}
-            disabled={saving} onChange={event => setChoices(current => ({ ...current, [candidate.columnId]: event.target.value as DictionaryKind | '' }))}>
-            <option value="">등록 안 함</option><option value="standard_term">표준용어</option><option value="standard_word">표준단어</option>
-          </select></td>
-        </tr>)}</tbody>
-      </table></div>}
-      {results.length > 0 && <p role="status">적재 완료 {results.filter(item => item.status === 'registered').length}건 · 기존 표준 및 충돌 {results.filter(item => item.status !== 'registered').length}건</p>}
-      <div className="mt-modal-actions">
-        <button type="button" className="mt-btn" autoFocus disabled={saving} onClick={onClose}>닫기</button>
-        <button type="button" className="mt-btn primary" disabled={loading || saving || selections.length === 0}
-          onClick={() => void submit()}>{saving ? '적재 중…' : '선택한 ' + selections.length + '개 신규 적재'}</button>
-      </div>
-    </section>
-  </div>;
+  const busy = loading || inventoryLoading || saving || disabled;
+  return <details className="mt-fold" aria-label="맵스사전 신규 적재" open>
+    <summary>맵스사전 신규 적재 <small>{customerName} · {loading || inventoryLoading ? '조회 중' : partial.length || inventoryError || inventory?.unavailableBatchCount ? '일부 미확인 · ' + rows.length + '개' : rows.length + '개'}</small></summary>
+    <div className="mt-actions" style={{ marginBottom: 10 }}>
+      <button type="button" className="mt-btn small" disabled={busy || !api} onClick={() => { setResults([]); onRefresh(); }}>새로고침</button>
+      <button type="button" className="mt-btn primary" disabled={busy || !selected.length} onClick={() => void submit()}>
+        {saving ? '적재 중…' : selected.length ? '선택한 ' + selected.length + '개 신규 적재' : '맵스사전 신규 적재'}
+      </button>
+    </div>
+    {!api && <p className="mt-muted">맵스사전 API 연결을 확인해 주세요.</p>}
+    {inventoryError && <p className="mt-banner error" role="alert">{inventoryError}</p>}
+    {inventory && inventory.unavailableBatchCount > 0 && <p className="mt-muted" role="status">확인하지 못한 타겟 배치 {inventory.unavailableBatchCount}개가 있어요.</p>}
+    {(loading || inventoryLoading) && <p className="mt-muted" role="status">확정 타겟에서 미등록 표준을 확인하고 있어요.</p>}
+    {error && <p className="mt-banner error" role="alert">{error}</p>}
+    {partial.length > 0 && <div role="alert" className="mt-banner error">{partial.map((message, index) => <p key={index}>{message}</p>)}</div>}
+    {results.length > 0 && <div role="status" className="mt-muted">{results.map((message, index) => <p key={index}>{message}</p>)}</div>}
+    {!loading && !inventoryLoading && !!api && !!inventory && !inventoryError && !partial.length && !inventory.unavailableBatchCount && rows.length === 0 &&
+      <p className="mt-muted">적재할 신규 표준이 없어요.</p>}
+    {rows.length > 0 && <div className="mt-tablewrap"><table className="mt-plain">
+      <thead><tr><th>타겟 테이블</th><th>논리명 / 물리명</th><th>자료형</th><th>등록 구분</th></tr></thead>
+      <tbody>{rows.map(({ key, target, candidate }) => <tr key={key}>
+        <td><strong>{target.name}</strong><br /><code>{target.tableId}</code></td>
+        <td>{candidate.label}<br /><code>{candidate.physicalName}</code></td>
+        <td>{candidate.dataType}</td>
+        <td><select aria-label={target.name + ' ' + candidate.label + ' 등록 구분'} value={choices[key] || ''}
+          disabled={busy} onChange={event => setChoices(current => ({ ...current, [key]: event.target.value as DictionaryKind | '' }))}>
+          <option value="">등록 안 함</option><option value="standard_term">표준용어</option><option value="standard_word">표준단어</option>
+        </select></td>
+      </tr>)}</tbody>
+    </table></div>}
+  </details>;
 }
