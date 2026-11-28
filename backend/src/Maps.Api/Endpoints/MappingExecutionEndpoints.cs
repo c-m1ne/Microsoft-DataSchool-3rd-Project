@@ -62,17 +62,67 @@ public static partial class MappingExecutionEndpoints
         row.ApprovedAt is null && row.ActivatedAt is null && row.DispatchId is null &&
         row.DispatchedAt is null && row.ClaimId is null && row.CompletedAt is null;
 
-    // Only a terminal, registered failure before any worker claimed the reservation is retryable.
-    public static bool CanRetryExecution(MappingExecutionRelease row, string? fabricStatus) =>
-        fabricStatus == "Failed" && row.BatchId != Guid.Empty && Active(row) &&
-        row.DispatchId is { } dispatch && dispatch != Guid.Empty &&
-        row.DispatchedAt is not null && row.DispatchedBy is { } actor && actor != Guid.Empty &&
-        Guid.TryParseExact(row.FabricJobId, "D", out var job) && job != Guid.Empty &&
-        row.ExecutionStatus == "DISPATCH_RESERVED" && row.ExecutionCode is null &&
+    static bool NoClaimOrOutput(MappingExecutionRelease row) =>
         row.ClaimId is null && row.ClaimedAt is null && row.CompletedAt is null &&
         row.JoinBaseRows is null && row.JoinOutputRows is null &&
         row.GoldMappingRunId is null && row.GoldDispatchId is null && row.GoldClaimId is null &&
         row.GoldFabricJobId is null && row.GoldStatus is null && row.GoldCode is null && row.GoldCompletedAt is null;
+
+    static bool Undispatched(MappingExecutionRelease row) =>
+        row.DispatchId is null && row.DispatchedAt is null && row.DispatchedBy is null &&
+        row.ExecutionStatus is null && row.ExecutionCode is null && NoClaimOrOutput(row);
+
+    static bool RegisteredUnclaimedDispatch(MappingExecutionRelease row) =>
+        row.DispatchId is { } dispatch && dispatch != Guid.Empty &&
+        row.DispatchedAt is not null && row.DispatchedBy is { } actor && actor != Guid.Empty &&
+        Guid.TryParseExact(row.FabricJobId, "D", out var job) && job != Guid.Empty &&
+        row.ExecutionStatus == "DISPATCH_RESERVED" && row.ExecutionCode is null && NoClaimOrOutput(row);
+
+    public static bool CanRetryExecution(MappingExecutionRelease row, string? fabricStatus) =>
+        fabricStatus == "Failed" && row.BatchId != Guid.Empty && Active(row) && RegisteredUnclaimedDispatch(row);
+
+    const string RetiredUnclaimed = "RETIRED_UNCLAIMED";
+
+    static bool ReplacementReady(MappingExecutionRelease row) =>
+        row.Id != Guid.Empty && row.BatchId != Guid.Empty && row.CustomerId != Guid.Empty &&
+        row.FileId != Guid.Empty && row.RevokedAt is null && row.ActivatedAt is null &&
+        row.ActiveBatchId is null && PackageVerified(row) && Undispatched(row);
+
+    // Never discard another source's work for the same target decision. A new decision can
+    // supersede an older target only after its own current evidence has been checked by the caller.
+    public static bool CanReplaceBlocker(MappingExecutionRelease blocker, MappingExecutionRelease replacement,
+        Guid? blockerTarget, Guid? replacementTarget) =>
+        ReplacementReady(replacement) && blocker.Id != Guid.Empty && blocker.Id != replacement.Id &&
+        blocker.BatchId == replacement.BatchId && blocker.CustomerId == replacement.CustomerId &&
+        blocker.ActiveBatchId == replacement.BatchId && blocker.FileId != Guid.Empty &&
+        (blocker.FileId == replacement.FileId ||
+            (blockerTarget is { } oldTarget && oldTarget != Guid.Empty &&
+             replacementTarget is { } newTarget && newTarget != Guid.Empty && oldTarget != newTarget));
+
+    public static bool CanRetireUnclaimedBlocker(MappingExecutionRelease row, string? fabricStatus) =>
+        row.BatchId != Guid.Empty && row.ActiveBatchId == row.BatchId &&
+        row.ApprovedAt is not null && row.ActivatedAt is not null && PackageVerified(row) &&
+        ((fabricStatus is "Failed" or "Cancelled") && RegisteredUnclaimedDispatch(row) ||
+         fabricStatus is null && Undispatched(row));
+
+    public static bool ApplyBlockerRetirement(MappingExecutionRelease row, string? fabricStatus, Guid actor, DateTime now)
+    {
+        if (actor == Guid.Empty || !CanRetireUnclaimedBlocker(row, fabricStatus)) return false;
+        // Retain the original dispatch, job, approval and package. A retirement is not a
+        // notebook completion or a successful migration, even if an earlier revoke is present.
+        row.RevokedAt ??= now;
+        row.RevokedBy ??= actor;
+        row.ExecutionStatus = RetiredUnclaimed;
+        row.ExecutionCode = fabricStatus switch
+        {
+            "Failed" => "mapping_execution_unclaimed_failed_retired",
+            "Cancelled" => "mapping_execution_unclaimed_cancelled_retired",
+            _ => "mapping_execution_undispatched_retired",
+        };
+        row.CompletedAt = now;
+        row.ActiveBatchId = null;
+        return true;
+    }
 
     static IResult Busy() => Results.Conflict(new { code = "mapping_execution_concurrent_change" });
     static IResult Conflict(string code) => Results.Conflict(new { code });
@@ -101,6 +151,8 @@ public static partial class MappingExecutionEndpoints
         admin.MapPost("/releases/{releaseId:guid}/revoke", RevokeAsync);
         admin.MapPost("/releases/{releaseId:guid}/start", StartAsync);
         admin.MapPost("/releases/{releaseId:guid}/retry-execution", RetryExecutionAsync);
+        admin.MapGet("/releases/{releaseId:guid}/blocker", ReadBlockerAsync);
+        admin.MapPost("/releases/{releaseId:guid}/retire-blocker", RetireBlockerAsync);
         // 2026-11-26(목) [AI 매핑 다음 단계인 골드 테이블 적재 화면에서 적재를 시작하려고] 골드 적재 시작 · 상태 조회 추가
         admin.MapPost("/releases/{releaseId:guid}/gold-load", StartGoldLoadAsync);
         admin.MapGet("/releases/{releaseId:guid}/gold-load", CurrentGoldLoadAsync);
@@ -409,6 +461,108 @@ public static partial class MappingExecutionEndpoints
         row.ActivatedAt = DateTime.UtcNow;
         row.ActiveBatchId = batchId;
         return await store.SaveAsync(row, ct) ? View(row) : Busy();
+    }
+
+    static Guid? PinnedTargetDecision(MappingExecutionRelease row)
+    {
+        try
+        {
+            var input = MappingExecutionEvidence.Deserialize(row.InputJson);
+            var delivery = input?.Delivery;
+            return delivery is not null && delivery.BatchId == row.BatchId && delivery.CustomerId == row.CustomerId &&
+                delivery.FileId == row.FileId.ToString("D") && delivery.TargetDecisionId != Guid.Empty
+                ? delivery.TargetDecisionId : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    static async Task<string?> BlockerFabricStatusAsync(MappingExecutionRelease blocker, IConfiguration settings,
+        IHttpClientFactory http, CancellationToken ct)
+    {
+        if (Undispatched(blocker)) return null;
+        if (!RegisteredUnclaimedDispatch(blocker) ||
+            !Guid.TryParseExact(blocker.FabricJobId, "D", out var job) ||
+            FabricMappingJobs.Create(http, settings) is not { } jobs) return "Unavailable";
+        try
+        {
+            return await jobs.ReadStatusAsync(job, ct) ?? "Unavailable";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return "Unavailable";
+        }
+    }
+
+    static async Task<IResult> ReadBlockerAsync(Guid batchId, Guid releaseId, MapsDbContext db,
+        IConfiguration settings, ExecutionReleaseStore store, IHttpClientFactory http, CancellationToken ct)
+    {
+        if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
+        var replacement = await store.FindAsync(batchId, releaseId, ct);
+        if (replacement is null) return Results.NotFound();
+        if (!await AllowsCustomerAsync(db, batchId, replacement.CustomerId, ct)) return Results.Forbid();
+        if (!ReplacementReady(replacement)) return Conflict("mapping_execution_blocker_changed");
+        var blocker = await store.FindOtherActiveReleaseAsync(batchId, releaseId, ct);
+        if (blocker is null) return Results.NoContent();
+        if (blocker.CustomerId != replacement.CustomerId) return Results.Forbid();
+        var input = await store.CurrentAsync(replacement, ct);
+        if (input is null) return Conflict(Rejected);
+        var status = await BlockerFabricStatusAsync(blocker, settings, http, ct);
+        return Results.Ok(new
+        {
+            releaseId = blocker.Id, blocker.FileId, blocker.Version,
+            fabricJobId = blocker.DispatchId is null ? null : blocker.FabricJobId,
+            fabricStatus = status, blocker.ExecutionStatus, blocker.GoldStatus,
+            sameSource = blocker.FileId == replacement.FileId,
+            retirementAllowed = CanReplaceBlocker(blocker, replacement, PinnedTargetDecision(blocker),
+                input.Delivery.TargetDecisionId) && CanRetireUnclaimedBlocker(blocker, status),
+        });
+    }
+
+    static async Task<IResult> RetireBlockerAsync(Guid batchId, Guid releaseId, Guid expectedBlockerId,
+        Guid expectedBlockerVersion, string? expectedJobId, MapsDbContext db, ClaimsPrincipal user,
+        IConfiguration settings, ExecutionReleaseStore store, IHttpClientFactory http, CancellationToken ct)
+    {
+        if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
+        var replacement = await store.FindAsync(batchId, releaseId, ct);
+        if (replacement is null) return Results.NotFound();
+        if (!await AllowsCustomerAsync(db, batchId, replacement.CustomerId, ct)) return Results.Forbid();
+        if (!ReplacementReady(replacement) || replacement.ApprovedAt is null)
+            return Conflict("mapping_execution_blocker_changed");
+        var blocker = await store.FindOtherActiveReleaseAsync(batchId, releaseId, ct);
+        if (blocker is null || blocker.Id != expectedBlockerId || blocker.Version != expectedBlockerVersion ||
+            (blocker.DispatchId is null ? null : blocker.FabricJobId) != expectedJobId)
+            return Conflict("mapping_execution_blocker_changed");
+        if (blocker.CustomerId != replacement.CustomerId) return Results.Forbid();
+
+        var input = await store.CurrentAsync(replacement, ct);
+        if (input is null) return Conflict(Rejected);
+        if (!CanReplaceBlocker(blocker, replacement, PinnedTargetDecision(blocker), input.Delivery.TargetDecisionId))
+            return Conflict("mapping_execution_blocker_not_allowed");
+        var status = await BlockerFabricStatusAsync(blocker, settings, http, ct);
+        if (status == "Unavailable") return Unavailable("mapping_execution_retry_status_unavailable");
+        if (!CanRetireUnclaimedBlocker(blocker, status))
+            return Conflict("mapping_execution_blocker_not_allowed");
+
+        var packages = ExecutionPackageStore.Create(settings);
+        if (packages is null) return Unavailable("mapping_execution_configuration_required");
+        try
+        {
+            if (!await packages.VerifyDeliveryAsync(input.Delivery, ct) ||
+                !await packages.VerifyPreparedPackageAsync(replacement, ct))
+                return Conflict("mapping_execution_delivery_required");
+        }
+        catch (Exception ex) when (ex is Azure.RequestFailedException or Azure.Identity.AuthenticationFailedException
+            or TargetStoreException or ResultStoreException)
+        {
+            return Unavailable("mapping_execution_delivery_unavailable");
+        }
+
+        if (!Actor(user, out var actor) || !ApplyBlockerRetirement(blocker, status, actor, DateTime.UtcNow))
+            return Conflict("mapping_execution_blocker_not_allowed");
+        // Both version tokens participate in one SQL SaveChanges transaction. A concurrent
+        // claim, retry, revoke or replacement change cannot release the lock using stale data.
+        if (!await store.SaveBlockerRetirementAsync(blocker, replacement, ct)) return Busy();
+        return Results.NoContent();
     }
 
     static async Task<IResult> RevokeAsync(Guid batchId, Guid releaseId, ClaimsPrincipal user,
