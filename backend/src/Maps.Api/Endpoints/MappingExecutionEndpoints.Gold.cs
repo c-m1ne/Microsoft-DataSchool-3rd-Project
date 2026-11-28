@@ -15,7 +15,7 @@ public static partial class MappingExecutionEndpoints
     {
         releaseId = row.Id, fabricJobId = row.GoldFabricJobId, status = row.GoldStatus,
         code = row.GoldCode, completedAt = row.GoldCompletedAt, fabricStatus,
-        retryAllowed = row.GoldStatus == "FAILED" && row.GoldCompletedAt is not null,
+        retryAllowed = Active(row) && row.GoldStatus == "FAILED" && row.GoldCompletedAt is not null,
     });
 
     static async Task<IResult> CurrentGoldLoadAsync(Guid batchId, Guid releaseId, MapsDbContext db,
@@ -80,16 +80,44 @@ public static partial class MappingExecutionEndpoints
     {
         var row = await ServiceRow(batchId, releaseId, db, settings, store, ct);
         if (row is null) return Results.NotFound();
+        var transition = ApplyGoldCompletion(row, result, DateTime.UtcNow);
+        if (transition == GoldCompletionTransition.Invalid) return Conflict("gold_load_completion_invalid");
+        if (transition == GoldCompletionTransition.Conflict) return Busy();
+        if (transition == GoldCompletionTransition.Unchanged) return Results.NoContent();
+        // The completion evidence and lock release are persisted by one concurrency-checked save.
+        return await store.SaveAsync(row, ct) ? Results.NoContent() : Busy();
+    }
+
+    public enum GoldCompletionTransition { Invalid, Conflict, Unchanged, Changed }
+
+    static bool HasGoldCandidate(MappingExecutionRelease row) =>
+        row.CompletedAt is not null &&
+        row.ExecutionStatus is ("CANDIDATE_READY" or "CANDIDATE_READY_WITH_QUARANTINE");
+
+    public static bool GoldCompletedSuccessfully(MappingExecutionRelease row) =>
+        HasGoldCandidate(row) && row.GoldCompletedAt is not null && row.GoldCode is null &&
+        row.GoldStatus is ("GOLD_LOADED" or "NOTHING_TO_LOAD") &&
+        row.GoldDispatchId is { } dispatch && row.GoldClaimId is { } claim &&
+        row.GoldMappingRunId is { } run && GoldClaimMatches(row, dispatch, claim, run);
+
+    // Called only after the endpoint authenticates the Fabric service and locates the exact release.
+    // Do not use the Fabric job status, candidate status or a failed completion to release a lock.
+    public static GoldCompletionTransition ApplyGoldCompletion(MappingExecutionRelease row, GoldCompletion result, DateTime completedAt)
+    {
         if (!GoldClaimMatches(row, result.DispatchId, result.ClaimId, result.MappingRunId) ||
             result.Status is not ("GOLD_LOADED" or "NOTHING_TO_LOAD" or "FAILED") ||
             (result.Status == "FAILED" ? result.Code is null || !CodePattern.IsMatch(result.Code) : result.Code is not null))
-            return Conflict("gold_load_completion_invalid");
+            return GoldCompletionTransition.Invalid;
         if (row.GoldCompletedAt is not null)
-            return row.GoldStatus == result.Status && row.GoldCode == result.Code ? Results.NoContent() : Busy();
-        if (row.GoldStatus != "RUNNING") return Conflict("gold_load_completion_invalid");
+            return row.GoldStatus == result.Status && row.GoldCode == result.Code
+                ? GoldCompletionTransition.Unchanged : GoldCompletionTransition.Conflict;
+        if (row.GoldStatus != "RUNNING" || !HasGoldCandidate(row) ||
+            row.BatchId == Guid.Empty || row.ActiveBatchId != row.BatchId)
+            return GoldCompletionTransition.Invalid;
         row.GoldStatus = result.Status;
         row.GoldCode = result.Code;
-        row.GoldCompletedAt = DateTime.UtcNow;
-        return await store.SaveAsync(row, ct) ? Results.NoContent() : Busy();
+        row.GoldCompletedAt = completedAt;
+        if (GoldCompletedSuccessfully(row)) row.ActiveBatchId = null;
+        return GoldCompletionTransition.Changed;
     }
 }

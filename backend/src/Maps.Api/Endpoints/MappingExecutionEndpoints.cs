@@ -351,8 +351,8 @@ public static partial class MappingExecutionEndpoints
         Actor(user, out var id);
         row.RevokedBy = id;
         row.RevokedAt = DateTime.UtcNow;
-        // Preserve the batch lock if a dispatch may still be running or its state is unknown.
-        if (row.DispatchId is null || CompletedSuccessfully(row)) row.ActiveBatchId = null;
+        // Revocation stops authorization; it does not prove that writes or recovery have finished.
+        if (CanReleaseBatchOnRevocation(row)) row.ActiveBatchId = null;
         return await store.SaveAsync(row, ct) ? View(row) : Busy();
     }
 
@@ -364,9 +364,17 @@ public static partial class MappingExecutionEndpoints
         row.PreparedAt is not null && row.PackageUri is not null && row.PackageSha256 is not null &&
         row.PreparationCode == VerifiedPreparation;
 
-    static bool CompletedSuccessfully(MappingExecutionRelease row) =>
-        row.CompletedAt is not null && row.ExecutionStatus is "SUCCEEDED" or "COMPLETED_WITH_QUARANTINE"
-            or "CANDIDATE_READY" or "CANDIDATE_READY_WITH_QUARANTINE";
+    // Earlier engines wrote Gold directly. Keep their existing terminal revocation behavior;
+    // candidate-producing engines must wait for the separately authorized Gold completion.
+    public static bool LegacyGoldCompletedSuccessfully(MappingExecutionRelease row) =>
+        row.CompletedAt is not null && row.GoldDispatchId is null && row.GoldStatus is null &&
+        row.GoldCompletedAt is null && row.ExecutionStatus is ("SUCCEEDED" or "COMPLETED_WITH_QUARANTINE");
+
+    public static bool CanReleaseBatchOnRevocation(MappingExecutionRelease row) =>
+        row.BatchId != Guid.Empty && row.ActiveBatchId == row.BatchId &&
+        ((row.DispatchId is null && row.GoldDispatchId is null && row.GoldStatus is null &&
+            row.GoldCompletedAt is null && row.ClaimId is null && row.CompletedAt is null &&
+            row.ExecutionStatus is null) || LegacyGoldCompletedSuccessfully(row) || GoldCompletedSuccessfully(row));
 
     static async Task<IResult> StartAsync(Guid batchId, Guid releaseId, MapsDbContext db, ClaimsPrincipal user, IConfiguration settings,
         ExecutionReleaseStore store, IHttpClientFactory http, CancellationToken ct)
@@ -377,6 +385,8 @@ public static partial class MappingExecutionEndpoints
         var row = await store.FindAsync(batchId, releaseId, ct);
         if (row is null) return Results.NotFound();
         if (!await AllowsCustomerAsync(db, batchId, row.CustomerId, ct)) return Results.Forbid();
+        // A completed release remains readable and cannot acquire the lock or dispatch again.
+        if (row.RevokedAt is null && row.DispatchId is not null && GoldCompletedSuccessfully(row)) return View(row);
         if (!Active(row)) return Conflict("mapping_execution_activation_required");
         if (row.DispatchId is not null) return View(row);
         var input = await store.CurrentAsync(row, ct);
@@ -421,10 +431,12 @@ public static partial class MappingExecutionEndpoints
         var row = await store.FindAsync(batchId, releaseId, ct);
         if (row is null) return Results.NotFound();
         if (!await AllowsCustomerAsync(db, batchId, row.CustomerId, ct)) return Results.Forbid();
+        // Return the authoritative terminal result even after its batch lock has been released.
+        if (row.RevokedAt is null && GoldCompletedSuccessfully(row)) return GoldView(row);
         if (!CandidateReady(row) || !Active(row)) return Conflict("gold_load_mapping_not_ready");
         var input = await store.CurrentAsync(row, ct);
         if (input is null) return Conflict(Rejected);
-        if (row.GoldDispatchId is not null && row.GoldStatus != "FAILED")
+        if (row.GoldDispatchId is not null && (row.GoldStatus != "FAILED" || row.GoldCompletedAt is null))
             return row.GoldFabricJobId is not null ? GoldView(row) : Conflict("gold_load_dispatch_outcome_unknown");
         // 2026-11-27(금) [연결됐는데 왜 안 되는지 화면에서 알 수 없다는 제보]로 매핑 실행 ID를 못 찾은 이유별로 응답 코드를 나눔
         // A callback from the claimed notebook pins the exact candidate. The catalog lookup is for earlier releases.
@@ -644,7 +656,8 @@ public static partial class MappingExecutionEndpoints
         row.JoinOutputRows = result.JoinOutputRows;
         if (candidate) row.GoldMappingRunId = result.MappingRunId;
         row.CompletedAt = DateTime.UtcNow;
-        if (row.RevokedAt is not null && CompletedSuccessfully(row)) row.ActiveBatchId = null;
+        if (row.RevokedAt is not null && row.ActiveBatchId == row.BatchId && LegacyGoldCompletedSuccessfully(row))
+            row.ActiveBatchId = null;
         return await store.SaveAsync(row, ct) ? Results.NoContent() : Busy();
     }
 }
