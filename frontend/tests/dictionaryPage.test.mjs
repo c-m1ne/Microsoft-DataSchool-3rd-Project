@@ -13,7 +13,7 @@ test('표준사전은 결정 이력과 같은 PaneFrame 틀을 쓰고 사전 종
 });
 
 test('조회 · 설명 · 페이지 이동 기능 연결은 그대로다', () => {
-  for (const s of ["api.search(text, number, signal)", "api.explain(selected.id, kind, signal)", "void ask('overview')", "void ask('scope')", 'id="snapshot-term-query"', 'aria-label="공개 표준 검색"', 'aria-label="AI Agent"', 'storageKey="dictionary"', 'void search(submitted, page.page - 1)', 'void search(submitted, page.page + 1)']) assert.ok(page.includes(s), s);
+  for (const s of ["api.browse(kind, text, number, companyId, signal)", "modelUsed: false", "void ask('overview')", "void ask('scope')", 'id="snapshot-term-query"', 'aria-label="공개 표준 검색"', 'aria-label="AI Agent"', 'storageKey="dictionary"', 'void search(submitted, page.page - 1)', 'void search(submitted, page.page + 1)']) assert.ok(page.includes(s), s);
 });
 
 test('스타일은 모드별 색 토큰만 쓰고 직접 쓴 색이 없다', () => {
@@ -27,4 +27,9 @@ test('MAPS dictionary branding preserves the existing route and category labels'
   assert.match(page, /title="맵스사전"/);
   assert.equal((routes.match(/label: '맵스사전'/g) ?? []).length, 2);
   assert.match(routes, /publicTermSnapshot: '\/standard-dictionary'/);
+});
+
+test('dictionary catalog uses the same pane for live words, terms and all-customer project standards', () => {
+  for (const marker of ["표준용어: 'standard_term'", "표준단어: 'standard_word'", "프로젝트표준: 'project'", '전체 고객사', 'PUBLIC_STATUS[page.publicStatus]', 'term.companyName']) assert.ok(page.includes(marker), marker);
+  assert.ok(page.includes('!CATEGORY_KEY[category]'));
 });
