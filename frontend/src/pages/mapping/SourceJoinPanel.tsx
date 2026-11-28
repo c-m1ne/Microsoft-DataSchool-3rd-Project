@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useConfirm } from '../../components/Confirm';
 import type { createTargetConfirmApi, SourceJoinDesign, SourceJoinEdge, SourceJoinPlan } from '../../data/targetConfirm';
+import { SourceMappingPanel } from './SourceMappingPanel';
 
 type Source = SourceJoinDesign['sources'][number];
 type EdgeDraft = Pick<SourceJoinEdge, 'kind' | 'cardinality'> & { basePosition: number; referencePosition: number };
@@ -106,7 +107,7 @@ export function SourceJoinPanel({ api, batchId, revision, onSaved }: {
       <option key={column.position} value={column.position}>{column.name} · {column.sourceDataType}</option>)}</>;
   }
 
-  return <section className="maps-local-card" aria-label="원본 JOIN 설정" aria-busy={loading || saving}>
+  return <><section className="maps-local-card" aria-label="원본 JOIN 설정" aria-busy={loading || saving}>
     <h3>원본 JOIN 설정</h3>
     {loading && <p role="status">선택한 원본 스키마를 확인하고 있어요.</p>}
     {error && <p role="alert">{error}</p>}
@@ -148,5 +149,7 @@ export function SourceJoinPanel({ api, batchId, revision, onSaved }: {
       <button type="button" className="maps-local-button" disabled={!plan || !!samePlan}
         onClick={() => void save()}>{saving ? '저장 중…' : 'JOIN 관계 저장'}</button>
     </fieldset>}
-  </section>;
+  </section>
+  {samePlan && design && <SourceMappingPanel api={api} design={design} onSaved={onSaved}/>}
+  </>;
 }

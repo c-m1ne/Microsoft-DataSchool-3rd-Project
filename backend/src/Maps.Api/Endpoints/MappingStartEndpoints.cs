@@ -27,12 +27,12 @@ public static class MappingStartEndpoints
                 return Blocked("MAPPING_START_TARGET_CHANGED");
             var target = await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct);
             if (target is null) return Blocked("MAPPING_START_TARGET_UNVERIFIED");
-            var dq = await MappingReadinessEndpoints.CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct);
-            if (dq.State != MappingReadinessEndpoints.Complete) return Blocked("MAPPING_START_DQ_SILVER_REQUIRED");
-
             var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
             if (design?.Policy?.DesignColumnSources is not null)
                 return Blocked("MULTI_SOURCE_MAPPING_NOT_CONNECTED");
+            var selectedFiles = design?.Policy?.Sources is { Length: 1 } single ? new[] { single[0].FileId } : null;
+            var dq = await MappingReadinessEndpoints.CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct, selectedFiles);
+            if (dq.State != MappingReadinessEndpoints.Complete) return Blocked("MAPPING_START_DQ_SILVER_REQUIRED");
 
             // Reuse the current authorized result without changing its revision or decisions.
             var current = await authority.CheckAsync(batchId, ct);

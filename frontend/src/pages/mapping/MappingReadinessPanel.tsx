@@ -128,6 +128,7 @@ export function MappingReadinessPanel({ targetLabel, targetPicker, targetVersion
     </div>;
     const actions = <div className="am-inline-readiness" aria-busy={busy}>
       {result?.mappingBlocker === 'multi_source_mapping_not_connected' && <p role="status">통합 타겟 설계는 확정됐어요. JOIN 관계 및 다중 원본 AI 매핑 연결 후 진행할 수 있어요.</p>}
+      {result?.mappingBlocker === 'multi_source_review_panel' && <p role="status">선택한 타겟의 JOIN과 컬럼 매핑을 검토해 주세요.</p>}
       <div className="am-unified-scope-footer">
         <button type="button" className="maps-local-button" disabled={busy || !batchId || !read} onClick={() => setRefreshKey(value => value + 1)}>상태 새로고침</button>
         <button type="button" className="maps-local-button dark" disabled={busy || entryBlocked || !isComplete(result)} onClick={() => void enter()}>AI 매핑 시작</button>

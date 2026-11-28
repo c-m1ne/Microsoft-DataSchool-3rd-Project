@@ -241,6 +241,7 @@ public static partial class TargetEndpoints
         var scope = new TargetScope(batch.CompanyId.ToString("D"), batch.Id.ToString("D"));
         var policy = b.Stage12Policy;
         if (policy?.TableSources is not null || policy?.DesignColumnSources is not null || policy?.Join is not null ||
+            policy?.Mapping is not null ||
             ((b.TableSources is not null || b.DesignColumnSources is not null) && b.SourceReferences is null) ||
             (b.DesignColumnSources is not null && b.TableSources is null))
             return Bad("타겟별 Source 연결은 검증된 Source 판본과 함께 보내 주세요.");
@@ -364,7 +365,8 @@ public static partial class TargetEndpoints
                 : includeMapping
                     ? await delivery.PublishMappedAsync(batchId, db, targets, services.GetRequiredService<IMappingAuthority>(),
                         services.GetRequiredService<IMappingResultReader>(), services.GetRequiredService<ISourceSchemaReader>(),
-                        ct, expectedTargetVersion)
+                        ct, expectedTargetVersion, settings.GetValue<bool>("MappingExecution:MultiSourceEnabled")
+                            ? services.GetRequiredService<MappingReviewEvidenceReader>() : null)
                     : await delivery.PublishAsync(batchId, db, targets, ct);
         }
         catch (Exception e) when (e is TargetStoreException or ResultStoreException or Azure.RequestFailedException

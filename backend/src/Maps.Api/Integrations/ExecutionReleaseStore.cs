@@ -61,6 +61,10 @@ public sealed class ExecutionReleaseStore(MapsDbContext db, MappingExecutionEvid
         db.MappingExecutionReleases.Where(row => row.Id == releaseId && row.DispatchId == dispatchId)
             .ExecuteUpdateAsync(update => update.SetProperty(row => row.FabricJobId, jobId), ct);
 
+    public Task<int> SetGoldJobAsync(Guid releaseId, Guid dispatchId, string jobId, CancellationToken ct) =>
+        db.MappingExecutionReleases.Where(row => row.Id == releaseId && row.GoldDispatchId == dispatchId)
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.GoldFabricJobId, jobId), ct);
+
     public async Task<MappingExecutionInput?> CurrentAsync(MappingExecutionRelease release, CancellationToken ct)
     {
         var input = MappingExecutionEvidence.Deserialize(release.InputJson);

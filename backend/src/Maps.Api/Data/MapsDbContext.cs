@@ -112,6 +112,9 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
             e.Property(x => x.ExecutionStatus).HasMaxLength(32).IsUnicode(false);
             e.Property(x => x.PreparationCode).HasMaxLength(512).IsUnicode(false);
             e.Property(x => x.ExecutionCode).HasMaxLength(96).IsUnicode(false);
+            e.Property(x => x.GoldFabricJobId).HasMaxLength(64).IsUnicode(false);
+            e.Property(x => x.GoldStatus).HasMaxLength(32).IsUnicode(false);
+            e.Property(x => x.GoldCode).HasMaxLength(96).IsUnicode(false);
         });
         b.Entity<CompanyPassword>().HasKey(x => x.CompanyId);
     }

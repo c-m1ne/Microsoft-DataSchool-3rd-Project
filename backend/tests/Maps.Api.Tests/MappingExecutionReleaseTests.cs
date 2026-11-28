@@ -2,6 +2,7 @@ using System.Net;
 using Azure.Core;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Maps.Api.Data;
 using Maps.Api.Domain;
 using Maps.Api.Integrations;
@@ -388,6 +389,66 @@ public sealed class MappingExecutionReleaseTests
         }
         public Task<byte[]?> GetAsync(string key, CancellationToken ct) =>
             Task.FromResult(CorruptReadback && key.Contains("/mapping_release/", StringComparison.Ordinal) ? [0] : files.GetValueOrDefault(key));
+    }
+
+    [Fact]
+    public async Task AcceptsTheSharedJoinPackageAndRejectsChangedSourceAndPins()
+    {
+        var fixture = JsonNode.Parse(System.IO.File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "join_execution.json")))!;
+        var payload = fixture["payload"]!;
+        var delivery = payload["delivery"]!;
+        var release = Guid.Parse(payload["releaseId"]!.GetValue<string>());
+        var storage = new FakeStorage();
+        var packages = new ExecutionPackageStore(storage, storage, "abfss://synthetic/Files/pipeline");
+        var modelHash = storage.Seed(delivery["targetModelObjectKey"]!.GetValue<string>(), fixture["model"]!);
+        fixture["mapping"]!["targetModelSha256"] = modelHash;
+        var mappingHash = storage.Seed(delivery["columnMappingObjectKey"]!.GetValue<string>(), fixture["mapping"]!);
+        fixture["receipt"]!["targetModelSha256"] = modelHash;
+        fixture["receipt"]!["sha256"] = mappingHash;
+        delivery["columnMappingReceiptSha256"] = storage.Seed(delivery["columnMappingReceiptObjectKey"]!.GetValue<string>(), fixture["receipt"]!);
+        delivery["targetModelSha256"] = modelHash;
+        delivery["columnMappingSha256"] = mappingHash;
+        var input = MappingExecutionEvidence.Deserialize(payload.ToJsonString());
+        var text = fixture["package"]!.ToJsonString();
+        var sha = MappingExecutionInput.Sha256(Encoding.UTF8.GetBytes(text));
+        var changedVersion = text.Replace("\"plan_schema_version\":\"1.1\"", "\"plan_schema_version\":\"9.0\"", StringComparison.Ordinal);
+        Assert.Null(await packages.WriteAsync(release, input, changedVersion, MappingExecutionInput.Sha256(Encoding.UTF8.GetBytes(changedVersion)), default));
+        var changedSource = text.Replace("source_00000000000040008000000000000002_2", "source_00000000000040008000000000000001_2", StringComparison.Ordinal);
+        Assert.NotEqual(text, changedSource);
+        Assert.Null(await packages.WriteAsync(release, input, changedSource, MappingExecutionInput.Sha256(Encoding.UTF8.GetBytes(changedSource)), default));
+        Assert.Null(await packages.WriteAsync(release, input with { Silver = input.Silver with { SilverDeltaVersion = 9 } }, text, sha, default));
+        Assert.Equal(0, storage.Writes);
+        Assert.NotNull(await packages.WriteAsync(release, input, text, sha, default));
+    }
+
+    [Fact]
+    public void GoldAuthorizationBindsTheDispatchClaimAndCandidateRunIndependently()
+    {
+        var row = new MappingExecutionRelease
+        {
+            DispatchId = Guid.NewGuid(), ClaimId = Guid.NewGuid(),
+            GoldDispatchId = Guid.NewGuid(), GoldClaimId = Guid.NewGuid(), GoldMappingRunId = Guid.NewGuid(),
+        };
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.GoldClaimMatches(
+            row, row.GoldDispatchId.Value, row.GoldClaimId.Value, row.GoldMappingRunId.Value));
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.GoldClaimMatches(
+            row, row.DispatchId.Value, row.ClaimId.Value, row.GoldMappingRunId.Value));
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.GoldClaimMatches(
+            row, row.GoldDispatchId.Value, row.GoldClaimId.Value, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void GoldDispatchMigrationAddsNullableColumnsForPriorReleases()
+    {
+        var options = new DbContextOptionsBuilder<MapsDbContext>().UseSqlServer(
+            "Server=localhost;Database=MapsMigrationFixture;Integrated Security=true;TrustServerCertificate=true").Options;
+        using var db = new MapsDbContext(options);
+        var sql = db.GetService<IMigrator>().GenerateScript(
+            "20261125230000_AddMappingExecutionRelease", "20261128160000_AddGoldLoadDispatch");
+        Assert.Contains("[GoldDispatchId] uniqueidentifier NULL", sql);
+        Assert.Contains("[GoldCompletedAt] datetime2 NULL", sql);
+        Assert.Contains("[JoinOutputRows] bigint NULL", sql);
+        Assert.DoesNotContain("DROP TABLE", sql);
     }
 
     // 2026-11-27(금) [mapping.mapping_run에서 매핑 실행 ID를 읽게 되어서] 조회 조건(릴리스 ID · 후보 완료 상태 · 최신순) 테스트 추가

@@ -538,6 +538,14 @@ namespace Maps.Api.Data.Migrations
                     b.Property<Guid>("FileId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("GoldClaimId").HasColumnType("uniqueidentifier");
+                    b.Property<string>("GoldCode").HasMaxLength(96).IsUnicode(false).HasColumnType("varchar(96)");
+                    b.Property<DateTime?>("GoldCompletedAt").HasColumnType("datetime2");
+                    b.Property<Guid?>("GoldDispatchId").HasColumnType("uniqueidentifier");
+                    b.Property<string>("GoldFabricJobId").HasMaxLength(64).IsUnicode(false).HasColumnType("varchar(64)");
+                    b.Property<Guid?>("GoldMappingRunId").HasColumnType("uniqueidentifier");
+                    b.Property<string>("GoldStatus").HasMaxLength(32).IsUnicode(false).HasColumnType("varchar(32)");
+
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
@@ -551,6 +559,9 @@ namespace Maps.Api.Data.Migrations
                     b.Property<string>("InputJson")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<long?>("JoinBaseRows").HasColumnType("bigint");
+                    b.Property<long?>("JoinOutputRows").HasColumnType("bigint");
 
                     b.Property<string>("PackageSha256")
                         .HasMaxLength(64)

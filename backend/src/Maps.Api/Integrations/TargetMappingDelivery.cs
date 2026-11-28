@@ -38,8 +38,8 @@ public static class TargetMappingDelivery
         // An explicit confirmed Source identity is required. A file name is not a Source table binding.
         if (design.Policy?.Sources is not { Length: 1 } scope) return null;
         var source = scope[0];
-        var files = await db.BatchFiles.AsNoTracking().Where(f => f.BatchId == batch.Id).Select(f => f.Id).ToListAsync(ct);
-        if (files.Count != 1 || files[0].ToString("D") != source.FileId) return null;
+        if (!Guid.TryParseExact(source.FileId, "D", out var fileId) ||
+            !await db.BatchFiles.AsNoTracking().AnyAsync(f => f.BatchId == batch.Id && f.Id == fileId, ct)) return null;
         var record = await db.MappingResultRecords.AsNoTracking().SingleOrDefaultAsync(r =>
             r.BatchId == batch.Id && r.ResultVersion == binding.ResultVersion, ct);
         if (record is null || record.ResultFingerprint != binding.ResultFingerprint ||

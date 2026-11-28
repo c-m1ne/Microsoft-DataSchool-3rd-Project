@@ -1,4 +1,5 @@
 using Maps.Api.Integrations;
+using System.Text.Json;
 using Xunit;
 
 namespace Maps.Api.Tests;
@@ -20,6 +21,16 @@ public class MultiSourceTargetPolicyTests
     static bool Valid(Stage12TargetPolicy policy) => Stage12TargetPolicyValidator.Valid(policy,Columns,Array.Empty<TargetKeySelection>());
     static SourceJoinEdge Edge(string fileId) => new(fileId, new("ID", 1), new("ID", 1), "LEFT", "N:1");
     static SourceJoinPlan Join(params SourceJoinEdge[] edges) => new(SourceJoinPlan.Version, A, "exact", edges);
+
+    [Fact]
+    public void SharedFabricJoinFixturePreservesPositionsAndEdgeOrder()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "source_join.json");
+        var join = JsonSerializer.Deserialize<SourceJoinPlan>(File.ReadAllText(path), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.True(join.IsValid([.. Sources, Sources[1] with { FileId = C }]));
+        Assert.Equal([B, C], join.Edges.Select(edge => edge.ReferenceFileId));
+        Assert.All(join.Edges, edge => Assert.Equal(new SourceJoinKey("ID", 1), edge.ReferenceKey));
+    }
 
     [Fact] public void SameColumnNameInDifferentFilesIsAllowed() => Assert.True(Valid(ValidPolicy()));
     [Fact] public void LegacySingleSourceRemainsValid() => Assert.True(Valid(new(null,null,[Sources[0]],[Links[0]])));

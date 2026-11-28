@@ -1,6 +1,7 @@
 // 2026-11-28(Sat) [JOIN changes require fresh downstream approvals] persist them with a new target revision.
 using System.Data;
 using System.Security.Claims;
+using System.Text.Json;
 using Maps.Api.Data;
 using Maps.Api.Domain;
 using Maps.Api.Integrations;
@@ -11,7 +12,8 @@ namespace Maps.Api.Endpoints;
 
 public static partial class TargetEndpoints
 {
-    public sealed record SaveSourceJoinBody(Guid RequestId, string ExpectedRevision, SourceJoinPlan Join);
+    public sealed record SaveSourceJoinBody(Guid RequestId, string ExpectedRevision, SourceJoinPlan Join,
+        MultiSourceMappingRule[]? Mappings = null);
 
     sealed record JoinDesign(Decision Decision, TargetStructure Structure, bool CustomerProvided,
         TargetDesignSelectionStore.StoredDesign Design, Stage12TargetPolicy Policy);
@@ -53,7 +55,8 @@ public static partial class TargetEndpoints
     }
 
     static async Task<IResult> ReadSourceJoinAsync(Guid batchId, string revision, MapsDbContext db,
-        ITargetDocumentReader targets, ISourceSchemaReader schemas, HttpResponse response, CancellationToken ct)
+        ITargetDocumentReader targets, ISourceSchemaReader schemas, MappingReviewEvidenceReader evidence,
+        IConfiguration settings, HttpResponse response, CancellationToken ct)
     {
         response.Headers.CacheControl = "no-store";
         if (!Id(revision)) return Bad("타겟 판본을 확인해 주세요.");
@@ -66,7 +69,22 @@ public static partial class TargetEndpoints
             if (design is null) return Conflict("TARGET_JOIN_UNAVAILABLE", "통합 타겟 판본을 다시 확인해 주세요.");
             var sources = await LoadJoinSourcesAsync(db, batchId, design.Policy.Sources!, schemas, ct);
             if (sources is null) return Conflict("TARGET_SOURCE_UNVERIFIED", "현재 배치의 원본 스키마를 확인해 주세요.");
-            return Results.Ok(new { batchId, revision, sources = sources.Values, join = design.Policy.Join });
+            var pins = design.Policy.Join is null ? null : await MultiSourceMapping.ReadPinsAsync(batch, design.Policy, schemas, evidence, ct);
+            var active = await ActiveAsync(db, batchId, ct);
+            var table = design.Structure.Tables.Single();
+            var selection = design.Design.Tables.Single();
+            return Results.Ok(new
+            {
+                batchId, revision, sources = sources.Values, join = design.Policy.Join,
+                provenance = design.Policy.DesignColumnSources, mappings = design.Policy.Mapping?.Rules,
+                silverReady = pins is not null,
+                mappingCurrent = pins is not null && design.Policy.Mapping?.EvidenceDigest == MultiSourceMapping.Digest(pins),
+                isActive = active?.Id == design.Decision.Id,
+                executionEnabled = settings.GetValue<bool>("MappingExecution:MultiSourceEnabled"),
+                targetColumns = table.Columns.Select(column => new { id = column.ColumnId, column.Name,
+                    dataType = selection.Columns?.SingleOrDefault(item => item.ColumnId == column.ColumnId)?.DataType,
+                    primaryKey = column.ColumnId == selection.PrimaryKeyColumnId }),
+            });
         }
         catch (TargetStoreException)
         {
@@ -76,7 +94,7 @@ public static partial class TargetEndpoints
 
     static async Task<IResult> SaveSourceJoinAsync(Guid batchId, SaveSourceJoinBody body, MapsDbContext db,
         ITargetStore store, ITargetDocumentReader targets, ISourceSchemaReader schemas, ClaimsPrincipal user,
-        HttpResponse response, CancellationToken ct)
+        MappingReviewEvidenceReader evidence, HttpResponse response, CancellationToken ct)
     {
         response.Headers.CacheControl = "no-store";
         if (body.RequestId == Guid.Empty || !Id(body.ExpectedRevision) || body.Join is null)
@@ -99,21 +117,6 @@ public static partial class TargetEndpoints
                 if (!body.Join.IsValid(design.Policy.Sources!))
                     return Conflict("TARGET_JOIN_INVALID", "선택한 모든 원본의 JOIN 조건을 확인해 주세요.");
 
-                var structure = design.Structure with { Version = revision };
-                var fingerprint = TargetFingerprint.Compute(structure);
-                var save = new TargetSaveRequest(new(batch.CompanyId.ToString("D"), batchId.ToString("D")), revision,
-                    design.CustomerProvided, structure, fingerprint, Guid.Empty, design.Design.Tables,
-                    design.Policy with { Join = body.Join });
-                save = save with { DecisionId = TargetDesignSelectionStore.DecisionId(save) };
-                var prior = await db.Decisions.AsNoTracking().FirstOrDefaultAsync(d => d.BatchId == batchId &&
-                    d.Stage == StageTarget && d.Action == Confirm && d.Target == revision, ct);
-                if (prior is not null)
-                    return prior.Id == save.DecisionId && prior.RevertedByDecisionId is null
-                        ? ConfirmedResponse(revision, fingerprint, save.DecisionId)
-                        : Conflict("TARGET_REQUEST_CONFLICT", "같은 요청에 저장한 JOIN 관계가 달라요.");
-                if (await HasLockedExecutionAsync(db, batchId, ct))
-                    return Conflict("TARGET_SELECTION_EXECUTION_LOCKED", "진행 중이거나 승인된 실행 상태를 먼저 확인해 주세요.");
-
                 var sources = await LoadJoinSourcesAsync(db, batchId, design.Policy.Sources!, schemas, ct);
                 if (sources is null)
                     return Conflict("TARGET_SOURCE_UNVERIFIED", "현재 배치의 원본 스키마를 확인해 주세요.");
@@ -126,6 +129,35 @@ public static partial class TargetEndpoints
                         !string.Equals(left.SourceDataType, right.SourceDataType, StringComparison.OrdinalIgnoreCase))
                         return Conflict("TARGET_JOIN_KEY_MISMATCH", "JOIN 키의 이름, 위치와 자료형을 다시 확인해 주세요.");
                 }
+                var policy = design.Policy with { Join = body.Join, Mapping = null };
+                if (body.Mappings is { } mappings)
+                {
+                    if (design.Policy.Join is null || MultiSourceMapping.Digest(design.Policy.Join) != MultiSourceMapping.Digest(body.Join))
+                        return Conflict("TARGET_JOIN_INVALID", "저장한 JOIN 판본을 선택해 주세요.");
+                    var projection = MultiSourceMapping.Project(design.Structure, design.Design, mappings);
+                    if (projection is null || mappings.Any(rule => rule.Source is { } key &&
+                        JoinColumn(sources[rule.FileId!].Columns, key) is null))
+                        return Conflict("TARGET_MULTI_MAPPING_INVALID", "타겟 매핑과 변환을 다시 확인해 주세요.");
+                    var pins = await MultiSourceMapping.ReadPinsAsync(batch, policy, schemas, evidence, ct);
+                    if (pins is null)
+                        return Conflict("TARGET_MULTI_SILVER_REQUIRED", "선택한 원본의 DQ와 Silver 적재를 확인해 주세요.");
+                    policy = policy with { Mapping = new(MultiSourceMapping.Digest(pins), mappings) };
+                }
+
+                var structure = design.Structure with { Version = revision };
+                var fingerprint = TargetFingerprint.Compute(structure);
+                var save = new TargetSaveRequest(new(batch.CompanyId.ToString("D"), batchId.ToString("D")), revision,
+                    design.CustomerProvided, structure, fingerprint, Guid.Empty, design.Design.Tables, policy);
+                save = save with { DecisionId = TargetDesignSelectionStore.DecisionId(save) };
+                var prior = await db.Decisions.AsNoTracking().FirstOrDefaultAsync(d => d.BatchId == batchId &&
+                    d.Stage == StageTarget && d.Action == Confirm && d.Target == revision, ct);
+                if (prior is not null)
+                    return prior.Id == save.DecisionId && prior.RevertedByDecisionId is null
+                        ? ConfirmedResponse(revision, fingerprint, save.DecisionId)
+                        : Conflict("TARGET_REQUEST_CONFLICT", "같은 요청에 저장한 JOIN 또는 매핑이 달라요.");
+                if (await HasLockedExecutionAsync(db, batchId, ct))
+                    return Conflict("TARGET_SELECTION_EXECUTION_LOCKED", "진행 중이거나 승인된 실행 상태를 먼저 확인해 주세요.");
+
                 if (!await store.SaveConfirmedAsync(save, ct))
                     return Results.Json(new { code = "TARGET_STORE_NOT_CONFIGURED" }, statusCode: 503);
                 var active = await ActiveAsync(db, batchId, ct);
@@ -141,6 +173,10 @@ public static partial class TargetEndpoints
             catch (TargetStoreException)
             {
                 return Results.Json(new { code = "TARGET_STORE_FAILED" }, statusCode: 503);
+            }
+            catch (JsonException)
+            {
+                return Conflict("TARGET_MULTI_MAPPING_INVALID", "매핑엔진에서 지원하는 타겟 자료형과 변환을 확인해 주세요.");
             }
         });
     }

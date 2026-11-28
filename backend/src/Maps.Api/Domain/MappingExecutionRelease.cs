@@ -30,4 +30,13 @@ public sealed class MappingExecutionRelease
     public string? ExecutionStatus { get; set; }
     public string? ExecutionCode { get; set; }
     public DateTime? CompletedAt { get; set; }
+    public long? JoinBaseRows { get; set; }
+    public long? JoinOutputRows { get; set; }
+    public Guid? GoldMappingRunId { get; set; }
+    public Guid? GoldDispatchId { get; set; }
+    public Guid? GoldClaimId { get; set; }
+    public string? GoldFabricJobId { get; set; }
+    public string? GoldStatus { get; set; }
+    public string? GoldCode { get; set; }
+    public DateTime? GoldCompletedAt { get; set; }
 }

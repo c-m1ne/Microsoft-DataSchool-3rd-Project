@@ -14,7 +14,8 @@ public sealed record Stage12TargetPolicy(string[]? TableOrder, Stage12ConstantRu
     Stage12SourceBinding[]? Sources,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Stage12TableSourceBinding[]? TableSources = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Stage12DesignColumnSource[]? DesignColumnSources = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SourceJoinPlan? Join = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SourceJoinPlan? Join = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiSourceMappingApproval? Mapping = null);
 
 public sealed record SourceJoinKey(string Name, int Position);
 public sealed record SourceJoinEdge(string ReferenceFileId, SourceJoinKey BaseKey, SourceJoinKey ReferenceKey,
@@ -85,6 +86,8 @@ public static class Stage12TargetPolicyValidator
                 provenance.Select(p => (p.FileId, p.SourceColumnPosition)).Distinct().Count() != provenance.Length) return false;
         }
         if (policy.Join is not null && (policy.DesignColumnSources is null || !policy.Join.IsValid(sources))) return false;
+        if (policy.Mapping is { } mapping && (policy.Join is null || !Hash(mapping.EvidenceDigest) ||
+            !MultiSourceMapping.ValidShape(mapping.Rules, columns.Select(c => c.ColumnId), sources))) return false;
         var constants = policy.Constants ?? [];
         if (constants.Length > 4096) return false;
         var targets = columns.ToDictionary(c => (c.TableId, c.ColumnId));
