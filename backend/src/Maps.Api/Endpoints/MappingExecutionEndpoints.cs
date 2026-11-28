@@ -268,6 +268,7 @@ public static partial class MappingExecutionEndpoints
         preparationRetryAllowed = CanRetryPreparation(row, fabricStatus),
         preparationJobRegistered = row.DispatchId is null && row.FabricJobId is not null,
         row.ExecutionStatus, row.ExecutionCode, row.CompletedAt, fabricStatus, row.JoinBaseRows, row.JoinOutputRows,
+        mappingRunId = row.GoldMappingRunId,
     });
 
     static async Task<IResult> StatusAsync(Guid batchId, Guid releaseId, MapsDbContext db, ExecutionReleaseStore store,
@@ -426,7 +427,10 @@ public static partial class MappingExecutionEndpoints
         if (row.GoldDispatchId is not null && row.GoldStatus != "FAILED")
             return row.GoldFabricJobId is not null ? GoldView(row) : Conflict("gold_load_dispatch_outcome_unknown");
         // 2026-11-27(금) [연결됐는데 왜 안 되는지 화면에서 알 수 없다는 제보]로 매핑 실행 ID를 못 찾은 이유별로 응답 코드를 나눔
-        var lookup = await resolver.ResolveAsync(row, ct);
+        // A callback from the claimed notebook pins the exact candidate. The catalog lookup is for earlier releases.
+        var lookup = row.GoldMappingRunId is { } pinnedRun
+            ? new GoldMappingRunLookup(GoldMappingRunOutcome.Found, pinnedRun.ToString("D"))
+            : await resolver.ResolveAsync(row, ct);
         if (lookup is not { Outcome: GoldMappingRunOutcome.Found, Id: { Length: > 0 } mappingRunId })
             return lookup.Outcome switch
             {
@@ -549,7 +553,7 @@ public static partial class MappingExecutionEndpoints
     public sealed record RunClaim(Guid ClaimId, Dictionary<string, string>? Request);
     public sealed record AuthorizationQuery(Guid DispatchId, Guid ClaimId, Dictionary<string, string>? Request);
     public sealed record RunCompletion(Guid DispatchId, Guid ClaimId, string? Status, string? Code,
-        long? JoinBaseRows = null, long? JoinOutputRows = null);
+        long? JoinBaseRows = null, long? JoinOutputRows = null, Guid? MappingRunId = null);
 
     static async Task<IResult> ClaimAsync(Guid batchId, Guid releaseId, MapsDbContext db, RunClaim claim, IConfiguration settings,
         ExecutionReleaseStore store, CancellationToken ct)
@@ -620,13 +624,17 @@ public static partial class MappingExecutionEndpoints
                 or "CANDIDATE_READY" or "CANDIDATE_READY_WITH_QUARANTINE" or "FAILED") ||
             (result.Code is not null && !CodePattern.IsMatch(result.Code)))
             return Conflict("mapping_execution_completion_invalid");
+        var candidate = result.Status is "CANDIDATE_READY" or "CANDIDATE_READY_WITH_QUARANTINE";
+        if (result.MappingRunId == Guid.Empty || (result.Status == "FAILED" && result.MappingRunId is not null))
+            return Conflict("mapping_execution_completion_invalid");
         if (row.CompletedAt is not null)
             return row.ExecutionStatus == result.Status && row.ExecutionCode == result.Code &&
-                row.JoinBaseRows == result.JoinBaseRows && row.JoinOutputRows == result.JoinOutputRows ? Results.NoContent() : Busy();
+                row.JoinBaseRows == result.JoinBaseRows && row.JoinOutputRows == result.JoinOutputRows &&
+                (!candidate || row.GoldMappingRunId == result.MappingRunId) ? Results.NoContent() : Busy();
         var input = MappingExecutionEvidence.Deserialize(row.InputJson);
-        var joinResult = result.Status is "CANDIDATE_READY" or "CANDIDATE_READY_WITH_QUARANTINE" && input.Delivery.MultiSource is not null;
+        var joinResult = candidate && input.Delivery.MultiSource is not null;
         if (joinResult
-            ? result.JoinBaseRows != input.Silver.LoadedRowCount || result.JoinOutputRows is null or < 0 ||
+            ? result.MappingRunId is null || result.JoinBaseRows != input.Silver.LoadedRowCount || result.JoinOutputRows is null or < 0 ||
               result.JoinOutputRows > result.JoinBaseRows
             : result.JoinBaseRows is not null || result.JoinOutputRows is not null)
             return Conflict("mapping_execution_completion_invalid");
@@ -634,6 +642,7 @@ public static partial class MappingExecutionEndpoints
         row.ExecutionCode = result.Code;
         row.JoinBaseRows = result.JoinBaseRows;
         row.JoinOutputRows = result.JoinOutputRows;
+        if (candidate) row.GoldMappingRunId = result.MappingRunId;
         row.CompletedAt = DateTime.UtcNow;
         if (row.RevokedAt is not null && CompletedSuccessfully(row)) row.ActiveBatchId = null;
         return await store.SaveAsync(row, ct) ? Results.NoContent() : Busy();

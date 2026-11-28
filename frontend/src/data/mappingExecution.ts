@@ -18,6 +18,7 @@ export interface MappingExecutionRelease {
   completedAt: string | null;
   joinBaseRows?: number | null;
   joinOutputRows?: number | null;
+  mappingRunId?: string | null;
   fabricStatus: string | null;
 }
 

@@ -194,6 +194,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     {showCurrentRelease && <>
       {codes.length > 0 && <p role="alert">{codes.map(describeExecutionCode).join(' · ')}</p>}
       {release?.releaseId && <p>실행 릴리스 ID: {release.releaseId}</p>}
+      {release?.mappingRunId && <p>매핑 실행 ID: {release.mappingRunId}</p>}
       {release?.fabricJobId && <p>{retryable ? '이전 Fabric 준비 작업 ID' : 'Fabric 작업 ID'}: {release.fabricJobId}</p>}
       {release?.fabricStatus && <p>Fabric 상태: {release.fabricStatus}</p>}
       {release?.joinBaseRows != null && release.joinOutputRows != null &&
