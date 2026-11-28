@@ -267,7 +267,8 @@ export function FormatsVisual() {
   return (
     <>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-        {['CSV', 'XLSX', 'JSON', 'TXT', 'ZIP'].map((t) => (
+        {/* 2026-11-28(토) [ZIP은 받지 않기로 해서] 지원 형식 칩에서 ZIP 제거 */}
+        {['CSV', 'XLSX', 'JSON', 'TXT'].map((t) => (
           <span key={t} style={{ background: '#fff', border: '1px solid var(--lp-line)', fontSize: 15, fontWeight: 700, padding: '10px 20px', borderRadius: 999 }}>
             {t}
           </span>

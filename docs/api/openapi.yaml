@@ -252,7 +252,7 @@ paths:
       x-roles: [requester]
       parameters: [ { $ref: '#/components/parameters/BatchId' } ]
       description: |
-        허용 형식 CSV · XLSX · JSON · TXT · ZIP. 음성 파일은 거부한다. 용량 한도는 미정.
+        허용 형식 CSV · XLSX · JSON · TXT. 음성 파일은 거부한다. 용량 한도는 미정.
         저장 위치: `stmapspoc01` / `data` / `_landing/{source}/{dataset}/ingest_date={YYYY-MM-DD}/{dataset}.{확장자}`
         (파일 이름은 데이터셋 이름으로 바꾸고, 원래 이름은 서버가 보관한다). URL은 사용자 위임 SAS, 쓰기 · 생성만, 15분.
         소스는 inbound · outbound · salesforce · homepage_complaint · chatbot (이름은 데이터 팀 확인 중).

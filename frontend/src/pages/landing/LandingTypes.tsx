@@ -25,7 +25,8 @@ function TypeCard({ title, steps, note }: { title: string; steps: string[]; note
 const ROWS = [
   ['데이터 전달 방법', '파일 업로드', 'Salesforce 연동'],
   ['시작하는 사람', '요청사', '관리자'],
-  ['가져오는 형식', 'CSV · XLSX · JSON · TXT · ZIP', '연동된 Salesforce 데이터'],
+  // 2026-11-28(토) [ZIP은 받지 않기로 해서] 지원 형식 문구에서 ZIP 제거
+  ['가져오는 형식', 'CSV · XLSX · JSON · TXT', '연동된 Salesforce 데이터'],
   ['이후 단계', '적재 · 검사 · 표준화 · 승인', '일반회원사와 같습니다'],
 ];
 

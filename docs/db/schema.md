@@ -94,7 +94,7 @@ erDiagram
 | | `Dataset` | VARCHAR(50) | 소스 안의 데이터셋 폴더. 예: inbound는 `consultation` |
 | | `OriginalName` | NVARCHAR(260) | 사용자가 올린 원래 파일 이름 |
 | | `Name` | NVARCHAR(260) | ADLS에 저장되는 이름(데이터셋 이름 + 확장자, 예: `consultation.csv`) |
-| | `Format` | VARCHAR(10) | CSV · XLSX · JSON · TXT · ZIP |
+| | `Format` | VARCHAR(10) | CSV · XLSX · JSON · TXT |
 | | `SizeBytes` | BIGINT | |
 | | `BlobPath` | NVARCHAR(500) | 업로드 위치. 규칙: `_landing/{Source}/{Dataset}/ingest_date={IngestDate}/{Name}` |
 | | `Status` | NVARCHAR(10) | 확인 완료 · 오류 |

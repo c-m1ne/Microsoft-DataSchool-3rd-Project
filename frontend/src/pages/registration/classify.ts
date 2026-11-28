@@ -1,6 +1,7 @@
 // 2026-11-04(수) [화면설계서 SCR-004 형식 판별과 MSG-30 구현]로 파일 형식 판별 추가
 import { checkCsv, type CsvIssue } from './csvCheck';
-export type FileKind = 'table' | 'json' | 'text' | 'archive' | 'error';
+// 2026-11-28(토) [ZIP은 받지 않기로 해서] 압축 종류 제거
+export type FileKind = 'table' | 'json' | 'text' | 'error';
 
 export interface UploadFile {
   id: number;
@@ -26,7 +27,6 @@ export const KIND_LABEL: Record<FileKind, string> = {
   table: '표',
   json: 'JSON',
   text: '텍스트',
-  archive: '압축',
   error: '오류',
 };
 
@@ -111,6 +111,6 @@ export async function classifyFile(file: File, id: number): Promise<UploadFile> 
     return { ...base, kind: 'json', note: '건수는 업로드 후 확인' };
   }
   if (ext === 'txt') return { ...base, kind: 'text', note: '' };
-  if (ext === 'zip') return { ...base, kind: 'archive', note: '압축 안의 파일을 풀어서 확인' };
-  return { ...base, kind: 'error', note: '지원하지 않는 형식이에요 (CSV, XLSX, JSON, TXT, ZIP)' };
+  // 2026-11-28(토) [ZIP은 받지 않기로 해서] 압축 파일 분기와 안내 문구에서 ZIP 제거
+  return { ...base, kind: 'error', note: '지원하지 않는 형식이에요 (CSV, XLSX, JSON, TXT)' };
 }
