@@ -42,6 +42,7 @@ public sealed class MapsDictionaryTests
     sealed class Search : HttpMessageHandler
     {
         public bool Unavailable { get; set; }
+        public bool ExistingWord { get; set; }
         public List<string> Filters { get; } = [];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -51,10 +52,11 @@ public sealed class MapsDictionaryTests
             Filters.Add(filter);
             var kind = filter.Contains("'standard_word'", StringComparison.Ordinal) ? "standard_word" : "standard_term";
             var exact = filter.Contains("label eq", StringComparison.Ordinal);
-            object[] rows = exact ? [] : [new
+            object[] rows = exact && !(ExistingWord && kind == "standard_word" &&
+                filter.Contains("SYNTHETIC_RETRY", StringComparison.Ordinal)) ? [] : [new
             {
                 reference_id = kind == "standard_word" ? "word-synthetic" : "term-synthetic",
-                reference_type = kind, label = "합성공공표준", aliases = new[] { "SYNTHETIC_PUBLIC" },
+                reference_type = kind, label = "합성공공표준", aliases = new[] { exact ? "SYNTHETIC_RETRY" : "SYNTHETIC_PUBLIC" },
                 definition = "Synthetic public definition", catalog_version = "public-standard-2025-11",
                 reference_version = "maps-conversion-2026-11-11",
             }];
@@ -99,7 +101,7 @@ public sealed class MapsDictionaryTests
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    static async Task<string> Confirm(HttpClient client, Guid batch)
+    static async Task<string> Confirm(HttpClient client, Guid batch, bool second = false)
     {
         var response = await client.PostAsJsonAsync($"/api/batches/{batch}/target/confirm", new
         {
@@ -107,8 +109,8 @@ public sealed class MapsDictionaryTests
             tables = new[] { new { tableId = "ENTITY", name = "Synthetic", columns = new[] {
                 new { columnId = "c1", name = "SYNTHETIC_RETRY", dataType = "string", reviewed = true,
                     isNew = true, physicalDataType = "VARCHAR(20)", logicalLabel = "합성재시도" },
-                new { columnId = "c2", name = "SYNTHETIC_WORD", dataType = "string", reviewed = true,
-                    isNew = true, physicalDataType = "VARCHAR(20)", logicalLabel = "합성단어" },
+                new { columnId = "c2", name = second ? "SYNTHETIC_OTHER" : "SYNTHETIC_WORD", dataType = "string", reviewed = true,
+                    isNew = true, physicalDataType = "VARCHAR(20)", logicalLabel = second ? "합성별도단어" : "합성단어" },
             } } },
         });
         return (await Json(response)).GetProperty("revision").GetString()!;
@@ -136,17 +138,25 @@ public sealed class MapsDictionaryTests
             await db.SaveChangesAsync();
         }
         var revisionA = await Confirm(admin, batchA);
-        var revisionB = await Confirm(admin, batchB);
+        var revisionB = await Confirm(admin, batchB, second: true);
         var registerA = $"/api/batches/{batchA}/maps-dictionary/register";
         var registerB = $"/api/batches/{batchB}/maps-dictionary/register";
         var candidates = await Json(await admin.GetAsync($"/api/batches/{batchA}/maps-dictionary/candidates?revision={revisionA}&tableId=ENTITY"));
         Assert.Equal(2, candidates.GetArrayLength());
+        var candidateA = $"/api/batches/{batchA}/maps-dictionary/candidates?revision={revisionA}&tableId=ENTITY";
+        var candidateB = $"/api/batches/{batchB}/maps-dictionary/candidates?revision={revisionB}&tableId=ENTITY";
+        search.ExistingWord = true;
+        var missing = await Json(await admin.GetAsync(candidateA));
+        Assert.Single(missing.EnumerateArray());
+        Assert.Equal("c2", missing[0].GetProperty("columnId").GetString());
+        search.ExistingWord = false;
         object Body(string revision) => new { revision, tableId = "ENTITY", selections = new[] {
             new { columnId = "c1", kind = "standard_term" }, new { columnId = "c2", kind = "standard_word" },
         } };
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync(registerA, Body(revisionA))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await requester.GetAsync(Catalog + "?category=project")).StatusCode);
         search.Unavailable = true;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.GetAsync(candidateA)).StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.PostAsJsonAsync(registerA, Body(revisionA))).StatusCode);
         Assert.Equal(0, (await Json(await viewer.GetAsync(Catalog + "?category=project"))).GetProperty("total").GetInt32());
         search.Unavailable = false;
@@ -154,10 +164,16 @@ public sealed class MapsDictionaryTests
             Assert.Equal("registered", result.GetProperty("status").GetString());
         foreach (var result in (await Json(await admin.PostAsJsonAsync(registerA, Body(revisionA)))).EnumerateArray())
             Assert.Equal("existing_project", result.GetProperty("status").GetString());
-        foreach (var result in (await Json(await admin.PostAsJsonAsync(registerB, Body(revisionB)))).EnumerateArray())
-            Assert.Equal("registered", result.GetProperty("status").GetString());
+        Assert.Empty((await Json(await admin.GetAsync(candidateA))).EnumerateArray());
+        var remainingB = await Json(await admin.GetAsync(candidateB));
+        Assert.Single(remainingB.EnumerateArray());
+        Assert.Equal("c2", remainingB[0].GetProperty("columnId").GetString());
+        var secondResults = await Json(await admin.PostAsJsonAsync(registerB, Body(revisionB)));
+        Assert.Equal("existing_project", secondResults[0].GetProperty("status").GetString());
+        Assert.Equal("registered", secondResults[1].GetProperty("status").GetString());
+        Assert.Empty((await Json(await admin.GetAsync(candidateB))).EnumerateArray());
         var projects = await Json(await viewer.GetAsync(Catalog + "?category=project"));
-        Assert.Equal(4, projects.GetProperty("total").GetInt32());
+        Assert.Equal(3, projects.GetProperty("total").GetInt32());
         Assert.Equal(2, projects.GetProperty("terms").EnumerateArray().Select(row => row.GetProperty("companyId").GetGuid()).Distinct().Count());
         Assert.Equal(2, (await Json(await viewer.GetAsync(Catalog + "?category=project&companyId=" + companyA))).GetProperty("total").GetInt32());
         var words = await Json(await viewer.GetAsync(Catalog + "?category=standard_word"));
@@ -165,14 +181,14 @@ public sealed class MapsDictionaryTests
         Assert.Equal("ok", words.GetProperty("publicStatus").GetString());
         Assert.Contains(words.GetProperty("terms").EnumerateArray(), row => row.GetProperty("source").GetString() == "public_standard");
         var terms = await Json(await viewer.GetAsync(Catalog + "?category=standard_term"));
-        Assert.Equal(3, terms.GetProperty("total").GetInt32());
+        Assert.Equal(2, terms.GetProperty("total").GetInt32());
         Assert.Contains(search.Filters, filter => filter.Contains("reference_type eq 'standard_word'", StringComparison.Ordinal));
         Assert.Contains(search.Filters, filter => filter.Contains("reference_type eq 'standard_term'", StringComparison.Ordinal));
         var matches = await Json(await admin.PostAsJsonAsync(Catalog + "/matches", new { queries = new[] { "synthetic_retry" } }));
-        Assert.Equal(2, matches[0].GetProperty("terms").GetArrayLength());
+        Assert.Single(matches[0].GetProperty("terms").EnumerateArray());
         search.Unavailable = true;
         var partial = await Json(await viewer.GetAsync(Catalog + "?category=standard_term"));
         Assert.Equal("unavailable", partial.GetProperty("publicStatus").GetString());
-        Assert.Equal(2, partial.GetProperty("projectTotal").GetInt32());
+        Assert.Equal(1, partial.GetProperty("projectTotal").GetInt32());
     }
 }
