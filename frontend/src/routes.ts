@@ -58,7 +58,7 @@ export function navFor(role: Role): NavItem[] {
   // 2026-11-23(월) [주 메뉴를 단순하게 하려고] 프로파일링 리뷰, AI Target 설계, AI 매핑, 골드 테이블 적재를 메뉴에서 제거 (각 단계는 진행 현황에서 들어간다)
   const items: NavItem[] = [
     { label: '진행 현황', path: ROUTES.progress },
-    { label: '표준사전', path: ROUTES.publicTermSnapshot },
+    { label: '맵스사전', path: ROUTES.publicTermSnapshot },
     { label: '결정 이력', path: ROUTES.history },
   ];
   if (role === 'admin') items.push({ label: '회원사 관리', path: ROUTES.members });
@@ -82,7 +82,7 @@ export function railFor(role: Role): RailItem[] {
     { kind: 'work', label: '작업 영역', path: '' },
   ];
   if (role === 'admin') items.push({ kind: 'members', label: '회원사', path: ROUTES.members });
-  items.push({ kind: 'dict', label: '표준사전', path: ROUTES.publicTermSnapshot }, { kind: 'history', label: '결정 이력', path: ROUTES.history });
+  items.push({ kind: 'dict', label: '맵스사전', path: ROUTES.publicTermSnapshot }, { kind: 'history', label: '결정 이력', path: ROUTES.history });
   return items;
 }
 

@@ -21,3 +21,10 @@ test('스타일은 모드별 색 토큰만 쓰고 직접 쓴 색이 없다', () 
   assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(body), false);
   assert.match(body, /\.dict-btn\.primary\{[^}]*var\(--on-strong\)/);
 });
+
+test('MAPS dictionary branding preserves the existing route and category labels', () => {
+  const routes = readFileSync(new URL('../src/routes.ts', import.meta.url), 'utf8');
+  assert.match(page, /title="맵스사전"/);
+  assert.equal((routes.match(/label: '맵스사전'/g) ?? []).length, 2);
+  assert.match(routes, /publicTermSnapshot: '\/standard-dictionary'/);
+});
