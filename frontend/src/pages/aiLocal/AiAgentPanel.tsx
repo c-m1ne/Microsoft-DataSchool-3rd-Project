@@ -223,16 +223,17 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
           <span className="maps-agent-avatar" aria-hidden="true"><img src={`${import.meta.env.BASE_URL}claude-mark.png`} alt="" width={18} height={18} /></span>
           <div className="maps-agent-turn-body">
             <span className="maps-agent-name">MAPS 에이전트</span>
-            {turn.pending ? <p className="maps-agent-thinking">답변을 준비하고 있어요…</p>
-              : turn.proposals?.length ? <ProposalCard turn={turn} picked={picked[turn.id] ?? []} viewOnly={isViewer}
+            {turn.pending ? <p className="maps-agent-thinking">답변을 준비하고 있어요…</p> : <>
+              <div className="maps-agent-bubble">
+                <div className="maps-agent-answer">{turn.text}</div>
+                {turn.code && <pre className="maps-agent-ddl">{turn.code}</pre>}
+              </div>
+              {!!turn.proposals?.length && <ProposalCard turn={turn} picked={picked[turn.id] ?? []} viewOnly={isViewer}
                 existing={flow.columns.flatMap(c => c.sourceId ? [c.sourceId] : [])}
                 onToggle={key => togglePick(turn, key)} onEdit={(key, changes) => editProposal(turn, key, changes)} onApply={keys => applyProposals(turn, keys)}
                 onRetry={() => send(turn.recommendationMode === 'all' ? '전체 컬럼 추천해줘'
-                   : turn.proposals?.[0] ? `${turn.proposals[0].logicalName} 추천해줘` : '추천해줘')} />
-              : <div className="maps-agent-bubble">
-                <div className="maps-agent-answer">{turn.text}</div>
-                {turn.code && <pre className="maps-agent-ddl">{turn.code}</pre>}
-              </div>}
+                   : turn.proposals?.[0] ? `${turn.proposals[0].logicalName} 추천해줘` : '추천해줘')} />}
+            </>}
           </div>
         </div>)}
     </div>
