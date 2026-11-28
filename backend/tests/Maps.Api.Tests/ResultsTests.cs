@@ -389,6 +389,29 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         Assert.Equal("URL", c.GetProperty("displayType").GetString());
     }
 
+    // 2026-11-29(일) [값 분포 컬럼이 column_profile에 생겨서] value_distribution JSON이 풀려 전달되고 모양이 다르면 비워 두는지 확인하는 시험 추가
+    [Fact] public async Task 프로파일링_컬럼에_값_분포가_풀려_붙는다()
+    {
+        var json = "{\"top_limit\":10,\"valid_count\":1000,\"missing_count\":0,\"distinct_count\":6,\"top_values\":[{\"value\":\"KO\",\"count\":931,\"ratio\":0.931},{\"value\":\"EN\",\"count\":25,\"ratio\":0.025}],\"other_count\":44,\"other_distinct_count\":4,\"other_ratio\":0.044}";
+        var ok = Col(A, 1, "LANG_CD", "string", 1000, 6, null, null) with { ValueDistributionStatus = "PROVIDED", ValueDistribution = json };
+        var bad = Col(A, 2, "MEMO", "string", 1000, 6, null, null) with { ValueDistributionStatus = "PROVIDED", ValueDistribution = "깨진 값" };
+        var skipped = Col(A, 3, "EMAIL", "string", 1000, 6, null, null) with { ValueDistributionStatus = "EXCLUDED_PERSONAL_DATA" };
+        var batch = await Confirmed("결과사분포", "running", new([ok, bad, skipped], [Run(A, "dqa", 1, T0.AddMinutes(5))], []));
+        var cols = (await Get("admin", $"/api/batches/{batch}/profiling")).GetProperty("files")[0].GetProperty("columns");
+        var d = cols[0].GetProperty("valueDistribution");
+        Assert.Equal("PROVIDED", cols[0].GetProperty("valueDistributionStatus").GetString());
+        Assert.Equal(1000, d.GetProperty("validCount").GetInt64());
+        Assert.Equal(0, d.GetProperty("missingCount").GetInt64());
+        Assert.Equal(6, d.GetProperty("distinctCount").GetInt64());
+        Assert.Equal(2, d.GetProperty("topValues").GetArrayLength());
+        Assert.Equal("KO", d.GetProperty("topValues")[0].GetProperty("value").GetString());
+        Assert.Equal(931, d.GetProperty("topValues")[0].GetProperty("count").GetInt64());
+        Assert.Equal(44, d.GetProperty("otherCount").GetInt64());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, cols[1].GetProperty("valueDistribution").ValueKind);
+        Assert.Equal("EXCLUDED_PERSONAL_DATA", cols[2].GetProperty("valueDistributionStatus").GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, cols[2].GetProperty("valueDistribution").ValueKind);
+    }
+
     [Fact] public async Task DQ_리뷰는_상태와_결정을_합치고_격리_칸은_비운다()
     {
         var meta = new MetaResults([Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100"), Col(B, 1, "상담ID", "string", 50, 50, "A1", "Z9")],

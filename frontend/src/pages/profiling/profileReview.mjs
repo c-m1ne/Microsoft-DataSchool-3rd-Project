@@ -66,12 +66,34 @@ export function summarize(columns) {
   };
 }
 
-/** 컬럼 찾기와 필터(전체 · 누락 있음 · 형식 불일치)와 정렬(원본 순서 · 누락률 높은 순 · 형식 불일치 많은 순) */
+// 2026-11-29(일) [값 분포 컬럼이 column_profile에 생겨서] 값 분포가 있는지와 없을 때 이유 문구 계산 추가. 상태 값의 뜻은 표에서 본 값으로 짐작한 것이라 데이터 팀 확인 전
+/** 값 분포를 보일 수 있는지: 풀린 값 분포에 상위 값이 하나라도 있어야 한다 */
+export function hasDistribution(c) {
+  const d = c.valueDistribution;
+  return !!d && Array.isArray(d.topValues) && d.topValues.length > 0;
+}
+
+const NOTE = {
+  NOT_CANDIDATE: '코드나 범주로 보이지 않아 값 분포를 만들지 않았어요',
+  EXCLUDED_PERSONAL_DATA: '개인정보 컬럼이라 값 분포를 제공하지 않아요',
+};
+
+/** 값 분포가 없을 때 이유. 상태를 모르면 상태 이름을 그대로 보이고, 상태도 없으면 null */
+export function distributionNote(c) {
+  const s = typeof c.valueDistributionStatus === 'string' && c.valueDistributionStatus ? c.valueDistributionStatus : null;
+  if (!s) return null;
+  if (s === 'PROVIDED') return hasDistribution(c) ? null : '값 분포를 읽지 못했어요';
+  if (NOTE[s]) return NOTE[s];
+  return s.startsWith('EXCLUDED_') ? '개인정보 여부를 판단하지 못해 값 분포를 제공하지 않아요' : s;
+}
+
+/** 컬럼 찾기와 필터(전체 · 누락 있음 · 형식 불일치 · 값 분포 있음)와 정렬(원본 순서 · 누락률 높은 순 · 형식 불일치 많은 순) */
 export function filterRows(columns, { q = '', filter = 'all', sort = 'orig' } = {}) {
   const needle = q.trim().toLowerCase();
   let rows = columns.filter((c) => !needle || c.name.toLowerCase().includes(needle));
   if (filter === 'miss') rows = rows.filter((c) => (missRate(c) ?? 0) > 0);
   if (filter === 'bad') rows = rows.filter((c) => (badCount(c) ?? 0) > 0);
+  if (filter === 'dist') rows = rows.filter(hasDistribution);
   if (sort === 'miss') rows = [...rows].sort((a, b) => (missRate(b) ?? -1) - (missRate(a) ?? -1));
   if (sort === 'bad') rows = [...rows].sort((a, b) => (badCount(b) ?? -1) - (badCount(a) ?? -1));
   return rows;

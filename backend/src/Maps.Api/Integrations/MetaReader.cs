@@ -7,7 +7,9 @@ namespace Maps.Api.Integrations;
 public record ProfileColumnRow(string FileId, int Position, string Name, string? InferredType, long TotalCount, long NullCount, long EmptyCount, long DistinctCount, int? MinLength, int? MaxLength, string? MinValue, string? MaxValue,
     long? BlankCount = null, long? TypeInvalidCount = null, long? StandardCount = null, long? NormalizableCount = null, long? InvalidCount = null, string? SemanticType = null, string? SemanticStatus = null,
     // 2026-11-29(일) [보련님 답변: URL · URI · 식별자 후보 · 코드 후보 · 범주 후보는 display_type에 있다]으로 값 유형 표시용 컬럼 추가
-    string? DisplayType = null);
+    string? DisplayType = null,
+    // 2026-11-29(일) [값 분포 컬럼이 column_profile에 생겨서] 값 분포 JSON 문자열과 상태 추가 (필드 뜻은 데이터 팀 확인 전)
+    string? ValueDistribution = null, string? ValueDistributionStatus = null);
 
 public record DqRunRow(string DqRunId, int AttemptNo, string FileId, string? RunKind, string? RunStatus, DateTime? StartedAt, DateTime? CompletedAt, string? FailedStage, string? ErrorCode, string? PublishStatus, string? SchemaId = null, string? RuleSetVersion = null, string? SourceBatchId = null);
 
@@ -79,7 +81,7 @@ public class FabricMetaReader(string connectionString) : IMetaReader
         while (await r.ReadAsync(ct))
             list.Add(new ProfileColumnRow(S("file_id") ?? "", I("column_position") ?? 0, S("column_name") ?? "", S("inferred_data_type"), L("total_count") ?? 0, L("null_count") ?? 0, L("empty_count") ?? 0, L("distinct_count") ?? 0,
                 I("min_length"), I("max_length"), S("min_value"), S("max_value"),
-                L("blank_count"), L("type_invalid_count"), L("standard_count"), L("normalizable_count"), L("invalid_count"), S("semantic_type"), S("semantic_status"), S("display_type")));
+                L("blank_count"), L("type_invalid_count"), L("standard_count"), L("normalizable_count"), L("invalid_count"), S("semantic_type"), S("semantic_status"), S("display_type"), S("value_distribution"), S("value_distribution_status")));
         return list;
     }
 

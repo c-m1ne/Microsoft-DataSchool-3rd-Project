@@ -162,6 +162,20 @@ export interface ProfilingColumn {
   semanticStatus?: string | null;
   // 2026-11-29(일) [보련님 답변: URL · URI · 식별자 · 코드 · 범주 후보는 display_type에 있다]으로 값 유형 표시 컬럼 추가
   displayType?: string | null;
+  // 2026-11-29(일) [값 분포 컬럼이 column_profile에 생겨서] 값 분포 상태와 풀어 둔 값 분포 추가 (필드 뜻은 데이터 팀 확인 전)
+  valueDistributionStatus?: string | null;
+  valueDistribution?: ValueDistribution | null;
+}
+
+export interface ValueDistribution {
+  validCount?: number | null;
+  missingCount?: number | null;
+  distinctCount?: number | null;
+  topLimit?: number | null;
+  topValues: Array<{ value: string; count: number; ratio?: number | null }>;
+  otherCount?: number | null;
+  otherDistinctCount?: number | null;
+  otherRatio?: number | null;
 }
 
 export interface ProfilingFile {
