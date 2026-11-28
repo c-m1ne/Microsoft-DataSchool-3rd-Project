@@ -129,7 +129,9 @@ public sealed class VerifiedMappingReviewAuthority(MapsDbContext db, IBronzeRead
 {
     static MappingAuthorityResult Denied() => new(false, null);
 
-    public async Task<MappingAuthorityResult> CheckAsync(Guid batchId, CancellationToken ct)
+    public Task<MappingAuthorityResult> CheckAsync(Guid batchId, CancellationToken ct) => CheckAsync(batchId, null, ct);
+
+    public async Task<MappingAuthorityResult> CheckAsync(Guid batchId, Guid? fileId, CancellationToken ct)
     {
         try
         {
@@ -141,9 +143,7 @@ public sealed class VerifiedMappingReviewAuthority(MapsDbContext db, IBronzeRead
             var target = await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct);
             if (target is null) return Denied();
             var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
-            if (design?.Policy?.Sources is not { Length: 1 } scope ||
-                !design.Tables.All(t => t.PrimaryKeyColumnId is not null && t.Columns is not null)) return Denied();
-            var source = scope[0];
+            if (design is null || TargetSourceBinding.SelectForMapping(design, fileId) is not { } source) return Denied();
             var resolved = await TargetSourceBinding.ResolveAsync(batchId,
                 [new TargetSourceReference(source.FileId, source.SchemaRevision)], db, bronze, schemas, ct);
             if (resolved is not { Length: 1 } || resolved[0] != source) return Denied();
@@ -151,8 +151,11 @@ public sealed class VerifiedMappingReviewAuthority(MapsDbContext db, IBronzeRead
             if (view is null || view.State != SourceSchemaEvaluator.Ready || view.Revision != source.SchemaRevision)
                 return Denied();
             var others = TargetEndpoints.OtherConfirmedRevisions(db, batchId, target.Version);
-            var record = await db.MappingResultRecords.AsNoTracking().Where(r => r.BatchId == batchId && !others.Contains(r.TargetVersion))
-                .OrderByDescending(r => r.Sequence).FirstOrDefaultAsync(ct);
+            var records = db.MappingResultRecords.AsNoTracking().Where(r => r.BatchId == batchId);
+            records = fileId is null
+                ? records.Where(r => !others.Contains(r.TargetVersion))
+                : records.Where(r => r.SourceFileId == fileId && r.TargetVersion == target.Version);
+            var record = await records.OrderByDescending(r => r.Sequence).FirstOrDefaultAsync(ct);
             if (record is null || !record.ObjectKey.StartsWith(MappingResultRegistrar.KeyPrefix, StringComparison.Ordinal) ||
                 record.TargetVersion != target.Version || record.TargetFingerprint != target.DocumentFingerprint ||
                 record.StructureFingerprint != target.StructureFingerprint) return Denied();
@@ -174,8 +177,7 @@ public sealed class VerifiedMappingReviewAuthority(MapsDbContext db, IBronzeRead
             var current = await evidence.ReadAsync(batch, source.FileId, view, ct);
             if (current is null || ResultDigest.Compute(stored) != ResultDigest.Compute(current.ToJson()))
                 return Denied();
-            var latest = await db.MappingResultRecords.AsNoTracking().Where(r => r.BatchId == batchId && !others.Contains(r.TargetVersion))
-                .OrderByDescending(r => r.Sequence).Select(r => r.Id).FirstOrDefaultAsync(ct);
+            var latest = await records.OrderByDescending(r => r.Sequence).Select(r => r.Id).FirstOrDefaultAsync(ct);
             var confirmation = await TargetEndpoints.ActiveAsync(db, batchId, ct);
             if (latest != record.Id || confirmation is null || confirmation.Id != active.Id ||
                 confirmation.Target != active.Target || confirmation.Note != active.Note) return Denied();

@@ -140,7 +140,8 @@ public static partial class MappingExecutionEndpoints
     }
 
     static async Task<IResult> CurrentReleaseAsync(Guid batchId, string targetVersion, MapsDbContext db,
-        IConfiguration settings, ExecutionReleaseStore store, IHttpClientFactory http, CancellationToken ct)
+        IConfiguration settings, ExecutionReleaseStore store, IHttpClientFactory http, CancellationToken ct,
+        ITargetDocumentReader targets, Guid? fileId = null)
     {
         if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
         if (!TargetEndpoints.Id(targetVersion)) return Results.BadRequest();
@@ -149,19 +150,37 @@ public static partial class MappingExecutionEndpoints
         if (customer is null) return Results.NotFound();
         if (!await AllowsCustomerAsync(db, batchId, customer.Value, ct)) return Results.Forbid();
 
+        var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == batchId &&
+            b.FinishedAt == null && b.RejectedAt == null, ct);
+        if (batch is null) return Results.NotFound();
+        var decision = await TargetEndpoints.ActiveAsync(db, batchId, ct);
+        if (decision is null || decision.Target != targetVersion) return Results.NoContent();
+        var target = await ConfirmedTargetReader.ReadAsync(batch, decision, targets, ct);
+        if (target is null) return Results.NoContent();
+        var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, decision, target, targets, ct);
+        if (design is null) return Results.NoContent();
+        var independent = TargetSourceBinding.IsIndependentMapping(design);
+        var joined = design.Policy?.DesignColumnSources is not null;
+        if (independent && fileId is null) return Results.NoContent();
+        if (fileId is not null && (!independent || TargetSourceBinding.SelectForMapping(design, fileId) is null ||
+            !await db.BatchFiles.AsNoTracking().AnyAsync(f => f.BatchId == batchId && f.Id == fileId.Value, ct)))
+            return Results.NotFound();
+
         var releases = await store.ListAsync(batchId, customer.Value, ct);
         foreach (var release in releases)
         {
+            if (fileId is not null && release.FileId != fileId.Value) continue;
             var input = MappingExecutionEvidence.Deserialize(release.InputJson);
+            if ((input.Delivery.MultiSource is not null) != joined) continue;
             if (input.Delivery.TargetVersion == targetVersion && await store.CurrentAsync(release, ct) is not null)
                 return await StatusViewAsync(release, store, http, settings, ct);
         }
         return Results.NoContent();
     }
 
-    static async Task<IResult> PrepareAsync(Guid batchId, string? targetVersion, Guid? expectedReleaseId, MapsDbContext db,
+    static async Task<IResult> PrepareAsync(Guid batchId, string? targetVersion, Guid? expectedReleaseId, MapsDbContext db, ITargetDocumentReader targets,
         IServiceProvider services, IConfiguration settings, ExecutionReleaseStore store, IHttpClientFactory http,
-        CancellationToken ct)
+        CancellationToken ct, Guid? fileId = null)
     {
         if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
         if (targetVersion is not null && !TargetEndpoints.Id(targetVersion)) return Results.BadRequest();
@@ -174,14 +193,32 @@ public static partial class MappingExecutionEndpoints
         if (customer is null) return Results.NotFound();
         if (!await AllowsCustomerAsync(db, batchId, customer.Value, ct)) return Results.Forbid();
         // Preparation consumes a previously published, read-back verified delivery. It must never publish one.
-        targetVersion ??= (await TargetEndpoints.ActiveAsync(db, batchId, ct))?.Target;
-        if (targetVersion is null) return Conflict("mapping_execution_delivery_required");
+        if (fileId is not null && (targetVersion is null || expectedReleaseId is null)) return Results.BadRequest();
+        var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == batchId &&
+            b.FinishedAt == null && b.RejectedAt == null, ct);
+        if (batch is null) return Results.NotFound();
+        var decision = await TargetEndpoints.ActiveAsync(db, batchId, ct);
+        targetVersion ??= decision?.Target;
+        if (decision is null || targetVersion is null || decision.Target != targetVersion)
+            return Conflict("mapping_execution_delivery_required");
+        var target = await ConfirmedTargetReader.ReadAsync(batch, decision, targets, ct);
+        if (target is null) return Conflict("mapping_execution_delivery_required");
+        var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, decision, target, targets, ct);
+        if (design is null) return Conflict("mapping_execution_delivery_required");
+        var independent = TargetSourceBinding.IsIndependentMapping(design);
+        var joined = design.Policy?.DesignColumnSources is not null;
+        if (independent && fileId is null) return Results.BadRequest();
+        if (fileId is not null && (!independent || TargetSourceBinding.SelectForMapping(design, fileId) is null ||
+            !await db.BatchFiles.AsNoTracking().AnyAsync(f => f.BatchId == batchId && f.Id == fileId.Value, ct)))
+            return Results.NotFound();
         var releases = await store.ListAsync(batchId, customer.Value, ct);
         MappingExecutionRelease? release = null;
         foreach (var candidate in releases)
         {
             if (expectedReleaseId is not null && candidate.Id != expectedReleaseId.Value) continue;
-            if (MappingExecutionEvidence.Deserialize(candidate.InputJson).Delivery.TargetVersion != targetVersion ||
+            if (fileId is not null && candidate.FileId != fileId.Value) continue;
+            var delivery = MappingExecutionEvidence.Deserialize(candidate.InputJson).Delivery;
+            if (delivery.TargetVersion != targetVersion || (delivery.MultiSource is not null) != joined ||
                 await store.CurrentAsync(candidate, ct) is null) continue;
             release = await store.FindAsync(batchId, candidate.Id, ct);
             break;
@@ -351,6 +388,8 @@ public static partial class MappingExecutionEndpoints
         if (!await AllowsCustomerAsync(db, batchId, row.CustomerId, ct)) return Results.Forbid();
         if (await store.CurrentAsync(row, ct) is null) return Conflict(Rejected);
         if (row.ActivatedAt is not null) return View(row);
+        if (await store.HasOtherActiveReleaseAsync(batchId, releaseId, ct))
+            return Conflict("mapping_execution_batch_active");
         Actor(user, out var id);
         row.ActivatedBy = id;
         row.ActivatedAt = DateTime.UtcNow;

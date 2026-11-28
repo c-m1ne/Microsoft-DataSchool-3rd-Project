@@ -368,7 +368,7 @@ public static partial class TargetEndpoints
 
     internal static async Task<TargetModelDeliveryResult> DeliverAsync(Guid batchId, MapsDbContext db,
         ITargetDocumentReader targets, IServiceProvider services, IConfiguration settings, CancellationToken ct,
-        bool includeMapping = false, string? expectedTargetVersion = null)
+        bool includeMapping = false, string? expectedTargetVersion = null, Guid? fileId = null)
     {
         if (!settings.GetValue<bool>("Stage12TargetDelivery:AllowWrites"))
             return new("hold", "target_delivery_writes_disabled");
@@ -379,8 +379,8 @@ public static partial class TargetEndpoints
                 : includeMapping
                     ? await delivery.PublishMappedAsync(batchId, db, targets, services.GetRequiredService<IMappingAuthority>(),
                         services.GetRequiredService<IMappingResultReader>(), services.GetRequiredService<ISourceSchemaReader>(),
-                        ct, expectedTargetVersion, settings.GetValue<bool>("MappingExecution:MultiSourceEnabled")
-                            ? services.GetRequiredService<MappingReviewEvidenceReader>() : null)
+                        ct, expectedTargetVersion, fileId is null && settings.GetValue<bool>("MappingExecution:MultiSourceEnabled")
+                            ? services.GetRequiredService<MappingReviewEvidenceReader>() : null, fileId: fileId)
                     : await delivery.PublishAsync(batchId, db, targets, ct);
         }
         catch (Exception e) when (e is TargetStoreException or ResultStoreException or Azure.RequestFailedException
@@ -406,13 +406,15 @@ public static partial class TargetEndpoints
     }
 
     static async Task<IResult> PublishMappedModelAsync(Guid batchId, string? expectedTargetVersion, MapsDbContext db, ITargetDocumentReader targets,
-        IServiceProvider services, IConfiguration settings, HttpResponse response, CancellationToken ct)
+        IServiceProvider services, IConfiguration settings, HttpResponse response, CancellationToken ct, Guid? fileId = null)
     {
         response.Headers.CacheControl = "no-store";
         if (await OpenBatchAsync(db, batchId, ct) is null) return Results.NotFound();
         var logger = services.GetRequiredService<ILogger<TargetModelDelivery>>();
         var timer = System.Diagnostics.Stopwatch.StartNew();
-        var result = await DeliverAsync(batchId, db, targets, services, settings, ct, includeMapping: true, expectedTargetVersion: expectedTargetVersion);
+        if (fileId is not null && expectedTargetVersion is null) return Bad("타겟 판본을 확인해 주세요.");
+        var result = await DeliverAsync(batchId, db, targets, services, settings, ct, includeMapping: true,
+            expectedTargetVersion: expectedTargetVersion, fileId: fileId);
         logger.LogInformation("Mapped model delivery: {Code}, elapsed {ElapsedMs} ms", result.Code, timer.ElapsedMilliseconds);
         if (result.State == "stored")
         {

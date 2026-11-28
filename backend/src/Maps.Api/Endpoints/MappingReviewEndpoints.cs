@@ -53,16 +53,18 @@ public static class MappingReviewEndpoints
 
     /// <summary>Read only the active review inventory and ledger status; never expose customer row values.</summary>
     public static async Task<IResult> ReadAsync(Guid batchId, MapsDbContext db, IMappingAuthority authority,
-        HttpResponse response, CancellationToken ct)
+        HttpResponse response, CancellationToken ct, Guid? fileId = null)
     {
         response.Headers.CacheControl = "no-store";
-        var gate = await authority.CheckAsync(batchId, ct);
+        var gate = await authority.CheckAsync(batchId, fileId, ct);
         if (!gate.Allowed || gate.Binding is not { } binding || gate.Scope is not { } scope)
             return Results.Conflict(new { code = "AI_MAPPING_AUTHORITY_REQUIRED" });
         var others = TargetEndpoints.OtherConfirmedRevisions(db, batchId, binding.TargetVersion);
         var rows = await (from a in db.MappingApprovals.AsNoTracking()
                           join d in db.Decisions.AsNoTracking() on a.DecisionId equals d.Id
                           where a.BatchId == batchId && d.BatchId == batchId && !others.Contains(a.TargetVersion) &&
+                            (fileId == null || (a.SourceTableId == scope.TableId && a.SourceSystemId == scope.SystemId &&
+                                a.TargetVersion == binding.TargetVersion && a.ResultVersion == binding.ResultVersion)) &&
                             d.Stage == DecisionEndpoints.StageMapping && d.RevertedByDecisionId == null
                           select new Stage12LedgerRow(a, d.Action)).ToListAsync(ct);
         if (rows.Any(r => r.Approval.SourceSystemId != scope.SystemId ||

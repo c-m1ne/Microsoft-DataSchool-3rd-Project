@@ -46,8 +46,8 @@ test('existing release discovery uses a read and shares the selected batch and t
 test('current release read is not restarted by transient busy controls', () => {
   const panel = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
   const ledger = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
-  assert.match(panel, /JSON\.stringify\(\[batchId, targetVersion, reviewKey, deliveryRefresh, reload\]\)/);
-  assert.match(panel, /\[api, batchId, targetVersion, requestKey\]/);
+  assert.match(panel, /JSON\.stringify\(\[batchId, targetVersion, reviewKey, deliveryRefresh, reload, fileId\]\)/);
+  assert.match(panel, /\[api, batchId, targetVersion, requestKey, fileId\]/);
   assert.doesNotMatch(panel, /\[api, batchId, targetVersion, disabled, working, reload\]/);
   assert.match(panel, /disabled \|\| working \|\| loading \|\| !loaded \|\| blocked/);
   assert.match(ledger, /deliveryRefresh=\{deliveryRefresh\}/);
@@ -62,7 +62,7 @@ test('previous release details are hidden during delivery and until the current 
   assert.match(panel, /controlsBlocked = .*\|\| !currentVerified/);
   assert.match(panel, /showCurrentRelease = !disabled && !working && !loading && currentVerified/);
   assert.match(panel, /\{showCurrentRelease && <>[\s\S]*?release\?\.releaseId[\s\S]*?release\?\.fabricJobId[\s\S]*?release\?\.fabricStatus[\s\S]*?<\/>\}/);
-  assert.match(panel, /\[api, batchId, releaseId, polling, disabled, working, currentVerified, requestKey\]/);
+  assert.match(panel, /\[api, batchId, releaseId, polling, disabled, working, currentVerified, requestKey, fileId\]/);
 });
 
 test('execution requires a server-verified delivery and rechecks the same release before preparing', () => {
@@ -71,7 +71,7 @@ test('execution requires a server-verified delivery and rechecks the same releas
   assert.match(panel, /deliveryVerified = currentVerified && Boolean\(release\?\.releaseId\)/);
   assert.match(panel, /controlsBlocked = .*\|\| !deliveryVerified/);
   assert.match(panel, /!latest \|\| latest\.releaseId !== release\?\.releaseId/);
-  assert.match(panel, /api\.prepare\(batchId, targetVersion, latest\.releaseId\)/);
+  assert.match(panel, /api\.prepare\(batchId, targetVersion, latest\.releaseId, fileId\)/);
   assert.match(ledger, /delivered = executionStatus\?\.deliveryVerified === true/);
   assert.match(executionDisplay(undefined).text, /타겟모델을 저장/);
 });
@@ -170,4 +170,37 @@ test('AI 매핑 열림 게이트는 읽기 실패로 확정 값을 지우지 않
   assert.match(gate, /addEventListener\('focus', again\)/);
   assert.match(gate, /targetUnknown/);
   assert.match(screens, /await targetApi\.confirm\([\s\S]{0,200}dispatchEvent\(new Event\(TARGET_CONFIRMED_EVENT\)\)/);
+});
+
+test('file-scoped execution requests select and verify the exact source release', async () => {
+  const requests = [];
+  const api = createMappingExecutionApi(async (path, init) => {
+    requests.push([path, init?.method ?? 'GET']);
+    return { releaseId: 'release-b', fileId: 'file-b' };
+  });
+  await api.current('batch-a', 'target-a', undefined, 'file-b');
+  await api.prepare('batch-a', 'target-a', 'release-b', 'file-b');
+  await api.read('batch-a', 'release-b', undefined, 'file-b');
+  assert.deepEqual(requests, [
+    ['/api/batches/batch-a/mapping-execution/releases/current?targetVersion=target-a&fileId=file-b', 'GET'],
+    ['/api/batches/batch-a/mapping-execution/releases/prepare?targetVersion=target-a&fileId=file-b&expectedReleaseId=release-b', 'POST'],
+    ['/api/batches/batch-a/mapping-execution/releases/release-b', 'GET'],
+  ]);
+  await assert.rejects(api.current('batch-a', 'target-a', undefined, 'file-a'), /file scope mismatch/);
+  await assert.rejects(api.read('batch-a', 'release-b', undefined, 'file-a'), /file scope mismatch/);
+});
+
+test('common target execution panel passes file scope through review and preparation', () => {
+  const panel = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
+  const ledger = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /operationalMappingReview\.read\(batchId, undefined, fileId\)/);
+  assert.match(panel, /api\.prepare\(batchId, targetVersion, latest\.releaseId, fileId\)/);
+  assert.match(ledger, /return complete \? <MappingExecutionPanel[\s\S]*?fileId=\{fileId\}/);
+  assert.match(ledger, /!fileId && <Link[^>]*to=\{ROUTES\.gold\}/);
+});
+
+test('another active release produces an explicit batch lock message', () => {
+  const message = exports.describeExecutionCode('mapping_execution_batch_active');
+  assert.match(message, /다른 매핑 실행 릴리스/);
+  assert.match(message, /잠금 해제/);
 });

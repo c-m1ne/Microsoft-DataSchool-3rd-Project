@@ -650,6 +650,9 @@ namespace Maps.Api.Data.Migrations
                     b.Property<int>("Sequence")
                         .HasColumnType("int");
 
+                    b.Property<Guid?>("SourceFileId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("StructureFingerprint")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -678,6 +681,8 @@ namespace Maps.Api.Data.Migrations
 
                     b.HasIndex("BatchId", "Sequence")
                         .IsUnique();
+
+                    b.HasIndex("BatchId", "SourceFileId", "TargetVersion", "Sequence");
 
                     b.ToTable("MappingResultRecords");
                 });

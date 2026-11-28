@@ -4,8 +4,8 @@ import { canPublishMapping, reviewDeliveryKey, type OperationalReview } from '..
 import { downloadOperationalModelWorkbook } from '../aiLocal/targetModelWorkbook';
 
 /** Download a fresh, complete server review, not the session preview workbook. */
-export function OperationalWorkbookButton({ batchId, expected, disabled = false, render }: {
-  batchId: string; expected?: OperationalReview; disabled?: boolean;
+export function OperationalWorkbookButton({ batchId, fileId, expected, disabled = false, render }: {
+  batchId: string; fileId?: string; expected?: OperationalReview; disabled?: boolean;
   render?: (button: ReactNode, log: ReactNode) => ReactNode;
 }) {
   const provider = useDataProvider();
@@ -20,7 +20,7 @@ export function OperationalWorkbookButton({ batchId, expected, disabled = false,
     setMessage('');
     setBusy(false);
     return () => { request.current?.abort(); request.current = null; };
-  }, [batchId, api, bronze]);
+  }, [batchId, fileId, api, bronze]);
   if (!api || !bronze) return render ? <>{render(
     <button type="button" className="maps-local-button dark" disabled>타겟모델 Excel 다운로드</button>,
     <p role="status">Excel 다운로드 연결 확인 필요</p>,
@@ -34,7 +34,7 @@ export function OperationalWorkbookButton({ batchId, expected, disabled = false,
     setError('');
     setMessage('');
     try {
-      const before = await api.read(batchId, controller.signal);
+      const before = await api.read(batchId, controller.signal, fileId);
       if (!canPublishMapping(before) || (expected && reviewDeliveryKey(before) !== reviewDeliveryKey(expected)))
         throw new Error('미결정 원본이 있거나 검토 판본이 변경됐어요. 매핑 검토에서 현재 결정을 확인해 주세요.');
       // The current server scope identifies the registered file, not a guessed file name.
@@ -42,7 +42,7 @@ export function OperationalWorkbookButton({ batchId, expected, disabled = false,
       const matches = list.sources.filter(source => source.batchId === batchId && source.fileId === before.scope.tableId);
       if (list.batchId !== batchId || matches.length !== 1 || !matches[0].displayName.trim())
         throw new Error('현재 배치의 원본 파일명을 확인하지 못했어요.');
-      const after = await api.read(batchId, controller.signal);
+      const after = await api.read(batchId, controller.signal, fileId);
       if (controller.signal.aborted) return;
       if (!canPublishMapping(after) || reviewDeliveryKey(after) !== reviewDeliveryKey(before) ||
           after.scope.tableId !== before.scope.tableId)

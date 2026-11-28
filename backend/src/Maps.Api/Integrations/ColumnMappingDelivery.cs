@@ -70,7 +70,9 @@ public static class ColumnMappingDelivery
         }, Json);
     }
 
-    static object Transform(TargetMappingRule rule)
+    internal static bool HasResolvedTransform(TargetMappingRule rule) => ResolveTransform(rule).operation is not null;
+
+    static (string? operation, object body) ResolveTransform(TargetMappingRule rule)
     {
         string? operation = null;
         string? sourceFormat = null;
@@ -107,7 +109,7 @@ public static class ColumnMappingDelivery
                 catch (JsonException) { /* Malformed legacy review rules stay unresolved. */ }
             }
         }
-        return new
+        return (operation, new
         {
             operation,
             argumentState = operation is null ? "unresolved" : "provided",
@@ -119,6 +121,8 @@ public static class ColumnMappingDelivery
                 valueMap = (object?)null,
                 codeGroupId = (string?)null,
             },
-        };
+        });
     }
+
+    static object Transform(TargetMappingRule rule) => ResolveTransform(rule).body;
 }

@@ -95,6 +95,7 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
             e.HasIndex(x => new { x.BatchId, x.Sequence }).IsUnique();
             e.HasIndex(x => new { x.BatchId, x.ResultVersion }).IsUnique();
             e.HasIndex(x => new { x.BatchId, x.RequestId }).IsUnique();
+            e.HasIndex(x => new { x.BatchId, x.SourceFileId, x.TargetVersion, x.Sequence });
             foreach (var c in new[] { nameof(MappingResultRecord.ResultVersion), nameof(MappingResultRecord.RequestId), nameof(MappingResultRecord.PipelineBatchId), nameof(MappingResultRecord.TargetVersion), nameof(MappingResultRecord.ResultFingerprint), nameof(MappingResultRecord.TargetFingerprint), nameof(MappingResultRecord.StructureFingerprint) })
                 e.Property(c).HasMaxLength(64).IsUnicode(false);
             e.Property(x => x.ObjectKey).HasMaxLength(512).IsUnicode(false);

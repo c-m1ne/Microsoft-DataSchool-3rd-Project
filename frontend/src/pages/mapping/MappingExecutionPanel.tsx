@@ -4,9 +4,10 @@ import { describeExecutionCode, executionDisplay, executionError, executionTone,
 import { canPublishMapping, reviewDeliveryKey } from '../../data/operationalMappingReview';
 import { useConfirm } from '../../components/Confirm';
 
-export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliveryRefresh, disabled, verifyReview, onWorkingChange, onPreparingChange, render }: {
+export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKey, deliveryRefresh, disabled, verifyReview, onWorkingChange, onPreparingChange, render }: {
   batchId: string;
   targetVersion: string;
+  fileId?: string;
   reviewKey: string;
   deliveryRefresh: number;
   disabled: boolean;
@@ -35,7 +36,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
   }, [preparing, onPreparingChange]);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
-  const requestKey = JSON.stringify([batchId, targetVersion, reviewKey, deliveryRefresh, reload]);
+  const requestKey = JSON.stringify([batchId, targetVersion, reviewKey, deliveryRefresh, reload, fileId]);
   const [verifiedKey, setVerifiedKey] = useState<string>();
   const currentVerified = loaded && verifiedKey === requestKey;
   const locked = useRef(false);
@@ -52,7 +53,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     setLoading(true);
     setVerifiedKey(undefined);
     setRelease(undefined);
-    void api.current(batchId, targetVersion, controller.signal).then(value => {
+    void api.current(batchId, targetVersion, controller.signal, fileId).then(value => {
       if (controller.signal.aborted) return;
       setRelease(value);
       setVerifiedKey(requestKey);
@@ -65,7 +66,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [api, batchId, targetVersion, requestKey]);
+  }, [api, batchId, targetVersion, requestKey, fileId]);
 
   useEffect(() => {
     if (!api || !releaseId || !polling || disabled || working || !currentVerified) return;
@@ -75,7 +76,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     let next: number;
     async function read() {
       try {
-        const latest = await readRelease(batchId, id, controller.signal);
+        const latest = await readRelease(batchId, id, controller.signal, fileId);
         if (controller.signal.aborted) return;
         setRelease(latest);
         if (executionDisplay(latest).polling) next = window.setTimeout(read, 5000);
@@ -87,7 +88,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     }
     next = window.setTimeout(read, 5000);
     return () => { controller.abort(); window.clearTimeout(next); };
-  }, [api, batchId, releaseId, polling, disabled, working, currentVerified, requestKey]);
+  }, [api, batchId, releaseId, polling, disabled, working, currentVerified, requestKey, fileId]);
 
   if (!api) return render ? <>{render(
     <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진실행</button>
@@ -113,14 +114,16 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     setProgress('확정된 타겟과 매핑 판본을 확인하는 중…');
     setError('');
     try {
-      const isCurrent = verifyReview ? await verifyReview() : await operationalMappingReview!.read(batchId)
-        .then(review => canPublishMapping(review) && reviewDeliveryKey(review) === reviewKey);
+      const isCurrent = verifyReview ? await verifyReview() : operationalMappingReview
+        ? await operationalMappingReview.read(batchId, undefined, fileId)
+          .then(review => canPublishMapping(review) && reviewDeliveryKey(review) === reviewKey)
+        : false;
       if (!isCurrent) {
         setError('서버에서 확정된 타겟 또는 매핑 결정이 변경됐어요. 매핑 화면을 새로고침해 주세요.');
         return;
       }
       setProgress('현재 실행 릴리스를 확인하는 중…');
-      const latest = await api.current(batchId, targetVersion);
+      const latest = await api.current(batchId, targetVersion, undefined, fileId);
       setRelease(latest);
       if (!latest || latest.releaseId !== release?.releaseId) {
         setError('현재 판본의 저장 이력이 변경됐어요. 타겟모델저장과 실행 상태를 다시 확인해 주세요.');
@@ -155,9 +158,9 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
         // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
         if (!(await confirm({ title: '실행 준비를 요청할까요?', message: prompt, confirmLabel: '요청' }))) return;
         setProgress('서버 입력 검증 및 Fabric 준비 작업 접수 요청 중…');
-        const requested = await api.prepare(batchId, targetVersion, latest.releaseId);
+        const requested = await api.prepare(batchId, targetVersion, latest.releaseId, fileId);
         setProgress('접수된 실행 릴리스 상태를 확인하는 중…');
-        setRelease(await api.read(batchId, requested.releaseId));
+        setRelease(await api.read(batchId, requested.releaseId, undefined, fileId));
         return;
       }
       // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
@@ -166,7 +169,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
       if (!latest.approvedAt) await api.transition(batchId, latest.releaseId, 'approve');
       if (!latest.activatedAt) await api.transition(batchId, latest.releaseId, 'activate');
       await api.transition(batchId, latest.releaseId, 'start');
-      setRelease(await api.read(batchId, latest.releaseId));
+      setRelease(await api.read(batchId, latest.releaseId, undefined, fileId));
     } catch (error) {
       setError(executionError(error));
     } finally {

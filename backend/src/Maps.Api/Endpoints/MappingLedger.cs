@@ -1,4 +1,5 @@
 // 2026-11-22(일) [매핑 승인 · 반려 · 되돌림을 Decision 이력과 승인 내용 표에 함께 남기려고] 매핑 승인 장부 서비스 추가
+using System.Data;
 using Maps.Api.Data;
 using Maps.Api.Domain;
 using Maps.Api.Integrations;
@@ -77,8 +78,12 @@ public class MappingLedger(MapsDbContext db)
         RequestedBy = actor, RequestId = requestId,
     };
 
-    public async Task<LedgerResult> DecideAsync(Guid batchId, string targetColumnId, MappingDecisionBody b,
-        MappingBinding binding, string actor, CancellationToken ct)
+    public Task<LedgerResult> DecideAsync(Guid batchId, string targetColumnId, MappingDecisionBody b,
+        MappingBinding binding, string actor, CancellationToken ct, bool fileScoped = false) =>
+        SaveReviewAsync(fileScoped, () => DecideCoreAsync(batchId, targetColumnId, b, binding, actor, ct, fileScoped), ct);
+
+    async Task<LedgerResult> DecideCoreAsync(Guid batchId, string targetColumnId, MappingDecisionBody b,
+        MappingBinding binding, string actor, CancellationToken ct, bool fileScoped = false)
     {
         var n = Normalize(b, targetColumnId);
         if (n.Error is not null) return Invalid(n.Error);
@@ -99,8 +104,17 @@ public class MappingLedger(MapsDbContext db)
         if (b.ResultVersion != binding.ResultVersion || b.TargetVersion != binding.TargetVersion)
             return new(LedgerOutcome.Stale, null, "추천 결과나 타겟 판본이 바뀌었어요. 새로 고친 뒤 다시 결정해 주세요.");
 
-        var decided = await ActiveApprovals(batchId, binding.TargetVersion)
-            .AnyAsync(a => a.SourceSystemId == n.System && a.SourceTableId == n.Table && a.SourceColumnId == n.Column, ct);
+        var approvals = ActiveApprovals(batchId, binding.TargetVersion)
+            .Where(a => a.SourceSystemId == n.System && a.SourceTableId == n.Table);
+        if (fileScoped)
+        {
+            approvals = approvals.Where(a => a.TargetVersion == binding.TargetVersion && a.ResultVersion == binding.ResultVersion);
+            if (n.Approve && !n.Exclude && await approvals.AnyAsync(a =>
+                a.TargetTableId == n.TargetTable && a.TargetColumnId == n.TargetColumn &&
+                db.Decisions.Any(d => d.Id == a.DecisionId && d.Action == Approve), ct))
+                return new(LedgerOutcome.AlreadyDecided);
+        }
+        var decided = await approvals.AnyAsync(a => a.SourceColumnId == n.Column, ct);
         if (decided) return new(LedgerOutcome.AlreadyDecided, null, "이미 결정한 항목이에요. 되돌린 뒤 다시 결정해 주세요.");
 
         var decision = new Decision
@@ -164,8 +178,12 @@ public class MappingLedger(MapsDbContext db)
     }
 
     // Explicit user review of the entire remaining Source inventory.
-    public async Task<LedgerResult> ExcludeRemainingAsync(Guid batchId, ExcludeRemainingBody body,
-        MappingReviewScope scope, MappingBinding binding, string actor, CancellationToken ct)
+    public Task<LedgerResult> ExcludeRemainingAsync(Guid batchId, ExcludeRemainingBody body,
+        MappingReviewScope scope, MappingBinding binding, string actor, CancellationToken ct, bool fileScoped = false) =>
+        SaveReviewAsync(fileScoped, () => ExcludeRemainingCoreAsync(batchId, body, scope, binding, actor, ct, fileScoped), ct);
+
+    async Task<LedgerResult> ExcludeRemainingCoreAsync(Guid batchId, ExcludeRemainingBody body,
+        MappingReviewScope scope, MappingBinding binding, string actor, CancellationToken ct, bool fileScoped = false)
     {
         if (body.ResultVersion != binding.ResultVersion || body.ResultFingerprint != binding.ResultFingerprint ||
             body.TargetVersion != binding.TargetVersion || body.TargetFingerprint != binding.TargetFingerprint)
@@ -179,6 +197,8 @@ public class MappingLedger(MapsDbContext db)
         var active = await (from a in db.MappingApprovals.AsNoTracking()
                             join d in db.Decisions.AsNoTracking() on a.DecisionId equals d.Id
                             where a.BatchId == batchId && d.BatchId == batchId && !others.Contains(a.TargetVersion) &&
+                                (!fileScoped || (a.SourceTableId == scope.TableId && a.SourceSystemId == scope.SystemId &&
+                                    a.TargetVersion == binding.TargetVersion && a.ResultVersion == binding.ResultVersion)) &&
                                 d.Stage == DecisionEndpoints.StageMapping && d.RevertedByDecisionId == null
                             select new { Approval = a, d.Action }).ToListAsync(ct);
         if (active.Any(x => x.Approval.SourceSystemId != scope.SystemId || x.Approval.SourceTableId != scope.TableId ||
@@ -218,8 +238,12 @@ public class MappingLedger(MapsDbContext db)
     }
 
     // Validate all decisions before a single database save. Publication is separate.
-    public async Task<LedgerResult> CompleteReviewAsync(Guid batchId, CompleteMappingReviewBody body,
-        MappingReviewScope scope, MappingBinding binding, string actor, CancellationToken ct)
+    public Task<LedgerResult> CompleteReviewAsync(Guid batchId, CompleteMappingReviewBody body,
+        MappingReviewScope scope, MappingBinding binding, string actor, CancellationToken ct, bool fileScoped = false) =>
+        SaveReviewAsync(fileScoped, () => CompleteReviewCoreAsync(batchId, body, scope, binding, actor, ct, fileScoped), ct);
+
+    async Task<LedgerResult> CompleteReviewCoreAsync(Guid batchId, CompleteMappingReviewBody body,
+        MappingReviewScope scope, MappingBinding binding, string actor, CancellationToken ct, bool fileScoped = false)
     {
         if (body.ResultVersion != binding.ResultVersion || body.ResultFingerprint != binding.ResultFingerprint ||
             body.TargetVersion != binding.TargetVersion || body.TargetFingerprint != binding.TargetFingerprint)
@@ -233,6 +257,8 @@ public class MappingLedger(MapsDbContext db)
         var active = await (from a in db.MappingApprovals.AsNoTracking()
                             join d in db.Decisions.AsNoTracking() on a.DecisionId equals d.Id
                             where a.BatchId == batchId && d.BatchId == batchId && !others.Contains(a.TargetVersion) &&
+                                (!fileScoped || (a.SourceTableId == scope.TableId && a.SourceSystemId == scope.SystemId &&
+                                    a.TargetVersion == binding.TargetVersion && a.ResultVersion == binding.ResultVersion)) &&
                                 d.Stage == DecisionEndpoints.StageMapping && d.RevertedByDecisionId == null
                             select new { Approval = a, d.Action }).ToListAsync(ct);
         if (active.Any(x => x.Approval.SourceSystemId != scope.SystemId || x.Approval.SourceTableId != scope.TableId ||
@@ -286,7 +312,10 @@ public class MappingLedger(MapsDbContext db)
         return new(LedgerOutcome.Saved);
     }
 
-    public async Task<LedgerResult> UndoAsync(Guid batchId, Guid decisionId, string actor, CancellationToken ct)
+    public Task<LedgerResult> UndoAsync(Guid batchId, Guid decisionId, string actor, CancellationToken ct, bool fileScoped = false) =>
+        SaveReviewAsync(fileScoped, () => UndoCoreAsync(batchId, decisionId, actor, ct), ct);
+
+    async Task<LedgerResult> UndoCoreAsync(Guid batchId, Guid decisionId, string actor, CancellationToken ct)
     {
         var original = await db.Decisions.FirstOrDefaultAsync(d => d.Id == decisionId && d.BatchId == batchId && d.Stage == DecisionEndpoints.StageMapping, ct);
         if (original is null) return new(LedgerOutcome.NotFound);
@@ -316,5 +345,19 @@ public class MappingLedger(MapsDbContext db)
             join d in db.Decisions on a.DecisionId equals d.Id
             where a.BatchId == batchId && !others.Contains(a.TargetVersion) && d.RevertedByDecisionId == null
             select a;
+    }
+
+    Task<LedgerResult> SaveReviewAsync(bool fileScoped, Func<Task<LedgerResult>> save, CancellationToken ct)
+    {
+        if (!fileScoped || !db.Database.IsRelational()) return save();
+        return db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            var result = await save();
+            if (result.Outcome is LedgerOutcome.Saved or LedgerOutcome.Replayed)
+                await transaction.CommitAsync(ct);
+            return result;
+        });
     }
 }

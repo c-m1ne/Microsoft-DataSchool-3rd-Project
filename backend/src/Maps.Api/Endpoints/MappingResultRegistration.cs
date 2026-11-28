@@ -325,7 +325,8 @@ public static class MappingResultRegistrar
             var sequence = (await db.MappingResultRecords.Where(x => x.BatchId == input.BatchId).MaxAsync(x => (int?)x.Sequence, ct) ?? 0) + 1;
             var record = new MappingResultRecord
             {
-                BatchId = input.BatchId, Sequence = sequence, ResultVersion = $"result-{sequence:D3}", ResultFingerprint = fingerprint,
+                BatchId = input.BatchId, SourceFileId = Guid.TryParseExact(input.FileId, "D", out var sourceFileId) ? sourceFileId : null,
+                Sequence = sequence, ResultVersion = $"result-{sequence:D3}", ResultFingerprint = fingerprint,
                 RequestId = requestId, PipelineBatchId = projectId, ObjectKey = key, TargetVersion = target.Version,
                 TargetFingerprint = target.DocumentFingerprint, StructureFingerprint = target.StructureFingerprint, RegisteredBy = input.Actor,
             };

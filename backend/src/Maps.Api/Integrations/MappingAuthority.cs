@@ -8,6 +8,9 @@ public interface IMappingAuthority
 {
     /// <summary>현재 배치의 표준화 확정, 타겟 전체 확정, DQ 판본을 검증하고 승인이 묶일 현재 판본을 돌려준다.</summary>
     Task<MappingAuthorityResult> CheckAsync(Guid batchId, CancellationToken ct);
+
+    Task<MappingAuthorityResult> CheckAsync(Guid batchId, Guid? fileId, CancellationToken ct) =>
+        fileId is null ? CheckAsync(batchId, ct) : Task.FromResult(new MappingAuthorityResult(false, null));
 }
 
 public class NotConfiguredMappingAuthority : IMappingAuthority

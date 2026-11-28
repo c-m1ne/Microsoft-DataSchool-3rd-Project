@@ -23,7 +23,7 @@ public static partial class TargetEndpoints
     sealed record InventorySource(string FileId, string Name);
     sealed record InventoryRow(Guid BatchId, string RunId, string TableId, string Name,
         string Revision, DateTime ConfirmedAt, int ColumnCount, string Status,
-        InventorySource[] SourceFiles, string SourceScope, bool CanDelete, string? DeleteBlocker, bool IsActive);
+        InventorySource[] SourceFiles, string SourceScope, bool CanDelete, string? DeleteBlocker, bool IsActive, string MappingMode);
 
     static async Task<string?> InventoryDeleteBlockerAsync(MapsDbContext db, Batch batch, string revision, CancellationToken ct)
     {
@@ -63,6 +63,9 @@ public static partial class TargetEndpoints
                     { unavailable = true; continue; }
                     var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
                     var policy = design?.Policy;
+                    var mappingMode = policy?.DesignColumnSources is not null ? "join" :
+                        TargetSourceBinding.IsIndependentMapping(design) ? "independent" :
+                        policy?.Sources is { Length: > 1 } ? "unsupported" : "single";
                     var files = await db.BatchFiles.AsNoTracking().Where(f => f.BatchId == batch.Id).ToListAsync(ct);
                     var sourceNames = files.ToDictionary(f => f.Id.ToString("D"),
                         f => string.IsNullOrWhiteSpace(f.OriginalName) ? f.Name : f.OriginalName, StringComparer.Ordinal);
@@ -85,7 +88,7 @@ public static partial class TargetEndpoints
                         var sourceScope = ids.Length == 0 || linked.Length != ids.Length ? "unknown" :
                             exact is { Length: > 0 } || structure.Tables.Count == 1 ? "table" : "batch";
                         rows.Add(new(batch.Id, batch.RunId, table.TableId, table.Name, active.Target, active.At,
-                            table.Columns.Count, status, linked, sourceScope, blocker is null, blocker, selected?.Id == active.Id));
+                            table.Columns.Count, status, linked, sourceScope, blocker is null, blocker, selected?.Id == active.Id, mappingMode));
                     }
                 }
                 catch (Exception ex) when (ex is ResultStoreException or TargetStoreException or

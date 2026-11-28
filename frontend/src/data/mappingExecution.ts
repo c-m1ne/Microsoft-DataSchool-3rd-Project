@@ -3,6 +3,7 @@ type ApiCall = <T>(path: string, init?: RequestInit) => Promise<T>;
 
 export interface MappingExecutionRelease {
   releaseId: string;
+  fileId?: string;
   preparedAt: string | null;
   preparationCode: string | null;
   preparationPending: boolean;
@@ -33,14 +34,19 @@ export interface GoldLoadStatus {
 export function createMappingExecutionApi(call: ApiCall) {
   const root = (batchId: string) => `/api/batches/${encodeURIComponent(batchId)}/mapping-execution/releases`;
   const release = (batchId: string, releaseId: string) => `${root(batchId)}/${encodeURIComponent(releaseId)}`;
-  const targetQuery = (targetVersion: string) => `?targetVersion=${encodeURIComponent(targetVersion)}`;
+  const targetQuery = (targetVersion: string, fileId?: string) =>
+    `?targetVersion=${encodeURIComponent(targetVersion)}` + (fileId ? `&fileId=${encodeURIComponent(fileId)}` : '');
+  function verifyFile<T extends MappingExecutionRelease | undefined>(value: T, fileId?: string): T {
+    if (fileId && value && value.fileId !== fileId) throw new Error('Execution release file scope mismatch.');
+    return value;
+  }
   return {
-    current: (batchId: string, targetVersion: string, signal?: AbortSignal) =>
-      call<MappingExecutionRelease | undefined>(`${root(batchId)}/current${targetQuery(targetVersion)}`, { signal }),
-    read: (batchId: string, releaseId: string, signal?: AbortSignal) =>
-      call<MappingExecutionRelease>(release(batchId, releaseId), { signal }),
-    prepare: (batchId: string, targetVersion: string, expectedReleaseId: string) =>
-      call<{ releaseId: string }>(`${root(batchId)}/prepare${targetQuery(targetVersion)}&expectedReleaseId=${encodeURIComponent(expectedReleaseId)}`, { method: 'POST' }),
+    current: async (batchId: string, targetVersion: string, signal?: AbortSignal, fileId?: string) =>
+      verifyFile(await call<MappingExecutionRelease | undefined>(`${root(batchId)}/current${targetQuery(targetVersion, fileId)}`, { signal }), fileId),
+    read: async (batchId: string, releaseId: string, signal?: AbortSignal, fileId?: string) =>
+      verifyFile(await call<MappingExecutionRelease>(release(batchId, releaseId), { signal }), fileId),
+    prepare: (batchId: string, targetVersion: string, expectedReleaseId: string, fileId?: string) =>
+      call<{ releaseId: string }>(`${root(batchId)}/prepare${targetQuery(targetVersion, fileId)}&expectedReleaseId=${encodeURIComponent(expectedReleaseId)}`, { method: 'POST' }),
     transition: (batchId: string, releaseId: string, action: 'approve' | 'activate' | 'start') =>
       call(`${release(batchId, releaseId)}/${action}`, { method: 'POST' }),
     goldLoad: {
@@ -123,6 +129,7 @@ const blockers: Record<string, string> = {
   mapping_execution_evidence_changed: '타겟, 매핑 결정 또는 Silver 입력이 변경됐어요. 확정 상태를 다시 확인해 주세요.',
   mapping_execution_configuration_required: '이 환경에서 매핑엔진 실행 설정을 확인해 주세요.',
   mapping_execution_concurrent_change: '다른 요청이 실행 상태를 변경했어요. 현재 상태를 다시 확인해 주세요.',
+  mapping_execution_batch_active: '이 배치의 다른 매핑 실행 릴리스가 활성 상태예요. 후속 처리 및 잠금 해제 여부를 담당자와 확인한 뒤 다시 실행해 주세요.',
   mapping_preparation_dispatch_failed: 'Fabric 준비 요청의 결과가 불명확해요. 중복 실행을 차단했으니 Fabric 작업과 서버 기록을 확인해 주세요.',
   mapping_preparation_fabric_bad_request: 'Fabric이 준비 요청 형식을 거부했어요. Notebook 설정과 요청 계약을 확인해 주세요.',
   mapping_preparation_fabric_permission_required: 'Fabric이 준비 요청을 거부했어요. 백엔드 관리 ID의 실행 권한을 확인해 주세요.',
