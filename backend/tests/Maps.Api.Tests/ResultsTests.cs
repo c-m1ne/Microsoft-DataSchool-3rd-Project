@@ -16,7 +16,15 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
     public class FakeMeta : IMetaReader
     {
         public MetaResults? Results { get; set; } = MetaResults.Empty;
-        public Task<MetaResults?> GetAsync(Guid batchId, CancellationToken ct) => Task.FromResult(Results);
+        public bool FailAggregateRead { get; set; }
+        public int HistoryReads { get; private set; }
+        public Task<MetaResults?> GetAsync(Guid batchId, CancellationToken ct) =>
+            FailAggregateRead ? throw new InvalidOperationException("Synthetic aggregate unavailable") : Task.FromResult(Results);
+        public Task<IReadOnlyList<DqRunRow>?> GetRunsAsync(Guid batchId, CancellationToken ct)
+        {
+            HistoryReads++;
+            return Task.FromResult(Results?.Runs);
+        }
     }
 
     // 2026-11-23(월) [Silver 반영 근거를 데이터 팀 이력으로 확인하려고] silver_load_history 읽기를 흉내 내는 클래스 추가
@@ -164,6 +172,38 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         Assert.Equal(HttpStatusCode.NoContent, (await As("admin").PostAsJsonAsync($"/api/batches/{batch}/dq-review/decisions", new { fileIds = new[] { A, B }, decision = "silver" })).StatusCode);
         f.Silver.Rows = SilverRows(batch, kind);
         return await Get("viewer", $"/api/batches/{batch}/ai-mapping-readiness");
+    }
+
+    [Fact]
+    public async Task Mapping_readiness_uses_history_when_rule_aggregates_are_unavailable()
+    {
+        var batch = await Confirmed("Synthetic readiness history", "succeeded", Done());
+        f.Fabric.ProfilingRun = new("succeeded", T0.AddMinutes(-1), T0.AddMinutes(10), null, []);
+        Assert.Equal(HttpStatusCode.NoContent, (await As("admin").PostAsJsonAsync(
+            $"/api/batches/{batch}/dq-review/decisions", new { fileIds = new[] { A, B }, decision = "silver" })).StatusCode);
+        f.Silver.Rows = SilverRows(batch, "ok");
+        var saved = f.Meta.Results;
+        var reads = f.Meta.HistoryReads;
+        f.Meta.FailAggregateRead = true;
+        try
+        {
+            var path = $"/api/batches/{batch}/ai-mapping-readiness";
+            var result = await Get("viewer", path);
+            Assert.Equal("complete", result.GetProperty("dq").GetProperty("state").GetString());
+            Assert.Equal("silver_evidence_verified", result.GetProperty("dq").GetProperty("reason").GetString());
+            Assert.False(result.GetProperty("canEnter").GetBoolean());
+            Assert.True(f.Meta.HistoryReads > reads);
+
+            f.Meta.Results = null;
+            var unavailable = await Get("viewer", path);
+            Assert.Equal("unknown", unavailable.GetProperty("dq").GetProperty("state").GetString());
+            Assert.False(unavailable.GetProperty("canEnter").GetBoolean());
+        }
+        finally
+        {
+            f.Meta.Results = saved;
+            f.Meta.FailAggregateRead = false;
+        }
     }
 
     [Fact] public async Task Silver_이력이_모두_갖춰져도_타겟을_확정하기_전에는_진입을_막는다()
