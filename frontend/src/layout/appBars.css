@@ -1,0 +1,25 @@
+/* 2026-11-28(토) [하단바에서 실행 중인 작업을 보이게 해 달라는 요청]으로 실행 중 빛 이동과 좁은 화면 규칙 추가 */
+@keyframes maps-bar-shimmer {
+  0% { transform: translateX(-100%); }
+  80%, 100% { transform: translateX(200%); }
+}
+.maps-bar-shimmer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 50%;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.07) 30%, rgba(255, 255, 255, 0.14) 50%, rgba(255, 255, 255, 0.07) 70%, rgba(255, 255, 255, 0) 100%);
+  animation: maps-bar-shimmer 4.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes maps-bar-spin { to { transform: rotate(360deg); } }
+.maps-bar-spin { animation: maps-bar-spin 1.8s linear infinite; transform-origin: center; }
+.maps-bar-icon:focus-visible, .maps-bar-mask:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .maps-bar-shimmer { display: none; }
+  .maps-bar-spin { animation: none; }
+}
+@media (max-width: 1100px) {
+  .maps-hdr-wide { display: none !important; }
+}
