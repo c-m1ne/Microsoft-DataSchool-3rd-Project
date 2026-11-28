@@ -10,15 +10,12 @@ import { LoadErrorNote } from '../../components/LoadErrorNote';
 import { ViewerBanner } from '../../components/ViewerBanner';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { DqReviewFile, DqReviewResult, ProfilingResult } from '../../data/types';
-import { ProfileColumns } from '../profiling/ProfileColumns';
+import { PiiColumns } from '../profiling/ProfileColumns';
+import { ProfileReviewBoard } from '../profiling/ProfileReviewBoard';
 import { StageFrame } from '../../layout/StageFrame';
 import { stageSteps } from '../../layout/stageSteps';
 import { ROUTES } from '../../routes';
 import { useSession } from '../../session/SessionContext';
-
-const n = (v: number) => v.toLocaleString('ko-KR');
-// 2026-11-19(목) [격리 방식을 2026-11-20 회의에서 정해서 정상 · 격리 건수가 아직 없어] 값이 null이면 "데이터 없음"으로 보여주도록 수정
-const num = (v: number | null) => (v === null ? <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--f6E6E73)' }}>데이터 없음</span> : n(v));
 
 /** SCR-008 DQ 리뷰 (관리자 결정 · 조회자 보기) */
 export function DqReviewPage() {
@@ -99,24 +96,14 @@ export function DqReviewPage() {
               <span style={{ flex: 1 }}>{result.waitingText}</span>
             </div>
           )}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 12, marginBottom: 20 }}>
-            {files.map((b) => {
-              const on = b.id === file?.id;
-              return (
-                <button key={b.id} type="button" className="e-it" onClick={() => setFileId(b.id)} aria-pressed={on} style={{ font: 'inherit', textAlign: 'left', border: on ? '1.5px solid var(--f1D1D1F)' : '1px solid var(--fE5E5EA)', borderRadius: 16, background: 'var(--bFFFFFF)', padding: '18px 20px', cursor: 'pointer', color: 'var(--f1D1D1F)' }}>
-                  <span style={{ display: 'block', fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{b.label}</span>
-                  <span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)', marginTop: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{b.fileName}</span>
-                  <span style={{ display: 'flex', gap: 20, marginTop: 14 }}>
-                    <span><span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)' }}>정상</span><span style={{ fontSize: 20, fontWeight: 500 }}>{num(b.ok)}</span></span>
-                    <span><span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)' }}>격리</span><span style={{ fontSize: 20, fontWeight: 500 }}>{num(b.quarantined)}</span></span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {file && (profiling ? <ProfileColumns result={profiling} label={file.label} /> : (
-            <section style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '28px 24px', fontSize: 14, color: 'var(--f6E6E73)' }}>데이터 없음 · 프로파일링 결과를 아직 받지 못했어요</section>
+          {/* 2026-11-28(토) [승인된 프로파일링 리뷰 목업 반영]으로 파일 카드와 옛 컬럼 표를 요약 카드 · 컬럼 표 · 상세 패널로 바꾸고 파일은 선택 목록으로 고르도록 수정 */}
+          {file && (profiling ? (
+            <>
+              <ProfileReviewBoard files={profiling.files} fileLabel={file.label} onFile={(label) => setFileId(files.find((f) => f.label === label)?.id ?? null)} />
+              <div style={{ marginTop: 16 }}><PiiColumns result={profiling} /></div>
+            </>
+          ) : (
+            <section style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 4, padding: '28px 24px', fontSize: 14, color: 'var(--f6E6E73)' }}>데이터 없음 · 프로파일링 결과를 아직 받지 못했어요</section>
           ))}
         </>
       )}
