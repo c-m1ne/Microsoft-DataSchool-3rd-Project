@@ -97,14 +97,13 @@ export function DqReviewPage() {
             </div>
           )}
           {/* 2026-11-28(토) [승인된 프로파일링 리뷰 목업 반영]으로 파일 카드와 옛 컬럼 표를 요약 카드 · 컬럼 표 · 상세 패널로 바꾸고 파일은 선택 목록으로 고르도록 수정 */}
-          {file && (profiling ? (
+          {/* 2026-11-28(토) [결과가 없어도 개발계에서 확인 박스를 보려고] 프로파일링 결과가 없을 때도 화면 틀을 비어 있는 채로 보이도록 수정 */}
+          {file && (
             <>
-              <ProfileReviewBoard files={profiling.files} fileLabel={file.label} onFile={(label) => setFileId(files.find((f) => f.label === label)?.id ?? null)} />
-              <div style={{ marginTop: 16 }}><PiiColumns result={profiling} /></div>
+              <ProfileReviewBoard files={profiling?.files ?? []} fileLabel={file.label} onFile={(label) => setFileId(files.find((f) => f.label === label)?.id ?? null)} />
+              {profiling && <div style={{ marginTop: 16 }}><PiiColumns result={profiling} /></div>}
             </>
-          ) : (
-            <section style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 4, padding: '28px 24px', fontSize: 14, color: 'var(--f6E6E73)' }}>데이터 없음 · 프로파일링 결과를 아직 받지 못했어요</section>
-          ))}
+          )}
         </>
       )}
     </StageFrame>

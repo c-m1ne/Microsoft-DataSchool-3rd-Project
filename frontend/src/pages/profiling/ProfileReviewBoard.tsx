@@ -1,4 +1,5 @@
 // 2026-11-28(토) [승인된 프로파일링 리뷰 목업 반영]으로 요약 카드 · 컬럼 표 · 상세 패널 화면 추가 (확인 전 영역은 개발계에서 빨강 · 주황 박스로 표시)
+// 2026-11-28(토) [결과가 없을 때도 개발계에서 박스를 확인하려고] 파일이 없어도 화면 틀을 비어 있는 채로 보이도록 수정
 import { useEffect, useMemo, useState } from 'react';
 import type { ProfilingColumn, ProfilingFile } from '../../data/types';
 import { badCount, filterRows, missRate, segments, summarize } from './profileReview.mjs';
@@ -25,23 +26,23 @@ function SummaryCard({ label, value, tint, on, onClick }: { label: string; value
   return onClick ? <button type="button" aria-pressed={on} onClick={onClick} style={{ ...style, cursor: 'pointer' }}>{body}</button> : <div style={style}>{body}</div>;
 }
 
-function Detail({ col, total }: { col: ProfilingColumn; total: number | null }) {
-  const seg = segments(col);
-  const miss = missRate(col);
+function Detail({ col, total }: { col?: ProfilingColumn; total: number | null }) {
+  const seg = col ? segments(col) : null;
+  const miss = col ? missRate(col) : null;
   const facts: Array<[string, string]> = [
     ['전체 행', total === null ? '—' : n(total)],
-    ['NULL', col.nullCount == null ? '—' : `${n(col.nullCount)}건`],
-    ['빈값', col.emptyCount == null ? '—' : `${n(col.emptyCount)}건`],
-    ['고유값', n(col.unique)],
-    ['범위', col.range],
+    ['NULL', col?.nullCount == null ? '—' : `${n(col.nullCount)}건`],
+    ['빈값', col?.emptyCount == null ? '—' : `${n(col.emptyCount)}건`],
+    ['고유값', col ? n(col.unique) : '—'],
+    ['범위', col ? col.range : '—'],
   ];
   return (
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingBottom: 14, borderBottom: '1px solid var(--fE5E5EA)' }}>
         <span aria-hidden="true" style={{ width: 4, height: 24, borderRadius: 2, background: 'var(--b1D1D1F)' }} />
-        <span style={{ fontSize: 20, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis' }}>{col.name}</span>
+        <span style={{ fontSize: 20, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis' }}>{col ? col.name : '컬럼 상세'}</span>
       </div>
-      {col.pii && <div role="note" style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>개인정보 컬럼이라 건수와 비율만 보여요.</div>}
+      {col?.pii && <div role="note" style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>개인정보 컬럼이라 건수와 비율만 보여요.</div>}
       <div style={{ display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr)', gap: '8px 12px', fontSize: 13 }}>
         {facts.map(([k, v]) => (
           <span key={k} style={{ display: 'contents' }}>
@@ -96,19 +97,17 @@ export function ProfileReviewBoard({ files, fileLabel, onFile }: { files: Profil
   const sum = useMemo(() => summarize(columns), [columns]);
   const rows = useMemo(() => filterRows(columns, { q, filter }), [columns, q, filter]);
   const current = columns.find((c) => c.name === sel) ?? rows[0] ?? columns[0];
-  if (!file) {
-    return <section style={{ ...card, padding: '28px 24px', fontSize: 14, color: 'var(--f6E6E73)' }}>데이터 없음 · 프로파일링 결과를 아직 받지 못했어요</section>;
-  }
   const chip = (k: ReviewFilter, label: string) => (
     <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)} style={{ font: 'inherit', fontSize: 13, fontWeight: 600, minHeight: 32, padding: '0 14px', borderRadius: 4, cursor: 'pointer', border: `1px solid ${filter === k ? 'var(--b1D1D1F)' : 'var(--fD1D1D6)'}`, background: filter === k ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)', color: filter === k ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }}>{label}</button>
   );
   return (
     <>
       <ReviewMarkLegend />
-      {files.length > 1 && (
+      {!file && <div role="note" style={{ ...card, padding: '14px 20px', marginBottom: 16, fontSize: 14, color: 'var(--f6E6E73)' }}>데이터 없음 · 프로파일링 결과를 아직 받지 못했어요</div>}
+      {files.length > 1 && file && (
         <label style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16, fontSize: 13, color: 'var(--f6E6E73)' }}>
           파일
-          <select value={file.label} onChange={(e) => onFile?.(e.target.value)} style={{ font: 'inherit', fontSize: 14, minHeight: 38, minWidth: 260, padding: '0 12px', border: '1px solid var(--fD1D1D6)', borderRadius: 4, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' }}>
+          <select value={file?.label} onChange={(e) => onFile?.(e.target.value)} style={{ font: 'inherit', fontSize: 14, minHeight: 38, minWidth: 260, padding: '0 12px', border: '1px solid var(--fD1D1D6)', borderRadius: 4, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' }}>
             {files.map((f) => <option key={f.id} value={f.label}>{f.label}</option>)}
           </select>
         </label>
@@ -159,10 +158,10 @@ export function ProfileReviewBoard({ files, fileLabel, onFile }: { files: Profil
               </button>
             );
           })}
-          {rows.length === 0 && <div style={{ padding: '32px 12px', fontSize: 13, color: 'var(--f6E6E73)' }}>조건에 맞는 컬럼이 없어요.</div>}
+          {rows.length === 0 && <div style={{ padding: '32px 12px', fontSize: 13, color: 'var(--f6E6E73)' }}>{file ? '조건에 맞는 컬럼이 없어요.' : '데이터 없음'}</div>}
         </section>
         <aside aria-label="컬럼 상세" style={{ ...card, padding: 20, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {current ? <Detail col={current} total={sum.rows} /> : null}
+          <Detail col={current} total={sum.rows} />
         </aside>
       </div>
     </>

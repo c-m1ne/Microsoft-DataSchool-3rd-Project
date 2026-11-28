@@ -35,7 +35,6 @@ test('요약 카드는 컬럼마다 값이 있을 때만 센다', () => {
   assert.deepEqual(summarize(cols), { rows: 1000, columns: 3, missing: 1, bad: 1 });
   const unknown = summarize([col('a'), col('b', { invalidCount: undefined })]);
   assert.equal(unknown.bad, null);
-  assert.deepEqual(summarize([]), { rows: null, columns: 0, missing: 0, bad: 0 });
 });
 
 test('컬럼 찾기 · 누락 있음 · 형식 불일치 필터와 정렬', () => {
@@ -44,4 +43,9 @@ test('컬럼 찾기 · 누락 있음 · 형식 불일치 필터와 정렬', () =
   assert.deepEqual(filterRows(cols, { filter: 'miss' }).map((c) => c.name), ['PHONE', 'URL']);
   assert.deepEqual(filterRows(cols, { filter: 'bad', sort: 'bad' }).map((c) => c.name), ['PHONE', 'URL']);
   assert.deepEqual(filterRows(cols, { sort: 'miss' }).map((c) => c.name), ['PHONE', 'URL', 'ID']);
+});
+
+// 2026-11-28(토) [결과가 없을 때 0으로 보이면 거짓이라] 컬럼이 없으면 요약이 모두 null인지 시험 추가
+test('컬럼이 하나도 없으면 요약은 모두 알 수 없음(null)', () => {
+  assert.deepEqual(summarize([]), { rows: null, columns: null, missing: null, bad: null });
 });

@@ -8,7 +8,7 @@ export interface ReviewSegments {
 }
 export interface ReviewSummary {
   rows: number | null;
-  columns: number;
+  columns: number | null;
   missing: number | null;
   bad: number | null;
 }
