@@ -15,7 +15,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
   // 2026-11-27(금) [매핑엔진 실행 준비 중에는 타겟모델 엑셀과 타겟모델저장이 눌리면 안 된다는 요청]으로 실행 상태를 확인하거나 준비하는 동안을 알려 주는 콜백 추가
   onPreparingChange?: (preparing: boolean) => void;
   // 2026-11-27(금) [저장 및 실행 상태를 진행 현황처럼 한 줄 단계로 보여 달라는 요청]으로 실행 상태 문구와 단계 색을 세 번째 값으로 넘기도록 수정
-  render?: (buttons: ReactNode, log: ReactNode, status?: { text: string; tone: StatusTone; candidateReady: boolean }) => ReactNode;
+  render?: (buttons: ReactNode, log: ReactNode, status?: { text: string; tone: StatusTone; candidateReady: boolean; deliveryVerified: boolean }) => ReactNode;
 }) {
   const { mappingExecution: api, operationalMappingReview } = useDataProvider();
   const confirm = useConfirm();
@@ -93,13 +93,14 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진실행</button>
       <RetryIconButton disabled onClick={() => undefined} /></div>,
     <p role="status">매핑엔진 연결 확인 필요</p>,
-    { text: '매핑엔진 연결 확인 필요', tone: 'next', candidateReady: false },
+    { text: '매핑엔진 연결 확인 필요', tone: 'next', candidateReady: false, deliveryVerified: false },
   )}</> : null;
   const prepared = isPrepared(release);
   const retryable = !prepared && release?.preparationRetryAllowed === true;
   const blocked = Boolean(release?.revokedAt || release?.dispatchedAt || release?.completedAt ||
     release?.preparationPending || (!prepared && release?.preparationCode && !retryable));
-  const controlsBlocked = disabled || working || loading || !loaded || blocked || !currentVerified;
+  const deliveryVerified = currentVerified && Boolean(release?.releaseId);
+  const controlsBlocked = disabled || working || loading || !loaded || blocked || !currentVerified || !deliveryVerified;
   // A stored release is not evidence for a new delivery or an unverified request scope.
   const showCurrentRelease = !disabled && !working && !loading && currentVerified;
   const codes = [release?.preparationPending || prepared || retryable ? null : release?.preparationCode, release?.executionCode]
@@ -121,17 +122,20 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
       setProgress('현재 실행 릴리스를 확인하는 중…');
       const latest = await api.current(batchId, targetVersion);
       setRelease(latest);
+      if (!latest || latest.releaseId !== release?.releaseId) {
+        setError('현재 판본의 저장 이력이 변경됐어요. 타겟모델저장과 실행 상태를 다시 확인해 주세요.');
+        return;
+      }
       if (latest?.revokedAt || latest?.dispatchedAt || latest?.completedAt || latest?.preparationPending) {
         setError('실행 상태가 변경됐어요. 현재 상태를 확인해 주세요.');
         return;
       }
-      // Preparing the current verified review may use a newly captured unprepared release.
-      // Never approve or dispatch a different release from the one shown to the reviewer.
-      if (isPrepared(latest) !== prepared || (prepared && latest?.releaseId !== release?.releaseId)) {
+      // Never prepare, approve, or dispatch a different release from the one shown to the reviewer.
+      if (isPrepared(latest) !== prepared) {
         setError('실행 릴리스가 변경됐어요. 현재 상태를 확인하고 버튼을 다시 눌러 주세요.');
         return;
       }
-      if (!latest || !prepared) {
+      if (!prepared) {
         if ((latest?.preparationRetryAllowed === true) !== retryable) {
           setError('재시도 가능 상태가 변경됐어요. 현재 상태를 다시 확인해 주세요.');
           return;
@@ -147,13 +151,11 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
         }
         const prompt = latest?.preparationRetryAllowed
           ? '이전 Fabric 준비 작업의 종료가 확인됐어요. 현재 확정된 판본으로 실행 준비를 다시 요청할까요?'
-          : latest
-          ? '기존 릴리스에 진행 중인 준비 작업이 없는지 확인했나요? 확인했다면 Fabric에서 실행 패키지 준비를 요청합니다.'
-          : '현재 확정된 타겟과 매핑으로 Fabric 실행 패키지를 준비할까요?';
+          : '현재 저장된 타겟과 매핑으로 Fabric 실행 패키지를 준비할까요?';
         // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
         if (!(await confirm({ title: '실행 준비를 요청할까요?', message: prompt, confirmLabel: '요청' }))) return;
         setProgress('서버 입력 검증 및 Fabric 준비 작업 접수 요청 중…');
-        const requested = await api.prepare(batchId, targetVersion);
+        const requested = await api.prepare(batchId, targetVersion, latest.releaseId);
         setProgress('접수된 실행 릴리스 상태를 확인하는 중…');
         setRelease(await api.read(batchId, requested.releaseId));
         return;
@@ -205,7 +207,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     <button type="button" className="am-finish-text-action" disabled={disabled || working || loading}
       onClick={() => { setError(''); setLoaded(false); setLoading(true); setReload(value => value + 1); }}>실행 상태 새로고침</button>
   </div>;
-  return render ? <>{render(buttons, log, { text: statusText, tone: statusTone, candidateReady: currentVerified && !working && isCandidateReady(release) })}</> : <>{buttons}{log}</>;
+  return render ? <>{render(buttons, log, { text: statusText, tone: statusTone, candidateReady: currentVerified && !working && isCandidateReady(release), deliveryVerified })}</> : <>{buttons}{log}</>;
 }
 
 export function RetryIconButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {

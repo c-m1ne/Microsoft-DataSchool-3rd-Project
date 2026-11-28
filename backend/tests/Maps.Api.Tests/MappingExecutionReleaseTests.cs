@@ -303,6 +303,22 @@ public sealed class MappingExecutionReleaseTests
     }
 
     [Fact]
+    public async Task Preparation_delivery_verification_requires_all_pinned_objects_without_writing()
+    {
+        var storage = new FakeStorage();
+        var store = new ExecutionPackageStore(storage, storage, "abfss://synthetic/Files/pipeline");
+        var delivery = Input().Delivery;
+        Assert.False(await store.VerifyDeliveryAsync(delivery, default));
+        delivery = delivery with { TargetModelSha256 = storage.Seed(delivery.TargetModelObjectKey, new { kind = "target" }) };
+        delivery = delivery with { ColumnMappingSha256 = storage.Seed(delivery.ColumnMappingObjectKey, new { kind = "mapping" }) };
+        Assert.False(await store.VerifyDeliveryAsync(delivery, default));
+        delivery = delivery with { ColumnMappingReceiptSha256 = storage.Seed(delivery.ColumnMappingReceiptObjectKey, new { kind = "receipt" }) };
+        Assert.True(await store.VerifyDeliveryAsync(delivery, default));
+        Assert.False(await store.VerifyDeliveryAsync(delivery with { ColumnMappingSha256 = Hash }, default));
+        Assert.Equal(0, storage.Writes);
+    }
+
+    [Fact]
     public async Task Package_write_pins_bytes_and_returns_only_a_verified_content_addressed_uri()
     {
         var storage = new FakeStorage();

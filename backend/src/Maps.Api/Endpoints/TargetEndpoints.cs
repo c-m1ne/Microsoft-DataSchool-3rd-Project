@@ -405,18 +405,6 @@ public static partial class TargetEndpoints
             ? Results.Json(new { code = result.Code }, statusCode: 503) : Results.Conflict(new { code = result.Code });
     }
 
-    internal static async Task PublishAfterMappingDecisionAsync(Guid batchId, MapsDbContext db,
-        HttpContext context, CancellationToken ct, string? expectedTargetVersion = null)
-    {
-        var services = context.RequestServices;
-        var settings = services.GetRequiredService<IConfiguration>();
-        if (!settings.GetValue<bool>("Stage12TargetDelivery:AllowWrites")) return;
-        var result = await DeliverAsync(batchId, db, services.GetRequiredService<ITargetDocumentReader>(),
-            services, settings, ct, includeMapping: true, expectedTargetVersion: expectedTargetVersion);
-        // A delivery failure never changes a committed mapping approval into a failed approval.
-        context.Response.Headers["X-Maps-Target-Delivery"] = result.Code;
-    }
-
     static async Task<IResult> PublishMappedModelAsync(Guid batchId, string? expectedTargetVersion, MapsDbContext db, ITargetDocumentReader targets,
         IServiceProvider services, IConfiguration settings, HttpResponse response, CancellationToken ct)
     {

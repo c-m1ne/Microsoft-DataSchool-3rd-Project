@@ -111,6 +111,12 @@ public sealed class ExecutionPackageStore(IJsonObjectStore writer, IJsonObjectRe
         return new(new BlobJsonObjectStore(container, location.Prefix), new BlobJsonObjectReader(container, location.Prefix), root);
     }
 
+    // Read-only verification of the immutable delivery before reserving a Fabric preparation job.
+    public async Task<bool> VerifyDeliveryAsync(MappingDeliveryReference delivery, CancellationToken ct) =>
+        await ReadPinnedAsync(delivery.TargetModelObjectKey, delivery.TargetModelSha256, ct) is not null &&
+        await ReadPinnedAsync(delivery.ColumnMappingObjectKey, delivery.ColumnMappingSha256, ct) is not null &&
+        await ReadPinnedAsync(delivery.ColumnMappingReceiptObjectKey, delivery.ColumnMappingReceiptSha256, ct) is not null;
+
     public async Task<string?> WriteAsync(Guid releaseId, MappingExecutionInput input, string? text, string? sha256,
         CancellationToken ct)
     {

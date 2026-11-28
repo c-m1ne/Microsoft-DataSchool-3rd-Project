@@ -305,7 +305,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
       const complete = canPublishMapping(snapshot);
       const allReviewed = reviewComplete(snapshot);
       const remaining = remainingUnlinkedExclusion(snapshot);
-      const delivered = deliveryKey === reviewDeliveryKey(snapshot);
+      const publishedInSession = deliveryKey === reviewDeliveryKey(snapshot);
       const linked = new Set(links.flatMap(l => l.source ? [l.source.columnId] : []));
       const visible = snapshot.scope.sources.filter(s => showAll || linked.has(s.columnId));
       const unlinked = snapshot.scope.sources.filter(s => !linked.has(s.columnId));
@@ -417,12 +417,13 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
         <OperationalWorkbookButton batchId={batchId} expected={serverSnapshot} disabled={busy || executionBusy || executionPreparing || !complete}
           render={(workbookButton, workbookLog) => {
             // 2026-11-27(금) [저장 및 실행 영역 버튼을 보기 쉽게 나누고 상태를 한 줄로 보여 달라는 요청]으로 위 줄에 엑셀 다운로드 · 매핑결과저장, 아래 줄에 타겟모델저장 · 매핑엔진실행을 두고 상태는 3칸 한 줄로 수정
-            const renderFinish = (executionButtons: ReactNode, executionLog: ReactNode, executionStatus?: { text: string; tone: StatusTone; candidateReady: boolean }) => {
+            const renderFinish = (executionButtons: ReactNode, executionLog: ReactNode, executionStatus?: { text: string; tone: StatusTone; candidateReady: boolean; deliveryVerified: boolean }) => {
+              const delivered = executionStatus?.deliveryVerified === true;
               const steps: { key: string; label: string; text: string; tone: StatusTone }[] = [
                 { key: 'save', label: '매핑결과저장', tone: saveError ? 'err' : operation === 'save' ? 'run' : complete ? 'done' : allReviewed ? 'now' : 'next',
                   text: operation === 'save' ? deliveryProgress : complete ? '전체 컬럼 DB 저장 완료' : allReviewed ? '전체 검토 완료 · DB 저장 대기' : `미검토 원본 ${snapshot.scope.sources.length-decisions.length}개 · 미저장 검토 ${drafts.length}개` },
                 { key: 'publish', label: '타겟모델 저장', tone: publishError ? 'err' : operation === 'publish' ? 'run' : delivered ? 'done' : complete ? 'now' : 'next',
-                  text: operation === 'publish' ? deliveryProgress : delivered ? '타겟모델 저장 및 OneLake 읽기 검증 완료 · 데이터팀 수신 별도 확인 필요' : complete ? '타겟모델 저장 상태 미확인' : '타겟모델 저장 대기 · DB 저장 필요' },
+                  text: operation === 'publish' ? deliveryProgress : delivered ? '타겟모델 저장 이력 및 현재 판본 확인 완료 · 데이터팀 수신 별도 확인 필요' : publishedInSession ? 'OneLake 저장 완료 · 실행용 저장 이력 확인 필요' : complete ? '타겟모델 저장 필요' : '타겟모델 저장 대기 · DB 저장 필요' },
                 { key: 'run', label: '매핑엔진 실행', tone: executionStatus?.tone ?? 'next', text: executionStatus?.text ?? '매핑엔진 실행 대기 · DB 저장 필요' },
               ];
               const current = steps.find(x => x.tone === 'err') ?? steps.find(x => x.tone === 'run') ?? steps.find(x => x.tone !== 'done') ?? steps[steps.length - 1];
