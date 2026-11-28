@@ -42,6 +42,8 @@ export function ProcessingView({ info, onRetry }: { info: ProcessingInfo; onRetr
         </svg>
         <span style={{ fontSize: 28, fontWeight: 700, letterSpacing: -0.6 }}>{label}</span>
         <span style={{ fontSize: 15, color: 'var(--f6E6E73)' }}>{info.etaText || elapsed}</span>
+        {/* 2026-11-28(토) [실행 중인 활동을 협의한 문구로 보여주려고] 지금 하는 일 문구 표시 추가 */}
+        {info.stepText && !info.failedText && <span style={{ fontSize: 15, color: 'var(--f3A3A3C)', textAlign: 'center' }}>{info.stepText}</span>}
       </div>
       {info.failedText && (
         <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--bF5F5F7)', borderRadius: 12, padding: '12px 16px', marginTop: 20, fontSize: 14, color: 'var(--f3A3A3C)' }}>

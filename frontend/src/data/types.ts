@@ -92,6 +92,8 @@ export interface IngestRun {
   /** 실패 안내 문구. Fabric 오류 원문은 오지 않는다 */
   message?: string | null;
   steps: IngestStep[];
+  // 2026-11-28(토) [실행 중인 활동을 협의한 문구로 보여주려고] 지금 하는 일 문구 추가
+  stepText?: string | null;
 }
 
 /** Bronze 적재 결과 (SCR-005, SCR-012) */
@@ -122,7 +124,7 @@ export interface ProcessingInfo {
   // 2026-11-19(목) [파일이 하나일 때 끝나기 전까지 게이지가 0%라 진행을 알 수 없어서] Fabric 실행 시작 시각과 지금 하는 일 추가
   /** Fabric 실행이 시작된 시각(UTC ISO). 실행 중일 때만 있다 */
   startedAt?: string | null;
-  /** 지금 하는 일 문구 (예: "지금 하는 일 · 데이터 형식 추정"). 알 수 없으면 없다 */
+  /** 지금 하는 일 문구 (예: "원본 데이터를 분석해 컬럼별 데이터 타입을 추정하고 있어요."). 알 수 없으면 없다 */
   stepText?: string | null;
   files: Array<{
     id: string;
