@@ -24,6 +24,7 @@ import './devTargetUpload.css';
 import { AiWorkflowProgress } from '../../layout/AiWorkflowProgress';
 import { AgentIcon } from './AgentIcons';
 import { AiAgentPanel } from './AiAgentPanel';
+import { DictionaryRegistrationDialog } from './DictionaryRegistrationDialog';
 import { ROUTES } from '../../routes';
 import { StepFooter, TARGET_TAB_ROUTE, TargetFrame, type TargetStep } from './TargetTabs';
 import { TARGET_CONFIRMED_EVENT } from '../../layout/useMappingGate';
@@ -613,11 +614,13 @@ export function FinalReviewPage() {
   const [inventoryVersion, setInventoryVersion] = useState(0);
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{ companyId: string; row: CustomerTargetRow }>();
+  const [dictionaryReview, setDictionaryReview] = useState(false);
+  const [registrationRow, setRegistrationRow] = useState<CustomerTargetRow>();
   const currentScope = useRef({ batchId, companyId, session });
   currentScope.current = { batchId, companyId, session };
   const visibleInventory = inventory?.companyId === companyId && inventory?.session === session ? inventory?.value : undefined;
   const deleteRow = pendingDelete?.companyId === companyId ? pendingDelete?.row : undefined;
-  useEffect(() => { setDeleteError(''); setPendingDelete(undefined); }, [companyId, session]);
+  useEffect(() => { setDeleteError(''); setPendingDelete(undefined); setRegistrationRow(undefined); setDictionaryReview(false); }, [companyId, session, batchId]);
   useEffect(() => {
     setInventory(undefined); setInventoryError('');
     if (!targetApi || !companyId || !session || session.role === 'requester') {
@@ -694,7 +697,12 @@ export function FinalReviewPage() {
       pendingRequest.current = undefined;
       setSaveNotice(additionalDesign ? '새 타겟 판본을 저장했어요. 기존 타겟과 매핑 이력은 유지됩니다.' : '타겟 설계를 서버에 확정했어요.');
       setInventoryVersion(version => version + 1);
-      navigate(paths.mapping, { state: { targetBatchId: batchId, targetRevision: confirmation.revision } });
+      if (dictionaryReview && provider.publicTermSnapshot && savedRows.length) {
+        setRegistrationRow(savedRows[0]);
+        setSaveNotice('타겟을 확정했어요. 신규 표준은 적재 검토에서 선택해 주세요. 다른 타겟은 이미 확정한 타겟 목록에서 등록할 수 있어요.');
+      } else {
+        navigate(paths.mapping, { state: { targetBatchId: batchId, targetRevision: confirmation.revision } });
+      }
     } catch (error) {
       setServerError(error instanceof Error ? error.message : '타겟 확정에 실패했어요.');
       if (error instanceof TargetConfirmError && !error.code.startsWith('TARGET_STORE_') && !error.code.startsWith('HTTP_5')) pendingRequest.current = undefined;
@@ -810,6 +818,10 @@ export function FinalReviewPage() {
       <div className="mt-actions">
         <button type="button" className="mt-btn" disabled={!!viewOnly || (!currentSaved && flow.columns.length > 0)} onClick={() => { flow.startNewTarget(); navigate(paths.target); }}>+ 타겟테이블 추가하기</button>
       </div>
+      {!viewOnly && provider.publicTermSnapshot && hasPendingDesign && <label className="mt-muted">
+        <input type="checkbox" checked={dictionaryReview} disabled={serverBusy}
+          onChange={event => setDictionaryReview(event.target.checked)} /> 타겟 확정 후 맵스사전 신규 적재 검토
+      </label>}
       <p id="maps-target-completion-unavailable" className="mt-muted" role="status">{statusNote}</p>
       {!targetApi && import.meta.env.MODE === 'development' && <div className="mt-actions">
         <button type="button" className="mt-btn"
@@ -822,7 +834,7 @@ export function FinalReviewPage() {
         {e2eSession.e2eAllTargetsReady && canCompleteAllDevTargets && <Link className="mt-btn primary" to={paths.mapping}>DEV 세션 AI 매핑 미리보기로</Link>}
       </div>}
     </>}
-    {(companyId || currentSaved || flow.designedTargets.length > 0) && <details className="mt-fold" aria-label="회원사 타겟 테이블 관리">
+    {(companyId || currentSaved || flow.designedTargets.length > 0) && <details className="mt-fold" aria-label="회원사 타겟 테이블 관리" open={dictionaryReview || undefined}>
       <summary>이미 확정한 타겟 <small>{flow.customerName} · {visibleInventory ? `${visibleInventory.tables.length}개` : '—'}</small></summary>
       <div className="mt-actions" style={{ marginBottom: 10 }}>
         {targetApi && companyId && <button type="button" className="mt-btn small" disabled={inventoryLoading || serverBusy}
@@ -852,6 +864,9 @@ export function FinalReviewPage() {
               <div className="mt-actions">
                 {draft && <button type="button" className="mt-btn small" disabled={serverBusy || (!currentSaved && flow.columns.length > 0)}
                   onClick={() => flow.selectTargetDesign(draft.id)}>보기</button>}
+                {!viewOnly && provider.publicTermSnapshot && row.status !== 'rejected' &&
+                  <button type="button" className="mt-btn small" disabled={serverBusy}
+                    onClick={() => setRegistrationRow(row)}>맵스사전 신규 적재</button>}
                 {!viewOnly && companyId && <button type="button" className="mt-btn small" disabled={!row.canDelete || serverBusy || inventoryLoading}
                   title={row.canDelete ? '타겟 삭제' : blocked} onClick={() => setPendingDelete({ companyId, row })}>삭제</button>}
               </div>
@@ -861,6 +876,9 @@ export function FinalReviewPage() {
         })}</tbody>
       </table></div>}
     </details>}
+    {registrationRow && provider.publicTermSnapshot && !viewOnly &&
+      <DictionaryRegistrationDialog key={registrationRow.batchId + registrationRow.revision + registrationRow.tableId}
+        api={provider.publicTermSnapshot} row={registrationRow} onClose={() => setRegistrationRow(undefined)} />}
     {deleteRow && <div className="mt-modal-overlay" role="presentation" onMouseDown={() => { if (!serverBusy) setPendingDelete(undefined); }}>
       <section className="mt-modal" role="dialog" aria-modal="true" aria-labelledby="maps-target-delete-title"
         onMouseDown={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape' && !serverBusy) setPendingDelete(undefined); }}>

@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
+import type { DictionaryMatch } from '../../data/publicTermSnapshot';
 import type { DirectSourceCsvResult, DirectTargetSelection, DirectCsvRecommendationSource, DirectCsvQuestionContext, PublicTargetSearchAnswer } from '../../data/directSourceCsv';
 import { useSession } from '../../session/SessionContext';
 import { useSelectedBatch } from '../../session/selectedBatch';
@@ -342,10 +343,41 @@ function useFlowState() {
 
   async function askRecommendations(result: DirectSourceCsvResult, scope: '__target__' | '__single__' | '__all__',
     text: string, signal: AbortSignal, details: DirectCsvQuestionContext = {}) {
-    const [publicReply, independentReply] = await Promise.allSettled([
+    const preferred = result.standardization.find(row => row.id === details.preferredSourceId);
+    const concept = requestedUnboundTargetConcept(text);
+    const queries = [...new Set((scope === '__all__' ? result.standardization.map(row => row.sourceName) :
+      [concept, preferred?.sourceName].filter((value): value is string => !!value))
+      .map(value => value.trim()).filter(value => value.length > 0 && value.length <= 120))].slice(0, 64);
+    const [publicReply, independentReply, projectReply] = await Promise.allSettled([
       provider.publicTargetSearch?.(result, scope, text, signal, details),
       provider.directCsvAssistant!(result, scope, null, text, signal, details),
+      queries.length ? provider.publicTermSnapshot?.matches(queries, signal) : Promise.resolve([] as DictionaryMatch[]),
     ]);
+    const projectMatches = projectReply.status === 'fulfilled' ? projectReply.value ?? [] : [];
+    const normalize = (value: string) => value.trim().normalize('NFKC').toUpperCase();
+    const projectProposals: ColumnProposal[] = projectMatches.flatMap(match => match.terms.flatMap(term => {
+      if (!term.physicalName || !term.dataType || !term.companyName) return [];
+      // A registered project standard is review evidence, not a public term_id or an automatic mapping.
+      const matches = result.standardization.filter(row => normalize(row.sourceName) === normalize(match.query) &&
+        [term.label, term.physicalName!].some(value => normalize(value) === normalize(row.sourceName)));
+      const source = scope === '__target__' ? undefined : scope === '__all__'
+        ? matches.length === 1 ? matches[0] : undefined
+        : preferred && matches.some(row => row.id === preferred.id) ? preferred : undefined;
+      if (scope === '__all__' && !source) return [];
+      return [{
+        key: 'project-' + result.previewId + '-' + term.id + '-' + (source?.id ?? 'target'),
+        sourceId: source?.id, sourceUnbound: !source, basis: 'unregistered' as const,
+        registeredProject: true, logicalName: term.label, physicalName: term.physicalName,
+        type: term.dataType, domain: '—',
+        definition: '맵스사전 등록 ' + (term.kind === 'standard_word' ? '표준단어' : '표준용어') + ' · ' + term.companyName + ' · 업무 적합성 재검토 필요',
+        sources: source ? [{ tableId: result.revision, column: source.sourceName }] : [],
+        matched: !!source,
+      }];
+    })).filter((proposal, index, all) => all.findIndex(item => item.key === proposal.key) === index);
+    const projectText = projectProposals.length ? '맵스사전 프로젝트표준 추천 · ' + projectProposals.map(item =>
+      item.logicalName + ' (' + item.physicalName + ')').join(', ') : projectReply.status === 'rejected'
+      ? '등록 프로젝트표준 조회를 완료하지 못했습니다.' : '';
+
     const search = publicReply.status === 'fulfilled' ? publicReply.value ?? null : null;
     const fallbackIds = new Set(search?.outcomes.filter(item =>
       ['disabled', 'permission_denied', 'version_mismatch', 'unavailable'].includes(item.status)).map(item => item.sourceId));
@@ -366,7 +398,8 @@ function useFlowState() {
         return `공공표준 추천${name ? ` · ${name}` : ''} · ${messages[outcome.status]}`;
       }).join('\n');
     return { answer: independentReply.status === 'fulfilled' ? independentReply.value : null,
-      search, searchText, fallbackIds, searchProposals: publicProposals(result, search) };
+      search, searchText: [searchText, projectText].filter(Boolean).join('\n'), fallbackIds,
+      searchProposals: [...publicProposals(result, search), ...projectProposals] };
   }
 
   async function ask(scope: Scope, text: string, signal: AbortSignal, columnName?: string) {

@@ -12,6 +12,7 @@ export interface ColumnProposal {
   searchPreviewId?: string;
   searchVersion?: string;
   searchRank?: number;
+  registeredProject?: boolean;
   fallbackFields?: boolean;
   needsPhysicalNameReview?: boolean;
   standard?: PublicStandardMetadata;
