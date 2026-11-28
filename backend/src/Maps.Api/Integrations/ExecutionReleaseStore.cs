@@ -42,6 +42,17 @@ public sealed class ExecutionReleaseStore(MapsDbContext db, MappingExecutionEvid
         db.MappingExecutionReleases.AsNoTracking().AnyAsync(row =>
             row.BatchId == batchId && row.ActiveBatchId == batchId && row.Id != releaseId, ct);
 
+    public Task<MappingExecutionRelease?> FindOtherActiveReleaseAsync(Guid batchId, Guid releaseId, CancellationToken ct) =>
+        db.MappingExecutionReleases.SingleOrDefaultAsync(row =>
+            row.BatchId == batchId && row.ActiveBatchId == batchId && row.Id != releaseId, ct);
+
+    public Task<bool> SaveBlockerRetirementAsync(MappingExecutionRelease blocker, MappingExecutionRelease replacement, CancellationToken ct)
+    {
+        // Include the replacement's original concurrency token in the same atomic SQL save.
+        replacement.Version = Guid.NewGuid();
+        return SaveAsync(blocker, ct);
+    }
+
     public Task<List<MappingExecutionRelease>> ListAsync(Guid batchId, Guid customerId, CancellationToken ct) =>
         db.MappingExecutionReleases.AsNoTracking().Where(row => row.BatchId == batchId && row.CustomerId == customerId)
             .OrderByDescending(row => row.CreatedAt).ToListAsync(ct);

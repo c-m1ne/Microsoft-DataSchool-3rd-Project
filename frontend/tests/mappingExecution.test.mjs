@@ -221,3 +221,23 @@ test('execution retry uses the exact previous job and a separate server gate', a
   assert.ok(panel.includes('latest.executionRetryAllowed !== true'));
   assert.ok(panel.includes('api.retryExecution(batchId, latest.releaseId, previousJobId)'));
 });
+
+
+test('blocker retirement pins the release, version and observed job; no automatic retirement of another source', async () => {
+  const requests = [];
+  const api = createMappingExecutionApi(async (path, init) => { requests.push([path, init?.method ?? 'GET']); });
+  await api.blocker('batch-a', 'new-release');
+  await api.retireBlocker('batch-a', 'new-release', { releaseId: 'old-release', version: 'old-version', fabricJobId: 'old-job' });
+  assert.deepEqual(requests, [
+    ['/api/batches/batch-a/mapping-execution/releases/new-release/blocker', 'GET'],
+    ['/api/batches/batch-a/mapping-execution/releases/new-release/retire-blocker?expectedBlockerId=old-release&expectedBlockerVersion=old-version&expectedJobId=old-job', 'POST'],
+  ]);
+  const retired = { executionStatus: 'RETIRED_UNCLAIMED', revokedAt: 'x', completedAt: 'x' };
+  assert.match(executionDisplay(retired).text, /종료/);
+  assert.equal(exports.executionTone(retired), 'err');
+  assert.equal(isCandidateReady(retired), false);
+  const panel = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
+  assert.ok(panel.includes('blocker && !blocker.retirementAllowed'));
+  assert.ok(panel.includes('if (!accepted) return;'));
+  assert.ok(panel.indexOf('api.retireBlocker(batchId, latest.releaseId, blocker)') < panel.indexOf("api.transition(batchId, latest.releaseId, 'activate')"));
+});

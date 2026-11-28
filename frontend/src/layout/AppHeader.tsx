@@ -157,7 +157,8 @@ export function AppHeader({ notifications, security, conn }: Props) {
           </label>
         )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          {isRequester && <div style={{ flex: '1 1 0' }} />}
+          {/* 2026-11-28(토) [서버 연결됨을 다시 우측으로 빼 달라는 요청]으로 관리자도 연결 상태를 아이콘 옆 오른쪽 끝에 두도록 수정 */}
+          <div style={{ flex: '1 1 0' }} />
           {/* 2026-11-26(목) [어떤 회원사로 업로드 중인지 우측에 보여 달라는 요청]으로 초록 점 · 회원사 이름 · 업로드 중 표시 추가 */}
           {isRequester && uploadCompany && (
             <div role="status" aria-label={`${uploadCompany} 업로드 중`} style={{ height: 32, padding: '0 12px', borderRadius: 4, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, whiteSpace: 'nowrap', flex: 'none' }}>
@@ -180,7 +181,6 @@ export function AppHeader({ notifications, security, conn }: Props) {
             <b style={{ fontWeight: 600, color: conn.net === 'checking' ? 'var(--f6E6E73)' : NET_COLOR[conn.net] }}>{conn.title}</b>
             {conn.detail && <span className="maps-hdr-wide" style={{ color: 'var(--f6E6E73)' }}>{conn.detail}</span>}
           </span>
-          {!isRequester && <div style={{ flex: '1 1 0' }} />}
           <div style={{ display: 'flex', alignItems: 'center', gap: 2, flex: 'none' }}>
             <IconBtn label="보안 상태" on={open === 'sec'} onClick={() => toggle('sec')}>
               <Ico d={I.shield} />
