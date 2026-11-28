@@ -223,6 +223,8 @@ public static partial class BatchEndpoints
                     startedAt = run.StartedAt ?? b.StartedAt,
                     endedAt = run.EndedAt,
                     message = run.Status == "failed" ? Say(u, "제출하지 못했어요. 관리자에게 문의해 주세요.", "적재하지 못했어요. 관리자에게 문의해 주세요.") : null,
+                    // 2026-11-28(토) [실행 중인 활동을 협의한 문구로 보여주려고] 지금 하는 일 문구(stepText) 추가
+                    stepText = run.Status == "running" ? PipelineActivityText.For(run.Steps) : null,
                     steps = run.Steps.Select(x => new { name = x.Name, status = x.Status }),
                 });
             }
@@ -344,6 +346,8 @@ public static partial class BatchEndpoints
                     startedAt = run.StartedAt,
                     endedAt = run.EndedAt,
                     message = run.Status == "failed" ? "프로파일링 · DQ 검사를 마치지 못했어요. 다시 시도하거나 데이터 팀에 문의해 주세요." : null,
+                    // 2026-11-28(토) [실행 중인 활동을 협의한 문구로 보여주려고] 지금 하는 일 문구(stepText) 추가
+                    stepText = run.Status == "running" ? PipelineActivityText.For(run.Steps) : null,
                     steps = run.Steps.Select(x => new { name = x.Name, status = x.Status }),
                 });
             }

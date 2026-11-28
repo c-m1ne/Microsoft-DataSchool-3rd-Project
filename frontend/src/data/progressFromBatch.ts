@@ -27,7 +27,8 @@ export function buildProgress(summary: BatchSummary, profiling: ProfilingResult 
       stages[1] = { state: 'now', big: '—', unit: '', caption: '적재 결과를 확인해 주세요', nowCta: '적재 확인하기' };
       todo = { title: '적재 결과를 확인해 주세요', description: '표를 확인한 뒤 다음 단계로 넘겨요', ctaLabel: '브론즈 테이블 적재 열기', targetStage: 1 };
     } else {
-      stages[1] = { state: 'run', big: '—', unit: '', caption: '브론즈에 적재 중이에요' };
+      // 2026-11-28(토) [실행 중인 활동을 협의한 문구로 보여주려고] 지금 하는 일 문구가 있으면 단계 문구로 쓰도록 수정
+      stages[1] = { state: 'run', big: '—', unit: '', caption: run?.stepText || '브론즈에 적재 중이에요' };
     }
   }
 
@@ -52,7 +53,7 @@ export function buildProgress(summary: BatchSummary, profiling: ProfilingResult 
       const profRunning = files.some((f) => f.status === '대기 중' || f.status === '프로파일링 중');
       const dqRunning = files.some((f) => f.status === 'DQ 검사 중');
       stages[2] = profRunning || dqRunning
-        ? { state: 'run', big, unit, caption: profRunning ? '프로파일링 중이에요' : 'DQ 검사 중이에요' }
+        ? { state: 'run', big, unit, caption: proc?.stepText || (profRunning ? '프로파일링 중이에요' : 'DQ 검사 중이에요') }
         : { state: 'done', big, unit, caption: '프로파일링과 DQ 검사를 마쳤어요' };
     } else {
       stages[2] = { state: 'done', big, unit, caption: '프로파일링과 DQ 검사를 마쳤어요' };
