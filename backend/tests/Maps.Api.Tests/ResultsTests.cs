@@ -177,7 +177,7 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
     [Fact]
     public async Task Mapping_readiness_uses_history_when_rule_aggregates_are_unavailable()
     {
-        var batch = await Confirmed("Synthetic readiness history", "succeeded", Done());
+        var batch = await Confirmed("SyntheticReadinessHistory", "succeeded", Done());
         f.Fabric.ProfilingRun = new("succeeded", T0.AddMinutes(-1), T0.AddMinutes(10), null, []);
         Assert.Equal(HttpStatusCode.NoContent, (await As("admin").PostAsJsonAsync(
             $"/api/batches/{batch}/dq-review/decisions", new { fileIds = new[] { A, B }, decision = "silver" })).StatusCode);
