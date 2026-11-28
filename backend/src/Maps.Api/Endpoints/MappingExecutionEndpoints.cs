@@ -34,9 +34,11 @@ public static class MappingExecutionEndpoints
             CompanyAccess.ObjectId(user) == objectId;
     }
 
-    internal static bool AllowsCustomer(IConfiguration settings, Guid customerId) =>
-        settings.GetSection("MappingExecution:FabricCustomerIds").GetChildren()
-            .Any(item => Guid.TryParse(item.Value, out var id) && id != Guid.Empty && id == customerId);
+    internal static Task<bool> AllowsCustomerAsync(MapsDbContext db, Guid batchId, Guid customerId, CancellationToken ct) =>
+        db.Companies.AsNoTracking().AnyAsync(company =>
+            customerId != Guid.Empty && batchId != Guid.Empty && company.Id == customerId &&
+            company.Status == "활성" && !company.Archived &&
+            db.Batches.Any(batch => batch.Id == batchId && batch.CompanyId == company.Id), ct);
 
     internal static bool CaptureEnabled(IConfiguration settings, ExecutionReleaseStore store) =>
         settings.GetValue<bool>("MappingExecution:Enabled") && store.IsSqlBacked;
@@ -119,9 +121,11 @@ public static class MappingExecutionEndpoints
         var settings = services.GetRequiredService<IConfiguration>();
         if (!settings.GetValue<bool>("MappingExecution:Enabled")) return;
         var store = services.GetRequiredService<ExecutionReleaseStore>();
-        if (!CaptureEnabled(settings, store) || !AllowsCustomer(settings, delivery.CustomerId)) return;
+        if (!CaptureEnabled(settings, store)) return;
         try
         {
+            var db = services.GetRequiredService<MapsDbContext>();
+            if (!await AllowsCustomerAsync(db, delivery.BatchId, delivery.CustomerId, ct)) return;
             await store.CaptureAsync(delivery, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
@@ -139,7 +143,7 @@ public static class MappingExecutionEndpoints
         var customer = await db.Batches.AsNoTracking().Where(x => x.Id == batchId)
             .Select(x => (Guid?)x.CompanyId).SingleOrDefaultAsync(ct);
         if (customer is null) return Results.NotFound();
-        if (!AllowsCustomer(settings, customer.Value)) return Results.Forbid();
+        if (!await AllowsCustomerAsync(db, batchId, customer.Value, ct)) return Results.Forbid();
 
         var releases = await store.ListAsync(batchId, customer.Value, ct);
         foreach (var release in releases)
@@ -163,7 +167,7 @@ public static class MappingExecutionEndpoints
         var customer = await db.Batches.AsNoTracking().Where(x => x.Id == batchId)
             .Select(x => (Guid?)x.CompanyId).SingleOrDefaultAsync(ct);
         if (customer is null) return Results.NotFound();
-        if (!AllowsCustomer(settings, customer.Value)) return Results.Forbid();
+        if (!await AllowsCustomerAsync(db, batchId, customer.Value, ct)) return Results.Forbid();
         var delivery = await TargetEndpoints.DeliverAsync(batchId, db, targets, services, settings, ct,
             includeMapping: true, expectedTargetVersion: targetVersion);
         if (delivery.Reference is not { } reference) return Conflict(delivery.Code);
@@ -262,13 +266,13 @@ public static class MappingExecutionEndpoints
         row.ExecutionStatus, row.ExecutionCode, row.CompletedAt, fabricStatus,
     });
 
-    static async Task<IResult> StatusAsync(Guid batchId, Guid releaseId, ExecutionReleaseStore store,
+    static async Task<IResult> StatusAsync(Guid batchId, Guid releaseId, MapsDbContext db, ExecutionReleaseStore store,
         IHttpClientFactory http, IConfiguration settings, CancellationToken ct)
     {
         if (!store.IsSqlBacked) return Unavailable("mapping_execution_sql_required");
         var row = await store.FindAsync(batchId, releaseId, ct);
         if (row is null) return Results.NotFound();
-        if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
+        if (!await AllowsCustomerAsync(db, batchId, row.CustomerId, ct)) return Results.Forbid();
         return await StatusViewAsync(row, store, http, settings, ct);
     }
 
@@ -298,7 +302,7 @@ public static class MappingExecutionEndpoints
         }
     }
 
-    static async Task<IResult> ApproveAsync(Guid batchId, Guid releaseId, ClaimsPrincipal user, IConfiguration settings,
+    static async Task<IResult> ApproveAsync(Guid batchId, Guid releaseId, MapsDbContext db, ClaimsPrincipal user, IConfiguration settings,
         ExecutionReleaseStore store, CancellationToken ct)
     {
         if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
@@ -306,7 +310,7 @@ public static class MappingExecutionEndpoints
         if (row is null) return Results.NotFound();
         if (row.RevokedAt is not null || !PackageVerified(row))
             return Conflict("mapping_execution_package_or_approval_unavailable");
-        if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
+        if (!await AllowsCustomerAsync(db, batchId, row.CustomerId, ct)) return Results.Forbid();
         if (await store.CurrentAsync(row, ct) is null) return Conflict(Rejected);
         if (row.ApprovedAt is not null) return View(row);
         Actor(user, out var id);
@@ -315,14 +319,14 @@ public static class MappingExecutionEndpoints
         return await store.SaveAsync(row, ct) ? View(row) : Busy();
     }
 
-    static async Task<IResult> ActivateAsync(Guid batchId, Guid releaseId, ClaimsPrincipal user, IConfiguration settings,
+    static async Task<IResult> ActivateAsync(Guid batchId, Guid releaseId, MapsDbContext db, ClaimsPrincipal user, IConfiguration settings,
         ExecutionReleaseStore store, CancellationToken ct)
     {
         if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
         var row = await store.FindAsync(batchId, releaseId, ct);
         if (row is null) return Results.NotFound();
         if (row.RevokedAt is not null || row.ApprovedAt is null || !PackageVerified(row)) return Conflict("mapping_execution_approval_required");
-        if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
+        if (!await AllowsCustomerAsync(db, batchId, row.CustomerId, ct)) return Results.Forbid();
         if (await store.CurrentAsync(row, ct) is null) return Conflict(Rejected);
         if (row.ActivatedAt is not null) return View(row);
         Actor(user, out var id);
@@ -359,7 +363,7 @@ public static class MappingExecutionEndpoints
         row.CompletedAt is not null && row.ExecutionStatus is "SUCCEEDED" or "COMPLETED_WITH_QUARANTINE"
             or "CANDIDATE_READY" or "CANDIDATE_READY_WITH_QUARANTINE";
 
-    static async Task<IResult> StartAsync(Guid batchId, Guid releaseId, ClaimsPrincipal user, IConfiguration settings,
+    static async Task<IResult> StartAsync(Guid batchId, Guid releaseId, MapsDbContext db, ClaimsPrincipal user, IConfiguration settings,
         ExecutionReleaseStore store, IHttpClientFactory http, CancellationToken ct)
     {
         if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
@@ -367,7 +371,7 @@ public static class MappingExecutionEndpoints
         if (jobs is null) return Unavailable("mapping_execution_configuration_required");
         var row = await store.FindAsync(batchId, releaseId, ct);
         if (row is null) return Results.NotFound();
-        if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
+        if (!await AllowsCustomerAsync(db, batchId, row.CustomerId, ct)) return Results.Forbid();
         if (!Active(row)) return Conflict("mapping_execution_activation_required");
         if (row.DispatchId is not null) return View(row);
         var input = await store.CurrentAsync(row, ct);
@@ -403,7 +407,7 @@ public static class MappingExecutionEndpoints
         row.ExecutionStatus is "CANDIDATE_READY" or "CANDIDATE_READY_WITH_QUARANTINE";
 
     // 2026-11-26(목) [골드 적재 시작 기록을 DB에 남기는 방식이 정해지지 않아서] 기록 없이 Fabric 작업 ID만 돌려주는 골드 적재 시작 추가
-    static async Task<IResult> StartGoldLoadAsync(Guid batchId, Guid releaseId, IConfiguration settings,
+    static async Task<IResult> StartGoldLoadAsync(Guid batchId, Guid releaseId, MapsDbContext db, IConfiguration settings,
         ExecutionReleaseStore store, IGoldMappingRunResolver resolver, IHttpClientFactory http, CancellationToken ct)
     {
         if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
@@ -411,7 +415,7 @@ public static class MappingExecutionEndpoints
             return Unavailable("gold_load_configuration_required");
         var row = await store.FindAsync(batchId, releaseId, ct);
         if (row is null) return Results.NotFound();
-        if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
+        if (!await AllowsCustomerAsync(db, batchId, row.CustomerId, ct)) return Results.Forbid();
         if (!CandidateReady(row)) return Conflict("gold_load_mapping_not_ready");
         var input = await store.CurrentAsync(row, ct);
         if (input is null) return Conflict(Rejected);
@@ -435,7 +439,7 @@ public static class MappingExecutionEndpoints
         }
     }
 
-    static async Task<IResult> GoldLoadStatusAsync(Guid batchId, Guid releaseId, Guid jobId, IConfiguration settings,
+    static async Task<IResult> GoldLoadStatusAsync(Guid batchId, Guid releaseId, MapsDbContext db, Guid jobId, IConfiguration settings,
         ExecutionReleaseStore store, IHttpClientFactory http, CancellationToken ct)
     {
         if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
@@ -443,7 +447,7 @@ public static class MappingExecutionEndpoints
             return Unavailable("gold_load_configuration_required");
         var row = await store.FindAsync(batchId, releaseId, ct);
         if (row is null) return Results.NotFound();
-        if (!AllowsCustomer(settings, row.CustomerId)) return Results.Forbid();
+        if (!await AllowsCustomerAsync(db, batchId, row.CustomerId, ct)) return Results.Forbid();
         try
         {
             return Results.Ok(new { releaseId, fabricJobId = jobId, fabricStatus = await jobs.ReadGoldStatusAsync(jobId, ct) ?? "Unavailable" });
@@ -454,18 +458,18 @@ public static class MappingExecutionEndpoints
         }
     }
 
-    static async Task<MappingExecutionRelease?> ServiceRow(Guid batchId, Guid releaseId, IConfiguration settings,
+    static async Task<MappingExecutionRelease?> ServiceRow(Guid batchId, Guid releaseId, MapsDbContext db, IConfiguration settings,
         ExecutionReleaseStore store, CancellationToken ct)
     {
         if (!Ready(settings, store)) return null;
         var row = await store.FindAsync(batchId, releaseId, ct);
-        return row is not null && AllowsCustomer(settings, row.CustomerId) ? row : null;
+        return row is not null && await AllowsCustomerAsync(db, batchId, row.CustomerId, ct) ? row : null;
     }
 
-    static async Task<IResult> PreparationAsync(Guid batchId, Guid releaseId, IConfiguration settings,
+    static async Task<IResult> PreparationAsync(Guid batchId, Guid releaseId, MapsDbContext db, IConfiguration settings,
         ExecutionReleaseStore store, CancellationToken ct)
     {
-        var row = await ServiceRow(batchId, releaseId, settings, store, ct);
+        var row = await ServiceRow(batchId, releaseId, db, settings, store, ct);
         if (row is null) return Results.NotFound();
         if (row.RevokedAt is not null || row.ApprovedAt is not null || PackageVerified(row) ||
             row.PreparationCode is PreparationFailed or PreparationCancelled)
@@ -476,10 +480,10 @@ public static class MappingExecutionEndpoints
 
     public sealed record PreparationResult(string? PackageText, string? PackageSha256, string[]? Blockers);
 
-    static async Task<IResult> SavePreparationAsync(Guid batchId, Guid releaseId, PreparationResult result,
+    static async Task<IResult> SavePreparationAsync(Guid batchId, Guid releaseId, MapsDbContext db, PreparationResult result,
         IConfiguration settings, ExecutionReleaseStore store, CancellationToken ct)
     {
-        var row = await ServiceRow(batchId, releaseId, settings, store, ct);
+        var row = await ServiceRow(batchId, releaseId, db, settings, store, ct);
         if (row is null) return Results.NotFound();
         if (row.RevokedAt is not null) return Conflict("mapping_execution_revoked");
         if (PackageVerified(row))
@@ -524,10 +528,10 @@ public static class MappingExecutionEndpoints
     public sealed record AuthorizationQuery(Guid DispatchId, Guid ClaimId, Dictionary<string, string>? Request);
     public sealed record RunCompletion(Guid DispatchId, Guid ClaimId, string? Status, string? Code);
 
-    static async Task<IResult> ClaimAsync(Guid batchId, Guid releaseId, RunClaim claim, IConfiguration settings,
+    static async Task<IResult> ClaimAsync(Guid batchId, Guid releaseId, MapsDbContext db, RunClaim claim, IConfiguration settings,
         ExecutionReleaseStore store, CancellationToken ct)
     {
-        var row = await ServiceRow(batchId, releaseId, settings, store, ct);
+        var row = await ServiceRow(batchId, releaseId, db, settings, store, ct);
         if (row is null) return Results.NotFound();
         // The pipeline carries the existing ExecutionRequest only. Resolve the dispatch from the
         // authenticated, active SQL reservation; a caller cannot select a different dispatch.
@@ -547,10 +551,10 @@ public static class MappingExecutionEndpoints
         actual is not null && expected.Count == actual.Count &&
         expected.All(item => actual.TryGetValue(item.Key, out var value) && value == item.Value);
 
-    static async Task<IResult> AuthorizationAsync(Guid batchId, Guid releaseId, AuthorizationQuery query,
+    static async Task<IResult> AuthorizationAsync(Guid batchId, Guid releaseId, MapsDbContext db, AuthorizationQuery query,
         IConfiguration settings, ExecutionReleaseStore store, CancellationToken ct)
     {
-        var row = await ServiceRow(batchId, releaseId, settings, store, ct);
+        var row = await ServiceRow(batchId, releaseId, db, settings, store, ct);
         if (row is null) return Results.NotFound();
         if (!Active(row) || query.DispatchId == Guid.Empty || row.DispatchId != query.DispatchId ||
             query.ClaimId == Guid.Empty || row.ClaimId != query.ClaimId || row.CompletedAt is not null)
@@ -580,10 +584,10 @@ public static class MappingExecutionEndpoints
         });
     }
 
-    static async Task<IResult> CompleteAsync(Guid batchId, Guid releaseId, RunCompletion result,
+    static async Task<IResult> CompleteAsync(Guid batchId, Guid releaseId, MapsDbContext db, RunCompletion result,
         IConfiguration settings, ExecutionReleaseStore store, CancellationToken ct)
     {
-        var row = await ServiceRow(batchId, releaseId, settings, store, ct);
+        var row = await ServiceRow(batchId, releaseId, db, settings, store, ct);
         if (row is null) return Results.NotFound();
         if (result.DispatchId == Guid.Empty || row.DispatchId != result.DispatchId ||
             result.ClaimId == Guid.Empty || row.ClaimId != result.ClaimId ||
