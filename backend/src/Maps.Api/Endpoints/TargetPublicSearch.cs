@@ -155,6 +155,71 @@ internal static partial class TargetPublicSearch
         { throw new SearchFailure("unavailable"); }
     }
 
+
+    // Dictionary browsing is read-only and deliberately excludes raw source records.
+    internal sealed record CatalogResult(string Status, long Total, JsonElement[] Rows);
+    internal static async Task<CatalogResult> BrowseCatalogAsync(HttpContext context, string kind,
+        string query, int skip, int top, IReadOnlyList<string>? exact = null)
+    {
+        if (kind is not ("standard_word" or "standard_term") || skip < 0 || top is < 1 or > 100)
+            throw new ArgumentException("Invalid dictionary request.");
+        var config = context.RequestServices.GetRequiredService<IConfiguration>();
+        var index = config["Ai:SearchIndex"];
+        if (!config.GetValue("Ai:SearchEnabled", true) || string.IsNullOrWhiteSpace(index) || !IndexName().IsMatch(index) ||
+            !Uri.TryCreate(config["Ai:SearchEndpoint"], UriKind.Absolute, out var endpoint) ||
+            endpoint.Scheme != Uri.UriSchemeHttps || !endpoint.Host.EndsWith(".search.windows.net", StringComparison.OrdinalIgnoreCase) ||
+            !endpoint.IsDefaultPort || !string.IsNullOrEmpty(endpoint.UserInfo) || endpoint.PathAndQuery != "/" || endpoint.Fragment.Length != 0)
+            return new("disabled", 0, []);
+        var filter = "active eq true and license_verified eq true and origin eq 'public_standard' " +
+            "and customer_id eq null and project_id eq null and reference_type eq " + Quote(kind) +
+            " and catalog_version eq " + Quote(DirectCsvNative.Catalog) +
+            " and reference_version eq " + Quote(DirectCsvNative.Edition);
+        // A word is not necessarily an eligible whole-column recommendation.
+        if (exact is { Count: > 0 })
+            filter += " and (" + string.Join(" or ", exact.Select(value =>
+                "label eq " + Quote(value) + " or aliases/any(a: a eq " + Quote(value) + ")")) + ")";
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            TokenCredential credential = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID"))
+                ? context.RequestServices.GetService<TokenCredential>() ?? LocalCredential : ManagedCredential;
+            var token = await credential.GetTokenAsync(Scope, timeout.Token);
+            using var request = new HttpRequestMessage(HttpMethod.Post,
+                new Uri(endpoint, $"indexes/{index}/docs/search?api-version=2024-07-01"))
+            {
+                Content = JsonContent.Create(new
+                {
+                    search = string.IsNullOrWhiteSpace(query) ? "*" : query,
+                    filter, skip, top, count = true, queryType = "simple",
+                    searchFields = "label,aliases,definition",
+                    select = "reference_id,reference_type,label,aliases,definition,catalog_version,reference_version",
+                })
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+            var client = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("maps-search");
+            using var response = await client.SendAsync(request, timeout.Token);
+            if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized)
+                return new("permission_denied", 0, []);
+            response.EnsureSuccessStatusCode();
+            using var document = await response.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: timeout.Token);
+            if (document is null || !document.RootElement.TryGetProperty("value", out var rows) ||
+                rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() > top ||
+                !document.RootElement.TryGetProperty("@odata.count", out var count) ||
+                !count.TryGetInt64(out var total) || total < 0)
+                return new("unavailable", 0, []);
+            var values = rows.EnumerateArray().Select(row => row.Clone()).ToArray();
+            if (values.Any(row => Text(row, "reference_type") != kind || !CorrectEdition(row) ||
+                string.IsNullOrWhiteSpace(Text(row, "reference_id")) || string.IsNullOrWhiteSpace(Text(row, "label"))))
+                return new("version_mismatch", 0, []);
+            return new("ok", total, values);
+        }
+        catch (AuthenticationFailedException) { return new("permission_denied", 0, []); }
+        catch (Exception ex) when (!context.RequestAborted.IsCancellationRequested &&
+            ex is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException)
+        { return new("unavailable", 0, []); }
+    }
+
     internal static string? Text(JsonElement item, string key) => item.ValueKind == JsonValueKind.Object &&
         item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
     static bool IsExact(PublicSearchCandidate candidate, string? text) => text is not null &&

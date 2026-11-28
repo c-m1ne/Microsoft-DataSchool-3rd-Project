@@ -1,0 +1,284 @@
+using System.Data;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Maps.Api.Auth;
+using Maps.Api.Data;
+using Maps.Api.Domain;
+using Maps.Api.Integrations;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace Maps.Api.Endpoints;
+
+public static class MapsDictionaryEndpoints
+{
+    internal const string Stage = "맵스사전";
+    internal const string Register = "신규 표준 적재";
+    const int PageSize = 20;
+    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    internal sealed record Entry(string Kind, string Label, string PhysicalName, string DataType,
+        string TargetRevision, string TableId, string ColumnId);
+    public sealed record Candidate(string ColumnId, string Label, string PhysicalName, string DataType);
+    public sealed record Selection(string ColumnId, string Kind);
+    public sealed record Registration(string Revision, string TableId, Selection[] Selections);
+    public sealed record MatchQuery(string[] Queries);
+    internal sealed record Row(string Id, string Label, string[] Aliases, string Kind, string Source,
+        string? Definition, string? PhysicalName, string? DataType, Guid? CompanyId, string? CompanyName,
+        string? Revision, DateTime? RegisteredAt);
+    sealed record CompanyOption(Guid Id, string Name);
+    sealed record Stored(Guid Id, Guid CompanyId, string CompanyName, DateTime At, Entry Entry);
+
+    public static void MapMapsDictionary(this WebApplication app)
+    {
+        var entra = !string.IsNullOrWhiteSpace(app.Configuration["Entra:TenantId"]) &&
+            !string.IsNullOrWhiteSpace(app.Configuration["Entra:ClientId"]);
+        var local = app.Environment.IsDevelopment() &&
+            string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID")) &&
+            app.Configuration.GetValue<bool>("DirectSourceCsv:AllowDevelopmentAuth");
+        if (!entra && !local) return;
+        // All cross-company catalog reads are restricted to IT roles.
+        var group = app.MapGroup("/api/ai/maps-dictionary").RequireAuthorization(Policies.AdminOrViewer);
+        group.MapGet("", BrowseAsync);
+        group.MapPost("matches", MatchAsync).RequireAuthorization(Policies.AdminOnly);
+        var registration = app.MapGroup("/api/batches/{batchId:guid}/maps-dictionary").RequireAuthorization(Policies.AdminOnly);
+        registration.MapGet("candidates", CandidatesAsync);
+        registration.MapPost("register", RegisterAsync);
+    }
+
+    static IResult Error(int status, string code) => Results.Json(new { code }, statusCode: status);
+    internal static bool Kind(string? value) => value is "standard_word" or "standard_term";
+    internal static string Normalize(string value) => value.Trim().Normalize(NormalizationForm.FormKC).ToUpperInvariant();
+    internal static bool ValidName(string? value) => value is { Length: >= 2 and <= 120 } &&
+        value == value.Trim() && value.Any(char.IsLetter) &&
+        value.All(ch => char.IsLetterOrDigit(ch) || ch is ' ' or '_' or '-' or '(' or ')' or '·');
+    internal static bool ValidPhysical(string? value) => value is { Length: > 0 and <= 128 } &&
+        Regex.IsMatch(value, @"\A[A-Za-z_][A-Za-z0-9_]*\z", RegexOptions.CultureInvariant);
+    internal static bool Matches(Entry entry, string query) =>
+        Normalize(entry.Label) == Normalize(query) || Normalize(entry.PhysicalName) == Normalize(query);
+    internal static bool Conflicts(Entry left, Entry right) => left.Kind == right.Kind &&
+        (Normalize(left.Label) == Normalize(right.Label) || Normalize(left.PhysicalName) == Normalize(right.PhysicalName));
+    internal static bool Same(Entry left, Entry right) => left.Kind == right.Kind &&
+        Normalize(left.Label) == Normalize(right.Label) && Normalize(left.PhysicalName) == Normalize(right.PhysicalName) &&
+        StringComparer.OrdinalIgnoreCase.Equals(left.DataType, right.DataType);
+
+    static Entry? Parse(string? note)
+    {
+        if (note is null) return null;
+        try
+        {
+            var entry = JsonSerializer.Deserialize<Entry>(note, Json);
+            return entry is not null && Kind(entry.Kind) && ValidName(entry.Label) && ValidPhysical(entry.PhysicalName) &&
+                !string.IsNullOrWhiteSpace(entry.DataType) ? entry : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    static async Task<List<Stored>> ReadAsync(MapsDbContext db, Guid? companyId, CancellationToken ct)
+    {
+        var records = await (from d in db.Decisions.AsNoTracking()
+            join b in db.Batches.AsNoTracking() on d.BatchId equals b.Id
+            join c in db.Companies.AsNoTracking() on b.CompanyId equals c.Id
+            where d.Stage == Stage && d.Action == Register && d.RevertedByDecisionId == null &&
+                (companyId == null || c.Id == companyId)
+            select new { d.Id, CompanyId = c.Id, c.Name, d.At, d.Note }).ToListAsync(ct);
+        return records.Select(record => (Record: record, Entry: Parse(record.Note)))
+            .Where(item => item.Entry is not null)
+            .Select(item => new Stored(item.Record.Id, item.Record.CompanyId, item.Record.Name, item.Record.At, item.Entry!))
+            .ToList();
+    }
+
+    static Row ProjectRow(Stored record) => new(record.Id.ToString("D"), record.Entry.Label,
+        [record.Entry.PhysicalName], record.Entry.Kind, "project_standard", null, record.Entry.PhysicalName,
+        record.Entry.DataType, record.CompanyId, record.CompanyName, record.Entry.TargetRevision, record.At);
+
+    static Row PublicRow(JsonElement row, string kind)
+    {
+        var aliases = row.TryGetProperty("aliases", out var values) && values.ValueKind == JsonValueKind.Array
+            ? values.EnumerateArray().Where(value => value.ValueKind == JsonValueKind.String)
+                .Select(value => value.GetString()!).ToArray() : [];
+        var id = TargetPublicSearch.Text(row, "reference_id")!;
+        var term = kind == "standard_term" ? DirectCsvNative.FindPublicTerm(id) : null;
+        return new("public-" + id, TargetPublicSearch.Text(row, "label")!, aliases, kind, "public_standard",
+            TargetPublicSearch.Text(row, "definition"), term is null ? null : TargetPublicSearch.Text(term.Standard, "physicalName"),
+            term is null ? null : TargetPublicSearch.Text(term.Standard, "sqlType"), null, null, null, null);
+    }
+
+    static async Task<IResult> BrowseAsync(HttpContext context, MapsDbContext db, string? category,
+        string? query, int? page, Guid? companyId, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var text = query?.Trim() ?? "";
+        if ((category != "project" && !Kind(category)) || text.Length > 120 ||
+            text.Any(char.IsControl) || page is < 1 or > 5000)
+            return Error(400, "INVALID_DICTIONARY_QUERY");
+        var number = page ?? 1;
+        var companies = await db.Companies.AsNoTracking().OrderBy(c => c.Name)
+            .Select(c => new CompanyOption(c.Id, c.Name)).ToListAsync(ct);
+        if (companyId is not null && !companies.Any(c => c.Id == companyId))
+            return Error(400, "INVALID_COMPANY");
+        var normalized = Normalize(text);
+        var records = (await ReadAsync(db, companyId, ct))
+            .Where(row => (category == "project" || row.Entry.Kind == category) &&
+                (normalized.Length == 0 || Normalize(row.Entry.Label).Contains(normalized, StringComparison.Ordinal) ||
+                 Normalize(row.Entry.PhysicalName).Contains(normalized, StringComparison.Ordinal) ||
+                 Normalize(row.CompanyName).Contains(normalized, StringComparison.Ordinal)))
+            .OrderBy(row => row.CompanyName, StringComparer.Ordinal)
+            .ThenBy(row => row.Entry.Label, StringComparer.Ordinal).ThenBy(row => row.Id).ToArray();
+        var offset = (number - 1) * PageSize;
+        var rows = records.Skip(offset).Take(PageSize).Select(ProjectRow).ToList();
+        long publicTotal = 0;
+        var publicStatus = "not_requested";
+        if (category != "project" && companyId is null)
+        {
+            // Fetch the public page even when project rows fill this page, to report its real count.
+            var publicSkip = Math.Max(0, offset - records.Length);
+            var remaining = PageSize - rows.Count;
+            var publicPage = await TargetPublicSearch.BrowseCatalogAsync(context, category!, text, publicSkip, Math.Max(1, remaining));
+            publicStatus = publicPage.Status;
+            if (publicStatus == "ok")
+            {
+                publicTotal = publicPage.Total;
+                rows.AddRange(publicPage.Rows.Take(remaining).Select(row => PublicRow(row, category!)));
+            }
+        }
+        return Results.Ok(new { source = "maps_dictionary", catalog = "MAPS", version = DirectCsvNative.Edition,
+            page = number, pageSize = PageSize, total = records.LongLength + publicTotal,
+            projectTotal = records.LongLength, publicTotal, publicStatus, terms = rows, companies });
+    }
+
+    static async Task<IResult> MatchAsync(HttpContext context, MapsDbContext db, MatchQuery request, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (request.Queries is not { Length: > 0 and <= 64 } ||
+            request.Queries.Any(q => q is null || q.Length is < 1 or > 120 || q.Any(char.IsControl)))
+            return Error(400, "INVALID_DICTIONARY_QUERY");
+        var records = await ReadAsync(db, null, ct);
+        return Results.Ok(request.Queries.Distinct(StringComparer.OrdinalIgnoreCase).Select(query => new
+        {
+            query, terms = records.Where(row => Matches(row.Entry, query))
+                .OrderBy(row => row.CompanyName, StringComparer.Ordinal).ThenBy(row => row.Entry.Label, StringComparer.Ordinal)
+                .ThenBy(row => row.Id).Take(8).Select(ProjectRow).ToArray()
+        }).ToArray());
+    }
+
+    static async Task<(Batch? Batch, Candidate[]? Candidates)> ReadCandidatesAsync(Guid batchId,
+        string revision, string tableId, MapsDbContext db, ITargetDocumentReader targets, CancellationToken ct)
+    {
+        if (!TargetEndpoints.Id(revision) || !TargetEndpoints.Id(tableId)) return (null, null);
+        var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == batchId && b.RejectedAt == null, ct);
+        if (batch is null) return (null, null);
+        var confirmations = await db.Decisions.AsNoTracking().Where(d => d.BatchId == batchId &&
+            d.Stage == TargetEndpoints.StageTarget && d.Action == TargetEndpoints.Confirm &&
+            d.Target == revision && d.RevertedByDecisionId == null).Take(2).ToListAsync(ct);
+        if (confirmations.Count != 1) return (batch, null);
+        var decision = confirmations[0];
+        var target = await ConfirmedTargetReader.ReadAsync(batch, decision, targets, ct);
+        if (target?.Structure is not { } structure || structure.Version != revision) return (batch, null);
+        var table = structure.Tables.SingleOrDefault(t => t.TableId == tableId);
+        if (table is null) return (batch, null);
+        var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, decision, target, targets, ct);
+        var physical = design?.Tables.SingleOrDefault(t => t.TableId == tableId)?.Columns;
+        if (physical is null) return (batch, null);
+        // Never promote a public-linked column or infer word boundaries from a physical identifier.
+        var result = table.Columns.Where(c => string.IsNullOrEmpty(c.TermId)).Select(c =>
+        {
+            var reviewed = physical.SingleOrDefault(p => p.ColumnId == c.ColumnId);
+            return reviewed is null || !ValidName(reviewed.LogicalLabel) || !ValidPhysical(c.Name) ||
+                TargetDesignSelectionStore.NormalizePhysicalType(c.DataType, reviewed.DataType) is null ? null :
+                new Candidate(c.ColumnId, reviewed.LogicalLabel, c.Name, reviewed.DataType);
+        }).OfType<Candidate>().ToArray();
+        return (batch, result);
+    }
+
+    static async Task<IResult> CandidatesAsync(Guid batchId, string revision, string tableId,
+        HttpContext context, MapsDbContext db, ITargetDocumentReader targets, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        try
+        {
+            var (batch, candidates) = await ReadCandidatesAsync(batchId, revision, tableId, db, targets, ct);
+            if (batch is null) return Error(404, "TARGET_NOT_FOUND");
+            return candidates is null ? Error(409, "TARGET_DICTIONARY_METADATA_UNAVAILABLE") : Results.Ok(candidates);
+        }
+        catch (Exception ex) when (ex is TargetStoreException or ResultStoreException or InvalidOperationException or JsonException)
+        { return Error(503, "TARGET_DICTIONARY_METADATA_UNAVAILABLE"); }
+    }
+
+    static async Task<IResult> RegisterAsync(Guid batchId, Registration request, HttpContext context,
+        MapsDbContext db, ITargetDocumentReader targets, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (request.Selections is not { Length: > 0 and <= 64 } ||
+            request.Selections.Any(s => s is null || !Kind(s.Kind) || !TargetEndpoints.Id(s.ColumnId)) ||
+            request.Selections.DistinctBy(s => s.ColumnId).Count() != request.Selections.Length)
+            return Error(400, "INVALID_DICTIONARY_SELECTION");
+        try
+        {
+            return await db.Database.CreateExecutionStrategy().ExecuteAsync<IResult>(async () =>
+            {
+                db.ChangeTracker.Clear();
+                await using var transaction = db.Database.IsRelational()
+                    ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
+                var (batch, candidates) = await ReadCandidatesAsync(batchId, request.Revision, request.TableId, db, targets, ct);
+                if (batch is null) return Error(404, "TARGET_NOT_FOUND");
+                if (candidates is null) return Error(409, "TARGET_DICTIONARY_METADATA_UNAVAILABLE");
+                var entries = new List<Entry>();
+                foreach (var selection in request.Selections)
+                {
+                    var candidate = candidates.SingleOrDefault(c => c.ColumnId == selection.ColumnId);
+                    if (candidate is null) return Error(409, "TARGET_DICTIONARY_SELECTION_CHANGED");
+                    entries.Add(new(selection.Kind, candidate.Label, candidate.PhysicalName, candidate.DataType,
+                        request.Revision, request.TableId, candidate.ColumnId));
+                }
+                var previous = (await ReadAsync(db, batch.CompanyId, ct)).Select(row => row.Entry).ToList();
+                // Check the selected names in at most one Search call per kind.
+                // Fail closed on truncation or unavailable public evidence.
+                var publicNames = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                foreach (var group in entries.Where(entry => !previous.Any(row => Conflicts(row, entry))).GroupBy(entry => entry.Kind))
+                {
+                    var exact = group.SelectMany(entry => new[] { entry.Label, Normalize(entry.Label),
+                        entry.PhysicalName, Normalize(entry.PhysicalName) }).Distinct(StringComparer.Ordinal).ToArray();
+                    var check = await TargetPublicSearch.BrowseCatalogAsync(context, group.Key, "", 0, 100, exact);
+                    if (check.Status != "ok" || check.Total != check.Rows.LongLength)
+                        return Error(503, "PUBLIC_DICTIONARY_CHECK_UNAVAILABLE");
+                    var names = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var row in check.Rows)
+                    {
+                        names.Add(Normalize(TargetPublicSearch.Text(row, "label")!));
+                        if (row.TryGetProperty("aliases", out var aliases) && aliases.ValueKind == JsonValueKind.Array)
+                            foreach (var alias in aliases.EnumerateArray().Where(value => value.ValueKind == JsonValueKind.String))
+                                names.Add(Normalize(alias.GetString()!));
+                    }
+                    publicNames.Add(group.Key, names);
+                }
+                var results = new List<object>();
+                foreach (var entry in entries)
+                {
+                    if (previous.Any(row => Same(row, entry)))
+                    { results.Add(new { entry.ColumnId, entry.Label, status = "existing_project" }); continue; }
+                    if (previous.Any(row => Conflicts(row, entry)))
+                    { results.Add(new { entry.ColumnId, entry.Label, status = "conflict" }); continue; }
+                    if (publicNames.TryGetValue(entry.Kind, out var names) &&
+                        (names.Contains(Normalize(entry.Label)) || names.Contains(Normalize(entry.PhysicalName))))
+                    { results.Add(new { entry.ColumnId, entry.Label, status = "existing_public" }); continue; }
+                    db.Decisions.Add(new Decision
+                    {
+                        BatchId = batchId, Stage = Stage, Action = Register,
+                        Target = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+                            entry.Kind + ":" + Normalize(entry.Label) + ":" + Normalize(entry.PhysicalName)))),
+                        Actor = context.User.Identity?.Name ?? "", Note = JsonSerializer.Serialize(entry, Json),
+                    });
+                    previous.Add(entry);
+                    results.Add(new { entry.ColumnId, entry.Label, status = "registered" });
+                }
+                await db.SaveChangesAsync(ct);
+                if (transaction is not null) await transaction.CommitAsync(ct);
+                return Results.Ok(results);
+            });
+        }
+        catch (Exception ex) when (ex is TargetStoreException or ResultStoreException or InvalidOperationException or JsonException)
+        { return Error(503, "TARGET_DICTIONARY_METADATA_UNAVAILABLE"); }
+    }
+}

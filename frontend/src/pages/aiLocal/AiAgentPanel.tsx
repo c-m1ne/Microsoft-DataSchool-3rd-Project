@@ -303,6 +303,7 @@ function ProposalCard({ turn, picked, viewOnly, existing, onToggle, onEdit, onAp
           ? p.sources.slice(0, 4).map(ref => <span key={`${ref.tableId}-${ref.column}`} className="maps-agent-badge">{sourceRefLabel(ref)}</span>)
           : <span className="maps-agent-badge warning">Source 미연결 · Target 초안</span>}
           {p.sources.length > 4 && <span className="maps-agent-badge">+{p.sources.length - 4}</span>}</div>
+        {p.registeredProject && <span className="maps-agent-badge">등록 프로젝트표준</span>}
         {p.definition && <p>{p.definition}</p>}
         {p.basis === 'public' && !p.standard && <p>표준 물리명·도메인 자료형을 확인하지 못했습니다. Source를 다시 분석해 주세요.</p>}
         {separate && <div className="maps-agent-apply-actions"><button type="button"
