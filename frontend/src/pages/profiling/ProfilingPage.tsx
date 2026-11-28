@@ -107,14 +107,15 @@ export function ProfilingPage() {
       // 2026-11-23(월) [단계 막대가 5단계로 합쳐져 3단계가 데이터 준비가 돼서] 단계 번호를 빼고 자동 · 수동만 표시하도록 수정
       kicker="자동"
       // 2026-11-23(월) [회원사를 고르지 않았는데 완료로 보여서] 결과가 없으면 대기 중으로 보이도록 수정
-      chip={running ? '실행 중' : result ? '완료' : canStart ? '지금 할 일' : '대기 중'}
+      // 2026-11-29(일) [검사 중인데 칩이 대기 중으로 남는다는 지적]으로 실행 중과 시작 직후(결과 대기)에는 진행 중으로 수정
+      chip={running || waitingStart ? '진행 중' : result ? '완료' : canStart ? '지금 할 일' : '대기 중'}
       title="프로파일링"
       // 2026-11-23(월) [목업처럼 실행 중에도 제목줄 오른쪽에 상태를 보이려고] 프로파일링 실행 중 상태 버튼 추가
       actions={
         canStart && !result ? startButton : result && running && !result.processing?.failedText ? (
           <button type="button" disabled style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', opacity: 0.5, cursor: 'not-allowed', display: 'flex', alignItems: 'center', gap: 8 }}>
             <span aria-hidden="true" className="e-spin" style={{ width: 14, height: 14, borderRadius: '50%', boxSizing: 'border-box', border: '2px solid var(--fFFFFFF)', borderTopColor: 'transparent' }} />
-            프로파일링 실행 중
+            프로파일링 진행 중
           </button>
         ) : null
       }

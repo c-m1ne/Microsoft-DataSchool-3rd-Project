@@ -14,7 +14,7 @@ import { MAPPING_LOCK_HINT, useMappingGate } from './useMappingGate';
 import { useLiveStages } from './useLiveStages';
 import { isItemActive, itemRoute, itemState, WORK_ITEMS } from './workArea';
 
-const STATE_TEXT: Record<StageState, string> = { done: '완료', run: '실행 중', err: '오류', now: '지금 할 일', next: '대기 중' };
+const STATE_TEXT: Record<StageState, string> = { done: '완료', run: '진행 중', err: '오류', now: '지금 할 일', next: '대기 중' };
 
 function LockMark() {
   return (
