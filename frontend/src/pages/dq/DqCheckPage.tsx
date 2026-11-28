@@ -1,3 +1,4 @@
+// 2026-11-29(일) [프로파일링과 프로파일링 리뷰를 한 화면으로 합쳐서] 이동 문구를 프로파일링으로 수정
 // 2026-11-28(토) [실버 테이블 적재 DQ 목업 반영]으로 결과 본문을 DqResultBoard로 교체하고 쓰지 않는 도넛 · 계산 함수 제거
 // 2026-11-23(월) [프로파일링 리뷰에서 DQ 검사 결과 화면을 그대로 보여주려고] 결과 화면만 따로 쓸 수 있게 DqCheckView 추가
 // 2026-11-22(일) [DQ 검사를 프로파일링 단계에 합쳐서] 프로파일링 단계의 자세히 보기 화면으로 단계 표시 · 제목 · 다음 버튼 수정
@@ -84,8 +85,8 @@ export function DqCheckPage() {
   }, [waiting]);
 
   const actions = result ? (
-    <button type="button" onClick={() => navigate(ROUTES.dqReview)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
-      프로파일링 리뷰로 이동
+    <button type="button" onClick={() => navigate(ROUTES.profiling)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
+      프로파일링으로 이동
     </button>
   ) : null;
 

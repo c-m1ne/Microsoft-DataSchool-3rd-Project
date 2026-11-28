@@ -9,9 +9,7 @@ import { STAGE_ROUTES } from '../routes';
 import { useSession } from '../session/SessionContext';
 import { WorkAreaContext } from './WorkAreaContext';
 import { useLiveStages } from './useLiveStages';
-import { PrepContext } from './PrepContext';
 import { collapseDataPrep, prepTargetIndex } from './stageSteps';
-import { DataPrepStrip } from '../pages/dataprep/DataPrepStrip';
 
 export interface StageStep {
   title: string;
@@ -36,7 +34,6 @@ interface Props {
 export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, chip, title, actions, children }: Props) {
   const navigate = useNavigate();
   const { session } = useSession();
-  const inPrep = useContext(PrepContext);
   const inWork = useContext(WorkAreaContext);
   // 2026-11-20(금) [프로파일링 중인데 DQ 검사 · 리뷰까지 끝난 것처럼 보여서] 단계 상태를 화면별 고정값이 아니라 실제 진행 상태로 보이도록 수정
   const live = useLiveStages(!narrow && pageSteps.length === STAGE_ROUTES.length);
@@ -75,7 +72,6 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>{actions}</div>
         </div>
         <div className="wa-card" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 4, padding: 24, minWidth: 0 }}>
-          {inPrep && <DataPrepStrip activeChip={chip} />}
           {children}
         </div>
       </main>
@@ -167,12 +163,11 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
               {kicker}
               <span style={{ fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 6, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>{chip}</span>
             </div>
-            {/* 2026-11-23(월) [프로파일링이 아래에 있어 보기 불편해서] 데이터 준비 화면의 제목을 데이터 준비 - 단계 이름으로 통일 */}
-            <h1 style={{ margin: '6px 0 0', fontSize: 28, fontWeight: 600, letterSpacing: -0.3 }}>{inPrep ? `데이터 준비 - ${title}` : title}</h1>
+            {/* 2026-11-29(일) [단계 카드 줄을 없애 접두어가 필요 없어서] 제목의 데이터 준비 - 접두어를 빼도록 수정 */}
+            <h1 style={{ margin: '6px 0 0', fontSize: 28, fontWeight: 600, letterSpacing: -0.3 }}>{title}</h1>
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>{actions}</div>
         </div>
-        {inPrep && <DataPrepStrip activeChip={chip} />}
         {children}
       </main>
     </>

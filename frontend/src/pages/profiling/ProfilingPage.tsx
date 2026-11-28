@@ -1,3 +1,4 @@
+// 2026-11-29(일) [프로파일링과 프로파일링 리뷰를 한 화면으로 합쳐 달라는 요청]으로 끝나면 완료 안내 대신 프로파일링 결과(리뷰 보드)를 바로 보이고 실버 테이블 적재로 이동하기 버튼을 옮기도록 수정
 // 2026-11-23(월) [적재 확인 뒤 프로파일링을 이 화면의 시작 버튼으로 시작하게 바뀌어서] 시작 전에는 프로파일링 시작하기 버튼과 안내를 보이도록 수정
 // 2026-11-23(월) [결과는 프로파일링 리뷰에서 보여주려고] 끝나면 완료 안내와 프로파일링 리뷰로 이동하기 버튼만 남기고 DQ 요약 · 파일 카드 · 컬럼 표를 지움
 // 2026-11-22(일) [프로파일링과 DQ 검사를 한 단계로 합쳐서] 끝나면 DQ 검사 요약을 보이고 다음 버튼을 프로파일링 리뷰로 수정
@@ -8,9 +9,12 @@ import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
 import { LoadErrorNote } from '../../components/LoadErrorNote';
 import { ProcessingView } from '../../components/ProcessingView';
 import { useToast } from '../../components/Toast';
+import { ViewerBanner } from '../../components/ViewerBanner';
 import { useDataProvider } from '../../data/DataProviderContext';
-import type { BatchSummary, ProfilingResult } from '../../data/types';
+import type { BatchSummary, DqReviewResult, ProfilingResult } from '../../data/types';
 import { StageFrame } from '../../layout/StageFrame';
+import { PiiColumns } from './ProfileColumns';
+import { ProfileReviewBoard } from './ProfileReviewBoard';
 import { stageSteps } from '../../layout/stageSteps';
 import { ROUTES } from '../../routes';
 import { useSelectedBatch } from '../../session/selectedBatch';
@@ -21,6 +25,8 @@ export function ProfilingPage() {
   const provider = useDataProvider();
   const navigate = useNavigate();
   const [result, setResult] = useState<ProfilingResult | null | undefined>(undefined);
+  const [review, setReview] = useState<DqReviewResult | null>(null);
+  const [fileId, setFileId] = useState<string | null>(null);
   // 2026-11-19(목) [프로파일링 · DQ가 도는 동안 화면이 저절로 갱신되게] 읽기 실패 안내 · 다시 읽기 · 진행 중 5초 간격 갱신 · 실패 재시도 추가
   const [loadError, setLoadError] = useState(false);
   const [tick, setTick] = useState(0);
@@ -51,6 +57,7 @@ export function ProfilingPage() {
       },
       () => alive && setLoadError(true),
     );
+    provider.getDqReview().then((r) => alive && setReview(r), () => undefined);
     return () => {
       alive = false;
     };
@@ -58,10 +65,11 @@ export function ProfilingPage() {
 
   // 시작은 눌렀지만 결과가 아직 읽히지 않는 동안에도 5초마다 다시 읽는다
   const waitingStart = result === null && summary?.profilingStarted === true;
-  const polling = (!!result?.processing && !result.processing.failedText) || waitingStart;
+  const waitingMore = provider.kind === 'api' && !!result && !result.processing && !!review?.waitingText;
+  const polling = (!!result?.processing && !result.processing.failedText) || waitingStart || waitingMore;
   useEffect(() => {
     if (!polling) return;
-    const t = setInterval(() => setTick((x) => x + 1), 5000);
+    const t = setInterval(() => setTick((x) => x + 1), waitingMore ? 10000 : 5000);
     return () => clearInterval(t);
   }, [polling]);
 
@@ -79,6 +87,10 @@ export function ProfilingPage() {
       : undefined;
 
   const running = !!result?.processing;
+  const viewer = session?.role === 'viewer';
+  const reviewFiles = review?.files ?? [];
+  const reviewFile = reviewFiles.find((f) => f.id === fileId) ?? reviewFiles[0];
+  const reviewing = !!result && !running;
   const canStart = session?.role === 'admin' && !!provider.startProfiling && !!summary?.reviewedAt && summary.profilingStarted === false && !summary.finishedAt && !summary.rejectedAt;
   const start = async () => {
     if (starting) return;
@@ -102,7 +114,7 @@ export function ProfilingPage() {
   return (
     // 2026-11-19(목) [목업처럼 다음 단계 버튼이 제목줄 오른쪽에 있어야 찾기 쉬워서] 표 아래에 있던 DQ 검사로 이동 버튼을 제목줄로 옮기도록 수정
     <StageFrame
-      steps={stageSteps(result && !running ? 3 : 2)}
+      steps={stageSteps(reviewing ? 4 : 2)}
       current={2}
       // 2026-11-23(월) [단계 막대가 5단계로 합쳐져 3단계가 데이터 준비가 돼서] 단계 번호를 빼고 자동 · 수동만 표시하도록 수정
       kicker="자동"
@@ -116,6 +128,10 @@ export function ProfilingPage() {
           <button type="button" disabled style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', opacity: 0.5, cursor: 'not-allowed', display: 'flex', alignItems: 'center', gap: 8 }}>
             <span aria-hidden="true" className="e-spin" style={{ width: 14, height: 14, borderRadius: '50%', boxSizing: 'border-box', border: '2px solid var(--fFFFFFF)', borderTopColor: 'transparent' }} />
             프로파일링 진행 중
+          </button>
+        ) : reviewing && reviewFile ? (
+          <button type="button" onClick={() => navigate(ROUTES.silverLoad)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+            실버 테이블 적재로 이동하기
           </button>
         ) : null
       }
@@ -135,19 +151,14 @@ export function ProfilingPage() {
         <ProcessingView info={result.processing} onRetry={onRetry} />
       ) : (
         <>
-          <section aria-label="프로파일링 완료" style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 20, padding: '40px 28px' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
-              {/* 2026-11-26(목) [체크 배경을 동그라미로 해 달라는 요청]으로 모서리 수정 */}
-              <span style={{ width: 88, height: 88, borderRadius: '50%', background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <svg className="e-draw" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
-              </span>
-              <span style={{ fontSize: 28, fontWeight: 700, letterSpacing: -0.6 }}>프로파일링이 완료되었어요</span>
-              <span style={{ fontSize: 15, color: 'var(--f6E6E73)' }}>결과는 프로파일링 리뷰에서 확인해요</span>
-              <button type="button" onClick={() => navigate(ROUTES.dqReview)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 22px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer', marginTop: 6 }}>
-                프로파일링 리뷰로 이동하기
-              </button>
+          {viewer && <ViewerBanner />}
+          {review?.waitingText && (
+            <div role="note" style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--bF5F5F7)', borderRadius: 12, padding: '12px 16px', marginBottom: 16, fontSize: 14, color: 'var(--f3A3A3C)' }}>
+              <span style={{ flex: 1 }}>{review.waitingText}</span>
             </div>
-          </section>
+          )}
+          <ProfileReviewBoard files={result.files} fileLabel={reviewFile?.label} onFile={(label) => setFileId(reviewFiles.find((f) => f.label === label)?.id ?? null)} />
+          <div style={{ marginTop: 16 }}><PiiColumns result={result} /></div>
         </>
       )}
     </StageFrame>

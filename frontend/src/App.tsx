@@ -106,9 +106,10 @@ export function App() {
               <Route path={ROUTES.submitted} element={<SubmittedPage />} />
               <Route element={<DataPrepLayout />}>
                 <Route path={ROUTES.profiling} element={null} />
-                <Route path={ROUTES.dqReview} element={null} />
                 <Route path={ROUTES.silverLoad} element={null} />
               </Route>
+              {/* 2026-11-29(일) [프로파일링과 프로파일링 리뷰를 한 화면으로 합쳐서] 예전 프로파일링 리뷰 주소는 프로파일링으로 보내도록 수정 */}
+              <Route path={ROUTES.dqReview} element={<Navigate to={ROUTES.profiling} replace />} />
               <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
               <Route path={ROUTES.aiTargetPreview} element={<TargetDesignPage />} />
               <Route path={ROUTES.aiTargetReview} element={<TargetReviewPage />} />

@@ -1,3 +1,4 @@
+// 2026-11-29(일) [프로파일링과 프로파일링 리뷰를 한 화면으로 합쳐서] 이동 문구를 프로파일링으로 수정
 // 2026-11-27(금) [DQ 검사 결과를 버튼으로 오가지 않고 실버 테이블 적재 화면에서 바로 보게 해 달라는 요청]으로 DQ 검사 결과 보기 전환 버튼을 없애고 결과를 파일별 반영 아래에 함께 표시
 // 2026-11-26(목) [DQ 검사 결과를 승인 · 반영하는 화면에서 보려고] 프로파일링 리뷰에 있던 DQ 검사 결과 화면과 전환 버튼 추가
 // 2026-11-23(월) [승인과 반영을 실버 테이블 적재에서 하려고] 승인 · 반려 · 되돌리기 · 반영하기 확인 창을 이 화면으로 옮기고 반영이 끝나면 브론즈처럼 반영 완료 요약을 보이도록 수정
@@ -153,8 +154,8 @@ export function SilverLoadPage() {
         <EmptyStage
           icon={INBOX_ICON}
           title="아직 승인할 파일이 없어요"
-          description="프로파일링 리뷰에서 결과를 확인하면, 이 화면에서 파일을 승인하고 실버 테이블에 반영할 수 있어요."
-          actions={<button type="button" onClick={() => navigate(ROUTES.dqReview)} style={primaryBtn}>프로파일링 리뷰로 이동하기</button>}
+          description="프로파일링에서 결과를 확인하면, 이 화면에서 파일을 승인하고 실버 테이블에 반영할 수 있어요."
+          actions={<button type="button" onClick={() => navigate(ROUTES.profiling)} style={primaryBtn}>프로파일링으로 이동하기</button>}
         />
       ) : (
         <>
