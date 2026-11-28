@@ -25,6 +25,10 @@ public interface IMetaReader
 {
     /// <summary>배치의 프로파일링 · DQ 결과를 읽는다. 설정이 없으면 null.</summary>
     Task<MetaResults?> GetAsync(Guid batchId, CancellationToken ct);
+
+    /// <summary>Reads DQ execution history independently of profiling and rule aggregates.</summary>
+    async Task<IReadOnlyList<DqRunRow>?> GetRunsAsync(Guid batchId, CancellationToken ct) =>
+        (await GetAsync(batchId, ct))?.Runs;
 }
 
 public class NotConfiguredMetaReader : IMetaReader
@@ -53,6 +57,17 @@ public class FabricMetaReader(string connectionString) : IMetaReader
 
     public static string BuildConnectionString(string sqlEndpoint, string database) => FabricBronzeReader.BuildConnectionString(sqlEndpoint, database);
 
+    static Task<List<DqRunRow>> ReadRunsAsync(SqlConnection conn, string batchId, CancellationToken ct) =>
+        Read(conn, RunsSql, batchId, r =>
+            new DqRunRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Str(r, 4), Time(r, 5), Time(r, 6), Str(r, 7), Str(r, 8), Str(r, 9), Str(r, 10), Str(r, 11), Str(r, 12)), ct);
+
+    public async Task<IReadOnlyList<DqRunRow>?> GetRunsAsync(Guid batchId, CancellationToken ct)
+    {
+        await using var conn = new SqlConnection(connectionString);
+        await conn.OpenAsync(ct);
+        return await ReadRunsAsync(conn, batchId.ToString(), ct);
+    }
+
     public async Task<MetaResults?> GetAsync(Guid batchId, CancellationToken ct)
     {
         await using var conn = new SqlConnection(connectionString);
@@ -60,8 +75,7 @@ public class FabricMetaReader(string connectionString) : IMetaReader
         var b = batchId.ToString();
 
         var columns = await ReadColumns(conn, b, ct);
-        var runs = await Read(conn, RunsSql, b, r =>
-            new DqRunRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Str(r, 4), Time(r, 5), Time(r, 6), Str(r, 7), Str(r, 8), Str(r, 9), Str(r, 10), Str(r, 11), Str(r, 12)), ct);
+        var runs = await ReadRunsAsync(conn, b, ct);
         var rules = await Read(conn, RulesSql, b, r =>
             new DqRuleRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), r.GetString(4), Long(r, 5), Long(r, 6), r.IsDBNull(7) ? null : Convert.ToDouble(r.GetValue(7))), ct);
         return new MetaResults(columns, runs, rules);

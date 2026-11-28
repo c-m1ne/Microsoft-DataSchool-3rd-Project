@@ -13,9 +13,9 @@ const CARDS = [
 ] as const;
 
 // 화면 제목줄의 상태 문구로 지금 보고 있는 단계의 상태를 안다 (진행 현황을 읽지 못해도 맞게 보이도록)
-const CHIP_STATE: Record<string, StageState> = { '실행 중': 'run', 완료: 'done', '지금 할 일': 'now', '대기 중': 'next', 오류: 'err' };
+const CHIP_STATE: Record<string, StageState> = { '진행 중': 'run', 완료: 'done', '지금 할 일': 'now', '대기 중': 'next', 오류: 'err' };
 
-const STATE_TEXT: Record<StageState, string> = { done: '완료', run: '실행 중', err: '오류', now: '지금 할 일', next: '대기 중' };
+const STATE_TEXT: Record<StageState, string> = { done: '완료', run: '진행 중', err: '오류', now: '지금 할 일', next: '대기 중' };
 
 function StateIcon({ state }: { state: StageState }) {
   if (state === 'run')

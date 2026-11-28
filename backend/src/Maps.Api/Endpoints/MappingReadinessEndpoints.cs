@@ -102,7 +102,7 @@ public static class MappingReadinessEndpoints
                 sources = sources?.Where(source => selectedFiles.Contains(source.FileId, StringComparer.Ordinal)).ToArray();
                 if (sources?.Count != selectedFiles.Length) return new(Unknown, "dq_evidence_unavailable");
             }
-            var results = await meta.GetAsync(batchId, ct);
+            var runs = await meta.GetRunsAsync(batchId, ct);
             var silverRows = await silver.GetAsync(batchId, ct);
             var decisions = await db.Decisions.AsNoTracking()
                 .Where(row => row.BatchId == batchId && row.Stage == "DQ 리뷰" &&
@@ -111,7 +111,8 @@ public static class MappingReadinessEndpoints
                 row.ProfilingRunId == batch.ProfilingRunId && row.FabricRunId == batch.FabricRunId &&
                 row.FinishedAt == null && row.RejectedAt == null, ct);
             return sameRun
-                ? EvaluateDq(run, sources, results, decisions, silverRows, batchId) : new(Unknown, "batch_revision_changed");
+                ? EvaluateDq(run, sources, runs is null ? null : new MetaResults([], runs, []), decisions, silverRows, batchId)
+                : new(Unknown, "batch_revision_changed");
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {

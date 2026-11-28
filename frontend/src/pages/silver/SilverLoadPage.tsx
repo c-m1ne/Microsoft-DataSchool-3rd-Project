@@ -126,7 +126,7 @@ export function SilverLoadPage() {
   };
 
   const headline = allDone ? '실버 테이블에 반영됐어요' : failed > 0 && loading === 0 ? '실버 테이블 반영에 실패한 파일이 있어요' : loading > 0 ? '승인한 파일을 실버 테이블에 반영하고 있어요' : pending.length > 0 ? '결과를 확인하고 파일을 승인해 주세요' : '승인한 파일을 실버 테이블에 반영해 주세요';
-  const chipText = allDone ? '완료' : loading > 0 ? '실행 중' : failed > 0 ? '오류' : '지금 할 일';
+  const chipText = allDone ? '완료' : loading > 0 ? '진행 중' : failed > 0 ? '오류' : '지금 할 일';
 
   const dis = (on: boolean) => ({ cursor: on ? 'pointer' : 'not-allowed', opacity: on ? 1 : 0.5 });
   const tip = viewer ? '조회 권한으로는 할 수 없어요' : !provider.decideDqReview ? '백엔드 연동 후 사용할 수 있어요' : undefined;
