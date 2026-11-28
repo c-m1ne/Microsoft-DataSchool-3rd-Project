@@ -51,11 +51,6 @@ export function itemState(item: WorkItem, snap: ProgressSnapshot | null): StageS
   return states.length ? mergeStates(states) : undefined;
 }
 
-/** 항목을 눌렀을 때 갈 경로. 프로파일링은 끝나지 않은 첫 화면(프로파일링 → 프로파일링 리뷰)으로 간다 */
-export function itemRoute(item: WorkItem, snap: ProgressSnapshot | null): string {
-  if (item.route !== ROUTES.profiling || !snap) return item.route;
-  return snap.stages[2]?.state !== 'done' ? ROUTES.profiling : ROUTES.dqReview;
-}
 
 /** 왼쪽 메뉴의 작업 영역을 눌렀을 때 갈 경로: 끝나지 않은 첫 단계. 읽지 못했으면 브론즈 테이블 적재 */
 export function workAreaEntry(snap: ProgressSnapshot | null): string {

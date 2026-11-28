@@ -15,7 +15,6 @@ import { SubmittedPage } from '../../src/pages/submitted/SubmittedPage';
 // 2026-11-04(수) [SCR-009 비교]로 AI 매핑 화면 연결 추가
 import { OperationalMappingPage } from '../../src/pages/mapping/OperationalMappingPage';
 import { SilverLoadPage } from '../../src/pages/silver/SilverLoadPage';
-import { DqReviewPage } from '../../src/pages/dqreview/DqReviewPage';
 import { DqCheckPage } from '../../src/pages/dq/DqCheckPage';
 import { MaskingProvider } from '../../src/masking/MaskingContext';
 import { ProfilingPage } from '../../src/pages/profiling/ProfilingPage';
@@ -194,7 +193,7 @@ createRoot(document.getElementById('root')!).render(
         <SessionProvider initial={{ role, displayName: '개발용 계정' }}>
           <ToastProvider>
           <MaskingProvider>
-          <MemoryRouter initialEntries={[{ reg: ROUTES.dataRegistration, bronze: ROUTES.bronze, submitted: ROUTES.submitted, prof: ROUTES.profiling, dq: ROUTES.dqCheck, dqr: ROUTES.dqReview, silver: ROUTES.silverLoad, ai: ROUTES.aiMapping, gold: ROUTES.gold, fin: ROUTES.finished, hist: ROUTES.history, co: ROUTES.members }[q.get('page') ?? ''] ?? ROUTES.progress]}>
+          <MemoryRouter initialEntries={[{ reg: ROUTES.dataRegistration, bronze: ROUTES.bronze, submitted: ROUTES.submitted, prof: ROUTES.profiling, dq: ROUTES.dqCheck, dqr: ROUTES.profiling, silver: ROUTES.silverLoad, ai: ROUTES.aiMapping, gold: ROUTES.gold, fin: ROUTES.finished, hist: ROUTES.history, co: ROUTES.members }[q.get('page') ?? ''] ?? ROUTES.progress]}>
             <Routes>
               <Route element={<AppShell />}>
                 <Route path={ROUTES.progress} element={<ProgressPage />} />
@@ -202,7 +201,6 @@ createRoot(document.getElementById('root')!).render(
                 <Route path={ROUTES.bronze} element={<BronzePage />} />
                 <Route path={ROUTES.profiling} element={<ProfilingPage />} />
                 <Route path={ROUTES.dqCheck} element={<DqCheckPage />} />
-                <Route path={ROUTES.dqReview} element={<DqReviewPage />} />
                 <Route path={ROUTES.silverLoad} element={<SilverLoadPage />} />
                 <Route path={ROUTES.aiMapping} element={<OperationalMappingPage />} />
                 <Route path={ROUTES.gold} element={<GoldPage />} />

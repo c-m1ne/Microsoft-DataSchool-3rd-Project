@@ -12,7 +12,7 @@ import { ROUTES } from '../routes';
 import { CHROME_H } from './chrome';
 import { MAPPING_LOCK_HINT, useMappingGate } from './useMappingGate';
 import { useLiveStages } from './useLiveStages';
-import { isItemActive, itemRoute, itemState, WORK_ITEMS } from './workArea';
+import { isItemActive, itemState, WORK_ITEMS } from './workArea';
 
 const STATE_TEXT: Record<StageState, string> = { done: '완료', run: '진행 중', err: '오류', now: '지금 할 일', next: '대기 중' };
 
@@ -118,7 +118,7 @@ export function WorkAreaPane() {
               title={mappingLocked ? MAPPING_LOCK_HINT : locked ? '데이터 등록은 회원사가 하는 단계예요' : label}
               aria-label={label}
               aria-current={active ? 'page' : undefined}
-              onClick={() => navigate(itemRoute(it, live))}
+              onClick={() => navigate(it.route)}
               style={{ height: 40, gap: 10, padding: '0 8px', width: '100%', boxSizing: 'border-box', borderRadius: 2, textAlign: 'left', fontSize: 14, fontWeight: active ? 600 : 400, background: active ? 'rgba(var(--ink-rgb),.07)' : undefined, overflow: 'hidden' }}
             >
               <span aria-hidden="true" style={{ position: 'absolute', left: 0, top: 10, width: 3, height: 20, background: active ? 'var(--mark)' : 'transparent' }} />

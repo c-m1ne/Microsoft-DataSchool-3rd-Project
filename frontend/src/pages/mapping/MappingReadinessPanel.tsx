@@ -1,3 +1,4 @@
+// 2026-11-29(일) [프로파일링과 프로파일링 리뷰를 한 화면으로 합쳐서] 이동 문구를 프로파일링으로 수정
 // 2026-11-22(일) [단계 이름을 프로파일링 리뷰로 바꿔서] 이동 버튼 문구 수정
 // 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -108,7 +109,7 @@ export function MappingReadinessPanel({ targetLabel, targetPicker, targetVersion
   const fallback = unknown(!batchId ? 'no_batch' : busy ? 'loading' : 'unavailable');
   const items = [
     { key: 'standardization', title: '타겟 설계 완료', check: result?.standardization ?? fallback, path: ROUTES.aiTargetPreview, button: 'Target 설계로' },
-    { key: 'dq', title: 'DQ·Silver 완료', check: result?.dq ?? fallback, path: ROUTES.dqReview, button: '프로파일링 리뷰로' },
+    { key: 'dq', title: 'DQ·Silver 완료', check: result?.dq ?? fallback, path: ROUTES.profiling, button: '프로파일링으로' },
   ] as const;
   if (compact) {
     const status = <div className="am-header-readiness" role="status" aria-label="매핑 준비 상태" aria-busy={busy}>

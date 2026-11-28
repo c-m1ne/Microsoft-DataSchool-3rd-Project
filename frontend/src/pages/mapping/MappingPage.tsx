@@ -1,3 +1,4 @@
+// 2026-11-29(일) [프로파일링과 프로파일링 리뷰를 한 화면으로 합쳐서] 이동 문구를 프로파일링으로 수정
 // 2026-11-22(일) [단계 이름을 프로파일링 리뷰로 바꿔서] 문구 수정
 // 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 import { visibleMappingSources } from './sourceVisibility';
@@ -287,7 +288,7 @@ export function MappingPage({ onExit }: { onExit: () => void }) {
 function GateCards({ ready, columns }: { ready: boolean; columns: number }) {
   const items = [
     { key: 'dq', title: '프로파일링 리뷰', tone: 'assumed', icon: 'search' as const, state: '시연 가정',
-      detail: '운영 DQ 상태는 완료 조건 화면에서 확인할 수 있어요', link: ROUTES.dqReview, linkLabel: '프로파일링 리뷰로' },
+      detail: '운영 DQ 상태는 완료 조건 화면에서 확인할 수 있어요', link: ROUTES.profiling, linkLabel: '프로파일링으로' },
     { key: 'target', title: '타겟 테이블 설계', tone: ready ? 'draft' : '', icon: 'table' as const, state: ready ? '서버 초안' : '진행 전',
       detail: ready ? `검토용 컬럼 ${columns}개 · 미저장` : '아직 Target 컬럼이 없어요',
       link: ready ? ROUTES.aiTargetFinal : ROUTES.aiTargetPreview, linkLabel: ready ? 'Target 보기' : '타겟 설계로' },
