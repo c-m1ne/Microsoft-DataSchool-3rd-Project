@@ -9,6 +9,7 @@ export interface MappingExecutionRelease {
   preparationPending: boolean;
   preparationJobRegistered: boolean;
   preparationRetryAllowed?: boolean;
+  executionRetryAllowed?: boolean;
   fabricJobId?: string | null;
   approvedAt: string | null;
   activatedAt: string | null;
@@ -49,6 +50,8 @@ export function createMappingExecutionApi(call: ApiCall) {
       call<{ releaseId: string }>(`${root(batchId)}/prepare${targetQuery(targetVersion, fileId)}&expectedReleaseId=${encodeURIComponent(expectedReleaseId)}`, { method: 'POST' }),
     transition: (batchId: string, releaseId: string, action: 'approve' | 'activate' | 'start') =>
       call(`${release(batchId, releaseId)}/${action}`, { method: 'POST' }),
+    retryExecution: (batchId: string, releaseId: string, expectedJobId: string) =>
+      call(`${release(batchId, releaseId)}/retry-execution?expectedJobId=${encodeURIComponent(expectedJobId)}`, { method: 'POST' }),
     goldLoad: {
       start: (batchId: string, releaseId: string) =>
         call<GoldLoadStatus>(`${release(batchId, releaseId)}/gold-load`, { method: 'POST' }),
@@ -76,6 +79,8 @@ export function executionDisplay(release?: MappingExecutionRelease): { text: str
   if (!release) return { text: '타겟모델을 저장하고 현재 판본의 서버 저장 이력을 확인해 주세요.' };
   if (release.preparationRetryAllowed && !release.revokedAt && !release.dispatchedAt)
     return { text: release.fabricStatus === 'Cancelled' ? '실행 준비 취소 · 재시도 가능' : '실행 준비 실패 · 재시도 가능' };
+  if (release.executionRetryAllowed === true && release.dispatchedAt && !release.revokedAt && !release.completedAt)
+    return { text: '매핑엔진 실행 실패 · 재시도 가능' };
   if (release.executionStatus === 'FAILED' || failedFabric(release.fabricStatus))
     return { text: release.dispatchedAt ? '매핑엔진 실행 실패' : '실행 준비 실패' };
   if (release.revokedAt) return { text: '실행 승인이 철회됐어요.' };
@@ -136,6 +141,9 @@ const blockers: Record<string, string> = {
   mapping_preparation_fabric_item_not_found: 'Fabric 준비 Notebook을 찾지 못했어요. 작업 영역과 Notebook 설정을 확인해 주세요.',
   mapping_preparation_fabric_rate_limited: 'Fabric 요청 한도에 도달했어요. 제한이 해제된 후 다시 시도해 주세요.',
   mapping_preparation_fabric_authentication_failed: '백엔드의 Fabric 인증에 실패했어요. 관리 ID 설정을 확인해 주세요.',
+  mapping_execution_retry_not_allowed: '실행 재시도 조건이 변경됐어요. 현재 실행 상태를 다시 확인해 주세요.',
+  mapping_execution_retry_status_unavailable: '이전 Fabric 작업의 종료를 확인할 수 없어 재시도를 막았어요.',
+  mapping_execution_retry_archive_unavailable: '이전 실행 이력을 보존하지 못했거나 저장소 검증에 실패해 재시도를 막았어요.',
   mapping_execution_dispatch_outcome_unknown: 'Fabric 실행 요청의 결과가 불명확해요. 작업 상태를 확인해 주세요.',
   mapping_execution_revoked: '실행 승인이 철회됐어요.',
   mapping_execution_approval_required: '관리자 실행 승인이 필요해요.',
