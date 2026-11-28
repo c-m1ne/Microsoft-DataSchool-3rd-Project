@@ -118,8 +118,13 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
         var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString();
 
         Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "a.mp3", size = 1 } })).StatusCode);
-        // 2026-11-16(월) [지금은 CSV만 받아서] CSV가 아닌 형식은 거부하는지 확인
-        Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "a.xlsx", size = 1 } })).StatusCode);
+        // 2026-11-28(토) [csv · txt · xlsx · json을 받게 돼서] 네 형식은 받고 ZIP · 옛 엑셀은 거부하며 XLSX · JSON은 50 MiB 초과를 거부하는지 확인
+        Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "a.zip", size = 1 } })).StatusCode);
+        Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "a.xls", size = 1 } })).StatusCode);
+        Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "big.xlsx", size = 50L * 1024 * 1024 + 1 } })).StatusCode);
+        Assert.Equal((HttpStatusCode)422, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "big.json", size = 50L * 1024 * 1024 + 1 } })).StatusCode);
+        foreach (var n in new[] { "a.xlsx", "a.json", "a.txt" })
+            Assert.Equal(HttpStatusCode.OK, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = n, size = 1 } })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await r.PostAsJsonAsync($"/api/batches/{id}/files/sas", new[] { new { name = "my.csv", size = 1 } })).StatusCode);
 
         // 2026-11-23(월) [회원사는 업로드까지만 하고 적재는 관리자가 시작하게 바뀌어서] 업로드 완료 전에는 시작할 수 없고, 회원사는 시작할 수 없도록 수정

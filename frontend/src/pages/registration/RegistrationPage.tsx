@@ -11,6 +11,7 @@ import type { CancelledBatch, SelectableMember } from '../../data/types';
 import type { UploadEvent } from '../../data/upload';
 import { StageFrame, type StageStep } from '../../layout/StageFrame';
 import { classifyFile, KIND_LABEL, type FileKind, type UploadFile } from './classify';
+import { UPLOAD_EXTENSIONS, extOf } from './uploadRules.mjs';
 import { CsvIssueList } from './CsvIssueList';
 import { BusyNotice, CancelledBanner, NoCompanyNotice } from './BatchNotices';
 import { MemberPicker } from './MemberPicker';
@@ -29,8 +30,8 @@ const ICON: Record<FileKind, string> = {
 
 const CHECK_MIN_MS = 1500;
 
-// 2026-11-16(월) [지금은 CSV만 받아서] 형식 칩을 CSV 하나로 수정
-const FORMATS = ['CSV'];
+// 2026-11-28(토) [파이프라인이 csv · txt · xlsx · json을 받게 돼서] 형식 칩을 네 가지로 수정
+const FORMATS = ['CSV', 'TXT', 'XLSX', 'JSON'];
 
 // 2026-11-23(월) [회원사는 업로드까지만 하고 적재는 관리자가 시작하게 바뀌어서] 회원사 단계를 업로드 하나로 줄이도록 수정 (화면설계서 SCR-004와 다름)
 const STEPS: StageStep[] = [{ title: '업로드', state: 'now' }];
@@ -224,7 +225,8 @@ export function RegistrationPage() {
       if (!member || list.length === 0) return;
       setChecking((c) => c + list.length);
       const batch = ++checkBatch.current;
-      const csvNames = list.filter((f) => f.name.toLowerCase().endsWith('.csv')).map((f) => f.name);
+      // 2026-11-28(토) [csv 외 형식도 올리기 전에 검사해서] 검사 중 팝업 대상을 허용 형식 전체로 수정
+      const csvNames = list.filter((f) => UPLOAD_EXTENSIONS.includes(extOf(f.name))).map((f) => f.name);
       if (csvNames.length > 0) setCsvChecking((p) => [...p, ...csvNames.map((name) => ({ batch, name }))]);
       let added: UploadFile[];
       try {
@@ -434,20 +436,18 @@ export function RegistrationPage() {
               {/* 2026-11-09(월) [문구가 더 자연스럽도록] 안내 문구를 "~ 회원사의 파일을 업로드해 주세요"로 수정 */}
               {member ? `${member.company} 회원사의 파일을 업로드해 주세요` : '회원사를 먼저 선택해 주세요'}
             </div>
-            {/* 2026-11-16(월) [지금은 CSV만 받아서] 안내 문구를 CSV 기준으로 수정 */}
-            <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>CSV 파일을 여러 개 한 번에 업로드할 수 있어요. 끌어다 놓아도 돼요</div>
-            <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 2 }}>음성 파일은 텍스트로 변환한 CSV만 업로드할 수 있어요</div>
-            {/* 2026-11-12(목) [CSV를 올리기 전에 검사하므로 사용자가 기준을 알 수 있게] CSV 올리기 기준 안내 추가 */}
-            {/* 2026-11-18(수) [올리기 용어를 업로드로 통일]하려고 화면 문구 수정 */}
-            <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 2 }}>CSV는 UTF-8, 콤마(,) 구분, 첫 줄 헤더 형식이어야 해요</div>
+            {/* 2026-11-28(토) [csv · txt · xlsx · json을 받게 돼서] 안내 문구와 형식별 기준을 새로 작성 */}
+            <div style={{ fontSize: 14, color: 'var(--f6E6E73)', marginTop: 4 }}>CSV, TXT, XLSX, JSON 파일을 여러 개 한 번에 업로드할 수 있어요. 끌어다 놓아도 돼요</div>
+            <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginTop: 2 }}>음성 파일은 텍스트로 변환한 파일만 업로드할 수 있어요</div>
             <details style={{ marginTop: 8, fontSize: 13, color: 'var(--f3A3A3C)', maxWidth: 520, textAlign: 'left' }}>
-              <summary style={{ cursor: 'pointer', textAlign: 'center', fontWeight: 500, minHeight: 28 }}>CSV 업로드 기준 자세히 보기</summary>
+              <summary style={{ cursor: 'pointer', textAlign: 'center', fontWeight: 500, minHeight: 28 }}>형식별 업로드 기준 자세히 보기</summary>
               <ul style={{ margin: '8px 0 0', padding: '12px 16px 12px 32px', borderRadius: 12, background: 'var(--bF5F5F7)', lineHeight: 1.6 }}>
-                <li>UTF-8로 저장하고 콤마(,)로 구분해요. 엑셀에서는 "CSV UTF-8(쉼표로 분리)"로 저장해요</li>
-                <li>첫 줄은 헤더예요. 첫 줄이 비어 있거나 숫자뿐인 칸이 있으면 헤더가 없는 것으로 봐요</li>
-                <li>헤더 칸이 비어 있거나 이름이 겹치면 안 돼요. 대소문자만 달라도 겹친 것으로 봐요</li>
-                <li>모든 줄의 칸 수가 헤더와 같아야 해요. 값 안에 콤마가 있으면 "값, 값"처럼 따옴표로 감싸 주세요</li>
-                <li>따옴표(")는 열었으면 닫아야 해요</li>
+                <li>CSV와 TXT는 UTF-8로 저장해요. CSV는 콤마(,), TXT는 탭으로 구분해요. 엑셀에서는 "CSV UTF-8(쉼표로 분리)"로 저장해요</li>
+                <li>첫 줄은 헤더예요. 헤더 칸이 비어 있거나 이름이 겹치면 안 돼요. 대소문자만 달라도 겹친 것으로 봐요</li>
+                <li>모든 줄의 칸 수가 헤더와 같아야 해요. 값 안에 구분 문자가 있으면 따옴표로 감싸 주세요</li>
+                <li>XLSX는 시트가 하나여야 하고, 암호가 없어야 해요. 수식과 오류 값은 올리기 전에 값으로 바꿔 주세요</li>
+                <li>JSON은 가장 바깥이 배열이고, 안의 값은 중첩 없는 객체여야 해요</li>
+                <li>XLSX와 JSON은 50 MiB까지 업로드할 수 있어요</li>
               </ul>
             </details>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', marginTop: 14 }}>
@@ -559,7 +559,7 @@ export function RegistrationPage() {
               <path d="M21 12a9 9 0 1 1-6.2-8.56" />
             </svg>
             <h2 style={{ margin: '18px 0 0', fontSize: 20, fontWeight: 700 }}>파일을 검사하고 있어요</h2>
-            <p style={{ margin: '8px 0 0', fontSize: 14, color: 'var(--f6E6E73)', lineHeight: 1.5 }}>CSV 형식을 확인하는 중이에요. 잠시만 기다려 주세요</p>
+            <p style={{ margin: '8px 0 0', fontSize: 14, color: 'var(--f6E6E73)', lineHeight: 1.5 }}>파일 형식을 확인하는 중이에요. 잠시만 기다려 주세요</p>
             <div style={{ marginTop: 14, maxWidth: '100%', padding: '8px 14px', borderRadius: 10, background: 'var(--bF5F5F7)', fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {csvChecking[0].name}{csvChecking.length > 1 ? ` 외 ${csvChecking.length - 1}개` : ''}
             </div>
@@ -567,9 +567,10 @@ export function RegistrationPage() {
         </Modal>
       )}
       {/* 2026-11-12(목) [CSV 검사에서 문제가 있으면 올릴 수 없다고 알려야 해서] 오류 팝업 추가 */}
+      {/* 2026-11-28(토) [TXT도 같은 검사를 해서] 팝업 문구에서 CSV 한정 표현 제거 */}
       {csvPopup && (
-        <Modal label="CSV 파일 오류" width={760} onClose={() => setCsvPopup(null)}>
-          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>CSV 파일에 문제가 있어 업로드할 수 없어요</h2>
+        <Modal label="파일 오류" width={760} onClose={() => setCsvPopup(null)}>
+          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>파일에 문제가 있어 업로드할 수 없어요</h2>
           <p style={{ margin: '10px 0 16px', fontSize: 14, color: 'var(--f6E6E73)', lineHeight: 1.5 }}>아래 줄을 고친 뒤 다시 업로드해 주세요. 문제가 있는 파일은 목록에 오류로 표시돼요.</p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxHeight: '60vh', overflowY: 'auto' }}>
             {csvPopup.map((f) => (

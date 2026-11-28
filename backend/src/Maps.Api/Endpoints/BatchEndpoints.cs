@@ -19,8 +19,11 @@ public record RejectBody(string? Reason);
 
 public static partial class BatchEndpoints
 {
-    // 2026-11-16(월) [데이터 팀 노트북이 CSV만 읽고 다른 형식이 섞이면 배치 전체가 실패]해서 지금은 CSV만 받도록 허용 확장자 제한
-    static readonly HashSet<string> Allowed = ["csv"];
+    // 2026-11-28(토) [Fabric 노트북 settings.py가 csv · txt · xlsx · json을 읽게 돼서] 허용 확장자를 CSV 하나에서 네 가지로 수정 (ZIP은 받지 않음)
+    static readonly HashSet<string> Allowed = ["csv", "txt", "xlsx", "json"];
+    // 2026-11-28(토) [노트북의 XLSX · JSON 용량 한도(50 MiB)에 맞춰서] 형식별 상한 추가 (한도는 데이터 팀 잠정값이라 확인 필요)
+    const long TableFileMaxBytes = 50L * 1024 * 1024;
+    static readonly HashSet<string> SizeLimited = ["xlsx", "json"];
     static readonly HashSet<string> Audio = ["mp3", "wav", "m4a", "aac", "flac", "ogg", "wma"];
 
     public static void MapBatches(this IEndpointRouteBuilder app)
@@ -64,7 +67,11 @@ public static partial class BatchEndpoints
             if (Finished(batch) is { } done) return Results.Conflict(new { code = "BATCH_FINISHED", message = done });
             var bad = files.Where(f => !Allowed.Contains(Ext(f.Name))).ToList();
             if (bad.Count > 0)
-                return Results.UnprocessableEntity(new { code = "MSG-30", message = Audio.Contains(Ext(bad[0].Name)) ? "음성 파일은 업로드할 수 없어요." : "지금은 CSV 파일만 업로드할 수 있어요.", files = bad.Select(f => f.Name) });
+                return Results.UnprocessableEntity(new { code = "MSG-30", message = Audio.Contains(Ext(bad[0].Name)) ? "음성 파일은 업로드할 수 없어요." : "CSV, TXT, XLSX, JSON 파일만 업로드할 수 있어요.", files = bad.Select(f => f.Name) });
+            // 2026-11-28(토) [XLSX · JSON은 용량 한도가 있어서] 한도를 넘는 파일은 업로드 주소를 주지 않도록 추가
+            var big = files.Where(f => SizeLimited.Contains(Ext(f.Name)) && f.Size > TableFileMaxBytes).ToList();
+            if (big.Count > 0)
+                return Results.UnprocessableEntity(new { code = "SIZE", message = "XLSX와 JSON은 50 MiB까지 업로드할 수 있어요.", files = big.Select(f => f.Name) });
 
             var badName = files.Where(f => !IsValidFileName(f.Name)).ToList();
             if (badName.Count > 0)

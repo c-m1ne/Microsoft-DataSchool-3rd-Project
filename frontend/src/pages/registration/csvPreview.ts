@@ -1,4 +1,5 @@
 // 2026-11-26(목) [제출 전에 실제 파일 내용을 30행까지 보여 달라는 요청]으로 CSV 미리보기 읽기 추가
+// 2026-11-28(토) [TXT(탭 구분)도 받게 돼서] 구분자를 고를 수 있게 수정
 export interface CsvPreview {
   headers: string[];
   rows: string[][];
@@ -9,7 +10,7 @@ export interface CsvPreview {
 const READ_LIMIT = 512 * 1024;
 
 /** 앞부분만 읽어 헤더와 최대 maxRows행을 만든다. 따옴표 안의 콤마와 줄바꿈을 지킨다. */
-export async function previewCsv(file: File, maxRows = 30): Promise<CsvPreview> {
+export async function previewCsv(file: File, maxRows = 30, delimiter: ',' | '\t' = ','): Promise<CsvPreview> {
   const cut = file.size > READ_LIMIT;
   let text = await file.slice(0, READ_LIMIT).text();
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
@@ -35,7 +36,7 @@ export async function previewCsv(file: File, maxRows = 30): Promise<CsvPreview> 
         } else quoted = false;
       } else cell += c;
     } else if (c === '"') quoted = true;
-    else if (c === ',') {
+    else if (c === delimiter) {
       row.push(cell);
       cell = '';
     } else if (c === '\n') endRow();
