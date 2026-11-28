@@ -35,7 +35,9 @@ export function segments(c) {
 }
 
 /** 요약 카드 네 개: 전체 행 · 전체 컬럼 · 누락이 있는 컬럼 · 형식 불일치 컬럼. 알 수 없으면 null */
+// 2026-11-28(토) [결과가 없을 때 0으로 보이면 거짓이라] 컬럼이 하나도 없으면 모든 값을 null(알 수 없음)로 돌려주도록 수정
 export function summarize(columns) {
+  if (columns.length === 0) return { rows: null, columns: null, missing: null, bad: null };
   const rows = columns.length > 0 ? num(columns[0].total) : null;
   const rates = columns.map(missRate);
   const bads = columns.map(badCount);

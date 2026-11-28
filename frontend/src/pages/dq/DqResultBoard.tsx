@@ -1,0 +1,169 @@
+// 2026-11-28(토) [실버 테이블 적재 DQ 목업 반영]으로 DQ 검사 결과를 요약 카드 · 비율 · 탭(기술 경고 · 의미 타입 검사 · 격리 상세) 화면으로 추가 (확인 전 영역은 개발계에서 빨강 · 주황 박스로 표시)
+import { useEffect, useMemo, useState } from 'react';
+import { useDataProvider } from '../../data/DataProviderContext';
+import type { DqCheckResult, ProfilingFile } from '../../data/types';
+import { ReviewMark, ReviewMarkLegend } from '../profiling/ReviewMark';
+import { semanticRows, silverRate } from './dqSemantic.mjs';
+
+const n = (v: number) => v.toLocaleString('ko-KR');
+const NONE = '데이터 없음';
+const card = { background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 4 } as const;
+const GRID = 'minmax(0, 1.3fr) minmax(0, 1fr) repeat(5, 92px)';
+type Tab = 'tech' | 'semantic' | 'quarantine';
+const TABS: Array<[Tab, string]> = [['tech', '기술 경고'], ['semantic', '의미 타입 검사'], ['quarantine', '격리 상세']];
+
+function Stat({ label, value, tint }: { label: string; value: number | null; tint: string }) {
+  return (
+    <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 16, padding: 20, width: '100%', boxSizing: 'border-box' }}>
+      <span aria-hidden="true" style={{ width: 44, height: 44, flex: 'none', borderRadius: 4, background: tint }} />
+      <span>
+        <span style={{ display: 'block', fontSize: 13, color: 'var(--f6E6E73)' }}>{label}</span>
+        {value === null
+          ? <span style={{ display: 'block', fontSize: 16, fontWeight: 500, lineHeight: '33px', color: 'var(--f6E6E73)' }}>{NONE}</span>
+          : <span style={{ display: 'block', fontSize: 28, fontWeight: 800, lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' }}>{n(value)}</span>}
+      </span>
+    </div>
+  );
+}
+
+const cell = (v: number | null) => (v === null ? '—' : n(v));
+
+export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result: DqCheckResult; fileId: string; onFile: (id: string) => void; onQuarantine: () => void }) {
+  const provider = useDataProvider();
+  const [prof, setProf] = useState<ProfilingFile[]>([]);
+  const [tab, setTab] = useState<Tab>('semantic');
+  useEffect(() => {
+    let alive = true;
+    provider.getProfiling().then((r) => alive && setProf(r?.files ?? []), () => alive && setProf([]));
+    return () => {
+      alive = false;
+    };
+  }, [provider]);
+
+  const all = { id: 'all', label: '전체', total: result.total, ok: result.ok, quarantined: result.quarantined };
+  const cur = fileId === 'all' ? all : result.files.find((f) => f.id === fileId) ?? all;
+  const rate = silverRate(cur.ok, cur.total);
+  const semantic = useMemo(() => {
+    const pick = cur.id === 'all' ? prof : prof.filter((f) => f.id === cur.id || f.label === cur.label);
+    return pick.flatMap((f) => semanticRows(f.columns).map((r) => ({ ...r, file: f.label })));
+  }, [prof, cur.id, cur.label]);
+  const cellMax = Math.max(1, ...result.matrix.flatMap((m) => m.counts));
+
+  return (
+    <>
+      <ReviewMarkLegend />
+      <label style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16, fontSize: 13, color: 'var(--f6E6E73)' }}>
+        파일
+        <select value={cur.id} onChange={(e) => onFile(e.target.value)} style={{ font: 'inherit', fontSize: 14, minHeight: 38, minWidth: 260, padding: '0 12px', border: '1px solid var(--fD1D1D6)', borderRadius: 4, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' }}>
+          <option value="all">전체</option>
+          {result.files.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+        </select>
+      </label>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 16, marginBottom: 16 }}>
+        <Stat label="입력 행" value={cur.total} tint="var(--bF2F2F4)" />
+        <ReviewMark kind="red" note="정상 · 격리 건수는 격리 방식이 정해지기 전이라 META에서 읽지 못함 (2026-11-20 회의 이후 연결 예정)">
+          <Stat label="Silver 후보" value={cur.ok} tint="#E3F4EC" />
+        </ReviewMark>
+        <ReviewMark kind="red" note="격리 건수를 담은 값이 아직 없음 (격리 방식 결정 후)">
+          <Stat label="격리" value={cur.quarantined} tint="#FDECEA" />
+        </ReviewMark>
+        <ReviewMark kind="red" note="빈 행 제외 건수를 담은 컬럼이 META에 없음 (데이터 팀 확인 전)">
+          <Stat label="빈 행 제외" value={null} tint="var(--bF2F2F4)" />
+        </ReviewMark>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 20 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 10, padding: '8px 16px', borderRadius: 4, background: 'var(--bF2F2F4)', fontSize: 14 }}>
+          Silver 후보 비율
+          <b style={{ fontSize: 22, fontVariantNumeric: 'tabular-nums' }}>{rate === null ? NONE : `${rate}%`}</b>
+        </span>
+        <button type="button" onClick={onQuarantine} style={{ font: 'inherit', fontSize: 14, fontWeight: 600, minHeight: 40, padding: '0 18px', borderRadius: 4, border: '1px solid var(--f1D1D1F)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
+          {cur.quarantined === null ? '격리 데이터 보기' : `격리 ${n(cur.quarantined)}행 보기`}
+        </button>
+      </div>
+
+      <div role="tablist" aria-label="DQ 검사 결과 종류" style={{ display: 'flex', gap: 28, borderBottom: '1px solid var(--fE5E5EA)', marginBottom: 16 }}>
+        {TABS.map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} style={{ font: 'inherit', fontSize: 15, fontWeight: tab === k ? 700 : 500, padding: '10px 2px', border: 0, borderBottom: `2px solid ${tab === k ? 'var(--f1D1D1F)' : 'transparent'}`, marginBottom: -1, background: 'transparent', color: tab === k ? 'var(--f1D1D1F)' : 'var(--f6E6E73)', cursor: 'pointer' }}>{label}</button>
+        ))}
+      </div>
+
+      {tab === 'tech' && (
+        <ReviewMark kind="orange" note="기술 경고가 DQ 규칙별 결과(dq_rule_result)와 같은지 데이터 팀 확인 전. 지금은 규칙별 격리 건수를 보여줌">
+          <section aria-label="기술 경고" style={{ ...card, padding: '8px 20px' }}>
+            {result.reasons.length === 0 && <div style={{ padding: '24px 0', fontSize: 13, color: 'var(--f6E6E73)' }}>{NONE}</div>}
+            {result.reasons.map((v) => (
+              <div key={v.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', minHeight: 52, borderBottom: '1px solid var(--fF0F0F2)' }}>
+                <span>
+                  <span style={{ display: 'block', fontSize: 14 }}>{v.title}</span>
+                  <span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)' }}>{v.code}</span>
+                </span>
+                <span style={{ fontSize: 16, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{n(v.count)}</span>
+              </div>
+            ))}
+          </section>
+        </ReviewMark>
+      )}
+
+      {tab === 'semantic' && (
+        <ReviewMark kind="orange" note="column_profile의 semantic_type · standard_count · normalizable_count · invalid_count · blank_count로 채움. 최초 실패 = 정규화 가능 + 불일치, 검사값 + 누락값이 입력 행 − 빈 행이 되는지는 데이터 팀 확인 전">
+          <section aria-label="의미 타입 검사" style={{ ...card, padding: 20, overflowX: 'auto' }}>
+            <div style={{ minWidth: 760 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: GRID, gap: 12, alignItems: 'center', minHeight: 40, padding: '0 12px', background: 'var(--bF5F5F7)', borderRadius: 4, fontSize: 12, fontWeight: 700, color: 'var(--f6E6E73)' }}>
+                <span>컬럼</span><span>의미 타입</span>
+                {['검사값', '누락값', '최초 실패', '정제 후 통과', '최종 실패'].map((h) => <span key={h} style={{ textAlign: 'right' }}>{h}</span>)}
+              </div>
+              {semantic.map((r) => (
+                <div key={`${r.file}/${r.name}`} style={{ display: 'grid', gridTemplateColumns: GRID, gap: 12, alignItems: 'center', minHeight: 52, padding: '0 12px', borderBottom: '1px solid var(--fF0F0F2)', fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: 'block', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
+                    {cur.id === 'all' && <span style={{ display: 'block', fontSize: 11, color: 'var(--f6E6E73)' }}>{r.file}</span>}
+                  </span>
+                  <span>{r.semanticType}</span>
+                  <span style={{ textAlign: 'right' }}>{cell(r.checked)}</span>
+                  <span style={{ textAlign: 'right' }}>{cell(r.missing)}</span>
+                  <span style={{ textAlign: 'right' }}>{cell(r.firstFail)}</span>
+                  <span style={{ textAlign: 'right' }}>{cell(r.passAfterClean)}</span>
+                  <span style={{ textAlign: 'right', fontWeight: (r.finalFail ?? 0) > 0 ? 700 : 400, color: (r.finalFail ?? 0) > 0 ? 'var(--danger)' : 'var(--f1D1D1F)' }}>{cell(r.finalFail)}</span>
+                </div>
+              ))}
+              {semantic.length === 0 && <div style={{ padding: '32px 12px', fontSize: 13, color: 'var(--f6E6E73)' }}>{NONE} · 의미 타입 검사 결과를 아직 받지 못했어요.</div>}
+            </div>
+          </section>
+        </ReviewMark>
+      )}
+
+      {tab === 'quarantine' && (
+        <ReviewMark kind="orange" note="파일 × 규칙 격리 분포를 격리 상세로 보여줌. 목업에 이 탭의 내용이 없어 기존 분포를 옮김">
+          <section aria-label="격리 상세" style={{ ...card, padding: 20, overflowX: 'auto' }}>
+            <div style={{ minWidth: 760 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: `150px repeat(${result.reasons.length}, minmax(0, 1fr)) 80px`, gap: 4, fontSize: 12, color: 'var(--f6E6E73)', marginBottom: 4 }}>
+                <span />
+                {result.reasons.map((v) => <span key={v.id} style={{ textAlign: 'center' }}>{v.title}</span>)}
+                <span style={{ textAlign: 'right' }}>합계</span>
+              </div>
+              {result.matrix.map((m) => {
+                const f = result.files.find((x) => x.id === m.fileId);
+                return (
+                  <div key={m.fileId} style={{ display: 'grid', gridTemplateColumns: `150px repeat(${result.reasons.length}, minmax(0, 1fr)) 80px`, gap: 4, marginBottom: 4, alignItems: 'center' }}>
+                    <span style={{ fontSize: 14, fontWeight: 500 }}>{f?.label ?? m.fileId}</span>
+                    {m.counts.map((c, i) => {
+                      const t = c / cellMax;
+                      return (
+                        <span key={i} style={{ height: 40, borderRadius: 4, boxSizing: 'border-box', background: c === 0 ? 'var(--bF5F5F7)' : `rgba(var(--ink-rgb), ${(0.12 + t * 0.78).toFixed(2)})`, color: c === 0 ? 'var(--f6E6E73)' : t > 0.45 ? 'var(--on-strong)' : 'var(--f1D1D1F)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 500 }}>{c}</span>
+                      );
+                    })}
+                    <span style={{ textAlign: 'right', fontSize: 15, fontWeight: 500 }}>{n(m.counts.reduce((a, b) => a + b, 0))}</span>
+                  </div>
+                );
+              })}
+              {result.matrix.length === 0 && <div style={{ padding: '24px 0', fontSize: 13, color: 'var(--f6E6E73)' }}>{NONE}</div>}
+            </div>
+          </section>
+        </ReviewMark>
+      )}
+      <p style={{ margin: '12px 0 0', fontSize: 13, color: 'var(--f6E6E73)' }}>한 행이 여러 규칙에서 실패할 수 있어요.</p>
+    </>
+  );
+}
