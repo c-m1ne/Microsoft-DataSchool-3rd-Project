@@ -373,7 +373,7 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         {
             NullCount = 20, EmptyCount = 15, BlankCount = 35, TypeInvalidCount = 2, StandardCount = 900, NormalizableCount = 53, InvalidCount = 12, SemanticType = "phone", SemanticStatus = "checked",
         };
-        var batch = await Confirmed("결과사H", "running", new([col], [Run(A, "dqa", 1, T0.AddMinutes(5))], []));
+        var batch = await Confirmed("결과사형식", "running", new([col], [Run(A, "dqa", 1, T0.AddMinutes(5))], []));
         var c = (await Get("admin", $"/api/batches/{batch}/profiling")).GetProperty("files")[0].GetProperty("columns")[0];
         Assert.Equal(1000, c.GetProperty("total").GetInt64());
         Assert.Equal(20, c.GetProperty("nullCount").GetInt64());

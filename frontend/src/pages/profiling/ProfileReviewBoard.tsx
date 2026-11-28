@@ -21,7 +21,7 @@ function SummaryCard({ label, value, tint, on, onClick }: { label: string; value
       </span>
     </>
   );
-  const style = { ...card, display: 'flex', alignItems: 'center', gap: 16, padding: 20, textAlign: 'left', color: 'inherit', font: 'inherit', borderColor: on ? 'var(--f1D1D1F)' : 'var(--fE5E5EA)' } as const;
+  const style = { ...card, display: 'flex', alignItems: 'center', gap: 16, padding: 20, width: '100%', boxSizing: 'border-box', textAlign: 'left', color: 'inherit', font: 'inherit', borderColor: on ? 'var(--f1D1D1F)' : 'var(--fE5E5EA)' } as const;
   return onClick ? <button type="button" aria-pressed={on} onClick={onClick} style={{ ...style, cursor: 'pointer' }}>{body}</button> : <div style={style}>{body}</div>;
 }
 
