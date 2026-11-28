@@ -113,21 +113,6 @@ public static partial class ResultsMapper
         return c.MinLength is { } lo && c.MaxLength is { } hi ? $"{lo}~{hi}자" : "-";
     }
 
-    // 2026-11-19(목) [처리 중 화면에 지금 하는 일을 보여주려고] 노트북 활동 이름을 화면 문구로 바꾸는 표 추가 (표에 없는 이름은 보여주지 않는다: ForEach 같은 바깥 활동이 섞이기 때문)
-    static readonly Dictionary<string, string> StepLabels = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Schema_Management"] = "스키마 관리",
-        ["Data_Type_inference"] = "데이터 형식 추정",
-        ["Profiling"] = "프로파일링",
-        ["Technical_dq"] = "기술 DQ 검사",
-    };
-
-    static string? RunningStepText(FabricRunInfo? run)
-    {
-        var names = (run?.Steps ?? []).Where(x => x.Status == "running" && StepLabels.ContainsKey(x.Name)).Select(x => StepLabels[x.Name]).Distinct().ToList();
-        return names.Count == 0 ? null : $"지금 하는 일 · {string.Join(", ", names)}";
-    }
-
     public static ProfilingDto ToProfiling(ResultsSnapshot s)
     {
         var states = States(s);
@@ -153,7 +138,8 @@ public static partial class ResultsMapper
                 percent, "", $"파일 {rows.Length}개 중 {done}개가 끝났어요", "AI 분석은 아직 연결되지 않았어요", rows,
                 runStatus == "failed" ? "프로파일링 · DQ 검사를 마치지 못했어요. 다시 시도하거나 데이터 팀에 문의해 주세요." : null,
                 runStatus == "running" ? s.Run?.StartedAt : null,
-                runStatus == "running" ? RunningStepText(s.Run) : null);
+                // 2026-11-28(토) [실행 중인 활동을 협의한 문구로 보여주려고] 지금 하는 일 문구를 PipelineActivityText로 만들도록 수정
+                runStatus == "running" ? PipelineActivityText.For(s.Run?.Steps) : null);
         }
         return new ProfilingDto(processing, files, []);
     }

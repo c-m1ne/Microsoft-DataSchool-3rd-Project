@@ -280,7 +280,8 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
             [new FabricStep("ForEach1", "running"), new FabricStep("Schema_Management", "succeeded"), new FabricStep("Data_Type_inference", "running")]);
         var proc = (await Get("admin", $"/api/batches/{batch}/profiling")).GetProperty("processing");
         Assert.Equal(T0, proc.GetProperty("startedAt").GetDateTime().ToUniversalTime());
-        Assert.Equal("지금 하는 일 · 데이터 형식 추정", proc.GetProperty("stepText").GetString());
+        // 2026-11-28(토) [실행 중인 활동 문구 협의안]으로 기대 문구를 협의한 문구로 수정
+        Assert.Equal("원본 데이터를 분석해 컬럼별 데이터 타입을 추정하고 있어요.", proc.GetProperty("stepText").GetString());
     }
 
     [Fact] public async Task 실행_중이_아니면_시작_시각과_지금_하는_일은_없다()
