@@ -79,7 +79,7 @@ export function PublicTermSnapshotPage() {
     onClick: () => { clear(); setCategory(label); },
   }));
 
-  return <PaneFrame pane={<SidePane title="사전 종류" items={paneItems} />} title="표준사전"
+  return <PaneFrame pane={<SidePane title="사전 종류" items={paneItems} />} title="맵스사전"
     sub="서버에 있는 공공표준을 조회해요. Azure 실시간 사전과 프로젝트표준은 아직 연결되지 않았어요."
     actions={<button type="button" className="dict-btn" disabled={!api || pending || category !== categories[0]} onClick={() => void search(query.trim(), 1)}>새로 조회</button>}>
     {/* 2026-11-27(금) [이동 버튼 이름 · 라운딩 · 위치 변경 요청]으로 표준사전 버튼을 없애고 타겟 설계 · AI 매핑 이동 버튼을 오른쪽에 묶어서 표시 */}
@@ -112,7 +112,7 @@ export function PublicTermSnapshotPage() {
             <button className="dict-btn primary" disabled={!api || pending}>검색</button>
             <button type="button" className="dict-btn" onClick={() => { clear(); setQuery(''); }}>초기화</button>
           </form>
-          {!api && <p className="dict-note" role="status">표준사전 API 연결을 확인해 주세요.</p>}
+          {!api && <p className="dict-note" role="status">맵스사전 API 연결을 확인해 주세요.</p>}
           {pending && <p className="dict-note" role="status">서버 근거를 확인하고 있어요.</p>}
           {error && <p className="dict-note err" role="alert">{error}</p>}
           {page && <><p className="dict-meta" role="status">{page.total.toLocaleString()}건 · {page.catalog} · {page.version}</p>

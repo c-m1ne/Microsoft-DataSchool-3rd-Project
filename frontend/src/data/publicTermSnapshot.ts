@@ -10,8 +10,8 @@ export function createPublicTermSnapshotApi(base: string, auth: () => Promise<Re
       headers: { ...await auth(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined });
     if (response.status === 404 || response.status === 503) throw new Error('서버 사전 또는 선택한 항목을 사용할 수 없어요.');
-    if (response.status === 401 || response.status === 403) throw new Error('표준사전 조회 권한을 확인해 주세요.');
-    if (!response.ok) throw new Error('표준사전 요청에 실패했어요.');
+    if (response.status === 401 || response.status === 403) throw new Error('맵스사전 조회 권한을 확인해 주세요.');
+    if (!response.ok) throw new Error('맵스사전 요청에 실패했어요.');
     return await response.json() as T;
   }
   return {
