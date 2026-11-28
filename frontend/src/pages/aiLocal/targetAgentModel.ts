@@ -13,6 +13,8 @@ export interface ColumnProposal {
   searchVersion?: string;
   searchRank?: number;
   registeredProject?: boolean;
+  /** Only an independent AI proposal may set this flag. */
+  autonomousNew?: boolean;
   fallbackFields?: boolean;
   needsPhysicalNameReview?: boolean;
   standard?: PublicStandardMetadata;

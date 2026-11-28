@@ -35,6 +35,14 @@ internal static partial class DirectCsvNative
 
     internal static Term? FindPublicTerm(string? id) => id is null ? null : TermsById.Value.GetValueOrDefault(id);
 
+    static readonly Lazy<HashSet<string>> PublicTermNames = new(() => CatalogTerms.Value
+        .SelectMany(term => term.Aliases.Append(term.Label).Append(term.Standard.GetProperty("physicalName").GetString()!))
+        .Select(MapsDictionaryEndpoints.ComparisonKey).ToHashSet(StringComparer.Ordinal));
+
+    internal static bool HasPublicTermName(string label, string physicalName) =>
+        PublicTermNames.Value.Contains(MapsDictionaryEndpoints.ComparisonKey(label)) ||
+        PublicTermNames.Value.Contains(MapsDictionaryEndpoints.ComparisonKey(physicalName));
+
     internal static object BrowseTerms(string query, int page)
     {
         const int pageSize = 20;

@@ -19,7 +19,7 @@ export type DirectCsvWorkspace = {
   /** Session-only selection bound to the server preview column identity. */
   primaryKeyColumnId?: string;
   /** Reviewed physical type and label, keyed by the exact server draft column ID. */
-  physicalColumns?: Record<string, { dataType: string; logicalLabel: string }>;
+  physicalColumns?: Record<string, { dataType: string; logicalLabel: string; dictionaryAdditionOrigin?: 'manual' | 'ai_new' }>;
 };
 export type ReviewDraft = { preview: DirectSourceCsvResult; workspace: DirectCsvWorkspace; reviewedAll?: boolean; e2eConfirmed?: boolean; persistedRevision?: string };
 const Context = createContext<{ drafts: ReviewDraft[]; rememberDraft: (next?: ReviewDraft) => void; markPersisted: (previewIds: readonly string[], revision: string) => void; openDraft: (draft: ReviewDraft) => void; removeTargetDraft: (tableId: string) => void; markE2eTarget: (previewId: string) => boolean; markAllDevE2eTargets: () => boolean; invalidateE2eTargets: () => void; invalidateDraftReview: (previewId: string) => void; e2eTargetReady: boolean; e2eAllTargetsReady: boolean; preview: Preview; workspace?: DirectCsvWorkspace; setPreview: (result: Preview, workspace?: DirectCsvWorkspace) => void }>({

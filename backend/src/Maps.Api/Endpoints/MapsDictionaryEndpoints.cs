@@ -16,11 +16,13 @@ public static class MapsDictionaryEndpoints
 {
     internal const string Stage = "맵스사전";
     internal const string Register = "신규 표준 적재";
+    internal const string RecordAddition = "타겟 신규 표준 후보 기록";
     const int PageSize = 20;
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal sealed record Entry(string Kind, string Label, string PhysicalName, string DataType,
         string TargetRevision, string TableId, string ColumnId);
-    public sealed record Candidate(string ColumnId, string Label, string PhysicalName, string DataType);
+    public sealed record Candidate(string ColumnId, string Label, string PhysicalName, string DataType, string Origin);
+    sealed record Addition(string TableId, string ColumnId, string Origin);
     public sealed record Selection(string ColumnId, string Kind);
     public sealed record Registration(string Revision, string TableId, Selection[] Selections);
     public sealed record MatchQuery(string[] Queries);
@@ -49,21 +51,62 @@ public static class MapsDictionaryEndpoints
 
     static IResult Error(int status, string code) => Results.Json(new { code }, statusCode: status);
     internal static bool Kind(string? value) => value is "standard_word" or "standard_term";
+    internal static bool ValidOrigin(string? value) => value is "manual" or "ai_new";
+
+    // Persist UI review provenance in the same SQL transaction as the confirmation.
+    // Keep the established target structure, sidecar and Fabric delivery contracts unchanged.
+    internal static string? AdditionNote(TargetConfirmBody body)
+    {
+        var additions = body.Tables!.SelectMany(table => table.Columns!
+            .Where(column => ValidOrigin(column.DictionaryAdditionOrigin))
+            .Select(column => new Addition(table.TableId!, column.ColumnId!, column.DictionaryAdditionOrigin!))).ToArray();
+        return additions.Length == 0 ? null : JsonSerializer.Serialize(additions, Json);
+    }
+
+    static IQueryable<Decision> AdditionRecords(MapsDbContext db, Guid batchId, Guid decisionId)
+    {
+        var key = decisionId.ToString("D");
+        return db.Decisions.AsNoTracking().Where(row => row.BatchId == batchId && row.Stage == Stage &&
+            row.Action == RecordAddition && row.Target == key);
+    }
+
+    internal static async Task<bool> SameAdditionAsync(MapsDbContext db, Guid batchId, Guid decisionId,
+        string? expected, CancellationToken ct)
+    {
+        var notes = await AdditionRecords(db, batchId, decisionId).Select(row => row.Note).Take(2).ToListAsync(ct);
+        return expected is null ? notes.Count == 0 : notes.Count == 1 && notes[0] == expected;
+    }
+
+    static async Task<Dictionary<(string TableId, string ColumnId), string>> ReadAdditionsAsync(
+        MapsDbContext db, Guid batchId, Guid decisionId, CancellationToken ct)
+    {
+        var notes = await AdditionRecords(db, batchId, decisionId).Where(row => row.RevertedByDecisionId == null)
+            .Select(row => row.Note).Take(2).ToListAsync(ct);
+        if (notes.Count == 0) return [];
+        if (notes.Count != 1 || notes[0] is null) throw new InvalidOperationException("Invalid dictionary addition record.");
+        var additions = JsonSerializer.Deserialize<Addition[]>(notes[0]!, Json);
+        if (additions is null || additions.Any(row => row is null || !TargetEndpoints.Id(row.TableId) ||
+            !TargetEndpoints.Id(row.ColumnId) || !ValidOrigin(row.Origin)) ||
+            additions.DistinctBy(row => (row.TableId, row.ColumnId)).Count() != additions.Length)
+            throw new InvalidOperationException("Invalid dictionary addition provenance.");
+        return additions.ToDictionary(row => (row.TableId, row.ColumnId), row => row.Origin);
+    }
     internal static string Normalize(string value) => value.Trim().Normalize(NormalizationForm.FormKC).ToUpperInvariant();
+    internal static string ComparisonKey(string value) => string.Concat(Normalize(value).Where(ch => !char.IsWhiteSpace(ch)));
     internal static bool ValidName(string? value) => value is { Length: >= 2 and <= 120 } &&
         value == value.Trim() && value.Any(char.IsLetter) &&
         value.All(ch => char.IsLetterOrDigit(ch) || ch is ' ' or '_' or '-' or '(' or ')' or '·');
     internal static bool ValidPhysical(string? value) => value is { Length: > 0 and <= 128 } &&
         Regex.IsMatch(value, @"\A[A-Za-z_][A-Za-z0-9_]*\z", RegexOptions.CultureInvariant);
     internal static bool Matches(Entry entry, string query) =>
-        Normalize(entry.Label) == Normalize(query) || Normalize(entry.PhysicalName) == Normalize(query);
+        ComparisonKey(entry.Label) == ComparisonKey(query) || ComparisonKey(entry.PhysicalName) == ComparisonKey(query);
     internal static bool Conflicts(Entry left, Entry right) =>
         SharesName(left.Label, left.PhysicalName, right.Label, right.PhysicalName);
     static bool SharesName(string leftLabel, string leftPhysical, string rightLabel, string rightPhysical) =>
-        new[] { Normalize(leftLabel), Normalize(leftPhysical) }
-            .Intersect(new[] { Normalize(rightLabel), Normalize(rightPhysical) }, StringComparer.Ordinal).Any();
+        new[] { ComparisonKey(leftLabel), ComparisonKey(leftPhysical) }
+            .Intersect(new[] { ComparisonKey(rightLabel), ComparisonKey(rightPhysical) }, StringComparer.Ordinal).Any();
     internal static bool Same(Entry left, Entry right) => left.Kind == right.Kind &&
-        Normalize(left.Label) == Normalize(right.Label) && Normalize(left.PhysicalName) == Normalize(right.PhysicalName) &&
+        ComparisonKey(left.Label) == ComparisonKey(right.Label) && ComparisonKey(left.PhysicalName) == ComparisonKey(right.PhysicalName) &&
         StringComparer.OrdinalIgnoreCase.Equals(left.DataType, right.DataType);
 
     static Entry? Parse(string? note)
@@ -181,16 +224,19 @@ public static class MapsDictionaryEndpoints
         if (target?.Structure is not { } structure || structure.Version != revision) return (batch, null);
         var table = structure.Tables.SingleOrDefault(t => t.TableId == tableId);
         if (table is null) return (batch, null);
+        // A missing term_id is not evidence that a row was added by the user or an autonomous model.
+        var additions = await ReadAdditionsAsync(db, batchId, decision.Id, ct);
+        if (!additions.Keys.Any(key => key.TableId == tableId)) return (batch, []);
         var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, decision, target, targets, ct);
         var physical = design?.Tables.SingleOrDefault(t => t.TableId == tableId)?.Columns;
         if (physical is null) return (batch, null);
-        // Never promote a public-linked column or infer word boundaries from a physical identifier.
-        var result = table.Columns.Where(c => string.IsNullOrEmpty(c.TermId)).Select(c =>
+        var result = table.Columns.Where(c => string.IsNullOrEmpty(c.TermId) &&
+            additions.ContainsKey((tableId, c.ColumnId))).Select(c =>
         {
             var reviewed = physical.SingleOrDefault(p => p.ColumnId == c.ColumnId);
             return reviewed is null || !ValidName(reviewed.LogicalLabel) || !ValidPhysical(c.Name) ||
                 TargetDesignSelectionStore.NormalizePhysicalType(c.DataType, reviewed.DataType) is null ? null :
-                new Candidate(c.ColumnId, reviewed.LogicalLabel, c.Name, reviewed.DataType);
+                new Candidate(c.ColumnId, reviewed.LogicalLabel, c.Name, reviewed.DataType, additions[(tableId, c.ColumnId)]);
         }).OfType<Candidate>().ToArray();
         return (batch, result);
     }
@@ -199,20 +245,21 @@ public static class MapsDictionaryEndpoints
     static async Task<HashSet<string>?> PublicNamesAsync(HttpContext context, IEnumerable<Candidate> candidates)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var chunk in candidates.Chunk(16))
+        foreach (var chunk in candidates.Where(candidate => !DirectCsvNative.HasPublicTermName(candidate.Label, candidate.PhysicalName)).Chunk(16))
         {
             var exact = chunk.SelectMany(candidate => new[] { candidate.Label, Normalize(candidate.Label),
-                candidate.PhysicalName, Normalize(candidate.PhysicalName) }).Distinct(StringComparer.Ordinal).ToArray();
+                ComparisonKey(candidate.Label), candidate.PhysicalName, Normalize(candidate.PhysicalName) })
+                .Distinct(StringComparer.Ordinal).ToArray();
             foreach (var kind in new[] { "standard_term", "standard_word" })
             {
                 var check = await TargetPublicSearch.BrowseCatalogAsync(context, kind, "", 0, 100, exact);
                 if (check.Status != "ok" || check.Total != check.Rows.LongLength) return null;
                 foreach (var row in check.Rows)
                 {
-                    names.Add(Normalize(TargetPublicSearch.Text(row, "label")!));
+                    names.Add(ComparisonKey(TargetPublicSearch.Text(row, "label")!));
                     if (row.TryGetProperty("aliases", out var aliases) && aliases.ValueKind == JsonValueKind.Array)
                         foreach (var alias in aliases.EnumerateArray().Where(value => value.ValueKind == JsonValueKind.String))
-                            names.Add(Normalize(alias.GetString()!));
+                            names.Add(ComparisonKey(alias.GetString()!));
                 }
             }
         }
@@ -220,7 +267,8 @@ public static class MapsDictionaryEndpoints
     }
 
     static bool InPublic(HashSet<string> names, string label, string physicalName) =>
-        names.Contains(Normalize(label)) || names.Contains(Normalize(physicalName));
+        DirectCsvNative.HasPublicTermName(label, physicalName) ||
+        names.Contains(ComparisonKey(label)) || names.Contains(ComparisonKey(physicalName));
 
     static async Task<IResult> CandidatesAsync(Guid batchId, string revision, string tableId,
         HttpContext context, MapsDbContext db, ITargetDocumentReader targets, CancellationToken ct)
@@ -270,7 +318,7 @@ public static class MapsDictionaryEndpoints
                 }
                 var previous = (await ReadAsync(db, null, ct)).Select(row => row.Entry).ToList();
                 var publicNames = await PublicNamesAsync(context, entries.Where(entry => !previous.Any(row => Conflicts(row, entry)))
-                    .Select(entry => new Candidate(entry.ColumnId, entry.Label, entry.PhysicalName, entry.DataType)));
+                    .Select(entry => new Candidate(entry.ColumnId, entry.Label, entry.PhysicalName, entry.DataType, "")));
                 if (publicNames is null) return Error(503, "PUBLIC_DICTIONARY_CHECK_UNAVAILABLE");
                 var results = new List<object>();
                 foreach (var entry in entries)
