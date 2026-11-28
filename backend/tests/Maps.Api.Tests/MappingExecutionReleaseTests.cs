@@ -29,6 +29,49 @@ public sealed class MappingExecutionReleaseTests
             1, "rules-1", 10, Guid.NewGuid(), "load-1", 1, "snapshot-1", "silver_table", 2, 3, 3, 20));
 
     [Fact]
+    public async Task Customer_scope_uses_active_sql_companies_and_matching_batches()
+    {
+        var opts = new DbContextOptionsBuilder<MapsDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var db = new MapsDbContext(opts);
+        var secondCustomer = Guid.NewGuid();
+        var secondBatch = Guid.NewGuid();
+        var inactiveCustomer = Guid.NewGuid();
+        var inactiveBatch = Guid.NewGuid();
+        var archivedCustomer = Guid.NewGuid();
+        var archivedBatch = Guid.NewGuid();
+        db.Companies.AddRange(
+            new Company { Id = Customer, Name = "Synthetic A", Status = "활성" },
+            new Company { Id = secondCustomer, Name = "Synthetic B", Status = "활성" },
+            new Company { Id = inactiveCustomer, Name = "Synthetic C", Status = "비활성" },
+            new Company { Id = archivedCustomer, Name = "Synthetic D", Status = "활성", Archived = true });
+        db.Batches.AddRange(
+            new Batch { Id = Batch, CompanyId = Customer, RunId = "synthetic-a" },
+            new Batch { Id = secondBatch, CompanyId = secondCustomer, RunId = "synthetic-b" },
+            new Batch { Id = inactiveBatch, CompanyId = inactiveCustomer, RunId = "synthetic-c" },
+            new Batch { Id = archivedBatch, CompanyId = archivedCustomer, RunId = "synthetic-d" });
+        await db.SaveChangesAsync();
+
+        Task<bool> Allowed(Guid batch, Guid customer) =>
+            Maps.Api.Endpoints.MappingExecutionEndpoints.AllowsCustomerAsync(db, batch, customer, default);
+
+        Assert.True(await Allowed(Batch, Customer));
+        Assert.True(await Allowed(secondBatch, secondCustomer));
+        Assert.False(await Allowed(Batch, secondCustomer));
+        Assert.False(await Allowed(secondBatch, Customer));
+        Assert.False(await Allowed(inactiveBatch, inactiveCustomer));
+        Assert.False(await Allowed(archivedBatch, archivedCustomer));
+        Assert.False(await Allowed(Guid.NewGuid(), Customer));
+        Assert.False(await Allowed(Batch, Guid.NewGuid()));
+        Assert.False(await Allowed(Guid.Empty, Customer));
+        Assert.False(await Allowed(Batch, Guid.Empty));
+
+        (await db.Companies.SingleAsync(c => c.Id == Customer)).Archived = true;
+        await db.SaveChangesAsync();
+        Assert.False(await Allowed(Batch, Customer));
+    }
+
+    [Fact]
     public void Request_stays_within_the_engine_wire_contract()
     {
         var request = Input().Request(Release);
