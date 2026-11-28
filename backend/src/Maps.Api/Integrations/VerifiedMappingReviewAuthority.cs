@@ -25,33 +25,49 @@ public sealed class MappingReviewEvidenceReader(MapsDbContext db, IFabricGateway
     static bool Hash(string? value) => value is { Length: 64 } &&
         value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 
-    public async Task<MappingReviewEvidence?> ReadAsync(Batch batch, string fileId, SourceSchemaView source, CancellationToken ct)
+    public async Task<MappingReviewEvidence?> ReadAsync(Batch batch, string fileId, SourceSchemaView source, CancellationToken ct) =>
+        (await ReadSelectedAsync(batch, new Dictionary<string, SourceSchemaView> { [fileId] = source },
+            ct))?.SingleOrDefault();
+
+    internal async Task<MappingReviewEvidence[]?> ReadSelectedAsync(Batch batch,
+        IReadOnlyDictionary<string, SourceSchemaView> selected, CancellationToken ct)
     {
         if (batch.FinishedAt is not null || batch.RejectedAt is not null || batch.ReviewedAt is null ||
-            !Present(batch.ProfilingRunId) || !Guid.TryParseExact(fileId, "D", out var file) ||
-            source.State != SourceSchemaEvaluator.Ready) return null;
+            !Present(batch.ProfilingRunId) || selected.Count == 0 ||
+            selected.Any(item => !Guid.TryParseExact(item.Key, "D", out _) || item.Value.State != SourceSchemaEvaluator.Ready))
+            return null;
         try
         {
             var files = await db.BatchFiles.AsNoTracking().Where(f => f.BatchId == batch.Id)
                 .Select(f => f.Id).ToListAsync(ct);
-            if (files.Count != 1 || files[0] != file) return null;
             var tables = await bronze.GetTablesAsync(batch.Id, ct);
-            if (tables is not { Count: 1 } || tables[0].FileId != fileId ||
-                !tables[0].Columns.SequenceEqual(source.Columns.Select(c => c.Name), StringComparer.Ordinal)) return null;
+            if (tables is null) return null;
+            foreach (var (fileId, source) in selected)
+            {
+                if (!files.Contains(Guid.Parse(fileId))) return null;
+                var matches = tables.Where(table => table.FileId == fileId).Take(2).ToArray();
+                if (matches.Length != 1 ||
+                    !matches[0].Columns.SequenceEqual(source.Columns.Select(c => c.Name), StringComparer.Ordinal)) return null;
+            }
             var run = await fabric.GetProfilingRunAsync(batch.ProfilingRunId!, ct);
             if (run is null) return null;
             var results = await meta.GetAsync(batch.Id, ct);
             var history = await silver.GetAsync(batch.Id, ct);
             if (results is null || history is null) return null;
             var decisions = await db.Decisions.AsNoTracking().Where(d => d.BatchId == batch.Id &&
-                d.Stage == SilverLoad.Stage && d.RevertedByDecisionId == null && d.Target == fileId).ToListAsync(ct);
-            var pin = Select(batch, fileId, source, run, results.Runs, history, decisions);
-            if (pin is null) return null;
+                d.Stage == SilverLoad.Stage && d.RevertedByDecisionId == null).ToListAsync(ct);
+            var pins = new List<MappingReviewEvidence>(selected.Count);
+            foreach (var (fileId, source) in selected.OrderBy(item => item.Key, StringComparer.Ordinal))
+            {
+                var pin = Select(batch, fileId, source, run, results.Runs, history, decisions);
+                if (pin is null) return null;
+                pins.Add(pin);
+            }
             var stillCurrent = await db.Batches.AsNoTracking().AnyAsync(b => b.Id == batch.Id &&
                 b.CompanyId == batch.CompanyId && b.ProfilingRunId == batch.ProfilingRunId &&
                 b.FabricRunId == batch.FabricRunId && b.ReviewedAt == batch.ReviewedAt &&
                 b.FinishedAt == null && b.RejectedAt == null, ct);
-            return stillCurrent ? pin : null;
+            return stillCurrent ? pins.ToArray() : null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
         {

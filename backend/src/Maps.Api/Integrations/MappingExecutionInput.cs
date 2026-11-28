@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Maps.Api.Data;
 using Maps.Api.Endpoints;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,8 @@ public sealed record MappingDeliveryReference(Guid CustomerId, Guid BatchId, str
     string MappingRevision, string MappingResultVersion, string MappingResultFingerprint,
     string TargetModelObjectKey, string TargetModelSha256, string ColumnMappingObjectKey, string ColumnMappingSha256,
     string ColumnMappingReceiptObjectKey, string ColumnMappingReceiptSha256,
-    string SourceSchemaId, string SourceSchemaSha256, string TypeProfileSha256);
+    string SourceSchemaId, string SourceSchemaSha256, string TypeProfileSha256,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiSourceRelease? MultiSource = null);
 
 public sealed record MappingExecutionInput(MappingDeliveryReference Delivery, MappingReviewEvidence Silver)
 {
@@ -37,7 +39,7 @@ public sealed record MappingExecutionInput(MappingDeliveryReference Delivery, Ma
 
 public sealed class MappingExecutionEvidence(MapsDbContext db, ITargetDocumentReader targets,
     IMappingAuthority authority, IMappingResultReader results, ISourceSchemaReader schemas,
-    MappingReviewEvidenceReader evidence)
+    MappingReviewEvidenceReader evidence, IConfiguration? settings = null)
 {
     public async Task<MappingReviewEvidence?> ReadAsync(MappingDeliveryReference pin, CancellationToken ct)
     {
@@ -52,6 +54,15 @@ public sealed class MappingExecutionEvidence(MapsDbContext db, ITargetDocumentRe
             target.StructureFingerprint != pin.StructureFingerprint) return null;
         var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, decision, target, targets, ct);
         if (design is null) return null;
+        if (pin.MultiSource is { } multi)
+        {
+            if (settings?.GetValue<bool>("MappingExecution:MultiSourceEnabled") != true) return null;
+            var current = await MultiSourceDelivery.BuildAsync(batch, decision, target, design, schemas, evidence, ct);
+            return current is not null && JsonElement.DeepEquals(
+                JsonSerializer.SerializeToElement(current.Reference, ExecutionReleaseStore.Json),
+                JsonSerializer.SerializeToElement(pin, ExecutionReleaseStore.Json))
+                ? multi.Inputs.Single(source => source.Silver.FileId == pin.FileId).Silver : null;
+        }
 
         var mapping = await TargetMappingDelivery.ReadAsync(db, batch, decision, target, design, authority, targets, results, schemas, ct);
         if (mapping is null || mapping.ResultVersion != pin.MappingResultVersion ||

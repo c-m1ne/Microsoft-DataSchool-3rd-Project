@@ -76,14 +76,14 @@ public static partial class TargetEndpoints
                         batch.FinishedAt is not null ? "completed" : "confirmed";
                     foreach (var table in structure.Tables)
                     {
-                        var exact = policy?.TableSources?.SingleOrDefault(link => link.TargetTableId == table.TableId);
-                        var ids = exact is not null ? new[] { exact.FileId } :
+                        var exact = policy?.TableSources?.Where(link => link.TargetTableId == table.TableId).ToArray();
+                        var ids = exact is { Length: > 0 } ? exact.Select(link => link.FileId).ToArray() :
                             (policy?.Sources ?? []).Select(s => s.FileId).ToArray();
                         var linked = ids.Where(sourceNames.ContainsKey)
                             .Select(id => new InventorySource(id, sourceNames[id])).ToArray();
                         // Legacy documents may attest batch-wide provenance only.
                         var sourceScope = ids.Length == 0 || linked.Length != ids.Length ? "unknown" :
-                            exact is not null || structure.Tables.Count == 1 ? "table" : "batch";
+                            exact is { Length: > 0 } || structure.Tables.Count == 1 ? "table" : "batch";
                         rows.Add(new(batch.Id, batch.RunId, table.TableId, table.Name, active.Target, active.At,
                             table.Columns.Count, status, linked, sourceScope, blocker is null, blocker, selected?.Id == active.Id));
                     }

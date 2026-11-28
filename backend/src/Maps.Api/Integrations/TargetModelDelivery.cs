@@ -39,15 +39,18 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
 
     public Task<TargetModelDeliveryResult> PublishMappedAsync(Guid batchId, MapsDbContext db,
         ITargetDocumentReader targets, IMappingAuthority authority, IMappingResultReader results,
-        ISourceSchemaReader schemas, CancellationToken ct, string? expectedTargetVersion = null) =>
+        ISourceSchemaReader schemas, CancellationToken ct, string? expectedTargetVersion = null,
+        MappingReviewEvidenceReader? multiEvidence = null) =>
         PublishCoreAsync(batchId, db, targets, (batch, decision, target, design) =>
             TargetMappingDelivery.ReadAsync(db, batch, decision, target, design, authority, targets, results, schemas, ct),
-            ct, expectedTargetVersion);
+            ct, expectedTargetVersion, multiEvidence is null ? null : (batch, decision, target, design) =>
+                MultiSourceDelivery.BuildAsync(batch, decision, target, design, schemas, multiEvidence, ct));
 
     async Task<TargetModelDeliveryResult> PublishCoreAsync(Guid batchId, MapsDbContext db,
         ITargetDocumentReader targets,
         Func<Batch, Decision, ConfirmedTarget, TargetDesignSelectionStore.StoredDesign, Task<TargetMappingSnapshot?>>? readMapping,
-        CancellationToken ct, string? expectedTargetVersion = null)
+        CancellationToken ct, string? expectedTargetVersion = null,
+        Func<Batch, Decision, ConfirmedTarget, TargetDesignSelectionStore.StoredDesign, Task<MultiSourceDelivery.Artifacts?>>? readMulti = null)
     {
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == batchId &&
             b.FinishedAt == null && b.RejectedAt == null, ct);
@@ -61,6 +64,27 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
         var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
         if (design is null || design.Tables.Any(t => t.Columns is null || t.PrimaryKeyColumnId is null))
             return Hold("target_delivery_design_metadata_required");
+        if (design.Policy?.DesignColumnSources is not null)
+        {
+            if (readMulti is null) return Hold("multi_source_delivery_not_connected");
+            var delivery = await readMulti(batch, active, target, design);
+            if (delivery is null) return Hold("multi_source_delivery_evidence_required");
+            foreach (var (objectKey, bytes) in delivery.Documents)
+            {
+                if (bytes.Length > MaxBytes) return Hold("target_delivery_too_large");
+                var existing = await reader.GetAsync(objectKey, ct);
+                if (existing is null)
+                {
+                    await writer.PutAsync(objectKey, bytes, ct);
+                    existing = await reader.GetAsync(objectKey, ct);
+                }
+                if (existing is null || !existing.AsSpan().SequenceEqual(bytes)) return Hold("multi_source_delivery_readback_failed");
+            }
+            var current = await TargetEndpoints.ActiveAsync(db, batchId, ct);
+            if (current?.Id != active.Id || (await readMulti(batch, active, target, design))?.Reference.MappingRevision != delivery.Reference.MappingRevision)
+                return Hold("target_delivery_confirmation_changed");
+            return new("stored", "target_delivery_mapping_verified", delivery.Reference);
+        }
         var groups = target.Columns.GroupBy(c => c.TableId).ToArray();
         if (groups.Length == 0 || groups.Length != design.Tables.Count ||
             groups.Select(g => g.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count() != groups.Length ||

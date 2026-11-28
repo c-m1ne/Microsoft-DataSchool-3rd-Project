@@ -16,7 +16,18 @@ export interface MappingExecutionRelease {
   executionStatus: string | null;
   executionCode: string | null;
   completedAt: string | null;
+  joinBaseRows?: number | null;
+  joinOutputRows?: number | null;
+  mappingRunId?: string | null;
   fabricStatus: string | null;
+}
+
+export interface GoldLoadStatus {
+  fabricJobId?: string | null;
+  status: string | null;
+  fabricStatus?: string | null;
+  code?: string | null;
+  retryAllowed?: boolean;
 }
 
 export function createMappingExecutionApi(call: ApiCall) {
@@ -34,7 +45,9 @@ export function createMappingExecutionApi(call: ApiCall) {
       call(`${release(batchId, releaseId)}/${action}`, { method: 'POST' }),
     goldLoad: {
       start: (batchId: string, releaseId: string) =>
-        call<{ releaseId: string; fabricJobId: string }>(`${release(batchId, releaseId)}/gold-load`, { method: 'POST' }),
+        call<GoldLoadStatus>(`${release(batchId, releaseId)}/gold-load`, { method: 'POST' }),
+      current: (batchId: string, releaseId: string, signal?: AbortSignal) =>
+        call<GoldLoadStatus | undefined>(`${release(batchId, releaseId)}/gold-load`, { signal }),
       read: (batchId: string, releaseId: string, jobId: string, signal?: AbortSignal) =>
         call<{ fabricStatus: string }>(`${release(batchId, releaseId)}/gold-load/${encodeURIComponent(jobId)}`, { signal }),
     },
@@ -126,6 +139,9 @@ const blockers: Record<string, string> = {
   gold_load_mapping_run_read_failed: 'Fabric에서 매핑 실행 기록을 읽지 못했어요. 서버의 Fabric 접속 권한과 테이블 이름(mapping.mapping_run)을 확인해 주세요.',
   gold_load_mapping_not_ready: '매핑엔진 실행이 끝나고 Gold 후보가 준비돼야 적재할 수 있어요.',
   gold_load_dispatch_outcome_unknown: '골드 적재 요청의 결과가 불명확해요. Fabric에서 작업 상태를 먼저 확인해 주세요.',
+  SOURCE_JOIN_INVALID: '승인한 원본 목록, JOIN 키 또는 비교 자료형을 다시 확인해 주세요.',
+  SOURCE_JOIN_CARDINALITY: 'JOIN 키가 승인한 관계의 유일성 조건을 충족하지 않아요.',
+  multi_source_delivery_evidence_required: '확정한 JOIN, 매핑과 각 원본의 Silver 판본을 다시 확인해 주세요.',
 };
 
 export function isCandidateReady(release?: MappingExecutionRelease) {
@@ -133,10 +149,14 @@ export function isCandidateReady(release?: MappingExecutionRelease) {
     (release.executionStatus === 'CANDIDATE_READY' || release.executionStatus === 'CANDIDATE_READY_WITH_QUARANTINE'));
 }
 
-export function goldLoadDisplay(status: string | null): { text: string; polling: boolean; failed: boolean } {
+export function goldLoadDisplay(status: string | null, fabricStatus?: string | null): { text: string; polling: boolean; failed: boolean } {
   if (status === null) return { text: '아직 적재를 시작하지 않았어요.', polling: false, failed: false };
-  if (status === 'Completed' || status === 'Succeeded') return { text: '골드 테이블 적재가 끝났어요.', polling: false, failed: false };
-  if (failedFabric(status)) return { text: '골드 테이블 적재가 실패했어요. Fabric에서 실행 기록을 확인해 주세요.', polling: false, failed: true };
+  if (status === 'GOLD_LOADED') return { text: '골드 테이블 적재가 끝났어요.', polling: false, failed: false };
+  if (status === 'NOTHING_TO_LOAD') return { text: '적재할 Gold 후보 행이 없어요.', polling: false, failed: false };
+  if (status === 'FAILED' || failedFabric(fabricStatus ?? status))
+    return { text: '골드 테이블 적재가 실패했어요. Fabric에서 실행 기록을 확인해 주세요.', polling: false, failed: true };
+  if (finishedFabric(fabricStatus ?? status))
+    return { text: 'Fabric 작업이 끝났어요. 서버에서 실제 적재 결과를 확인하는 중이에요.', polling: true, failed: false };
   return { text: status === 'Unavailable' ? '골드 적재 상태를 확인하는 중이에요.' : '골드 테이블에 적재하는 중이에요.', polling: true, failed: false };
 }
 

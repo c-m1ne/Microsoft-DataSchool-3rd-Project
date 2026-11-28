@@ -4,12 +4,13 @@ import { describeExecutionCode, executionDisplay, executionError, executionTone,
 import { canPublishMapping, reviewDeliveryKey } from '../../data/operationalMappingReview';
 import { useConfirm } from '../../components/Confirm';
 
-export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliveryRefresh, disabled, onWorkingChange, onPreparingChange, render }: {
+export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliveryRefresh, disabled, verifyReview, onWorkingChange, onPreparingChange, render }: {
   batchId: string;
   targetVersion: string;
   reviewKey: string;
   deliveryRefresh: number;
   disabled: boolean;
+  verifyReview?: () => Promise<boolean>;
   onWorkingChange?: (working: boolean) => void;
   // 2026-11-27(금) [매핑엔진 실행 준비 중에는 타겟모델 엑셀과 타겟모델저장이 눌리면 안 된다는 요청]으로 실행 상태를 확인하거나 준비하는 동안을 알려 주는 콜백 추가
   onPreparingChange?: (preparing: boolean) => void;
@@ -105,14 +106,15 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     .flatMap(code => code?.split(',') ?? []);
 
   async function run(mode: 'execute' | 'retry') {
-    if (!api || !operationalMappingReview || locked.current || controlsBlocked || (mode === 'retry') !== retryable) return;
+    if (!api || (!verifyReview && !operationalMappingReview) || locked.current || controlsBlocked || (mode === 'retry') !== retryable) return;
     locked.current = true;
     setWorking(true);
     setProgress('확정된 타겟과 매핑 판본을 확인하는 중…');
     setError('');
     try {
-      const review = await operationalMappingReview.read(batchId);
-      if (!canPublishMapping(review) || reviewDeliveryKey(review) !== reviewKey) {
+      const isCurrent = verifyReview ? await verifyReview() : await operationalMappingReview!.read(batchId)
+        .then(review => canPublishMapping(review) && reviewDeliveryKey(review) === reviewKey);
+      if (!isCurrent) {
         setError('서버에서 확정된 타겟 또는 매핑 결정이 변경됐어요. 매핑 화면을 새로고침해 주세요.');
         return;
       }
@@ -192,8 +194,12 @@ export function MappingExecutionPanel({ batchId, targetVersion, reviewKey, deliv
     {showCurrentRelease && <>
       {codes.length > 0 && <p role="alert">{codes.map(describeExecutionCode).join(' · ')}</p>}
       {release?.releaseId && <p>실행 릴리스 ID: {release.releaseId}</p>}
+      {release?.mappingRunId && <p>매핑 실행 ID: {release.mappingRunId}</p>}
       {release?.fabricJobId && <p>{retryable ? '이전 Fabric 준비 작업 ID' : 'Fabric 작업 ID'}: {release.fabricJobId}</p>}
       {release?.fabricStatus && <p>Fabric 상태: {release.fabricStatus}</p>}
+      {release?.joinBaseRows != null && release.joinOutputRows != null &&
+        <p>기준 원본 {release.joinBaseRows.toLocaleString()}행 · JOIN 결과 {release.joinOutputRows.toLocaleString()}행 ·
+          제외 {(release.joinBaseRows - release.joinOutputRows).toLocaleString()}행</p>}
     </>}
     {!disabled && error && <p role="alert">{error}</p>}
     <button type="button" className="am-finish-text-action" disabled={disabled || working || loading}

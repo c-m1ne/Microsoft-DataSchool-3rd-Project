@@ -15,6 +15,7 @@ import { getSelectedBatch, setSelectedBatch, useSelectedBatch } from '../../sess
 import type { CustomerTargetInventory, CustomerTargetRow } from '../../data/targetConfirm';
 import { activeCustomerMappingTargets, chooseCustomerMappingTarget, customerMappingTargetKey, mappingSourceLabel } from './customerMappingTargets';
 import { MappingReadinessPanel } from './MappingReadinessPanel';
+import { SourceJoinPanel } from './SourceJoinPanel';
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { PageHeading } from '../aiLocal/DevTargetLayout';
@@ -67,6 +68,7 @@ export function OperationalMappingPage() {
   const saved = location.state as { targetBatchId?: string; targetRevision?: string } | null;
   const savedRow = saved?.targetBatchId === batchId ? rows.find(row => row.batchId === batchId && row.revision === saved?.targetRevision) : undefined;
   const selectedTarget = chooseCustomerMappingTarget(rows, batchId, selectedKey ?? (savedRow && customerMappingTargetKey(savedRow)));
+  const selectedMulti = selectedTarget?.sourceScope === 'table' && selectedTarget.sourceFiles.length > 1;
   const current = useRef({ session, companyId, batchId, selectedKey, provider });
   current.current = { session, companyId, batchId, selectedKey, provider };
   const entryRequest = useRef<AbortController>();
@@ -255,7 +257,13 @@ export function OperationalMappingPage() {
         key={customerMappingTargetKey(enteredTarget)} batchId={batchId} initialTarget={enteredTarget}
         inventoryRows={enteredInventory} onExit={exitOperationalMapping} renderScopePicker={renderScopePicker} /> : <>
         {renderScopePicker(false)}
-        <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agent={<aside className="maps-agent-panel" aria-label="MAPSgent 매핑 근거">
+        {targetApi && selectedMulti && selectedTarget && selectedTarget.batchId === batchId &&
+          <SourceJoinPanel key={customerMappingTargetKey(selectedTarget)}
+            api={targetApi} batchId={selectedTarget.batchId} revision={selectedTarget.revision} onSaved={revision => {
+              setSelectedKey(customerMappingTargetKey({ ...selectedTarget, revision }));
+              setInventoryRefresh(value => value + 1);
+            }} />}
+        {!selectedMulti && <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agent={<aside className="maps-agent-panel" aria-label="MAPSgent 매핑 근거">
           <header className="maps-agent-header"><span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
             <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>매핑 · 서버 근거</span></div>
           </header>
@@ -268,7 +276,7 @@ export function OperationalMappingPage() {
             <div className="maps-local-target-empty"><span className="maps-local-target-empty-icon"><AgentIcon name="table" size={26} /></span>
               <strong>아직 매핑 후보가 없어요</strong><p>확정된 타겟과 고객 원본을 선택해 매핑을 준비하세요.</p></div>
           </section>
-        </AgentSplitLayout>
+        </AgentSplitLayout>}
       </>}
     </main>} />;
   }

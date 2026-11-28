@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 function files(dir) {
@@ -12,7 +13,7 @@ function files(dir) {
 }
 
 test('화면 코드는 브라우저 기본 확인 창을 쓰지 않는다', () => {
-  const root = new URL('../src', import.meta.url).pathname;
+  const root = fileURLToPath(new URL('../src', import.meta.url));
   const used = files(root).filter((p) => /window\.(confirm|alert|prompt)\(/.test(readFileSync(p, 'utf8').replace(/\/\/.*$/gm, '')));
   assert.deepEqual(used, []);
 });

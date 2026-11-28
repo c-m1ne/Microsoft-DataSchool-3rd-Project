@@ -14,7 +14,9 @@ public static class MappingReadinessEndpoints
     internal record Check(string State, string Reason);
     internal record Readiness(Guid BatchId, Check Standardization, Check Dq)
     {
-        public bool CanEnter => Standardization.State == Complete && Dq.State == Complete;
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? MappingBlocker { get; init; }
+        public bool CanEnter => Standardization.State == Complete && Dq.State == Complete && MappingBlocker is null;
     }
 
     public static void MapMappingReadiness(this IEndpointRouteBuilder app)
@@ -31,7 +33,8 @@ public static class MappingReadinessEndpoints
 
     static async Task<IResult> ReadAsync(Guid batchId, MapsDbContext db, IFabricGateway fabric,
         IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, ITargetDocumentReader targets,
-        HttpResponse response, CancellationToken ct, string? targetVersion = null)
+        ISourceSchemaReader schemas, MappingReviewEvidenceReader evidence, HttpResponse response, CancellationToken ct,
+        string? targetVersion = null)
     {
         response.Headers.CacheControl = "no-store";
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(x => x.Id == batchId, ct);
@@ -39,6 +42,9 @@ public static class MappingReadinessEndpoints
 
         // The existing standardization field represents the confirmed Target for API compatibility.
         var standardization = new Check(Incomplete, "target_not_confirmed");
+        Check? selectedDq = null;
+        string[]? selectedFiles = null;
+        string? mappingBlocker = null;
         try
         {
             var active = targetVersion is null ? await TargetEndpoints.ActiveAsync(db, batchId, ct)
@@ -46,20 +52,33 @@ public static class MappingReadinessEndpoints
                     d.Stage == TargetEndpoints.StageTarget && d.Action == TargetEndpoints.Confirm &&
                     d.RevertedByDecisionId == null && d.Target == targetVersion, ct);
             if (active is not null)
-                standardization = await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct) is not null
-                    ? new(Complete, "target_confirmed") : new(Unknown, "target_document_unverified");
+            {
+                var target = await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct);
+                standardization = target is not null ? new(Complete, "target_confirmed") : new(Unknown, "target_document_unverified");
+                if (target is not null && TargetDesignSelectionStore.IsSelectionDecision(active.Id))
+                {
+                    var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
+                    if (design?.Policy?.Sources is { Length: 1 } single) selectedFiles = [single[0].FileId];
+                    if (design?.Policy?.DesignColumnSources is not null)
+                    {
+                        mappingBlocker = "multi_source_review_panel";
+                        selectedDq = await MultiSourceMapping.ReadPinsAsync(batch, design.Policy, schemas, evidence, ct) is not null
+                            ? new(Complete, "silver_evidence_verified") : new(Incomplete, "dq_evidence_unavailable");
+                    }
+                }
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
         {
             standardization = new(Unknown, "target_document_unverified");
         }
         return Results.Ok(new Readiness(batchId, standardization,
-            await CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct)));
+            selectedDq ?? await CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct, selectedFiles)) { MappingBlocker = mappingBlocker });
     }
 
     // Shared read-only readiness check. This does not grant operational approval authority.
     internal static async Task<Check> CheckDqAsync(Batch batch, MapsDbContext db, IFabricGateway fabric,
-        IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, CancellationToken ct)
+        IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, CancellationToken ct, string[]? selectedFiles = null)
     {
         var batchId = batch.Id;
         if (batch.ReviewedAt is null || string.IsNullOrEmpty(batch.ProfilingRunId))
@@ -76,6 +95,11 @@ public static class MappingReadinessEndpoints
 
             // Read the sources directly. The Results view can refresh SQL metadata and caches by batch.
             var sources = await bronze.GetTablesAsync(batchId, ct);
+            if (selectedFiles is not null)
+            {
+                sources = sources?.Where(source => selectedFiles.Contains(source.FileId, StringComparer.Ordinal)).ToArray();
+                if (sources?.Count != selectedFiles.Length) return new(Unknown, "dq_evidence_unavailable");
+            }
             var results = await meta.GetAsync(batchId, ct);
             var silverRows = await silver.GetAsync(batchId, ct);
             var decisions = await db.Decisions.AsNoTracking()
@@ -96,7 +120,7 @@ public static class MappingReadinessEndpoints
     static async Task<IResult> ReadDeliveryAsync(Guid batchId, MapsDbContext db, IFabricGateway fabric,
         IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, ISourceSchemaReader schemas,
         ITargetDocumentReader targets, IMappingResultReader results, IMappingAuthority authority,
-        HttpResponse response, CancellationToken ct)
+        MappingReviewEvidenceReader evidence, IConfiguration settings, HttpResponse response, CancellationToken ct)
     {
         response.Headers.CacheControl = "no-store";
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == batchId &&
@@ -105,7 +129,8 @@ public static class MappingReadinessEndpoints
         Check targetCheck = new(Incomplete, "target_not_confirmed");
         Check sourceCheck = new(Unknown, "target_required");
         Check resultCheck = new(Unknown, "source_required");
-        var dq = await CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct);
+        Check? dq = null;
+        Check? multiApproval = null;
         try
         {
             var active = await TargetEndpoints.ActiveAsync(db, batchId, ct);
@@ -118,14 +143,24 @@ public static class MappingReadinessEndpoints
                     ? new(Complete, "physical_target_verified") : new(Incomplete, "physical_target_metadata_required");
                 var bindings = design?.Policy?.Sources;
                 sourceCheck = new(Incomplete, "target_source_binding_required");
-                if (bindings is { Length: > 1 }) sourceCheck = new(Incomplete, "multi_source_delivery_not_connected");
+                if (bindings is { Length: > 1 })
+                {
+                    var pins = await MultiSourceMapping.ReadPinsAsync(batch, design!.Policy!, schemas, evidence, ct);
+                    dq = pins is not null ? new(Complete, "silver_evidence_verified") : new(Incomplete, "dq_evidence_unavailable");
+                    sourceCheck = design.Policy?.Join is not null && pins is not null
+                        ? new(Complete, "multi_source_pins_verified") : new(Incomplete, "multi_source_join_or_silver_required");
+                    var approved = pins is not null && design.Policy?.Mapping?.EvidenceDigest == MultiSourceMapping.Digest(pins);
+                    resultCheck = approved ? new(Complete, "multi_source_mapping_verified") : new(Incomplete, "multi_source_mapping_review_required");
+                    multiApproval = approved && settings.GetValue<bool>("MappingExecution:MultiSourceEnabled")
+                        ? new(Complete, "multi_source_mapping_review_approved") : new(Incomplete, "multi_source_delivery_not_ready");
+                }
                 if (bindings is { Length: 1 })
                 {
                     var resolved = await TargetSourceBinding.ResolveAsync(batchId,
                         bindings.Select(b => new TargetSourceReference(b.FileId, b.SchemaRevision)).ToArray(),
                         db, bronze, schemas, ct);
-                    var fileCount = await db.BatchFiles.AsNoTracking().CountAsync(f => f.BatchId == batchId, ct);
-                    sourceCheck = resolved is { Length: 1 } && resolved[0] == bindings[0] && fileCount == 1
+                    dq = await CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct, [bindings[0].FileId]);
+                    sourceCheck = resolved is { Length: 1 } && resolved[0] == bindings[0]
                         ? new(Complete, "current_source_binding_verified")
                         : new(Incomplete, "target_source_binding_unverified");
                     if (sourceCheck.State == Complete)
@@ -167,10 +202,10 @@ public static class MappingReadinessEndpoints
             sourceCheck = new(Unknown, "delivery_evidence_lookup_failed");
             resultCheck = new(Unknown, "delivery_evidence_lookup_failed");
         }
-        var approval = new Check(Incomplete, "operational_approval_not_connected");
+        var approval = multiApproval ?? new Check(Incomplete, "operational_approval_not_connected");
         try
         {
-            if ((await authority.CheckAsync(batchId, ct)).Allowed)
+            if (multiApproval is null && (await authority.CheckAsync(batchId, ct)).Allowed)
                 approval = new(Complete, "mapping_authority_allowed");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -179,7 +214,7 @@ public static class MappingReadinessEndpoints
         }
         // These observations are not a pinned DQ/approval snapshot and cannot authorize execution.
         return Results.Ok(new { batchId, target = targetCheck, source = sourceCheck, result = resultCheck,
-            dq, approval, executionAllowed = false });
+            dq = dq ?? await CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct), approval, executionAllowed = false });
     }
 
     internal static Check EvaluateDq(FabricRunInfo run, IReadOnlyList<BronzeTableInfo>? sources,

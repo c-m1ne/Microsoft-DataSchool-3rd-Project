@@ -10,7 +10,7 @@ internal static class ExecutionPackageContent
 
     static string? Text(JsonElement value, string key) => value.GetProperty(key).GetString();
 
-    static (string Type, int? Length) Physical(string? type)
+    internal static (string Type, int? Length) Physical(string? type)
     {
         var bounded = Bounded.Match(type ?? "");
         if (bounded.Success && int.TryParse(bounded.Groups[2].Value, out var length) &&
@@ -30,6 +30,11 @@ internal static class ExecutionPackageContent
     public static bool Matches(Guid releaseId, MappingExecutionInput input, JsonElement package,
         JsonElement target, JsonElement mapping, JsonElement receipt)
     {
+        if (input.Delivery.MultiSource is not null)
+        {
+            var multi = MultiSourceDelivery.ExpectedPackage(releaseId, input, target, mapping, receipt);
+            return multi is { } expectedMulti && HasUniqueKeys(package) && JsonElement.DeepEquals(expectedMulti, package);
+        }
         var d = input.Delivery;
         var s = input.Silver;
         var result = mapping.GetProperty("mappingRef");

@@ -96,14 +96,16 @@ export function createBronzeSourceApi(base: string, auth: () => Promise<Record<s
         throw new Error('Fabric Source 목록을 확인하지 못했어요.');
       return { batchId, truncated: value.truncated, sources: value.sources.map((item: unknown) => parseSummary(item, batchId)) };
     },
-    analyze: async (ref: BronzeSourceRef, signal: AbortSignal, draft?: DirectTargetDraftRequest): Promise<DirectSourceCsvResult> => {
-      const body = { batchId: ref.batchId, fileId: ref.fileId, ...(ref.revision ? { expectedRevision: ref.revision } : {}), ...(draft ? { draft } : {}) };
+    analyze: async (ref: BronzeSourceRef, signal: AbortSignal, draft?: DirectTargetDraftRequest, designOnly = false): Promise<DirectSourceCsvResult> => {
+      const body = { batchId: ref.batchId, fileId: ref.fileId, ...(ref.revision ? { expectedRevision: ref.revision } : {}), ...(draft ? { draft } : {}), ...(designOnly ? { designOnly: true } : {}) };
       const response = await fetch(`${base}/api/ai-validation/bronze-sources/analysis`, {
         method: 'POST', signal, cache: 'no-store',
         headers: { ...await auth(), 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       if (!response.ok) return failure(response, 'Fabric Source를 분석하지 못했어요.');
       const value = await response.json().catch(() => null);
+      if (designOnly && (value?.registration?.state !== 'skipped' || value.registration.reason !== 'design_only'))
+        throw new Error('통합 설계 전용 분석 계약을 확인하지 못했어요.');
       const result = validateSourceAnalysis(value, { mode: 'fabric_bronze', referenceProvider: 'local', hasTarget: false, draft });
       if (ref.revision && result.revision !== ref.revision) throw new Error(errors.SOURCE_REVISION_CHANGED);
       return { ...result, source: parseIdentity(value.source, ref, result.revision) };

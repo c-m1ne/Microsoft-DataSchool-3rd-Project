@@ -1,0 +1,412 @@
+{
+  "payload": {
+    "releaseId": "00000000-0000-4000-8000-000000000007",
+    "delivery": {
+      "customerId": "00000000-0000-4000-8000-000000000005",
+      "batchId": "00000000-0000-4000-8000-000000000004",
+      "targetVersion": "t-synthetic",
+      "targetDecisionId": "00000000-0000-4000-8000-000000000006",
+      "targetFingerprint": "3333333333333333333333333333333333333333333333333333333333333333",
+      "mappingRevision": "1111111111111111111111111111111111111111111111111111111111111111",
+      "executionAllowed": false,
+      "fileId": "00000000-0000-4000-8000-000000000001",
+      "structureFingerprint": "4444444444444444444444444444444444444444444444444444444444444444",
+      "mappingResultVersion": "t-synthetic",
+      "mappingResultFingerprint": "2222222222222222222222222222222222222222222222222222222222222222",
+      "targetModelObjectKey": "customers/00000000-0000-4000-8000-000000000005/projects/00000000-0000-4000-8000-000000000004/target_model/t-synthetic/00000000-0000-4000-8000-000000000006/mapping-1111111111111111111111111111111111111111111111111111111111111111.json",
+      "columnMappingObjectKey": "customers/00000000-0000-4000-8000-000000000005/projects/00000000-0000-4000-8000-000000000004/column_mapping/t-synthetic/00000000-0000-4000-8000-000000000006/mapping-1111111111111111111111111111111111111111111111111111111111111111.json",
+      "columnMappingReceiptObjectKey": "customers/00000000-0000-4000-8000-000000000005/projects/00000000-0000-4000-8000-000000000004/column_mapping_receipt/t-synthetic/00000000-0000-4000-8000-000000000006/mapping-1111111111111111111111111111111111111111111111111111111111111111.json",
+      "sourceSchemaId": "schema-1",
+      "sourceSchemaSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "typeProfileSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "multiSource": {
+        "join": {
+          "schemaVersion": "maps.source-join.v1",
+          "baseFileId": "00000000-0000-4000-8000-000000000001",
+          "comparison": "exact",
+          "edges": [
+            {
+              "referenceFileId": "00000000-0000-4000-8000-000000000002",
+              "baseKey": {
+                "name": "ID",
+                "position": 1
+              },
+              "referenceKey": {
+                "name": "ID",
+                "position": 1
+              },
+              "kind": "LEFT",
+              "cardinality": "N:1"
+            }
+          ]
+        },
+        "inputs": [
+          {
+            "silver": {
+              "batchId": "00000000-0000-4000-8000-000000000004",
+              "fileId": "00000000-0000-4000-8000-000000000001",
+              "profilingRunId": "profile-1",
+              "sourceSchemaId": "schema-1",
+              "sourceSchemaSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "sourceRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "dqRunId": "dq-1",
+              "dqAttemptNo": 1,
+              "dqRuleRevision": "rules-1",
+              "dqCompletedTicks": 1,
+              "dqApprovalDecisionId": "00000000-0000-4000-8000-000000000008",
+              "silverLoadRunId": "load-1",
+              "silverAttemptNo": 1,
+              "silverSnapshotId": "silver-1",
+              "silverTable": "catalog.silver_1",
+              "silverDeltaVersion": 3,
+              "candidateRowCount": 2,
+              "loadedRowCount": 2,
+              "silverCompletedTicks": 2
+            },
+            "typeProfileSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          {
+            "silver": {
+              "batchId": "00000000-0000-4000-8000-000000000004",
+              "fileId": "00000000-0000-4000-8000-000000000002",
+              "profilingRunId": "profile-1",
+              "sourceSchemaId": "schema-2",
+              "sourceSchemaSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "dqRunId": "dq-2",
+              "dqAttemptNo": 1,
+              "dqRuleRevision": "rules-1",
+              "dqCompletedTicks": 1,
+              "dqApprovalDecisionId": "00000000-0000-4000-8000-000000000008",
+              "silverLoadRunId": "load-2",
+              "silverAttemptNo": 1,
+              "silverSnapshotId": "silver-2",
+              "silverTable": "catalog.silver_2",
+              "silverDeltaVersion": 3,
+              "candidateRowCount": 2,
+              "loadedRowCount": 2,
+              "silverCompletedTicks": 2
+            },
+            "typeProfileSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+          }
+        ]
+      }
+    },
+    "silver": {
+      "batchId": "00000000-0000-4000-8000-000000000004",
+      "fileId": "00000000-0000-4000-8000-000000000001",
+      "profilingRunId": "profile-1",
+      "sourceSchemaId": "schema-1",
+      "sourceSchemaSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sourceRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dqRunId": "dq-1",
+      "dqAttemptNo": 1,
+      "dqRuleRevision": "rules-1",
+      "dqCompletedTicks": 1,
+      "dqApprovalDecisionId": "00000000-0000-4000-8000-000000000008",
+      "silverLoadRunId": "load-1",
+      "silverAttemptNo": 1,
+      "silverSnapshotId": "silver-1",
+      "silverTable": "catalog.silver_1",
+      "silverDeltaVersion": 3,
+      "candidateRowCount": 2,
+      "loadedRowCount": 2,
+      "silverCompletedTicks": 2
+    },
+    "request": {
+      "file_id": "00000000-0000-4000-8000-000000000001",
+      "batch_id": "00000000-0000-4000-8000-000000000004",
+      "silver_snapshot_id": "silver-1",
+      "source_schema_id": "schema-1",
+      "source_schema_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source_schema_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dq_run_id": "dq-1",
+      "dq_rule_revision": "rules-1",
+      "mapping_release_id": "00000000-0000-4000-8000-000000000007",
+      "mapping_revision": "1111111111111111111111111111111111111111111111111111111111111111",
+      "target_model_id": "00000000-0000-4000-8000-000000000006",
+      "target_model_revision": "3333333333333333333333333333333333333333333333333333333333333333",
+      "idempotency_key": "00000000-0000-4000-8000-000000000007"
+    }
+  },
+  "model": {
+    "customerId": "00000000-0000-4000-8000-000000000005",
+    "batchId": "00000000-0000-4000-8000-000000000004",
+    "targetVersion": "t-synthetic",
+    "targetDecisionId": "00000000-0000-4000-8000-000000000006",
+    "targetFingerprint": "3333333333333333333333333333333333333333333333333333333333333333",
+    "mappingRevision": "1111111111111111111111111111111111111111111111111111111111111111",
+    "executionAllowed": false,
+    "schemaVersion": "maps-multi-source-target-model-1",
+    "structureFingerprint": "4444444444444444444444444444444444444444444444444444444444444444",
+    "table": {
+      "name": "SYNTHETIC_TARGET",
+      "columns": [
+        {
+          "name": "ID",
+          "type": "STRING",
+          "nullable": false,
+          "key_role": "PK"
+        },
+        {
+          "name": "LABEL",
+          "type": "STRING",
+          "nullable": true
+        }
+      ],
+      "key_policy": {
+        "strategy": "FROM_SOURCE",
+        "on_duplicate_in_batch": "QUARANTINE_ALL"
+      }
+    }
+  },
+  "mapping": {
+    "customerId": "00000000-0000-4000-8000-000000000005",
+    "batchId": "00000000-0000-4000-8000-000000000004",
+    "targetVersion": "t-synthetic",
+    "targetDecisionId": "00000000-0000-4000-8000-000000000006",
+    "targetFingerprint": "3333333333333333333333333333333333333333333333333333333333333333",
+    "mappingRevision": "1111111111111111111111111111111111111111111111111111111111111111",
+    "executionAllowed": false,
+    "schemaVersion": "maps-multi-source-column-mapping-1",
+    "resultFingerprint": "2222222222222222222222222222222222222222222222222222222222222222",
+    "sourceJoin": {
+      "join": {
+        "schemaVersion": "maps.source-join.v1",
+        "baseFileId": "00000000-0000-4000-8000-000000000001",
+        "comparison": "exact",
+        "edges": [
+          {
+            "referenceFileId": "00000000-0000-4000-8000-000000000002",
+            "baseKey": {
+              "name": "ID",
+              "position": 1
+            },
+            "referenceKey": {
+              "name": "ID",
+              "position": 1
+            },
+            "kind": "LEFT",
+            "cardinality": "N:1"
+          }
+        ]
+      },
+      "inputs": [
+        {
+          "silver": {
+            "batchId": "00000000-0000-4000-8000-000000000004",
+            "fileId": "00000000-0000-4000-8000-000000000001",
+            "profilingRunId": "profile-1",
+            "sourceSchemaId": "schema-1",
+            "sourceSchemaSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "sourceRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "dqRunId": "dq-1",
+            "dqAttemptNo": 1,
+            "dqRuleRevision": "rules-1",
+            "dqCompletedTicks": 1,
+            "dqApprovalDecisionId": "00000000-0000-4000-8000-000000000008",
+            "silverLoadRunId": "load-1",
+            "silverAttemptNo": 1,
+            "silverSnapshotId": "silver-1",
+            "silverTable": "catalog.silver_1",
+            "silverDeltaVersion": 3,
+            "candidateRowCount": 2,
+            "loadedRowCount": 2,
+            "silverCompletedTicks": 2
+          },
+          "typeProfileSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        {
+          "silver": {
+            "batchId": "00000000-0000-4000-8000-000000000004",
+            "fileId": "00000000-0000-4000-8000-000000000002",
+            "profilingRunId": "profile-1",
+            "sourceSchemaId": "schema-2",
+            "sourceSchemaSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "dqRunId": "dq-2",
+            "dqAttemptNo": 1,
+            "dqRuleRevision": "rules-1",
+            "dqCompletedTicks": 1,
+            "dqApprovalDecisionId": "00000000-0000-4000-8000-000000000008",
+            "silverLoadRunId": "load-2",
+            "silverAttemptNo": 1,
+            "silverSnapshotId": "silver-2",
+            "silverTable": "catalog.silver_2",
+            "silverDeltaVersion": 3,
+            "candidateRowCount": 2,
+            "loadedRowCount": 2,
+            "silverCompletedTicks": 2
+          },
+          "typeProfileSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ]
+    },
+    "sourceToTarget": [
+      {
+        "target_table": "SYNTHETIC_TARGET",
+        "target_column": "ID",
+        "source_column": "source_00000000000040008000000000000001_1",
+        "transform": {
+          "op": "identity",
+          "args": {}
+        }
+      },
+      {
+        "target_table": "SYNTHETIC_TARGET",
+        "target_column": "LABEL",
+        "source_column": "source_00000000000040008000000000000002_2",
+        "transform": {
+          "op": "identity",
+          "args": {}
+        }
+      }
+    ],
+    "validations": []
+  },
+  "receipt": {
+    "schemaVersion": "maps-multi-source-delivery-receipt-1",
+    "executionAllowed": false,
+    "mappingRevision": "1111111111111111111111111111111111111111111111111111111111111111",
+    "targetModelObjectKey": "customers/00000000-0000-4000-8000-000000000005/projects/00000000-0000-4000-8000-000000000004/target_model/t-synthetic/00000000-0000-4000-8000-000000000006/mapping-1111111111111111111111111111111111111111111111111111111111111111.json",
+    "objectKey": "customers/00000000-0000-4000-8000-000000000005/projects/00000000-0000-4000-8000-000000000004/column_mapping/t-synthetic/00000000-0000-4000-8000-000000000006/mapping-1111111111111111111111111111111111111111111111111111111111111111.json"
+  },
+  "package": {
+    "package_type": "mapping_release_package",
+    "plan_schema_version": "1.1",
+    "mapping_release_id": "00000000-0000-4000-8000-000000000007",
+    "mapping_revision": "1111111111111111111111111111111111111111111111111111111111111111",
+    "engine": {
+      "min_engine_version": "0.1.0",
+      "transform_registry_version": "0.1.0"
+    },
+    "target_model": {
+      "target_model_id": "00000000-0000-4000-8000-000000000006",
+      "revision": "3333333333333333333333333333333333333333333333333333333333333333",
+      "tables": [
+        {
+          "name": "SYNTHETIC_TARGET",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "STRING",
+              "nullable": false,
+              "key_role": "PK"
+            },
+            {
+              "name": "LABEL",
+              "type": "STRING",
+              "nullable": true
+            }
+          ],
+          "key_policy": {
+            "strategy": "FROM_SOURCE",
+            "on_duplicate_in_batch": "QUARANTINE_ALL"
+          }
+        }
+      ]
+    },
+    "mapping_plan": {
+      "source_schema_ref": {
+        "schema_id": "schema-1",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "type_inference_ref": {
+        "type_profile_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "source_to_target": [
+        {
+          "target_table": "SYNTHETIC_TARGET",
+          "target_column": "ID",
+          "source_column": "source_00000000000040008000000000000001_1",
+          "transform": {
+            "op": "identity",
+            "args": {}
+          }
+        },
+        {
+          "target_table": "SYNTHETIC_TARGET",
+          "target_column": "LABEL",
+          "source_column": "source_00000000000040008000000000000002_2",
+          "transform": {
+            "op": "identity",
+            "args": {}
+          }
+        }
+      ],
+      "validations": []
+    },
+    "source_join": {
+      "join": {
+        "schemaVersion": "maps.source-join.v1",
+        "baseFileId": "00000000-0000-4000-8000-000000000001",
+        "comparison": "exact",
+        "edges": [
+          {
+            "referenceFileId": "00000000-0000-4000-8000-000000000002",
+            "baseKey": {
+              "name": "ID",
+              "position": 1
+            },
+            "referenceKey": {
+              "name": "ID",
+              "position": 1
+            },
+            "kind": "LEFT",
+            "cardinality": "N:1"
+          }
+        ]
+      },
+      "inputs": [
+        {
+          "silver": {
+            "batchId": "00000000-0000-4000-8000-000000000004",
+            "fileId": "00000000-0000-4000-8000-000000000001",
+            "profilingRunId": "profile-1",
+            "sourceSchemaId": "schema-1",
+            "sourceSchemaSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "sourceRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "dqRunId": "dq-1",
+            "dqAttemptNo": 1,
+            "dqRuleRevision": "rules-1",
+            "dqCompletedTicks": 1,
+            "dqApprovalDecisionId": "00000000-0000-4000-8000-000000000008",
+            "silverLoadRunId": "load-1",
+            "silverAttemptNo": 1,
+            "silverSnapshotId": "silver-1",
+            "silverTable": "catalog.silver_1",
+            "silverDeltaVersion": 3,
+            "candidateRowCount": 2,
+            "loadedRowCount": 2,
+            "silverCompletedTicks": 2
+          },
+          "typeProfileSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        {
+          "silver": {
+            "batchId": "00000000-0000-4000-8000-000000000004",
+            "fileId": "00000000-0000-4000-8000-000000000002",
+            "profilingRunId": "profile-1",
+            "sourceSchemaId": "schema-2",
+            "sourceSchemaSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "dqRunId": "dq-2",
+            "dqAttemptNo": 1,
+            "dqRuleRevision": "rules-1",
+            "dqCompletedTicks": 1,
+            "dqApprovalDecisionId": "00000000-0000-4000-8000-000000000008",
+            "silverLoadRunId": "load-2",
+            "silverAttemptNo": 1,
+            "silverSnapshotId": "silver-2",
+            "silverTable": "catalog.silver_2",
+            "silverDeltaVersion": 3,
+            "candidateRowCount": 2,
+            "loadedRowCount": 2,
+            "silverCompletedTicks": 2
+          },
+          "typeProfileSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ]
+    }
+  }
+}

@@ -27,7 +27,9 @@ test('Fabric 상태별 안내와 폴링 여부', () => {
   assert.equal(goldLoadDisplay('InProgress').polling, true);
   assert.equal(goldLoadDisplay('NotStarted').polling, true);
   assert.equal(goldLoadDisplay('Unavailable').polling, true);
-  assert.equal(goldLoadDisplay('Completed').polling, false);
+  assert.equal(goldLoadDisplay('RUNNING', 'Completed').polling, true);
+  assert.equal(goldLoadDisplay('GOLD_LOADED').polling, false);
+  assert.equal(goldLoadDisplay('NOTHING_TO_LOAD').text, '적재할 Gold 후보 행이 없어요.');
   assert.equal(goldLoadDisplay('Failed').failed, true);
   assert.equal(goldLoadDisplay('Cancelled').polling, false);
 });

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "maps.source-join.v1",
+  "baseFileId": "00000000-0000-4000-8000-000000000001",
+  "comparison": "exact",
+  "edges": [
+    {
+      "referenceFileId": "00000000-0000-4000-8000-000000000002",
+      "baseKey": { "name": "ID", "position": 1 },
+      "referenceKey": { "name": "ID", "position": 1 },
+      "kind": "LEFT",
+      "cardinality": "N:1"
+    },
+    {
+      "referenceFileId": "00000000-0000-4000-8000-000000000003",
+      "baseKey": { "name": "ID", "position": 1 },
+      "referenceKey": { "name": "ID", "position": 1 },
+      "kind": "LEFT",
+      "cardinality": "1:1"
+    }
+  ]
+}
