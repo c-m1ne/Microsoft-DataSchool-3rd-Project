@@ -146,7 +146,6 @@ export function MultiSourceTargetDesign({ onBack }: { onBack: () => void }) {
     if (!selectionMatches || loaded.length < 2) return '선택한 스키마를 먼저 불러와 주세요.';
     if (!physicalSqlIdentifier(physicalName) || !tableName.trim() || tableName.trim().length > 256) return '타겟 테이블 논리명과 물리명을 확인해 주세요.';
     if (!columns.length || columns.length > 64) return '타겟 컬럼을 1~64개 선택해 주세요.';
-    if (!loaded.every(s => columns.some(c => c.fileId === s.ref.fileId))) return '이번 단계에서는 선택한 원본마다 타겟 컬럼을 하나 이상 지정해야 해요.';
     if (!columns.some(c => c.id === pk)) return 'PK를 하나 선택해 주세요.';
     const names = new Set<string>();
     for (const row of columns) {
@@ -172,7 +171,7 @@ export function MultiSourceTargetDesign({ onBack }: { onBack: () => void }) {
   async function save() {
     if (!admin || !batchId || !companyId || !bronzeApi || !targetApi || busy || saved) return;
     const failure = issue(true); if (failure) { setError(failure); return; }
-    if (!(await confirm({ title: '통합 타겟 설계를 확정할까요?', message: '설계와 원본 연결 근거만 저장합니다. JOIN과 AI 매핑 및 엔진 실행은 아직 지원하지 않아요.', confirmLabel: '설계 확정' }))) return;
+    if (!(await confirm({ title: '통합 타겟 설계를 확정할까요?', message: '타겟과 원본 연결을 저장해요. AI 매핑 화면에서 JOIN 관계를 검토할 수 있어요.', confirmLabel: '설계 확정' }))) return;
     const current = scope.current; if (current.batchId !== batchId || current.session !== session) return;
     const controller = new AbortController(); request.current = controller;
     setBusy(true); setError(''); setNotice('');
@@ -184,6 +183,7 @@ export function MultiSourceTargetDesign({ onBack }: { onBack: () => void }) {
       const targetColumns = new Map<string, TargetConfirmBody['tables'][number]['columns'][number]>();
       for (const source of loaded) {
         const rows = columns.filter(c => c.fileId === source.ref.fileId);
+        if (!rows.length) continue;
         const selections: DirectTargetSelection[] = rows.map(row => {
           const name = physicalSqlIdentifier(row.physicalName)!; const type = logicalType(row.dataType)!;
           const candidate = publicCandidates(row).find(c => c.id === row.candidateId);
@@ -232,7 +232,7 @@ export function MultiSourceTargetDesign({ onBack }: { onBack: () => void }) {
           stored[0].columnCount !== columns.length || stored[0].sourceFiles.length !== loaded.length ||
           !loaded.every(s => stored[0].sourceFiles.some(f => f.fileId === s.ref.fileId)))
         throw new Error('서버 저장 후 타겟·원본 연결을 확인하지 못했어요. 다시 확인해 주세요.');
-      receipt.current = undefined; setSaved(true); setNotice('통합 타겟 설계를 서버에 확정했어요. JOIN 및 AI 매핑은 후속 단계에서 지원할 예정이에요.');
+      receipt.current = undefined; setSaved(true); setNotice('통합 타겟 설계를 저장했어요. AI 매핑 화면에서 이 타겟을 선택하면 JOIN을 설정할 수 있어요.');
     } catch (e) { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '설계 확정에 실패했어요.'); }
     finally { if (!controller.signal.aborted) setBusy(false); }
   }
@@ -247,7 +247,7 @@ export function MultiSourceTargetDesign({ onBack }: { onBack: () => void }) {
     done={saved ? ['design','review','confirm'] : step === 'confirm' ? ['design','review'] : step === 'review' ? ['design'] : []}
     locked={busy || saved ? ['design','review','confirm'] : []} onGo={go}
     footer={<StepFooter left={<button type="button" className="mt-btn" disabled={busy} onClick={() => void leave()}>기존 설계로</button>}
-      hint={busy ? '처리 중이에요…' : '통합 설계 전용 · JOIN 및 실행 미지원'}
+      hint={busy ? '처리 중이에요…' : undefined}
       right={saved ? undefined : <button type="button" className="mt-btn primary" disabled={!admin || busy || !loaded.length}
         onClick={() => step === 'confirm' ? void save() : go(step === 'design' ? 'review' : 'confirm')}>{step === 'design' ? '타겟 검토' : step === 'review' ? '타겟 확정' : '설계 저장'}</button>} />}>
     <section className="maps-local-card maps-meta-source" aria-label="Fabric META Source" aria-busy={busy}>
@@ -283,7 +283,7 @@ export function MultiSourceTargetDesign({ onBack }: { onBack: () => void }) {
           <td><button type="button" className="mt-btn small" disabled={busy||saved||step!=='design'} onClick={()=>{setColumns(old=>old.filter(c=>c.id!==row.id)); if(pk===row.id)setPk('');}}>삭제</button></td></tr>)}
         {!columns.length && <tr><td colSpan={8}>원본 컬럼을 타겟에 추가해 주세요.</td></tr>}
       </tbody></table></div>
-      <p className="mt-muted">원본마다 하나 이상의 컬럼을 선택하고 단일 PK를 지정해 주세요. 현재 단계는 설계 근거만 저장하며 실제 JOIN·AI 매핑 승인·Fabric 실행은 하지 않아요.</p>
+      <p className="mt-muted">단일 PK를 지정해 주세요. 타겟 컬럼이 없는 원본도 JOIN에 사용할 수 있어요.</p>
     </section>}
   </TargetFrame>;
 }

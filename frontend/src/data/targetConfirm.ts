@@ -41,7 +41,18 @@ export type CustomerTargetRow = {
 };
 export type CustomerTargetInventory = { companyId: string; tables: CustomerTargetRow[]; unavailableBatchCount: number };
 
+export type SourceJoinKey = { name: string; position: number };
+export type SourceJoinEdge = { referenceFileId: string; baseKey: SourceJoinKey; referenceKey: SourceJoinKey;
+  kind: 'LEFT' | 'INNER'; cardinality: 'N:1' | '1:1' };
+export type SourceJoinPlan = { schemaVersion: 'maps.source-join.v1'; baseFileId: string;
+  comparison: 'exact'; edges: SourceJoinEdge[] };
+export type SourceJoinDesign = { batchId: string; revision: string; join: SourceJoinPlan | null;
+  sources: Array<{ fileId: string; displayName: string; columns: Array<SourceJoinKey & { sourceDataType: string }> }> };
+
 const messages: Record<string, string> = {
+  TARGET_JOIN_UNAVAILABLE: '선택한 통합 타겟 판본을 확인할 수 없어요.',
+  TARGET_JOIN_INVALID: '모든 원본의 JOIN 조건을 확인해 주세요.',
+  TARGET_JOIN_KEY_MISMATCH: 'JOIN 키의 이름, 위치 또는 자료형이 달라요. 원본 스키마를 다시 확인해 주세요.',
   TARGET_SELECTION_EXECUTION_LOCKED: '이 배치에 진행 중이거나 승인된 실행이 있어 타겟을 변경할 수 없어요. 먼저 실행 상태를 확인해 주세요.',
   TARGET_SCOPE_CHANGED: '타겟 판본이 변경됐어요. 목록을 다시 확인해 주세요.',
   TARGET_BATCH_CLOSED: '종료된 배치의 타겟은 삭제할 수 없어요.',
@@ -172,6 +183,11 @@ export function createTargetConfirmApi(base: string, auth: () => Promise<Record<
   }
   const inventoryPath = (companyId: string) => `${base}/api/companies/${encodeURIComponent(companyId)}/target-tables`;
   return {
+    getSourceJoin: (batchId: string, revision: string, signal: AbortSignal) =>
+      send(`${path(batchId)}/source-join/${encodeURIComponent(revision)}`, { signal }) as Promise<SourceJoinDesign>,
+    saveSourceJoin: (batchId: string, revision: string, requestId: string, join: SourceJoinPlan, signal: AbortSignal) =>
+      send(`${path(batchId)}/source-join`, { method: 'POST', signal,
+        body: JSON.stringify({ expectedRevision: revision, requestId, join }) }) as Promise<{ revision: string }>,
     listCustomerTables: (companyId: string, signal?: AbortSignal) =>
       send(inventoryPath(companyId), { signal }) as Promise<CustomerTargetInventory>,
     deleteCustomerTable: (companyId: string, row: CustomerTargetRow) =>

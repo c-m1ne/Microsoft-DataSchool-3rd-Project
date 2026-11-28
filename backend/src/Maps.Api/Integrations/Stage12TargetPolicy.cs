@@ -13,7 +13,31 @@ public sealed record Stage12DesignColumnSource(string TargetTableId, string Targ
 public sealed record Stage12TargetPolicy(string[]? TableOrder, Stage12ConstantRule[]? Constants,
     Stage12SourceBinding[]? Sources,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Stage12TableSourceBinding[]? TableSources = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Stage12DesignColumnSource[]? DesignColumnSources = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Stage12DesignColumnSource[]? DesignColumnSources = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SourceJoinPlan? Join = null);
+
+public sealed record SourceJoinKey(string Name, int Position);
+public sealed record SourceJoinEdge(string ReferenceFileId, SourceJoinKey BaseKey, SourceJoinKey ReferenceKey,
+    string Kind, string Cardinality);
+public sealed record SourceJoinPlan(string SchemaVersion, string BaseFileId, string Comparison, SourceJoinEdge[] Edges)
+{
+    public const string Version = "maps.source-join.v1";
+
+    public bool IsValid(IReadOnlyCollection<Stage12SourceBinding> sources)
+    {
+        var selected = sources.Select(source => source.FileId).ToHashSet(StringComparer.Ordinal);
+        if (SchemaVersion != Version || Comparison != "exact" || selected.Count is < 2 or > 32 ||
+            BaseFileId is null || !selected.Remove(BaseFileId) || Edges is null || Edges.Length != selected.Count)
+            return false;
+
+        return Edges.All(edge => edge is not null && edge.ReferenceFileId is not null &&
+            selected.Remove(edge.ReferenceFileId) && edge.Kind is "LEFT" or "INNER" &&
+            edge.Cardinality is "N:1" or "1:1" && ValidKey(edge.BaseKey) && ValidKey(edge.ReferenceKey));
+    }
+
+    static bool ValidKey(SourceJoinKey? key) => key is { Position: >= 1 and <= 64, Name.Length: >= 1 and <= 256 } &&
+        !string.IsNullOrWhiteSpace(key.Name) && key.Name == key.Name.Trim() && !key.Name.Any(char.IsControl);
+}
 
 public static class Stage12TargetPolicyValidator
 {
@@ -58,9 +82,9 @@ public static class Stage12TargetPolicyValidator
                 provenance.Any(p => p is null || !Text(p.SourceColumnName) || p.SourceColumnPosition is < 1 or > 64 ||
                     !exact.Any(link => link.TargetTableId == p.TargetTableId && link.FileId == p.FileId)) ||
                 !provenance.Select(p => (p.TargetTableId, p.TargetColumnId)).ToHashSet().SetEquals(expected) ||
-                provenance.Select(p => (p.FileId, p.SourceColumnPosition)).Distinct().Count() != provenance.Length ||
-                !provenance.Select(p => p.FileId).ToHashSet(StringComparer.Ordinal).SetEquals(sources.Select(s => s.FileId))) return false;
+                provenance.Select(p => (p.FileId, p.SourceColumnPosition)).Distinct().Count() != provenance.Length) return false;
         }
+        if (policy.Join is not null && (policy.DesignColumnSources is null || !policy.Join.IsValid(sources))) return false;
         var constants = policy.Constants ?? [];
         if (constants.Length > 4096) return false;
         var targets = columns.ToDictionary(c => (c.TableId, c.ColumnId));

@@ -45,6 +45,8 @@ public static partial class TargetEndpoints
         g.MapPost("select/{revision}", SelectRevisionAsync).RequireAuthorization(Policies.AdminOnly);
         g.MapPost("revoke", RevokeAsync).RequireAuthorization(Policies.AdminOnly);
         g.MapPost("revoke-with-mapping", RevokeWithMappingAsync).RequireAuthorization(Policies.AdminOnly);
+        g.MapGet("source-join/{revision}", ReadSourceJoinAsync).RequireAuthorization(Policies.AdminOrViewer);
+        g.MapPost("source-join", SaveSourceJoinAsync).RequireAuthorization(Policies.AdminOnly);
         g.MapPost("publish-model", PublishModelAsync).RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
         g.MapPost("publish-model-with-mapping", PublishMappedModelAsync).RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
         MapCustomerTargetInventory(app);
@@ -238,7 +240,7 @@ public static partial class TargetEndpoints
         if (failure is not null) return failure;
         var scope = new TargetScope(batch.CompanyId.ToString("D"), batch.Id.ToString("D"));
         var policy = b.Stage12Policy;
-        if (policy?.TableSources is not null || policy?.DesignColumnSources is not null ||
+        if (policy?.TableSources is not null || policy?.DesignColumnSources is not null || policy?.Join is not null ||
             ((b.TableSources is not null || b.DesignColumnSources is not null) && b.SourceReferences is null) ||
             (b.DesignColumnSources is not null && b.TableSources is null))
             return Bad("타겟별 Source 연결은 검증된 Source 판본과 함께 보내 주세요.");

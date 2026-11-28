@@ -15,6 +15,7 @@ import { getSelectedBatch, setSelectedBatch, useSelectedBatch } from '../../sess
 import type { CustomerTargetInventory, CustomerTargetRow } from '../../data/targetConfirm';
 import { activeCustomerMappingTargets, chooseCustomerMappingTarget, customerMappingTargetKey, mappingSourceLabel } from './customerMappingTargets';
 import { MappingReadinessPanel } from './MappingReadinessPanel';
+import { SourceJoinPanel } from './SourceJoinPanel';
 import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { PageHeading } from '../aiLocal/DevTargetLayout';
@@ -255,6 +256,12 @@ export function OperationalMappingPage() {
         key={customerMappingTargetKey(enteredTarget)} batchId={batchId} initialTarget={enteredTarget}
         inventoryRows={enteredInventory} onExit={exitOperationalMapping} renderScopePicker={renderScopePicker} /> : <>
         {renderScopePicker(false)}
+        {targetApi && selectedTarget && selectedTarget.batchId === batchId && selectedTarget.sourceScope === 'table' &&
+          selectedTarget.sourceFiles.length > 1 && <SourceJoinPanel key={customerMappingTargetKey(selectedTarget)}
+            api={targetApi} batchId={selectedTarget.batchId} revision={selectedTarget.revision} onSaved={revision => {
+              setSelectedKey(customerMappingTargetKey({ ...selectedTarget, revision }));
+              setInventoryRefresh(value => value + 1);
+            }} />}
         <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agent={<aside className="maps-agent-panel" aria-label="MAPSgent 매핑 근거">
           <header className="maps-agent-header"><span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
             <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>매핑 · 서버 근거</span></div>

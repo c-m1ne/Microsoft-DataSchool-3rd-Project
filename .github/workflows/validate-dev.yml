@@ -16,7 +16,8 @@ jobs:
       - uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: 10.0.x
-      - run: dotnet test backend --configuration Release -- RunConfiguration.TreatNoTestsAsError=true
+      - run: ./backend/Test-Backend.ps1
+        shell: pwsh
 
   frontend:
     runs-on: ubuntu-latest
