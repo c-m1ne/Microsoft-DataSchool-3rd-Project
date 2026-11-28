@@ -90,7 +90,7 @@ export function DqCheckPage() {
   ) : null;
 
   return (
-    <StageFrame steps={stageSteps(result ? 3 : 2)} current={2} kicker="3단계 · 자동" chip={result ? '완료' : '실행 중'} title="DQ 검사 결과" actions={actions}>
+    <StageFrame steps={stageSteps(result ? 3 : 2)} current={2} kicker="3단계 · 자동" chip={result ? '완료' : '진행 중'} title="DQ 검사 결과" actions={actions}>
       {result === undefined ? (
         loadError ? <LoadErrorNote onRetry={() => setTick((x) => x + 1)} /> : null
       ) : result === null ? (

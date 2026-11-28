@@ -342,7 +342,7 @@ function StageTile({ i, s, allDone, locked, lockLabel, caption, agent, compact, 
   const on = allDone || now || run;
   const mute = on ? 'var(--fA1A1A6)' : 'var(--f6E6E73)';
   const doneFg = on ? 'var(--accent-on)' : 'var(--accent)';
-  const foot = footText ?? (lockLabel ? '잠김' : now ? s.nowCta ?? '' : run ? '실행 중' : er ? '오류 · 다시 실행 필요' : done ? `완료${s.completedAt ? ` · ${s.completedAt}` : ''}` : '대기 중');
+  const foot = footText ?? (lockLabel ? '잠김' : now ? s.nowCta ?? '' : run ? '진행 중' : er ? '오류 · 다시 실행 필요' : done ? `완료${s.completedAt ? ` · ${s.completedAt}` : ''}` : '대기 중');
   const footPath = lockLabel ? LOCK_PATH : footIcon(s.state);
   const red = !!lockLabel;
   const base: CSSProperties = {
