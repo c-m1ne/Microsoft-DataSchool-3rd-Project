@@ -61,6 +61,7 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
         var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
         if (design is null || design.Tables.Any(t => t.Columns is null || t.PrimaryKeyColumnId is null))
             return Hold("target_delivery_design_metadata_required");
+        if (design.Policy?.DesignColumnSources is not null) return Hold("multi_source_delivery_not_connected");
         var groups = target.Columns.GroupBy(c => c.TableId).ToArray();
         if (groups.Length == 0 || groups.Length != design.Tables.Count ||
             groups.Select(g => g.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count() != groups.Length ||

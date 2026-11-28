@@ -26,11 +26,12 @@ export interface TargetConfirmBody {
   requestId: string; customerProvided: boolean; additionalDesign?: boolean;
   sourceReferences?: Array<{ fileId: string; schemaRevision: string }>;
   tableSources?: Array<{ targetTableId: string; fileId: string }>;
+  designColumnSources?: Array<{ targetTableId: string; targetColumnId: string; fileId: string; sourceColumnName: string; sourceColumnPosition: number }>;
   tables: Array<{ tableId: string; name: string; columns: TargetConfirmColumn[]; primaryKeyColumnId?: string; keyPolicy?: TargetKeyPolicy }>;
 }
 export type TargetConfirmState =
-  | { state: 'none'; supportsDesignSelection?: boolean; supportsDesignMetadata?: boolean; supportsKeyPolicy?: boolean }
-  | { state: 'confirmed'; revision: string; structureFingerprint: string; confirmedAt: string; confirmedBy: string; mappingDecisionIds?: string[]; supportsDesignSelection?: boolean; supportsDesignMetadata?: boolean; supportsKeyPolicy?: boolean };
+  | { state: 'none'; supportsDesignSelection?: boolean; supportsDesignMetadata?: boolean; supportsKeyPolicy?: boolean; supportsMultiSourceDesign?: boolean }
+  | { state: 'confirmed'; revision: string; structureFingerprint: string; confirmedAt: string; confirmedBy: string; mappingDecisionIds?: string[]; supportsDesignSelection?: boolean; supportsDesignMetadata?: boolean; supportsKeyPolicy?: boolean; supportsMultiSourceDesign?: boolean };
 
 export type CustomerTargetRow = {
   batchId: string; runId: string; tableId: string; name: string; revision: string; confirmedAt: string;

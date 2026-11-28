@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Maps.Api.Endpoints;
 
 internal record BronzeSourceAnalysisRequest(Guid BatchId, string? FileId, string? ExpectedRevision, string? BusinessContext,
-    DirectCsvNative.Draft? Draft);
+    DirectCsvNative.Draft? Draft, bool DesignOnly = false);
 
 public static class BronzeSourceEndpoints
 {
@@ -117,6 +117,7 @@ public static class BronzeSourceEndpoints
         }, async result =>
         {
             // 2026-11-24(Tue) [ResultVersion and ResultFingerprint for the real recommendation] register the final result (including the decorated source) after the analysis; failure never changes the analysis response
+            if (body.DesignOnly) return RegistrationOutcome.Skipped("design_only").Fields();
             var response = result;
             var targetDraft = response.TryGetProperty("targetDraft", out var draft) ? draft : default;
             var outcome = await MappingResultRegistrar.RegisterAsync(context.RequestServices, new WebResultInput(MappingResultRegistrar.RuleKind, body.BatchId,

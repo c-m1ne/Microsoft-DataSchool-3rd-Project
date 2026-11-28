@@ -14,7 +14,9 @@ public static class MappingReadinessEndpoints
     internal record Check(string State, string Reason);
     internal record Readiness(Guid BatchId, Check Standardization, Check Dq)
     {
-        public bool CanEnter => Standardization.State == Complete && Dq.State == Complete;
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? MappingBlocker { get; init; }
+        public bool CanEnter => Standardization.State == Complete && Dq.State == Complete && MappingBlocker is null;
     }
 
     public static void MapMappingReadiness(this IEndpointRouteBuilder app)
@@ -39,6 +41,7 @@ public static class MappingReadinessEndpoints
 
         // The existing standardization field represents the confirmed Target for API compatibility.
         var standardization = new Check(Incomplete, "target_not_confirmed");
+        string? mappingBlocker = null;
         try
         {
             var active = targetVersion is null ? await TargetEndpoints.ActiveAsync(db, batchId, ct)
@@ -46,15 +49,22 @@ public static class MappingReadinessEndpoints
                     d.Stage == TargetEndpoints.StageTarget && d.Action == TargetEndpoints.Confirm &&
                     d.RevertedByDecisionId == null && d.Target == targetVersion, ct);
             if (active is not null)
-                standardization = await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct) is not null
-                    ? new(Complete, "target_confirmed") : new(Unknown, "target_document_unverified");
+            {
+                var target = await ConfirmedTargetReader.ReadAsync(batch, active, targets, ct);
+                standardization = target is not null ? new(Complete, "target_confirmed") : new(Unknown, "target_document_unverified");
+                if (target is not null && TargetDesignSelectionStore.IsSelectionDecision(active.Id))
+                {
+                    var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
+                    if (design?.Policy?.DesignColumnSources is not null) mappingBlocker = "multi_source_mapping_not_connected";
+                }
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
         {
             standardization = new(Unknown, "target_document_unverified");
         }
         return Results.Ok(new Readiness(batchId, standardization,
-            await CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct)));
+            await CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct)) { MappingBlocker = mappingBlocker });
     }
 
     // Shared read-only readiness check. This does not grant operational approval authority.

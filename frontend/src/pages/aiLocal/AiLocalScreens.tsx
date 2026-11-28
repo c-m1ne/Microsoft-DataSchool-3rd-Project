@@ -13,6 +13,7 @@ import { useDataProvider } from '../../data/DataProviderContext';
 import { buildSelectedPkPolicies, buildTargetConfirmBody, canConfirmAllDrafts, formatKst, TargetConfirmError, type TargetConfirmState, type CustomerTargetInventory, type CustomerTargetRow } from '../../data/targetConfirm';
 import { useDevAiFlow } from './DevAiFlow';
 import { BronzeSourcePicker, isMetaDesignReady } from './BronzeSourcePicker';
+import { MultiSourceTargetDesign } from './MultiSourceTargetDesign';
 import { validateTargetDraft } from './targetDraftValidation';
 import { targetPriorityPrompt } from './targetAgentModel';
 import { targetColumnPhysicalName, physicalSqlIdentifier, canSelectTargetPrimaryKey, isPrimaryKeyCandidate, syntheticFullTargetDdl, targetPrimaryKeyPreview, type TargetColumn } from './flowModel';
@@ -358,6 +359,7 @@ export function TargetDesignPage() {
   const flow = useDevAiFlow();
   const { session } = useSession();
   const viewOnly = session?.role !== 'admin' || !flow.admin;
+  const [multiSourceDesign, setMultiSourceDesign] = useState(false);
   const steps = useTargetSteps(viewOnly);
   const { confirmed, meta, done, locked } = stepFlags(flow, steps.saved, steps.empty);
   const metaReady = isMetaDesignReady(flow.result, flow.batchId);
@@ -404,11 +406,13 @@ export function TargetDesignPage() {
   const contextLine = (label: string, value?: { linked: number; unmatched: number; ambiguous: number }) => value &&
     <div className="mt-muted">{label}: 연결 {value.linked}개 · 미연결 {value.unmatched}개 · 중복 {value.ambiguous}개</div>;
 
+  if (multiSourceDesign && !viewOnly) return <PageGuard><MultiSourceTargetDesign key={flow.batchId} onBack={() => setMultiSourceDesign(false)} /></PageGuard>;
   return <PageGuard><TargetFrame title="타겟 모델 설계"
     active="design" meta={meta} done={done} locked={locked} lockHint="컬럼을 하나 이상 추가하면 열려요" onGo={step => void steps.go(step)}
     agent={<AiAgentPanel viewOnly={!!viewOnly} onNotice={setNotification} externalPrompt={prompt} />}
     footer={<StepFooter hint={flow.busy ? '처리 중이에요…' : `확정 ${confirmed} / ${flow.columns.length}`}
       right={<button type="button" className="mt-btn primary" disabled={steps.empty || flow.busy} onClick={() => void steps.go('review')}>타겟 검토</button>} />}>
+    {!viewOnly && !!flow.batchId && <div className="mt-row"><button type="button" className="mt-btn" disabled={flow.busy} onClick={() => setMultiSourceDesign(true)}>여러 원본으로 타겟 1개 설계</button></div>}
     <BronzeSourcePicker disabled={viewOnly} />
     {!metaReady && <div className="mt-banner warn" role="status"><span><strong>Source 스키마를 확인한 뒤 설계를 시작할 수 있어요.</strong> 위 Source 목록에서 준비 상태를 확인해 주세요. 메타데이터가 없다면 데이터 준비 단계에서 Schema Registry와 자료형 추론이 끝난 뒤 다시 확인해 주세요.</span>
       <Link to={ROUTES.progress} className="mt-btn small">진행 현황으로</Link></div>}

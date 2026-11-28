@@ -30,13 +30,16 @@ public static class MappingStartEndpoints
             var dq = await MappingReadinessEndpoints.CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct);
             if (dq.State != MappingReadinessEndpoints.Complete) return Blocked("MAPPING_START_DQ_SILVER_REQUIRED");
 
+            var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
+            if (design?.Policy?.DesignColumnSources is not null)
+                return Blocked("MULTI_SOURCE_MAPPING_NOT_CONNECTED");
+
             // Reuse the current authorized result without changing its revision or decisions.
             var current = await authority.CheckAsync(batchId, ct);
             if (current.Allowed && current.Binding is not null && current.Scope is not null &&
                 (recommend != true || current.Scope.RecommendationKind == MappingResultRegistrar.AiKind))
                 return Results.NoContent();
 
-            var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
             if (design?.Policy?.Sources is not { Length: 1 } sources)
                 return Blocked("MAPPING_START_SOURCE_BINDING_REQUIRED");
             if (design.Tables.Any(t => t.PrimaryKeyColumnId is null || t.Columns is null))

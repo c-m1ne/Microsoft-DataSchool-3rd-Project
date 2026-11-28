@@ -17,7 +17,8 @@ public record TargetColumnBody(string? ColumnId, string? Name, string? DataType,
 public record TargetTableBody(string? TableId, string? Name, List<TargetColumnBody>? Columns,
     string? PrimaryKeyColumnId = null, TargetKeyPolicy? KeyPolicy = null);
 public record TargetConfirmBody(string? RequestId, bool CustomerProvided, List<TargetTableBody>? Tables, Stage12TargetPolicy? Stage12Policy = null, List<TargetSourceReference>? SourceReferences = null, bool AutoPhysicalTypes = false,
-    List<Stage12TableSourceBinding>? TableSources = null, bool AdditionalDesign = false);
+    List<Stage12TableSourceBinding>? TableSources = null, bool AdditionalDesign = false,
+    List<Stage12DesignColumnSource>? DesignColumnSources = null);
 
 public record TargetRevokeBody(string? ExpectedRevision, List<Guid>? MappingDecisionIds);
 
@@ -212,12 +213,12 @@ public static partial class TargetEndpoints
         var active = await ActiveAsync(db, batchId, ct);
         if (active is null)
             return Results.Ok(new { state = "none", supportsDesignSelection = store.SupportsDesignSelection,
-                supportsDesignMetadata = store.SupportsDesignSelection, supportsKeyPolicy = store.SupportsDesignSelection });
+                supportsDesignMetadata = store.SupportsDesignSelection, supportsKeyPolicy = store.SupportsDesignSelection, supportsMultiSourceDesign = store.SupportsDesignSelection });
         var mappingDecisionIds = await ActiveMappingDecisionIdsAsync(db, batchId, active.Target, ct);
         return Results.Ok(new { state = "confirmed", revision = active.Target, structureFingerprint = active.Note,
             confirmedAt = active.At, confirmedBy = active.Actor, mappingDecisionIds,
             supportsDesignSelection = store.SupportsDesignSelection, supportsDesignMetadata = store.SupportsDesignSelection,
-            supportsKeyPolicy = store.SupportsDesignSelection });
+            supportsKeyPolicy = store.SupportsDesignSelection, supportsMultiSourceDesign = store.SupportsDesignSelection });
     }
 
     static async Task<IResult> ConfirmAsync(Guid batchId, TargetConfirmBody b, MapsDbContext db, ITargetStore store,
@@ -237,7 +238,9 @@ public static partial class TargetEndpoints
         if (failure is not null) return failure;
         var scope = new TargetScope(batch.CompanyId.ToString("D"), batch.Id.ToString("D"));
         var policy = b.Stage12Policy;
-        if (policy?.TableSources is not null || (b.TableSources is not null && b.SourceReferences is null))
+        if (policy?.TableSources is not null || policy?.DesignColumnSources is not null ||
+            ((b.TableSources is not null || b.DesignColumnSources is not null) && b.SourceReferences is null) ||
+            (b.DesignColumnSources is not null && b.TableSources is null))
             return Bad("타겟별 Source 연결은 검증된 Source 판본과 함께 보내 주세요.");
         if (b.SourceReferences is not null)
         {
@@ -253,7 +256,23 @@ public static partial class TargetEndpoints
                 return Results.Json(new { code = "TARGET_SOURCE_LOOKUP_FAILED", message = "Source 판본을 조회하지 못했어요." }, statusCode: 503);
             }
             if (sources is null) return Conflict("TARGET_SOURCE_UNVERIFIED", "현재 배치의 Bronze Source와 스키마 판본을 다시 확인해 주세요.");
-            policy = new Stage12TargetPolicy(policy?.TableOrder, policy?.Constants, sources, b.TableSources?.ToArray());
+            if (b.DesignColumnSources is { } provenance)
+            {
+                if (sources.Length < 2 || b.Tables is not { Count: 1 } || provenance.Count is < 1 or > 64 ||
+                    provenance.Any(p => p is null || string.IsNullOrWhiteSpace(p.SourceColumnName) ||
+                        p.SourceColumnPosition is < 1 or > 64 || !sources.Any(s => s.FileId == p.FileId)))
+                    return Bad("통합 설계의 원본 컬럼 연결을 확인해 주세요.");
+                var reader = services.GetRequiredService<ISourceSchemaReader>();
+                foreach (var source in sources)
+                {
+                    var view = await BronzeSourceEndpoints.CurrentViewAsync(batchId, source.FileId, reader, ct);
+                    if (view is null || view.State != SourceSchemaEvaluator.Ready || view.Revision != source.SchemaRevision ||
+                        provenance.Where(p => p.FileId == source.FileId).Any(p => !view.Columns.Any(c =>
+                            c.Position == p.SourceColumnPosition && c.Name == p.SourceColumnName)))
+                        return Conflict("TARGET_SOURCE_UNVERIFIED", "통합 설계의 원본 스키마를 다시 확인해 주세요.");
+                }
+            }
+            policy = new Stage12TargetPolicy(policy?.TableOrder, policy?.Constants, sources, b.TableSources?.ToArray(), b.DesignColumnSources?.ToArray());
         }
         if (hasSearch)
         {
