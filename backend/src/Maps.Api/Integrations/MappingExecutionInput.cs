@@ -64,7 +64,21 @@ public sealed class MappingExecutionEvidence(MapsDbContext db, ITargetDocumentRe
                 ? multi.Inputs.Single(source => source.Silver.FileId == pin.FileId).Silver : null;
         }
 
-        var mapping = await TargetMappingDelivery.ReadAsync(db, batch, decision, target, design, authority, targets, results, schemas, ct);
+        Guid? fileId = null;
+        if (TargetSourceBinding.IsIndependentMapping(design))
+        {
+            if (!Guid.TryParseExact(pin.FileId, "D", out var selectedFileId))
+                return null;
+
+            if (TargetSourceBinding.SelectForMapping(design, selectedFileId) is null)
+                return null;
+
+            fileId = selectedFileId;
+        }
+
+        var mapping = await TargetMappingDelivery.ReadAsync(
+            db, batch, decision, target, design,
+            authority, targets, results, schemas, ct, fileId);
         if (mapping is null || mapping.ResultVersion != pin.MappingResultVersion ||
             mapping.ResultFingerprint != pin.MappingResultFingerprint || ColumnMappingDelivery.Revision(mapping) != pin.MappingRevision ||
             mapping.Source.FileId != pin.FileId || mapping.Source.SchemaId != pin.SourceSchemaId ||

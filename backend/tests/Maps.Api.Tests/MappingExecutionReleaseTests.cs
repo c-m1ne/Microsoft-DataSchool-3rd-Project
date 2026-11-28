@@ -277,6 +277,44 @@ public sealed class MappingExecutionReleaseTests
     }
 
     [Fact]
+    public async Task Another_active_release_blocks_the_batch_even_after_mapping_completion()
+    {
+        var options = new DbContextOptionsBuilder<MapsDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var db = new MapsDbContext(options);
+        var nextId = Guid.NewGuid();
+        var otherBatch = Guid.NewGuid();
+        var first = new MappingExecutionRelease
+        {
+            Id = Release, BatchId = Batch, CustomerId = Customer, FileId = File,
+            InputDigest = Hash, InputJson = "{}", Version = Guid.NewGuid(),
+            ActiveBatchId = Batch, CompletedAt = DateTime.UtcNow,
+            ExecutionStatus = "CANDIDATE_READY",
+        };
+        db.MappingExecutionReleases.AddRange(first, new MappingExecutionRelease
+        {
+            Id = nextId, BatchId = Batch, CustomerId = Customer, FileId = Guid.NewGuid(),
+            InputDigest = Fingerprint, InputJson = "{}", Version = Guid.NewGuid(),
+        }, new MappingExecutionRelease
+        {
+            Id = Guid.NewGuid(), BatchId = otherBatch, CustomerId = Customer, FileId = Guid.NewGuid(),
+            InputDigest = Hash, InputJson = "{}", Version = Guid.NewGuid(), ActiveBatchId = otherBatch,
+        });
+        await db.SaveChangesAsync();
+        var store = new ExecutionReleaseStore(db, null!);
+        Assert.True(await store.HasOtherActiveReleaseAsync(Batch, nextId, default));
+        Assert.False(await store.HasOtherActiveReleaseAsync(Batch, Release, default));
+
+        // Emulate a separately authorized handoff after the prior release has been settled.
+        // This test does not implement or invoke Gold completion.
+        first.ActiveBatchId = null;
+        await db.SaveChangesAsync();
+        Assert.False(await store.HasOtherActiveReleaseAsync(Batch, nextId, default));
+        Assert.Null(first.RevokedAt);
+        Assert.Equal("CANDIDATE_READY", first.ExecutionStatus);
+    }
+
+    [Fact]
     public async Task Stale_updates_cannot_reactivate_a_revoked_release()
     {
         var opts = new DbContextOptionsBuilder<MapsDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;

@@ -10,6 +10,7 @@ import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { canMarkDevE2eTarget, canMarkAllDevE2eTargets } from '../ai/devE2eTargetGate';
 // 2026-11-23(월) [관리자가 타겟 설계를 서버에 확정하려고] 타겟 확정 호출과 변환 가져오기 추가
 import { useDataProvider } from '../../data/DataProviderContext';
+import type { BronzeSourceSummary } from '../../data/bronzeSource';
 import { buildSelectedPkPolicies, buildTargetConfirmBody, canConfirmAllDrafts, formatKst, TargetConfirmError, type TargetConfirmState, type CustomerTargetInventory, type CustomerTargetRow } from '../../data/targetConfirm';
 import { useDevAiFlow } from './DevAiFlow';
 import { BronzeSourcePicker, isMetaDesignReady } from './BronzeSourcePicker';
@@ -649,6 +650,21 @@ export function FinalReviewPage() {
   }, [targetApi, batchId]);
   const currentSaved = (flow.activeDesignId !== '') && flow.designedTargets.some(item => item.id === flow.activeDesignId);
   const pendingDrafts = e2eSession.drafts.filter(draft => !draft.persistedRevision);
+  const primaryFileId = pendingDrafts.length === 1 ? pendingDrafts[0].workspace.bronze?.fileId : undefined;
+  const bronzeApi = provider.bronzeSources;
+  const [additionalFiles, setAdditionalFiles] = useState<BronzeSourceSummary[]>([]);
+  const [additionalFileId, setAdditionalFileId] = useState('');
+  useEffect(() => {
+    setAdditionalFiles([]);
+    setAdditionalFileId('');
+    if (!bronzeApi || !batchId || !primaryFileId || viewOnly) return;
+    const controller = new AbortController();
+    void bronzeApi.list(batchId, controller.signal).then(value => {
+      if (!controller.signal.aborted) setAdditionalFiles(value.sources.filter(file =>
+        file.fileId !== primaryFileId && file.state === 'ready' && !!file.revision));
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [batchId, bronzeApi, primaryFileId, viewOnly]);
   const reviewedTargetCount = pendingDrafts.filter(draft => canMarkDevE2eTarget(draft, batchId)).length;
   const allTargetsReviewed = pendingDrafts.length > 0 &&
     reviewedTargetCount === pendingDrafts.length;
@@ -674,6 +690,11 @@ export function FinalReviewPage() {
     try {
       const body = { ...buildTargetConfirmBody(pendingDrafts, '', supportsDesignSelection, supportsDesignMetadata,
         buildSelectedPkPolicies(pendingDrafts)), additionalDesign };
+      const additionalFile = additionalFiles.find(file => file.fileId === additionalFileId);
+      if (additionalFile?.revision && body.sourceReferences?.length === 1) {
+        body.sourceReferences.push({ fileId: additionalFile.fileId, schemaRevision: additionalFile.revision });
+        delete body.tableSources;
+      }
       const draftKey = JSON.stringify([batchId, { ...body, additionalDesign: undefined }]);
       if (pendingRequest.current?.key !== draftKey) pendingRequest.current = { key: draftKey, id: crypto.randomUUID() };
       const confirmation = await targetApi.confirm(batchId, { ...body, requestId: pendingRequest.current.id });
@@ -774,6 +795,13 @@ export function FinalReviewPage() {
     {flow.designError && <p className="mt-banner error" role="alert"><span>{flow.designError}</span></p>}
     {saveNotice && <div className="mt-banner ok" role="status"><span>{saveNotice}</span></div>}
     {serverError && <p className="mt-banner error" role="alert"><span>{serverError}</span></p>}
+    {additionalFiles.length > 0 && <label className="maps-local-card">
+      같은 타겟에 독립 매핑할 두 번째 원본
+      <select disabled={serverBusy} value={additionalFileId} onChange={event => setAdditionalFileId(event.target.value)}>
+        <option value="">선택 안 함</option>
+        {additionalFiles.map(file => <option key={file.fileId} value={file.fileId}>{file.displayName}</option>)}
+      </select>
+    </label>}
     {isConfirmed && !hasPendingDesign ? <section className="mt-done" aria-label="타겟 확정 완료">
       <span className="mt-done-icon"><AgentIcon name="check" size={20} /></span>
       <div style={{ flex: 1 }}><strong>타겟 설계를 확정했어요</strong><span className="mt-muted">{statusNote}</span></div>

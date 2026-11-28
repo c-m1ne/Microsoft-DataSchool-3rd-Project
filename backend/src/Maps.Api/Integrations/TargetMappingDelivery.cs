@@ -29,17 +29,17 @@ public static class TargetMappingDelivery
 
     public static async Task<TargetMappingSnapshot?> ReadAsync(MapsDbContext db, Batch batch, Decision active,
         ConfirmedTarget target, TargetDesignSelectionStore.StoredDesign design, IMappingAuthority authority,
-        ITargetDocumentReader targets, IMappingResultReader results, ISourceSchemaReader schemas, CancellationToken ct)
+        ITargetDocumentReader targets, IMappingResultReader results, ISourceSchemaReader schemas, CancellationToken ct,
+        Guid? fileId = null)
     {
-        var gate = await authority.CheckAsync(batch.Id, ct);
+        var gate = await authority.CheckAsync(batch.Id, fileId, ct);
         if (!gate.Allowed || gate.Binding is not { } binding ||
             binding.TargetVersion != target.Version || binding.TargetFingerprint != target.DocumentFingerprint)
             return null;
         // An explicit confirmed Source identity is required. A file name is not a Source table binding.
-        if (design.Policy?.Sources is not { Length: 1 } scope) return null;
-        var source = scope[0];
-        if (!Guid.TryParseExact(source.FileId, "D", out var fileId) ||
-            !await db.BatchFiles.AsNoTracking().AnyAsync(f => f.BatchId == batch.Id && f.Id == fileId, ct)) return null;
+        if (TargetSourceBinding.SelectForMapping(design, fileId) is not { } source) return null;
+        if (!Guid.TryParseExact(source.FileId, "D", out var sourceFileId) ||
+            !await db.BatchFiles.AsNoTracking().AnyAsync(f => f.BatchId == batch.Id && f.Id == sourceFileId, ct)) return null;
         var record = await db.MappingResultRecords.AsNoTracking().SingleOrDefaultAsync(r =>
             r.BatchId == batch.Id && r.ResultVersion == binding.ResultVersion, ct);
         if (record is null || record.ResultFingerprint != binding.ResultFingerprint ||
@@ -77,6 +77,8 @@ public static class TargetMappingDelivery
         var ledger = await (from a in db.MappingApprovals.AsNoTracking()
                             join d in db.Decisions.AsNoTracking() on a.DecisionId equals d.Id
                             where a.BatchId == batch.Id && d.BatchId == batch.Id && !others.Contains(a.TargetVersion) &&
+                                (fileId == null || (a.SourceSystemId == source.SystemId && a.SourceTableId == source.TableId &&
+                                    a.TargetVersion == binding.TargetVersion && a.ResultVersion == binding.ResultVersion)) &&
                                 d.Stage == DecisionEndpoints.StageMapping && d.RevertedByDecisionId == null
                             select new Stage12LedgerRow(a, d.Action)).ToListAsync(ct);
         if (ledger.Count != inventory.Count || !inventory.Keys.ToHashSet(StringComparer.Ordinal)
@@ -107,6 +109,7 @@ public static class TargetMappingDelivery
                     !physical.TryGetValue((a.TargetTableId, a.TargetColumnId), out designColumn)) return null;
             }
             var src = inventory[a.SourceColumnId];
+            if (fileId is not null && a.ProcessType == "COPY" && src.InferredType != "string") return null;
             // APPLY describes the reviewed mapping intent, not execution authority.
             // Source-free generation and CUSTOMER_MATCH require a separate confirmed policy.
             var action = exclude ? "EXCLUDE" : a.ProcessType is "CUSTOMER_MATCH" or "CONSTANT" or "GENERATE_ID" or "NONE" ? "HOLD" : "APPLY";
@@ -115,7 +118,15 @@ public static class TargetMappingDelivery
                 dest?.TableId, dest?.ColumnId, dest?.TableId, dest?.Name, designColumn?.DataType,
                 a.MappingType, a.ProcessType, a.TransformationRule, a.CodeMappingRule, action));
         }
-        var latest = await authority.CheckAsync(batch.Id, ct);
+        if (fileId is not null)
+        {
+            var applied = rules.Where(r => r.MigrationAction == "APPLY").ToArray();
+            if (ledger.Any(l => l.Action == MappingLedger.Reject) || rules.Any(r => r.MigrationAction == "HOLD") ||
+                applied.Length != expected.Count ||
+                !applied.Select(r => (r.TargetTableId!, r.TargetColumnId!)).ToHashSet().SetEquals(expected) ||
+                applied.Any(r => !ColumnMappingDelivery.HasResolvedTransform(r))) return null;
+        }
+        var latest = await authority.CheckAsync(batch.Id, fileId, ct);
         if (!latest.Allowed || latest.Binding != binding) return null;
         return new(binding.ResultVersion, binding.ResultFingerprint,
             new(source.SystemId, source.TableId, source.FileId, source.SchemaRevision,

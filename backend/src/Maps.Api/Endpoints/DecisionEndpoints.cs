@@ -124,25 +124,26 @@ public static class DecisionEndpoints
             .RequireAuthorization(Policies.AdminOnly);
 
         g.MapPost("{batchId:guid}/mapping/complete-review", async (Guid batchId, CompleteMappingReviewBody b,
-            IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, CancellationToken ct) =>
+            IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, CancellationToken ct, Guid? fileId = null) =>
         {
-            var auth = await authority.CheckAsync(batchId, ct);
+            var auth = await authority.CheckAsync(batchId, fileId, ct);
             if (!auth.Allowed || auth.Binding is null || auth.Scope is null) return MappingAuthorityRequired();
-            return LedgerResponse(await ledger.CompleteReviewAsync(batchId, b, auth.Scope, auth.Binding, u.Identity?.Name ?? "", ct));
+            return LedgerResponse(await ledger.CompleteReviewAsync(batchId, b, auth.Scope, auth.Binding, u.Identity?.Name ?? "", ct,
+                fileId is not null));
         }).RequireAuthorization(Policies.AdminOnly);
 
-        g.MapPost("{batchId:guid}/mapping/{targetId}/decision", async (Guid batchId, string targetId, MappingDecisionBody b, MapsDbContext db, IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, HttpContext context, CancellationToken ct) =>
+        g.MapPost("{batchId:guid}/mapping/{targetId}/decision", async (Guid batchId, string targetId, MappingDecisionBody b, MapsDbContext db, IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, HttpContext context, CancellationToken ct, Guid? fileId = null) =>
         {
             if (b.Decision is not ("approve" or "reject")) return Results.BadRequest(new { message = "결정을 확인해 주세요." });
             if (!await db.Batches.AnyAsync(x => x.Id == batchId, ct)) return Results.NotFound();
-            var auth = await authority.CheckAsync(batchId, ct);
+            var auth = await authority.CheckAsync(batchId, fileId, ct);
             if (!auth.Allowed || auth.Binding is null || auth.Scope is not { } reviewScope)
                 return MappingAuthorityRequired();
             if (b.ResultVersion != auth.Binding.ResultVersion || b.TargetVersion != auth.Binding.TargetVersion)
                 return Results.Conflict(new { code = "AI_MAPPING_STALE_VERSION", message = "현재 추천 결과와 타겟 판본을 다시 조회해 주세요." });
             if (!reviewScope.Accepts(targetId, b))
                 return Results.BadRequest(new { code = "AI_MAPPING_REVIEW_INVALID", message = "현재 Source·Target 식별자와 검토 방식 및 사유를 확인해 주세요." });
-            if (b.Decision == "approve" && b.MappingType != "EXCLUDE")
+            if (fileId is null && b.Decision == "approve" && b.MappingType != "EXCLUDE")
             {
                 var others = TargetEndpoints.OtherConfirmedRevisions(db, batchId, auth.Binding.TargetVersion);
                 var occupied = await (from a in db.MappingApprovals.AsNoTracking()
@@ -154,7 +155,7 @@ public static class DecisionEndpoints
                                       select a.Id).AnyAsync(ct);
                 if (occupied) return Results.Conflict(new { code = "AI_MAPPING_TARGET_OCCUPIED", message = "이미 다른 원본 컬럼에 승인된 타겟입니다." });
             }
-            var result = await ledger.DecideAsync(batchId, targetId, b, auth.Binding, u.Identity?.Name ?? "", ct);
+            var result = await ledger.DecideAsync(batchId, targetId, b, auth.Binding, u.Identity?.Name ?? "", ct, fileId is not null);
             if (result.Outcome is LedgerOutcome.Saved or LedgerOutcome.Replayed)
                 context.Response.Headers["X-Maps-Target-Delivery"] = "target_delivery_explicit_required";
             return LedgerResponse(result);
@@ -162,11 +163,11 @@ public static class DecisionEndpoints
 
         // 2026-11-22(일) [확실한 n개 승인도 장부에 남기려고] 권한 검사와 후보 계산을 통과하면 일괄 승인을 저장하도록 수정 (기본 구현은 계속 409)
         g.MapPost("{batchId:guid}/mapping/exclude-remaining", async (Guid batchId, ExcludeRemainingBody b,
-            MapsDbContext db, IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, HttpContext context, CancellationToken ct) =>
+            MapsDbContext db, IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, HttpContext context, CancellationToken ct, Guid? fileId = null) =>
         {
-            var auth = await authority.CheckAsync(batchId, ct);
+            var auth = await authority.CheckAsync(batchId, fileId, ct);
             if (!auth.Allowed || auth.Binding is null || auth.Scope is null) return MappingAuthorityRequired();
-            var result = await ledger.ExcludeRemainingAsync(batchId, b, auth.Scope, auth.Binding, u.Identity?.Name ?? "", ct);
+            var result = await ledger.ExcludeRemainingAsync(batchId, b, auth.Scope, auth.Binding, u.Identity?.Name ?? "", ct, fileId is not null);
             if (result.Outcome == LedgerOutcome.Saved)
                 context.Response.Headers["X-Maps-Target-Delivery"] = "target_delivery_explicit_required";
             return LedgerResponse(result);
@@ -187,20 +188,24 @@ public static class DecisionEndpoints
             return Results.Ok(new { decisionId = r.DecisionId, approvedTargetIds = r.TargetIds, approvedCount = r.TargetIds!.Count, resultVersion = auth.Binding.ResultVersion });
         }).RequireAuthorization(Policies.AdminOnly);
 
-        g.MapPost("{batchId:guid}/decisions/{decisionId:guid}/undo", async (Guid batchId, Guid decisionId, MapsDbContext db, IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, CancellationToken ct) =>
+        g.MapPost("{batchId:guid}/decisions/{decisionId:guid}/undo", async (Guid batchId, Guid decisionId, MapsDbContext db, IMappingAuthority authority, MappingLedger ledger, ClaimsPrincipal u, CancellationToken ct, Guid? fileId = null) =>
         {
             var d = await db.Decisions.FirstOrDefaultAsync(x => x.Id == decisionId && x.BatchId == batchId, ct);
             if (d is null) return Results.NotFound();
             // 2026-11-22(일) [매핑 되돌림도 같은 권한 검사를 거치게] 통과하면 장부에 되돌림을 남기도록 수정
             if (d.Stage == StageMapping)
             {
-                var gate = await authority.CheckAsync(batchId, ct);
-                if (!gate.Allowed || gate.Binding is null) return MappingAuthorityRequired();
+                var gate = await authority.CheckAsync(batchId, fileId, ct);
+                if (!gate.Allowed || gate.Binding is null || (fileId is not null && gate.Scope is null))
+                    return MappingAuthorityRequired();
                 var revision = gate.Binding.TargetVersion;
+                var source = gate.Scope;
                 if (!await db.MappingApprovals.AsNoTracking().AnyAsync(a => a.BatchId == batchId &&
+                    (fileId == null || (a.SourceTableId == source!.TableId && a.SourceSystemId == source.SystemId &&
+                        a.ResultVersion == gate.Binding.ResultVersion)) &&
                     a.TargetVersion == revision && (a.DecisionId == decisionId || a.BulkDecisionId == decisionId), ct))
                     return Results.Conflict(new { code = "AI_MAPPING_STALE_VERSION" });
-                return LedgerResponse(await ledger.UndoAsync(batchId, decisionId, u.Identity?.Name ?? "", ct));
+                return LedgerResponse(await ledger.UndoAsync(batchId, decisionId, u.Identity?.Name ?? "", ct, fileId is not null));
             }
             if (d.Stage == TargetEndpoints.StageTarget && (d.Action == TargetEndpoints.SelectDesign || d.Action == TargetEndpoints.Confirm))
                 return Results.Conflict(new { code = "TARGET_SCOPE_CHANGED", message = "타겟 관리 화면에서 판본을 선택하거나 확정을 취소해 주세요." });

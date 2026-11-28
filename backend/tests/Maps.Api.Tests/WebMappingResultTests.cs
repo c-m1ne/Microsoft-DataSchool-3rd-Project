@@ -201,14 +201,16 @@ public class WebMappingResultTests
             RegisterSchema("schema-a");
         }
 
-        public void RegisterSchema(string schemaId, string[]? names = null)
+        public void RegisterSchema(string schemaId, string[]? names = null, Guid? sourceFile = null, string[]? types = null)
         {
             names ??= Names;
+            var fileId = (sourceFile ?? FileId).ToString("D");
             var hash = SourceSchemaEvaluator.SchemaHash(names.Select((n, i) => (i + 1, n, "string")));
             var definition = names.Select((n, i) => new SchemaDefinitionRow(schemaId, hash, names.Length, i + 1, n, "string", true)).ToList();
-            var types = new[] { "INTEGER", "STRING", "TIMESTAMP" };
-            var inference = names.Select((n, i) => new TypeInferenceRow(BatchId.ToString("D"), FileId.ToString("D"), schemaId, i + 1, n, "string", types[i % 3], "SUCCESS")).ToList();
-            Schema.Registry[FileId.ToString("D")] = new([new(FileId.ToString("D"), schemaId, hash)], definition, inference);
+            types ??= ["INTEGER", "STRING", "TIMESTAMP"];
+            var inference = names.Select((n, i) => new TypeInferenceRow(BatchId.ToString("D"), fileId, schemaId, i + 1, n,
+                "string", types[i % types.Length], "SUCCESS")).ToList();
+            Schema.Registry[fileId] = new([new(fileId, schemaId, hash)], definition, inference);
         }
 
         // Confirms a Target with the real ADLS target store code into the same in-memory objects the readers use.
@@ -1108,6 +1110,214 @@ public class WebMappingResultTests
         using var delivery = JsonDocument.Parse(app.ModelDelivery.Objects.Single(kv => kv.Key.Contains("/column_mapping/")).Value);
         Assert.False(delivery.RootElement.GetProperty("executionAllowed").GetBoolean());
         Assert.Single(delivery.RootElement.GetProperty("mappings").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Common_target_pins_and_delivers_two_independent_rule_reviews()
+    {
+        using var app = new App(stage12Enabled: true, realReviewAuthority: true);
+        await app.SeedBatchAsync();
+        using var admin = app.Admin();
+        var secondId = Guid.NewGuid();
+        var first = app.FileId.ToString("D");
+        var second = secondId.ToString("D");
+        var batch = app.BatchId.ToString("D");
+        var inputs = new[]
+        {
+            (Id: app.FileId, Schema: "schema-a", Columns: new[] { "COMPLAINT_ID", "COMPLAINT_CONTENT", "REG_DT", "A_UNUSED" }, Format: "yyyy/MM/dd HH:mm"),
+            (Id: secondId, Schema: "schema-b", Columns: new[] { "Id", "Consult_Content__c", "Consult_Datetime__c", "B_UNUSED" }, Format: "yyyy-MM-dd HH:mm:ss"),
+        };
+        var date = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            var row = await db.Batches.SingleAsync(x => x.Id == app.BatchId);
+            row.ReviewedAt = date;
+            row.ProfilingRunId = "profile-synthetic";
+            db.BatchFiles.Add(new BatchFile { Id = secondId, BatchId = app.BatchId, Name = "synthetic-b.csv",
+                OriginalName = "synthetic-b.csv", Format = "CSV" });
+            db.Decisions.AddRange(inputs.Select(input => new Decision { BatchId = app.BatchId,
+                Stage = SilverLoad.Stage, Action = SilverLoad.Approve, Target = input.Id.ToString("D"),
+                At = date.AddMinutes(6), Actor = "synthetic" }));
+            await db.SaveChangesAsync();
+        }
+        foreach (var input in inputs)
+            app.RegisterSchema(input.Schema, input.Columns, input.Id, ["STRING"]);
+        app.Bronze.Tables = inputs.Select(input => new BronzeTableInfo("bronze_file_" + input.Id.ToString("N"),
+            "synthetic.csv", 2, input.Columns)).ToArray();
+        app.Fabric.ProfilingRun = new("succeeded", date, date.AddMinutes(5), null, []);
+        app.Meta.Value = new([], inputs.Select(input => new DqRunRow("dq-" + input.Schema, 1, input.Id.ToString("D"),
+            "DQ", "SUCCEEDED", date.AddMinutes(1), date.AddMinutes(4), null, null, "CANDIDATE_PUBLISHED",
+            input.Schema, "rules-1", batch)).ToArray(), []);
+        var silver = inputs.Select(input => new SilverLoadRow(input.Id.ToString("D"), batch, 1, "dq-" + input.Schema,
+            "silver_file_" + input.Schema, "SUCCEEDED", date.AddMinutes(7), date.AddMinutes(8), null, null, 2, 2, 3,
+            "snapshot-" + input.Schema, "COMPLETED", input.Schema,
+            SourceSchemaEvaluator.SchemaHash(input.Columns.Select((name, i) => (i + 1, name, "string"))),
+            "silver-run-" + input.Schema)).ToArray();
+        app.Silver.Value = silver;
+        var references = new List<object>();
+        foreach (var input in inputs)
+        {
+            var fileId = input.Id.ToString("D");
+            var metadata = await Json(await admin.PostAsJsonAsync(Analysis, new { batchId = app.BatchId, fileId }));
+            references.Add(new { fileId, schemaRevision = metadata.GetProperty("revision").GetString() });
+        }
+        var confirmation = await Json(await admin.PostAsJsonAsync($"/api/batches/{batch}/target/confirm", new
+        {
+            requestId = "common-synthetic-confirm", customerProvided = false, sourceReferences = references,
+            tables = new[] { new { tableId = "CONSULTATION_EVENT", name = "Consultation event", primaryKeyColumnId = "id",
+                keyPolicy = new TargetKeyPolicy("FROM_SOURCE", "QUARANTINE_ALL"),
+                columns = new[] {
+                    new { columnId = "id", name = "EVENT_ID", dataType = "string", isNew = true, reviewed = true,
+                        physicalDataType = "VARCHAR(50)", logicalLabel = "Consultation event ID" },
+                    new { columnId = "content", name = "EVENT_CNTNT", dataType = "string", isNew = true, reviewed = true,
+                        physicalDataType = "TEXT", logicalLabel = "Consultation content" },
+                    new { columnId = "time", name = "EVENT_DTM", dataType = "datetime", isNew = true, reviewed = true,
+                        physicalDataType = "TIMESTAMP", logicalLabel = "Consultation time" },
+                } } },
+        }));
+        var revision = confirmation.GetProperty("revision").GetString();
+        var routes = $"/api/batches/{batch}";
+        using (var inventoryScope = app.Services.CreateScope())
+        {
+            var db = inventoryScope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            var companyId = await db.Batches.Where(b => b.Id == app.BatchId).Select(b => b.CompanyId).SingleAsync();
+            var inventory = await Json(await admin.GetAsync($"/api/companies/{companyId:D}/target-tables"));
+            var row = Assert.Single(inventory.GetProperty("tables").EnumerateArray());
+            Assert.Equal("independent", row.GetProperty("mappingMode").GetString());
+        }
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.GetAsync(routes + "/mapping/review")).StatusCode);
+        string Start(string file) => routes + $"/mapping/start?fileId={file}&expectedTargetVersion={revision}";
+        string Review(string file) => routes + $"/mapping/review?fileId={file}";
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(Start(Guid.NewGuid().ToString("D")), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(Start(first) + "&recommend=true", null)).StatusCode);
+        var bindings = new List<string>();
+        foreach (var input in inputs)
+        {
+            var file = input.Id.ToString("D");
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(Start(file), null)).StatusCode);
+            var review = await Json(await admin.GetAsync(Review(file)));
+            var binding = review.GetProperty("binding");
+            var resultVersion = binding.GetProperty("resultVersion").GetString();
+            bindings.Add(resultVersion!);
+            Assert.Empty(review.GetProperty("decisions").EnumerateArray());
+            Assert.Equal(revision, binding.GetProperty("targetVersion").GetString());
+            var items = new List<ReviewBatchItem>();
+            foreach (var (source, target, type, process, rule) in new[]
+            {
+                ("column-1", "id", "RENAME", "COPY", (string?)null),
+                ("column-2", "content", "RENAME", "COPY", null),
+                ("column-3", "time", "TRANSFORM", "FORMAT", JsonSerializer.Serialize(new { op = "parse_timestamp", args = new { format = input.Format } })),
+                ("column-4", "column-4", "EXCLUDE", "NONE", null),
+            })
+                items.Add(new(target, new("approve", Guid.NewGuid().ToString("D"), new(TargetSourceBinding.SystemId, file, source),
+                    type == "EXCLUDE" ? null : "CONSULTATION_EVENT", type, process, rule,
+                    SelectionKind: "reviewer_override", OverrideReason: "Synthetic review",
+                    ResultVersion: resultVersion, TargetVersion: revision)));
+            var request = new CompleteMappingReviewBody(resultVersion, binding.GetProperty("resultFingerprint").GetString(),
+                revision, binding.GetProperty("targetFingerprint").GetString(), [], items);
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(routes + $"/mapping/complete-review?fileId={file}", request)).StatusCode);
+            var publish = routes + $"/target/publish-model-with-mapping?fileId={file}&expectedTargetVersion={revision}";
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(publish, null)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(publish, null)).StatusCode);
+        }
+        Assert.NotEqual(bindings[0], bindings[1]);
+
+        using (var executionScope = app.Services.CreateScope())
+        {
+            var services = executionScope.ServiceProvider;
+            var db = services.GetRequiredService<MapsDbContext>();
+            var deliveryService = services.GetRequiredService<TargetModelDelivery>();
+            var executionEvidence = services.GetRequiredService<MappingExecutionEvidence>();
+            var releaseStore = services.GetRequiredService<ExecutionReleaseStore>();
+            var releaseIds = new List<Guid>();
+
+            foreach (var input in inputs)
+            {
+                var delivered = await deliveryService.PublishMappedAsync(
+                    app.BatchId,
+                    db,
+                    services.GetRequiredService<ITargetDocumentReader>(),
+                    services.GetRequiredService<IMappingAuthority>(),
+                    services.GetRequiredService<IMappingResultReader>(),
+                    services.GetRequiredService<ISourceSchemaReader>(),
+                    CancellationToken.None,
+                    revision,
+                    fileId: input.Id);
+
+                Assert.Equal("stored", delivered.State);
+                Assert.NotNull(delivered.Reference);
+
+                var reference = delivered.Reference!;
+                Assert.Equal(input.Id.ToString("D"), reference.FileId);
+                Assert.NotNull(await executionEvidence.ReadAsync(
+                    reference, CancellationToken.None));
+
+                var release = await releaseStore.CaptureAsync(
+                    reference, CancellationToken.None);
+
+                Assert.NotNull(release);
+                Assert.Equal(input.Id, release!.FileId);
+                Assert.Null(release.ActivatedAt);
+                Assert.Null(release.DispatchId);
+                Assert.NotNull(await releaseStore.CurrentAsync(
+                    release, CancellationToken.None));
+
+                var replay = await releaseStore.CaptureAsync(
+                    reference, CancellationToken.None);
+
+                Assert.Equal(release.Id, replay!.Id);
+
+                var otherFile = inputs.Single(item => item.Id != input.Id).Id;
+                var wrongScope = reference with
+                {
+                    FileId = otherFile.ToString("D")
+                };
+
+                Assert.Null(await executionEvidence.ReadAsync(
+                    wrongScope, CancellationToken.None));
+
+                releaseIds.Add(release.Id);
+            }
+
+            Assert.Equal(2, releaseIds.Distinct().Count());
+        }
+        Assert.Equal(2, await app.RecordCountAsync());
+        Assert.Equal(8, app.ModelDelivery.Objects.Count);
+        Assert.Equal(0, app.Model.Count);
+        var published = app.ModelDelivery.Objects.Where(item => item.Key.Contains("/column_mapping/"))
+            .Select(item => JsonDocument.Parse(item.Value)).ToList();
+        try
+        {
+            foreach (var input in inputs)
+            {
+                var delivery = Assert.Single(published.Where(doc => doc.RootElement.GetProperty("source")
+                    .GetProperty("fileId").GetString() == input.Id.ToString("D"))).RootElement;
+                Assert.False(delivery.GetProperty("executionAllowed").GetBoolean());
+                Assert.Equal(confirmation.GetProperty("structureFingerprint").GetString(),
+                    delivery.GetProperty("targetRef").GetProperty("structureFingerprint").GetString());
+                Assert.Equal(confirmation.GetProperty("decisionId").GetGuid(),
+                    delivery.GetProperty("targetRef").GetProperty("targetDecisionId").GetGuid());
+                var links = delivery.GetProperty("mappings").EnumerateArray().ToArray();
+                Assert.Equal(new[] { "VARCHAR(50)", "TEXT", "TIMESTAMP" },
+                    links.Select(link => link.GetProperty("targetDataType").GetString()));
+                Assert.Equal(new[] { "identity", "identity", "parse_timestamp" },
+                    links.Select(link => link.GetProperty("transform").GetProperty("operation").GetString()));
+                Assert.Equal(input.Format,
+                    links[2].GetProperty("transform").GetProperty("args").GetProperty("sourceFormat").GetString());
+            }
+        }
+        finally
+        {
+            foreach (var document in published) document.Dispose();
+        }
+        var firstReview = await Json(await admin.GetAsync(Review(first)));
+        Assert.Equal(4, firstReview.GetProperty("decisions").GetArrayLength());
+        app.Silver.Value = [silver[0], silver[1] with { DeltaVersion = 4 }];
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.GetAsync(Review(second))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(Start(second), null)).StatusCode);
+        Assert.Empty((await Json(await admin.GetAsync(Review(second)))).GetProperty("decisions").EnumerateArray());
+        Assert.Equal(4, (await Json(await admin.GetAsync(Review(first)))).GetProperty("decisions").GetArrayLength());
     }
 
     [Fact]

@@ -40,10 +40,10 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
     public Task<TargetModelDeliveryResult> PublishMappedAsync(Guid batchId, MapsDbContext db,
         ITargetDocumentReader targets, IMappingAuthority authority, IMappingResultReader results,
         ISourceSchemaReader schemas, CancellationToken ct, string? expectedTargetVersion = null,
-        MappingReviewEvidenceReader? multiEvidence = null) =>
+        MappingReviewEvidenceReader? multiEvidence = null, Guid? fileId = null) =>
         PublishCoreAsync(batchId, db, targets, (batch, decision, target, design) =>
-            TargetMappingDelivery.ReadAsync(db, batch, decision, target, design, authority, targets, results, schemas, ct),
-            ct, expectedTargetVersion, multiEvidence is null ? null : (batch, decision, target, design) =>
+            TargetMappingDelivery.ReadAsync(db, batch, decision, target, design, authority, targets, results, schemas, ct, fileId),
+            ct, expectedTargetVersion, multiEvidence is null || fileId is not null ? null : (batch, decision, target, design) =>
                 MultiSourceDelivery.BuildAsync(batch, decision, target, design, schemas, multiEvidence, ct));
 
     async Task<TargetModelDeliveryResult> PublishCoreAsync(Guid batchId, MapsDbContext db,

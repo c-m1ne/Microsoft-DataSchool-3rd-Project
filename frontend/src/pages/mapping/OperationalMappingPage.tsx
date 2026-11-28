@@ -68,7 +68,8 @@ export function OperationalMappingPage() {
   const saved = location.state as { targetBatchId?: string; targetRevision?: string } | null;
   const savedRow = saved?.targetBatchId === batchId ? rows.find(row => row.batchId === batchId && row.revision === saved?.targetRevision) : undefined;
   const selectedTarget = chooseCustomerMappingTarget(rows, batchId, selectedKey ?? (savedRow && customerMappingTargetKey(savedRow)));
-  const selectedMulti = selectedTarget?.sourceScope === 'table' && selectedTarget.sourceFiles.length > 1;
+  const selectedMulti = selectedTarget?.mappingMode === 'join' ||
+    (selectedTarget?.mappingMode === undefined && selectedTarget?.sourceScope === 'table' && selectedTarget.sourceFiles.length > 1);
   const current = useRef({ session, companyId, batchId, selectedKey, provider });
   current.current = { session, companyId, batchId, selectedKey, provider };
   const entryRequest = useRef<AbortController>();

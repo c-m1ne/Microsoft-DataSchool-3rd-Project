@@ -6,6 +6,7 @@ public class MappingResultRecord
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid BatchId { get; set; }
+    public Guid? SourceFileId { get; set; }
     public int Sequence { get; set; }
     public string ResultVersion { get; set; } = "";
     public string ResultFingerprint { get; set; } = "";

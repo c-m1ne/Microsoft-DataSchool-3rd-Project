@@ -285,6 +285,8 @@ const startErrors: Record<string, string> = {
 
 /** Exact batch and result scope, without generic API payload logging. */
 export function createOperationalMappingReviewApi(baseUrl: string, auth: () => Promise<Record<string, string>>) {
+  const scoped = (path: string, fileId?: string) =>
+    fileId ? path + (path.includes('?') ? '&' : '?') + 'fileId=' + encodeURIComponent(fileId) : path;
   const root = (batchId: string) => {
     if (!guid.test(batchId)) throw new Error('배치 식별자가 올바르지 않아요.');
     return `${baseUrl}/api/batches/${encodeURIComponent(batchId)}`;
@@ -305,8 +307,8 @@ export function createOperationalMappingReviewApi(baseUrl: string, auth: () => P
     return response;
   }
   return {
-    start: async (batchId: string, signal?: AbortSignal, expectedTargetVersion?: string) => {
-      await request(root(batchId) + '/mapping/start' + (expectedTargetVersion ? '?expectedTargetVersion=' + encodeURIComponent(expectedTargetVersion) : ''), { method: 'POST', signal });
+    start: async (batchId: string, signal?: AbortSignal, expectedTargetVersion?: string, fileId?: string) => {
+      await request(scoped(root(batchId) + '/mapping/start' + (expectedTargetVersion ? '?expectedTargetVersion=' + encodeURIComponent(expectedTargetVersion) : ''), fileId), { method: 'POST', signal });
     },
     recommend: async (batchId: string, signal?: AbortSignal, expectedTargetVersion?: string) => {
       await request(root(batchId) + '/mapping/start?recommend=true' + (expectedTargetVersion ? '&expectedTargetVersion=' + encodeURIComponent(expectedTargetVersion) : ''), { method: 'POST', signal });
@@ -318,35 +320,37 @@ export function createOperationalMappingReviewApi(baseUrl: string, auth: () => P
       if (!text(answer.answer) || answer.answer.length > 2400) throw new Error('AI 답변을 확인하지 못했어요.');
       return answer.answer;
     },
-    read: async (batchId: string, signal?: AbortSignal) => {
-      const response = await request(root(batchId) + '/mapping/review', { method: 'GET', signal });
+    read: async (batchId: string, signal?: AbortSignal, fileId?: string) => {
+      const response = await request(scoped(root(batchId) + '/mapping/review', fileId), { method: 'GET', signal });
       const raw = await response.text();
       if (raw.length > 2_000_000) throw new Error('매핑 검토 응답이 너무 커요.');
-      return validateOperationalReview(JSON.parse(raw), batchId);
+      const snapshot = validateOperationalReview(JSON.parse(raw), batchId);
+      if (fileId && snapshot.scope.tableId !== fileId) throw new Error('선택한 원본 파일의 매핑 판본을 확인하지 못했어요.');
+      return snapshot;
     },
     decide: async (snapshot: OperationalReview, choice: ReviewChoice) => {
       const { targetId, body } = buildReviewDecision(snapshot, choice);
       await request(root(snapshot.batchId) + '/mapping/' + encodeURIComponent(targetId) + '/decision',
         { method: 'POST', body: JSON.stringify(body) });
     },
-    completeReview: async (base: OperationalReview, drafts: readonly ReviewChoice[]) => {
+    completeReview: async (base: OperationalReview, drafts: readonly ReviewChoice[], fileId?: string) => {
       const body = buildCompleteReview(base, drafts);
-      const response = await request(root(base.batchId) + '/mapping/complete-review', { method: 'POST', body: JSON.stringify(body) });
+      const response = await request(scoped(root(base.batchId) + '/mapping/complete-review', fileId), { method: 'POST', body: JSON.stringify(body) });
       if (response.status !== 204) throw new Error('전체 검토 저장 응답을 확인하지 못했어요.');
     },
     excludeRemaining: async (snapshot: OperationalReview, reason: string) => {
       const body = buildRemainingExclusion(snapshot, reason);
       await request(root(snapshot.batchId) + '/mapping/exclude-remaining', { method: 'POST', body: JSON.stringify(body) });
     },
-    publish: async (snapshot: OperationalReview) => {
+    publish: async (snapshot: OperationalReview, fileId?: string) => {
       if (!canPublishMapping(snapshot)) throw new Error('현재 판본의 원본 컬럼을 모두 결정해 주세요.');
-      const response = await request(root(snapshot.batchId) + '/target/publish-model-with-mapping?expectedTargetVersion=' + encodeURIComponent(snapshot.binding.targetVersion), { method: 'POST' });
+      const response = await request(scoped(root(snapshot.batchId) + '/target/publish-model-with-mapping?expectedTargetVersion=' + encodeURIComponent(snapshot.binding.targetVersion), fileId), { method: 'POST' });
       if (response.status !== 204) throw new Error('서버 전달 완료 응답을 검증하지 못했어요.');
     },
-    undo: async (snapshot: OperationalReview, decisionId: string) => {
+    undo: async (snapshot: OperationalReview, decisionId: string, fileId?: string) => {
       if (!guid.test(decisionId) || !snapshot.decisions.some(d => d.decisionId === decisionId))
         throw new Error('되돌릴 결정이 올바르지 않아요.');
-      await request(root(snapshot.batchId) + '/decisions/' + encodeURIComponent(decisionId) + '/undo', { method: 'POST' });
+      await request(scoped(root(snapshot.batchId) + '/decisions/' + encodeURIComponent(decisionId) + '/undo', fileId), { method: 'POST' });
     },
   };
 }

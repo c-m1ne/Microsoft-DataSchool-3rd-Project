@@ -59,6 +59,8 @@ public static class MappingReadinessEndpoints
                 {
                     var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
                     if (design?.Policy?.Sources is { Length: 1 } single) selectedFiles = [single[0].FileId];
+                    if (TargetSourceBinding.IsIndependentMapping(design))
+                        selectedFiles = design!.Policy!.Sources!.Select(source => source.FileId).ToArray();
                     if (design?.Policy?.DesignColumnSources is not null)
                     {
                         mappingBlocker = "multi_source_review_panel";

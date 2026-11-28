@@ -39,6 +39,7 @@ export type CustomerTargetRow = {
   columnCount: number; status: 'confirmed' | 'completed' | 'rejected';
   sourceFiles: Array<{ fileId: string; name: string }>; sourceScope: 'table' | 'batch' | 'unknown';
   canDelete: boolean; deleteBlocker: string | null; isActive?: boolean;
+  mappingMode?: 'single' | 'independent' | 'join' | 'unsupported';
 };
 export type CustomerTargetInventory = { companyId: string; tables: CustomerTargetRow[]; unavailableBatchCount: number };
 

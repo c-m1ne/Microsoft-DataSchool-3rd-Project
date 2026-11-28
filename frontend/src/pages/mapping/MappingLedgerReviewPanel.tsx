@@ -25,10 +25,28 @@ function assertSelectedTarget(snapshot: OperationalReview, target?: CustomerTarg
 }
 const statusLabel = { approved: '승인', excluded: '이행 제외', rejected: '반려' } as const;
 
-export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inventoryRows, renderScopePicker }: {
+type ReviewPanelProps = {
   batchId: string; onExit: () => void; initialTarget?: CustomerTargetRow; inventoryRows?: readonly CustomerTargetRow[];
   renderScopePicker?: (blocked: boolean) => ReactNode;
-}) {
+};
+
+export function MappingLedgerReviewPanel(props: ReviewPanelProps) {
+  const [selectedFile, setSelectedFile] = useState<string>();
+  const files = props.initialTarget?.sourceFiles ?? [];
+  if (props.initialTarget?.mappingMode !== 'independent' || props.initialTarget.sourceScope !== 'table' || files.length !== 2)
+    return <FileReviewPanel {...props} />;
+  const fileId = files.find(file => file.fileId === selectedFile)?.fileId ?? files[0].fileId;
+  return <FileReviewPanel {...props} key={fileId} fileId={fileId} renderScopePicker={blocked => <>
+    {props.renderScopePicker?.(blocked)}
+    <label className="maps-local-card am-unified-scope">매핑할 원본 파일
+      <select value={fileId} disabled={blocked} onChange={event => setSelectedFile(event.target.value)}>
+        {files.map(file => <option key={file.fileId} value={file.fileId}>{file.name}</option>)}
+      </select>
+    </label>
+  </>} />;
+}
+
+function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, renderScopePicker, fileId }: ReviewPanelProps & { fileId?: string }) {
   const api = useDataProvider().operationalMappingReview;
   const confirm = useConfirm();
   const [serverSnapshot, setSnapshot] = useState<OperationalReview>();
@@ -58,7 +76,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
   // 2026-11-27(금) [원본 컬럼을 끌어 타겟에 놓아 직접 매핑하는 요청]으로 끌기 상태 추가
   const [dragSource, setDragSource] = useState<string>();
   const [dropTarget, setDropTarget] = useState<string>();
-  const [agentOpen, setAgentOpen] = useState(true);
+  const [agentOpen, setAgentOpen] = useState(!fileId);
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState<{role: 'user' | 'assistant'; text: string}[]>([]);
   const [asking, setAsking] = useState(false);
@@ -87,10 +105,11 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     if (!api) { setBusy(false); return; }
     setBusy(true);
     locked.current = true;
-    void api.start(batchId, controller.signal, initialTarget?.revision).then(() => api.read(batchId, controller.signal)).then(async value => {
+    void api.start(batchId, controller.signal, initialTarget?.revision, fileId)
+      .then(() => api.read(batchId, controller.signal, fileId)).then(async value => {
       if (controller.signal.aborted) return;
       assertSelectedTarget(value, initialTarget);
-      if (!value.decisions.length && value.scope.recommendationKind !== 'ai_mapping_suggestions') {
+      if (!fileId && !value.decisions.length && value.scope.recommendationKind !== 'ai_mapping_suggestions') {
         try {
           setRecommending(true);
           try {
@@ -117,7 +136,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
       if (!controller.signal.aborted) { locked.current = false; setBusy(false); }
     });
     return () => controller.abort();
-  }, [api, batchId, initialTarget]);
+  }, [api, batchId, initialTarget, fileId]);
 
   async function perform(write?: () => Promise<void>, prepare = false) {
     if (!api || locked.current) return;
@@ -130,10 +149,10 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     setDeliveryKey(undefined);
     try {
       if (prepare) {
-        await api.start(batchId, undefined, initialTarget?.revision);
-        const prepared = await api.read(batchId);
+        await api.start(batchId, undefined, initialTarget?.revision, fileId);
+        const prepared = await api.read(batchId, undefined, fileId);
         assertSelectedTarget(prepared, initialTarget);
-        if (!prepared.decisions.length && prepared.scope.recommendationKind !== 'ai_mapping_suggestions') {
+        if (!fileId && !prepared.decisions.length && prepared.scope.recommendationKind !== 'ai_mapping_suggestions') {
           setRecommending(true);
           try {
             await api.recommend(batchId, undefined, initialTarget?.revision);
@@ -143,7 +162,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
         }
       }
       if (write) { await write(); saved = true; }
-      const latest = await api.read(batchId);
+      const latest = await api.read(batchId, undefined, fileId);
       assertSelectedTarget(latest, initialTarget);
       setSnapshot(latest);
       if (saved) {
@@ -156,7 +175,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
       // A failed write must not erase the user's editor or pretend a decision succeeded.
       // Re-read the authoritative ledger; if it cannot be verified, disable editing.
       try {
-        const latest = await api.read(batchId);
+        const latest = await api.read(batchId, undefined, fileId);
         assertSelectedTarget(latest, initialTarget);
         setSnapshot(latest);
         if (saved) setReview(undefined);
@@ -210,13 +229,13 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     setError('');
     setMessage('');
     try {
-      await api.completeReview(serverSnapshot, drafts);
+      await api.completeReview(serverSnapshot, drafts, fileId);
       // A successful 204 acknowledges the complete DB write. Never retry those drafts.
       setDrafts([]);
       setSnapshot(undefined);
       setDeliveryKey(undefined);
       setDeliveryProgress('저장된 DB 결정과 판본을 다시 확인하는 중입니다.');
-      const latest = await api.read(batchId);
+      const latest = await api.read(batchId, undefined, fileId);
       assertSelectedTarget(latest, initialTarget);
       setSnapshot(latest);
       if (!canPublishMapping(latest)) throw new Error('저장은 응답했지만 현재 판본을 다시 확인해 주세요.');
@@ -252,14 +271,14 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
     const expected = reviewDeliveryKey(snapshot);
     try {
       // Recheck the exact decisions before and after the existing server delivery endpoint.
-      const before = await api.read(batchId);
+      const before = await api.read(batchId, undefined, fileId);
       assertSelectedTarget(before, initialTarget);
       setSnapshot(before);
       if (reviewDeliveryKey(before) !== expected) throw new Error('검토 판본이 변경됐어요. 현재 결정을 다시 확인해 주세요.');
       setDeliveryProgress('Fabric OneLake에 모델·매핑·Receipt를 저장하고 읽기 검증하는 중입니다.');
-      await api.publish(before);
+      await api.publish(before, fileId);
       setDeliveryProgress('전달 후 서버 승인 판본을 다시 확인하는 중입니다.');
-      const after = await api.read(batchId);
+      const after = await api.read(batchId, undefined, fileId);
       assertSelectedTarget(after, initialTarget);
       setSnapshot(after);
       if (reviewDeliveryKey(after) !== expected) throw new Error('전달 후 검토 판본이 변경됐어요. 현재 판본을 다시 검토해 주세요.');
@@ -351,7 +370,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
           {!renderScopePicker && <><div className="am-target-picker-label">매핑할 고객 원본</div>
           <div className="am-restored-source-tab">{sourceName ?? snapshot.scope.sourceTable}</div>
           {sourceName && sourceName !== snapshot.scope.sourceTable && <p className="maps-local-secondary">{snapshot.scope.sourceTable}</p>}</>}
-          <button type="button" className="maps-local-button" onClick={() => setAgentOpen(v => !v)}>{agentOpen ? 'MAPSgent 닫기' : 'MAPSgent'}</button>
+          {!fileId && <button type="button" className="maps-local-button" onClick={() => setAgentOpen(v => !v)}>{agentOpen ? 'MAPSgent 닫기' : 'MAPSgent'}</button>}
           {snapshot.decisions.some(d=>d.stale) && <p role="alert">이전 판본 결정은 되돌린 후 다시 검토해 주세요.</p>}
         </section>
         </>,
@@ -414,7 +433,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
             </section>
           </div>,
         finish: <>
-        <OperationalWorkbookButton batchId={batchId} expected={serverSnapshot} disabled={busy || executionBusy || executionPreparing || !complete}
+        <OperationalWorkbookButton batchId={batchId} fileId={fileId} expected={serverSnapshot} disabled={busy || executionBusy || executionPreparing || !complete}
           render={(workbookButton, workbookLog) => {
             // 2026-11-27(금) [저장 및 실행 영역 버튼을 보기 쉽게 나누고 상태를 한 줄로 보여 달라는 요청]으로 위 줄에 엑셀 다운로드 · 매핑결과저장, 아래 줄에 타겟모델저장 · 매핑엔진실행을 두고 상태는 3칸 한 줄로 수정
             const renderFinish = (executionButtons: ReactNode, executionLog: ReactNode, executionStatus?: { text: string; tone: StatusTone; candidateReady: boolean; deliveryVerified: boolean }) => {
@@ -450,7 +469,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
               {/* 2026-11-27(금) [매핑엔진 실행이 성공하면 골드 적재로 가는 버튼이 나와야 한다는 요청]으로 골드 테이블 적재하러 가기 버튼 추가 */}
               {executionStatus?.candidateReady && <div className="am-finish-next" role="group" aria-label="다음 단계">
                 <span>매핑엔진 실행이 끝나고 Gold 후보가 준비됐어요.</span>
-                <Link className="maps-local-button dark" to={ROUTES.gold}>골드 테이블 적재하러 가기</Link>
+                {!fileId && <Link className="maps-local-button dark" to={ROUTES.gold}>골드 테이블 적재하러 가기</Link>}
               </div>}
               <div className="am-finish-details">
                 {workbookLog}
@@ -464,7 +483,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
             </section>;
             };
             return complete ? <MappingExecutionPanel key={`${batchId}:${reviewDeliveryKey(snapshot)}`}
-              batchId={batchId} targetVersion={snapshot.binding.targetVersion}
+              batchId={batchId} targetVersion={snapshot.binding.targetVersion} fileId={fileId}
               reviewKey={reviewDeliveryKey(snapshot)} deliveryRefresh={deliveryRefresh} disabled={busy} onWorkingChange={setExecutionBusy} onPreparingChange={setExecutionPreparing}
               render={renderFinish} /> : renderFinish(
                 <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진실행</button>
@@ -488,7 +507,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
               onDecide={choice=>stageChoices([choice])}
               onUndo={id=>{
                 if (drafts.some(d => d.requestId === id)) { setDrafts(previous=>previous.filter(d=>d.requestId!==id)); setReview(undefined); }
-                else void perform(()=>api.undo(snapshot,id));
+                else void perform(()=>api.undo(snapshot,id,fileId));
               }}/> : <p className="am-review-hint">원본 컬럼을 선택하면 승인, 이행 제외, 반려를 진행할 수 있어요.</p>}
           </div>
         </Modal>}
@@ -551,7 +570,7 @@ export function MappingLedgerReviewPanel({ batchId, onExit, initialTarget, inven
         onClick={() => void perform(undefined, true)}>매핑 후보 다시 준비</button>}
     </div>}
     {workspace?.before}
-    {!workspace && !agentOpen && <div className="am-operational-actions"><button type="button" className="maps-local-button" onClick={() => setAgentOpen(true)}>MAPSgent</button></div>}
+    {!fileId && !workspace && !agentOpen && <div className="am-operational-actions"><button type="button" className="maps-local-button" onClick={() => setAgentOpen(true)}>MAPSgent</button></div>}
     <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agentOpen={agentOpen} agent={agent}>
       {waiting ? <section className="am-operational-graph" aria-label="컬럼 연결 검토" aria-busy="true">
         <div className="am-unified-graph-heading"><h3>컬럼 연결 검토</h3></div>

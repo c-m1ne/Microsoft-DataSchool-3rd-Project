@@ -13,6 +13,20 @@ public static class TargetSourceBinding
     public const string SystemId = "fabric_bronze";
     public const string SystemLabel = "FABRIC_BRONZE";
 
+    internal static bool IsIndependentMapping(TargetDesignSelectionStore.StoredDesign? design) =>
+        design is not null && design.Tables.Count == 1 &&
+        design.Policy is { Sources: { Length: 2 }, TableSources: null,
+            DesignColumnSources: null, Join: null, Mapping: null };
+
+    internal static Stage12SourceBinding? SelectForMapping(TargetDesignSelectionStore.StoredDesign? design, Guid? fileId)
+    {
+        if (design?.Policy?.Sources is not { } sources ||
+            design.Tables.Any(t => t.PrimaryKeyColumnId is null || t.Columns is null)) return null;
+        if (sources.Length == 1 && fileId is null) return sources[0];
+        if (fileId is null || !IsIndependentMapping(design)) return null;
+        return sources.SingleOrDefault(source => source.FileId == fileId.Value.ToString("D"));
+    }
+
     public static async Task<Stage12SourceBinding[]?> ResolveAsync(Guid batchId,
         IReadOnlyList<TargetSourceReference> references, MapsDbContext db, IBronzeReader bronze,
         ISourceSchemaReader schemas, CancellationToken ct)

@@ -46,7 +46,7 @@ public sealed class DirectCsvGoldenTests
             Directory.CreateDirectory(Path.GetDirectoryName(FixturePath())!);
             await File.WriteAllTextAsync(FixturePath(), actual);
         }
-        Assert.Equal(await File.ReadAllTextAsync(FixturePath()), actual);
+        Assert.Equal((await File.ReadAllTextAsync(FixturePath())).Replace("\r\n", "\n"), actual.Replace("\r\n", "\n"));
     }
 
     static async Task<JsonNode> Post(HttpClient client, object body)

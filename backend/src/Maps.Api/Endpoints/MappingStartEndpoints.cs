@@ -13,7 +13,8 @@ public static class MappingStartEndpoints
     public static async Task<IResult> StartAsync(Guid batchId, MapsDbContext db, IFabricGateway fabric,
         IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, ISourceSchemaReader schemas,
         ITargetDocumentReader targets, IMappingAuthority authority, MappingReviewEvidenceReader evidence,
-        HttpContext context, ILogger<Program> log, CancellationToken ct, bool? recommend = null, string? expectedTargetVersion = null)
+        HttpContext context, ILogger<Program> log, CancellationToken ct, bool? recommend = null,
+        string? expectedTargetVersion = null, Guid? fileId = null)
     {
         context.Response.Headers.CacheControl = "no-store";
         try
@@ -30,21 +31,25 @@ public static class MappingStartEndpoints
             var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
             if (design?.Policy?.DesignColumnSources is not null)
                 return Blocked("MULTI_SOURCE_MAPPING_NOT_CONNECTED");
-            var selectedFiles = design?.Policy?.Sources is { Length: 1 } single ? new[] { single[0].FileId } : null;
-            var dq = await MappingReadinessEndpoints.CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct, selectedFiles);
-            if (dq.State != MappingReadinessEndpoints.Complete) return Blocked("MAPPING_START_DQ_SILVER_REQUIRED");
+            if (fileId is null)
+            {
+                var selectedFiles = design?.Policy?.Sources is { Length: 1 } single ? new[] { single[0].FileId } : null;
+                var dq = await MappingReadinessEndpoints.CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct, selectedFiles);
+                if (dq.State != MappingReadinessEndpoints.Complete) return Blocked("MAPPING_START_DQ_SILVER_REQUIRED");
+            }
+            else if (recommend == true || expectedTargetVersion is null)
+                return Blocked("MAPPING_START_FILE_REQUIRES_RULE_REVIEW");
 
             // Reuse the current authorized result without changing its revision or decisions.
-            var current = await authority.CheckAsync(batchId, ct);
+            var current = await authority.CheckAsync(batchId, fileId, ct);
             if (current.Allowed && current.Binding is not null && current.Scope is not null &&
                 (recommend != true || current.Scope.RecommendationKind == MappingResultRegistrar.AiKind))
                 return Results.NoContent();
 
-            if (design?.Policy?.Sources is not { Length: 1 } sources)
-                return Blocked("MAPPING_START_SOURCE_BINDING_REQUIRED");
-            if (design.Tables.Any(t => t.PrimaryKeyColumnId is null || t.Columns is null))
+            if (design is not null && design.Tables.Any(t => t.PrimaryKeyColumnId is null || t.Columns is null))
                 return Blocked("MAPPING_START_PHYSICAL_TARGET_REQUIRED");
-            var source = sources[0];
+            if (TargetSourceBinding.SelectForMapping(design, fileId) is not { } source)
+                return Blocked("MAPPING_START_SOURCE_BINDING_REQUIRED");
             var resolved = await TargetSourceBinding.ResolveAsync(batchId,
                 [new TargetSourceReference(source.FileId, source.SchemaRevision)], db, bronze, schemas, ct);
             if (resolved is not { Length: 1 } || resolved[0] != source)
@@ -56,7 +61,7 @@ public static class MappingStartEndpoints
             if (pin is null) return Blocked("MAPPING_START_DQ_SILVER_UNVERIFIED");
 
             // Do not replace the active review result while a prior decision remains in the ledger.
-            if (await TargetEndpoints.HasCurrentMappingDecisionsAsync(db, batchId, target.Version, ct))
+            if (fileId is null && await TargetEndpoints.HasCurrentMappingDecisionsAsync(db, batchId, target.Version, ct))
                 return Blocked("MAPPING_START_EXISTING_DECISIONS");
             var confirmation = await TargetEndpoints.ActiveAsync(db, batchId, ct);
             if (confirmation is null || confirmation.Id != active.Id ||
@@ -76,7 +81,7 @@ public static class MappingStartEndpoints
                     ? "MAPPING_START_RESULT_STORE_UNAVAILABLE" : "MAPPING_START_RESULT_REGISTRATION_FAILED");
             }
 
-            var verified = await authority.CheckAsync(batchId, ct);
+            var verified = await authority.CheckAsync(batchId, fileId, ct);
             return verified.Allowed && verified.Binding is not null && verified.Scope is not null
                 ? Results.NoContent() : Blocked("MAPPING_START_RESULT_UNVERIFIED");
         }
