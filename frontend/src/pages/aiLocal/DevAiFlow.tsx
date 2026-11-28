@@ -52,6 +52,7 @@ function targetFor(draft: ReviewDraft): CompletedTarget {
     return { id: target.id, sourceId, sourceUnbound, primaryKey: !!original && workspace.primaryKeyColumnId === original.id && canSelectTargetPrimaryKey({ physicalName: original.name }), candidateId: search?.candidateId ?? chosen?.id,
       ...(search ? { searchPreviewId: preview.previewId, searchVersion: search.version } : {}),
       logicalName: workspace.physicalColumns?.[target.id]?.logicalLabel ?? (chosen?.logicalName || original?.logicalName || target.name),
+      dictionaryAdditionOrigin: workspace.physicalColumns?.[target.id]?.dictionaryAdditionOrigin,
       physicalName: target.name,
       type: workspace.physicalColumns?.[target.id]?.dataType ?? search?.standard.sqlType ?? (types[target.type] ?? target.type), domain: search?.standard.domainName ?? chosen?.standard?.domainName ?? '—', standard: search?.standard ?? chosen?.standard, score: null, dictionary: search ? 'public' : chosen?.basis ?? 'unregistered', words: [],
       definition: search?.standard.definition ?? chosen?.standard?.definition ?? (target.candidates.map(hit => {
@@ -201,7 +202,7 @@ function useFlowState() {
   function addManualColumn(): boolean {
     if (!admin || busy || !result || targetFile || columns.length >= 64) return false;
     const next: TargetColumn = {
-      id: `target-only-${crypto.randomUUID()}`, sourceUnbound: true,
+      id: `target-only-${crypto.randomUUID()}`, sourceUnbound: true, dictionaryAdditionOrigin: 'manual',
       logicalName: '', physicalName: '', type: 'VARCHAR(100)', domain: '—',
       score: null, dictionary: 'unregistered', words: [],
       definition: '사용자 직접 추가 · Source 매핑 미지정',
@@ -232,6 +233,9 @@ function useFlowState() {
     if (accepted.length) setColumns(rows => [...rows, ...accepted.map((proposal): TargetColumn => ({
       ...proposal, physicalName: proposal.basis === 'public' && proposal.standard ? proposal.standard.physicalName : codePhysicalName(proposal.logicalName, proposal.physicalName), id: proposal.sourceId ?? `target-only-${crypto.randomUUID()}`,
       sourceUnbound: proposal.sourceUnbound === true,
+      dictionaryAdditionOrigin: proposal.basis === 'unregistered' && !proposal.candidateId &&
+        ai.some(item => item.key === proposal.key && item.autonomousNew === true && item.logicalName === proposal.logicalName && item.sourceId === proposal.sourceId)
+        ? 'ai_new' : undefined,
       score: null, dictionary: proposal.basis ?? 'unregistered', words: [],
       decision: 'pending', excluded: false, requiresRevalidation: true, required: true,
       candidateId: proposal.candidateId, sourceId: proposal.sourceId,
@@ -287,7 +291,9 @@ function useFlowState() {
         const matching = columns.filter(row => physicalSqlIdentifier(row.physicalName) === column.name);
         const row = matching.length === 1 ? matching[0] : undefined;
         if (!row || row.decision !== 'approved-preview' || !row.logicalName.trim()) continue;
-        physicalColumns[column.id] = { dataType: row.type.trim().toUpperCase(), logicalLabel: row.logicalName.trim() };
+        physicalColumns[column.id] = { dataType: row.type.trim().toUpperCase(), logicalLabel: row.logicalName.trim(),
+          ...(row.dictionaryAdditionOrigin && row.dictionary === 'unregistered' && !row.candidateId && !row.searchPreviewId && !targetFile
+            ? { dictionaryAdditionOrigin: row.dictionaryAdditionOrigin } : {}) };
       }
       const completePhysical = !!preview.targetDraft?.columns.length &&
         Object.keys(physicalColumns).length === preview.targetDraft.columns.length;
@@ -432,7 +438,7 @@ function useFlowState() {
       const name = answer?.independentTarget?.physicalName ?? fallbackName;
       const proposal: ColumnProposal | null = answer?.recommendationSource === 'ai_new' && answer.suggestedTerm && name ? {
         key: `target-only-${result.revision}-${crypto.randomUUID()}`,
-        sourceUnbound: true, basis: 'unregistered', logicalName: answer.suggestedTerm,
+        sourceUnbound: true, basis: 'unregistered', autonomousNew: true, logicalName: answer.suggestedTerm,
         physicalName: codePhysicalName(answer.suggestedTerm, name),
         needsPhysicalNameReview: !answer.independentTarget,
         type: answer.independentTarget?.dataType ?? recommendTargetPhysicalType(answer.suggestedTerm),
@@ -458,7 +464,7 @@ function useFlowState() {
         const physical = source && proposeTargetPhysicalName(source, result.standardization);
         if (!source || !inferred || !physical) return [];
         const proposal: ColumnProposal = { key: `ai-${result.revision}-${item.sourceId}`,
-          sourceId: source.id, basis: 'unregistered', logicalName: item.term,
+          sourceId: source.id, basis: 'unregistered', autonomousNew: true, logicalName: item.term,
           physicalName: item.independentTarget?.physicalName ?? codePhysicalName(item.term, physical.physicalName),
           needsPhysicalNameReview: !item.independentTarget && physical.needsPhysicalNameReview,
           type: item.independentTarget?.dataType ?? recommendTargetPhysicalType(item.term, inferred.type),
@@ -538,7 +544,7 @@ function useFlowState() {
       const aiProposals: ColumnProposal[] = source && inferred && physical && answer?.suggestedTerm &&
         answer.recommendationSource === 'ai_new' ? [{
           key: `ai-${result.revision}-${source.id}`, sourceId: source.id,
-          basis: 'unregistered', logicalName: answer.suggestedTerm,
+          basis: 'unregistered', autonomousNew: true, logicalName: answer.suggestedTerm,
           physicalName: answer.independentTarget?.physicalName ?? codePhysicalName(answer.suggestedTerm, physical.physicalName),
           needsPhysicalNameReview: !answer.independentTarget && physical.needsPhysicalNameReview,
           type: answer.independentTarget?.dataType ?? recommendTargetPhysicalType(answer.suggestedTerm, inferred.type),

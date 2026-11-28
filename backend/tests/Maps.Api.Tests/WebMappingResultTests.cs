@@ -442,7 +442,18 @@ public class WebMappingResultTests
             8 => "target_delivery_too_large",
             _ => "target_delivery_store_failed",
         };
-        Assert.Equal(code, approved.Headers.GetValues("X-Maps-Target-Delivery").Single());
+        Assert.Equal("target_delivery_explicit_required", approved.Headers.GetValues("X-Maps-Target-Delivery").Single());
+        Assert.Empty(app.ModelDelivery.Objects);
+        Assert.Empty(app.ModelDelivery.Writes);
+
+        var published = await admin.PostAsync(mappedRoute, null);
+        if (failure == 0)
+            Assert.Equal(HttpStatusCode.NoContent, published.StatusCode);
+        else
+        {
+            Assert.Equal(failure is >= 2 and <= 4 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.Conflict, published.StatusCode);
+            Assert.Equal(code, (await Json(published)).GetProperty("code").GetString());
+        }
         if (failure != 0)
         {
             var partial = app.ModelDelivery.Objects.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
@@ -1083,7 +1094,11 @@ public class WebMappingResultTests
             ProcessType = null, TransformationRule = null };
         var final = await admin.PostAsJsonAsync($"/api/batches/{batch}/mapping/column-3/decision", rejected);
         Assert.Equal(HttpStatusCode.NoContent, final.StatusCode);
-        Assert.Equal("target_delivery_mapping_verified", final.Headers.GetValues("X-Maps-Target-Delivery").Single());
+        Assert.Equal("target_delivery_explicit_required", final.Headers.GetValues("X-Maps-Target-Delivery").Single());
+        Assert.Empty(app.ModelDelivery.Objects);
+        Assert.Empty(app.ModelDelivery.Writes);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(
+            $"/api/batches/{batch}/target/publish-model-with-mapping?expectedTargetVersion={Uri.EscapeDataString(allowed.Binding!.TargetVersion)}", null)).StatusCode);
         Assert.Equal(4, app.ModelDelivery.Objects.Count);
         var activeDecisions = (await Json(await admin.GetAsync(reviewRoute))).GetProperty("decisions").EnumerateArray().ToArray();
         Assert.Equal(3, activeDecisions.Length);

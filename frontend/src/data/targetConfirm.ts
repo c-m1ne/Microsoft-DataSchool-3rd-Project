@@ -5,6 +5,7 @@ export interface TargetConfirmColumn {
   columnId: string; name: string; dataType: string;
   candidateId: string | null; dictionaryVersion: string | null; reviewed: boolean; isNew: boolean;
   physicalDataType?: string; logicalLabel?: string; reviewedNewTerm?: string; searchPreviewId?: string;
+  dictionaryAdditionOrigin?: 'manual' | 'ai_new';
 }
 export type TargetKeyPolicy = { strategy: 'FROM_SOURCE'; onDuplicateInBatch: 'QUARANTINE_ALL' };
 export const sourceQuarantineKeyPolicy: TargetKeyPolicy = {
@@ -168,7 +169,9 @@ export function buildTargetConfirmBody(drafts: ReviewDraft[], requestId: string,
             candidateId, dictionaryVersion: version, reviewed: reviewedAll === true, isNew: !column.sourceId && !search,
             ...(search ? { searchPreviewId: preview.previewId } : {}),
             ...(reviewedNewTerm ? { reviewedNewTerm } : {}),
-            ...(physical ? { physicalDataType: physical.dataType, logicalLabel: physical.logicalLabel } : {}) };
+            ...(physical ? { physicalDataType: physical.dataType, logicalLabel: physical.logicalLabel } : {}),
+            ...(physical?.dictionaryAdditionOrigin && reviewedAll === true && !workspace.suppliedTarget && !candidateId && !search &&
+              (column.sourceId == null || reviewedNewTerm) ? { dictionaryAdditionOrigin: physical.dictionaryAdditionOrigin } : {}) };
         }),
       };
     }),

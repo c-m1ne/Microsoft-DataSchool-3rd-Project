@@ -101,16 +101,20 @@ public sealed class MapsDictionaryTests
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    static async Task<string> Confirm(HttpClient client, Guid batch, bool second = false)
+    static async Task<string> Confirm(HttpClient client, Guid batch, bool second = false, bool legacy = false)
     {
         var response = await client.PostAsJsonAsync($"/api/batches/{batch}/target/confirm", new
         {
             requestId = "synthetic-request", customerProvided = false,
             tables = new[] { new { tableId = "ENTITY", name = "Synthetic", columns = new[] {
                 new { columnId = "c1", name = "SYNTHETIC_RETRY", dataType = "string", reviewed = true,
-                    isNew = true, physicalDataType = "VARCHAR(20)", logicalLabel = "합성재시도" },
+                    isNew = true, physicalDataType = "VARCHAR(20)", logicalLabel = "합성재시도", dictionaryAdditionOrigin = legacy ? null : "manual", reviewedNewTerm = (string?)null },
                 new { columnId = "c2", name = second ? "SYNTHETIC_OTHER" : "SYNTHETIC_WORD", dataType = "string", reviewed = true,
-                    isNew = true, physicalDataType = "VARCHAR(20)", logicalLabel = second ? "합성별도단어" : "합성단어" },
+                    isNew = false, physicalDataType = "VARCHAR(20)", logicalLabel = second ? "합성별도단어" : "합성단어", dictionaryAdditionOrigin = legacy ? null : "ai_new", reviewedNewTerm = second ? "합성별도단어" : "합성단어" },
+                new { columnId = "c3", name = "SYNTHETIC_IMPORTED", dataType = "string", reviewed = true,
+                    isNew = true, physicalDataType = "VARCHAR(20)", logicalLabel = "합성미확인", dictionaryAdditionOrigin = (string?)null, reviewedNewTerm = (string?)null },
+                new { columnId = "c4", name = "CUST_NM", dataType = "string", reviewed = true,
+                    isNew = true, physicalDataType = "VARCHAR(20)", logicalLabel = "고 객 명", dictionaryAdditionOrigin = legacy ? null : "manual", reviewedNewTerm = (string?)null },
             } } },
         });
         return (await Json(response)).GetProperty("revision").GetString()!;
@@ -128,21 +132,36 @@ public sealed class MapsDictionaryTests
         var companyB = Guid.NewGuid();
         var batchA = Guid.NewGuid();
         var batchB = Guid.NewGuid();
+        var legacyBatch = Guid.NewGuid();
         using (var scope = app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
             db.Companies.AddRange(new Company { Id = companyA, Name = "Synthetic A" },
                 new Company { Id = companyB, Name = "Synthetic B" });
             db.Batches.AddRange(new Batch { Id = batchA, CompanyId = companyA, RunId = "SYNTHETIC_A" },
-                new Batch { Id = batchB, CompanyId = companyB, RunId = "SYNTHETIC_B" });
+                new Batch { Id = batchB, CompanyId = companyB, RunId = "SYNTHETIC_B" },
+                new Batch { Id = legacyBatch, CompanyId = companyA, RunId = "SYNTHETIC_LEGACY" });
             await db.SaveChangesAsync();
         }
+        var legacyRevision = await Confirm(admin, legacyBatch, legacy: true);
+        Assert.Empty((await Json(await admin.GetAsync($"/api/batches/{legacyBatch}/maps-dictionary/candidates?revision={legacyRevision}&tableId=ENTITY"))).EnumerateArray());
         var revisionA = await Confirm(admin, batchA);
         var revisionB = await Confirm(admin, batchB, second: true);
+        Assert.Equal(revisionA, await Confirm(admin, batchA));
         var registerA = $"/api/batches/{batchA}/maps-dictionary/register";
         var registerB = $"/api/batches/{batchB}/maps-dictionary/register";
         var candidates = await Json(await admin.GetAsync($"/api/batches/{batchA}/maps-dictionary/candidates?revision={revisionA}&tableId=ENTITY"));
         Assert.Equal(2, candidates.GetArrayLength());
+        Assert.Equal("manual", candidates[0].GetProperty("origin").GetString());
+        Assert.Equal("ai_new", candidates[1].GetProperty("origin").GetString());
+        Assert.DoesNotContain(candidates.EnumerateArray(), row => row.GetProperty("columnId").GetString() is "c3" or "c4");
+        foreach (var invalidColumn in new[] { "c3", "c4" })
+        {
+            var response = await admin.PostAsJsonAsync(registerA, new { revision = revisionA, tableId = "ENTITY",
+                selections = new[] { new { columnId = invalidColumn, kind = "standard_term" } } });
+            if (invalidColumn == "c3") Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            else Assert.Equal("existing_public", (await Json(response))[0].GetProperty("status").GetString());
+        }
         var candidateA = $"/api/batches/{batchA}/maps-dictionary/candidates?revision={revisionA}&tableId=ENTITY";
         var candidateB = $"/api/batches/{batchB}/maps-dictionary/candidates?revision={revisionB}&tableId=ENTITY";
         search.ExistingWord = true;

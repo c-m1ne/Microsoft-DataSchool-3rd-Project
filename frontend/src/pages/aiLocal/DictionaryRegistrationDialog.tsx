@@ -109,13 +109,14 @@ export function DictionaryRegistrationPanel({ api, inventory, inventoryLoading, 
     {partial.length > 0 && <div role="alert" className="mt-banner error">{partial.map((message, index) => <p key={index}>{message}</p>)}</div>}
     {results.length > 0 && <div role="status" className="mt-muted">{results.map((message, index) => <p key={index}>{message}</p>)}</div>}
     {!loading && !inventoryLoading && !!api && !!inventory && !inventoryError && !partial.length && !inventory.unavailableBatchCount && rows.length === 0 &&
-      <p className="mt-muted">적재할 신규 표준이 없어요.</p>}
+      <p className="mt-muted">직접 추가하거나 AI 자율 추천으로 추가한 미등록 표준이 없어요.</p>}
     {rows.length > 0 && <div className="mt-tablewrap"><table className="mt-plain">
-      <thead><tr><th>타겟 테이블</th><th>논리명 / 물리명</th><th>자료형</th><th>등록 구분</th></tr></thead>
+      <thead><tr><th>타겟 테이블</th><th>논리명 / 물리명</th><th>자료형</th><th>추가 출처</th><th>등록 구분</th></tr></thead>
       <tbody>{rows.map(({ key, target, candidate }) => <tr key={key}>
         <td><strong>{target.name}</strong><br /><code>{target.tableId}</code></td>
         <td>{candidate.label}<br /><code>{candidate.physicalName}</code></td>
         <td>{candidate.dataType}</td>
+        <td>{candidate.origin === 'manual' ? '직접 행 추가' : 'AI 자율 추천'}</td>
         <td><select aria-label={target.name + ' ' + candidate.label + ' 등록 구분'} value={choices[key] || ''}
           disabled={busy} onChange={event => setChoices(current => ({ ...current, [key]: event.target.value as DictionaryKind | '' }))}>
           <option value="">등록 안 함</option><option value="standard_term">표준용어</option><option value="standard_word">표준단어</option>

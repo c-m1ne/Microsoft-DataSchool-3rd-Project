@@ -16,7 +16,7 @@ export type DictionaryPage = Omit<SnapshotPage, 'source' | 'terms'> & {
   projectTotal: number; publicTotal: number;
   publicStatus: 'ok' | 'not_requested' | 'disabled' | 'permission_denied' | 'version_mismatch' | 'unavailable';
 };
-export type DictionaryCandidate = { columnId: string; label: string; physicalName: string; dataType: string };
+export type DictionaryCandidate = { columnId: string; label: string; physicalName: string; dataType: string; origin: 'manual' | 'ai_new' };
 export type DictionarySelection = { columnId: string; kind: DictionaryKind };
 export type DictionaryRegistration = { columnId: string; label: string; status: 'registered' | 'existing_public' | 'existing_project' | 'conflict' };
 export type DictionaryMatch = { query: string; terms: DictionaryRow[] };

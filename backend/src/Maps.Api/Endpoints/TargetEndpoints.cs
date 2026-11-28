@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Maps.Api.Endpoints;
 
-public record TargetColumnBody(string? ColumnId, string? Name, string? DataType, string? CandidateId, string? DictionaryVersion, bool Reviewed = false, bool IsNew = false, string? PhysicalDataType = null, string? LogicalLabel = null, string? ReviewedNewTerm = null, string? SearchPreviewId = null);
+public record TargetColumnBody(string? ColumnId, string? Name, string? DataType, string? CandidateId, string? DictionaryVersion, bool Reviewed = false, bool IsNew = false, string? PhysicalDataType = null, string? LogicalLabel = null, string? ReviewedNewTerm = null, string? SearchPreviewId = null, string? DictionaryAdditionOrigin = null);
 public record TargetTableBody(string? TableId, string? Name, List<TargetColumnBody>? Columns,
     string? PrimaryKeyColumnId = null, TargetKeyPolicy? KeyPolicy = null);
 public record TargetConfirmBody(string? RequestId, bool CustomerProvided, List<TargetTableBody>? Tables, Stage12TargetPolicy? Stage12Policy = null, List<TargetSourceReference>? SourceReferences = null, bool AutoPhysicalTypes = false,
@@ -167,6 +167,12 @@ public static partial class TargetEndpoints
                     !columnIds.Add(column.ColumnId!) || !columnNames.Add(column.Name!))
                     return (Bad("타겟 컬럼을 확인해 주세요."), null);
                 if (!column.Reviewed) return (Conflict("TARGET_UNREVIEWED_COLUMNS", "검토하지 않은 컬럼이 있어요."), null);
+                if (column.DictionaryAdditionOrigin is { } origin &&
+                    (!MapsDictionaryEndpoints.ValidOrigin(origin) || column.CandidateId is not null ||
+                     column.DictionaryVersion is not null || column.SearchPreviewId is not null ||
+                     column.PhysicalDataType is null || !TargetDesignSelectionStore.ValidLabel(column.LogicalLabel) ||
+                     (origin == "manual" ? !column.IsNew : !column.IsNew && column.ReviewedNewTerm is null)))
+                    return (Bad("신규 표준 추가 출처를 확인해 주세요."), null);
                 // 2026-11-24(화) [IT 부서가 소스에도 표준사전에도 없는 컬럼을 새로 만들 수 있다는 유리님 답변으로] 새 컬럼(IsNew)은 term_id를 빈 값으로 확정하도록 수정
                 if (column.IsNew)
                 {
@@ -284,6 +290,7 @@ public static partial class TargetEndpoints
             (failure, structure) = Build(verifiedBody, revision);
             if (failure is not null) return failure;
         }
+        var dictionaryProvenance = MapsDictionaryEndpoints.AdditionNote(b);
         var fingerprint = TargetFingerprint.Compute(structure!);
         var selections = policy is not null || b.Tables!.Any(t => t.PrimaryKeyColumnId is not null ||
             t.Columns!.Any(c => c.PhysicalDataType is not null))
@@ -312,7 +319,8 @@ public static partial class TargetEndpoints
                 .FirstOrDefaultAsync(d => d.BatchId == batchId && d.Stage == StageTarget && d.Action == Confirm && d.Target == revision, ct);
             if (prior is not null)
                 return prior.Note == fingerprint && prior.RevertedByDecisionId is null &&
-                    (selections is null ? !TargetDesignSelectionStore.IsSelectionDecision(prior.Id) : prior.Id == save.DecisionId)
+                    (selections is null ? !TargetDesignSelectionStore.IsSelectionDecision(prior.Id) : prior.Id == save.DecisionId) &&
+                    await MapsDictionaryEndpoints.SameAdditionAsync(db, batchId, prior.Id, dictionaryProvenance, ct)
                     ? ConfirmedResponse(revision, fingerprint, prior.Id)
                     : Conflict("TARGET_REQUEST_CONFLICT", "같은 requestId로 다른 내용을 보냈거나 이미 되돌린 요청이에요.");
             var previousActive = await ActiveAsync(db, batchId, ct);
@@ -339,6 +347,12 @@ public static partial class TargetEndpoints
                 Id = decisionId, BatchId = batchId, Stage = StageTarget, Action = Confirm, Target = revision,
                 Actor = u.Identity?.Name ?? "", Note = fingerprint,
             });
+            if (dictionaryProvenance is not null)
+                db.Decisions.Add(new Decision
+                {
+                    BatchId = batchId, Stage = MapsDictionaryEndpoints.Stage, Action = MapsDictionaryEndpoints.RecordAddition,
+                    Target = decisionId.ToString("D"), Actor = u.Identity?.Name ?? "", Note = dictionaryProvenance,
+                });
             // Additional designs are saved without changing the current execution selection.
             if (previousActive is not null)
                 db.Decisions.Add(Selection(batchId, previousActive.Target, u.Identity?.Name ?? ""));
