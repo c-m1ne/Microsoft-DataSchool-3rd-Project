@@ -5,7 +5,9 @@ namespace Maps.Api.Integrations;
 
 // 2026-11-28(토) [프로파일링 리뷰에 형식 검사 결과를 보여주려고] column_profile의 새 컬럼 7개(blank · type_invalid · standard · normalizable · invalid · semantic_type · semantic_status)를 읽도록 추가 (각 컬럼의 뜻은 데이터 팀 확인 전이라 이름 그대로 전달)
 public record ProfileColumnRow(string FileId, int Position, string Name, string? InferredType, long TotalCount, long NullCount, long EmptyCount, long DistinctCount, int? MinLength, int? MaxLength, string? MinValue, string? MaxValue,
-    long? BlankCount = null, long? TypeInvalidCount = null, long? StandardCount = null, long? NormalizableCount = null, long? InvalidCount = null, string? SemanticType = null, string? SemanticStatus = null);
+    long? BlankCount = null, long? TypeInvalidCount = null, long? StandardCount = null, long? NormalizableCount = null, long? InvalidCount = null, string? SemanticType = null, string? SemanticStatus = null,
+    // 2026-11-29(일) [보련님 답변: URL · URI · 식별자 후보 · 코드 후보 · 범주 후보는 display_type에 있다]으로 값 유형 표시용 컬럼 추가
+    string? DisplayType = null);
 
 public record DqRunRow(string DqRunId, int AttemptNo, string FileId, string? RunKind, string? RunStatus, DateTime? StartedAt, DateTime? CompletedAt, string? FailedStage, string? ErrorCode, string? PublishStatus, string? SchemaId = null, string? RuleSetVersion = null, string? SourceBatchId = null);
 
@@ -31,10 +33,9 @@ public class NotConfiguredMetaReader : IMetaReader
 public class FabricMetaReader(string connectionString) : IMetaReader
 {
     // 같은 파일 · 컬럼을 다시 돌리면 행이 쌓이므로 가장 최근 프로파일만 쓴다
+    // 2026-11-29(일) [display_type이 개발계 표에 있는지 확인 못 해서] 컬럼을 이름으로 골라 읽고 없는 컬럼은 비워 두도록 SELECT * 로 수정 (없다고 조회 전체가 실패하지 않게)
     const string ColumnsSql = """
-        SELECT file_id, column_position, column_name, inferred_data_type, total_count, null_count, empty_count, distinct_count, min_length, max_length, min_value, max_value,
-            blank_count, type_invalid_count, standard_count, normalizable_count, invalid_count, semantic_type, semantic_status
-        FROM (
+        SELECT * FROM (
             SELECT *, ROW_NUMBER() OVER (PARTITION BY file_id, column_name ORDER BY profiled_at DESC) AS rn
             FROM profiling.column_profile WHERE batch_id = @b
         ) x WHERE rn = 1 ORDER BY file_id, column_position
@@ -56,14 +57,30 @@ public class FabricMetaReader(string connectionString) : IMetaReader
         await conn.OpenAsync(ct);
         var b = batchId.ToString();
 
-        var columns = await Read(conn, ColumnsSql, b, r =>
-            new ProfileColumnRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Long(r, 4), Long(r, 5), Long(r, 6), Long(r, 7), IntOrNull(r, 8), IntOrNull(r, 9), Str(r, 10), Str(r, 11),
-                LongOrNull(r, 12), LongOrNull(r, 13), LongOrNull(r, 14), LongOrNull(r, 15), LongOrNull(r, 16), Str(r, 17), Str(r, 18)), ct);
+        var columns = await ReadColumns(conn, b, ct);
         var runs = await Read(conn, RunsSql, b, r =>
             new DqRunRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Str(r, 4), Time(r, 5), Time(r, 6), Str(r, 7), Str(r, 8), Str(r, 9), Str(r, 10), Str(r, 11), Str(r, 12)), ct);
         var rules = await Read(conn, RulesSql, b, r =>
             new DqRuleRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), r.GetString(4), Long(r, 5), Long(r, 6), r.IsDBNull(7) ? null : Convert.ToDouble(r.GetValue(7))), ct);
         return new MetaResults(columns, runs, rules);
+    }
+
+    static async Task<List<ProfileColumnRow>> ReadColumns(SqlConnection conn, string batchId, CancellationToken ct)
+    {
+        await using var cmd = new SqlCommand(ColumnsSql, conn);
+        cmd.Parameters.AddWithValue("@b", batchId);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        var at = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < r.FieldCount; i++) at[r.GetName(i)] = i;
+        string? S(string n) => at.TryGetValue(n, out var i) ? Str(r, i) : null;
+        long? L(string n) => at.TryGetValue(n, out var i) ? LongOrNull(r, i) : null;
+        int? I(string n) => at.TryGetValue(n, out var i) ? IntOrNull(r, i) : null;
+        var list = new List<ProfileColumnRow>();
+        while (await r.ReadAsync(ct))
+            list.Add(new ProfileColumnRow(S("file_id") ?? "", I("column_position") ?? 0, S("column_name") ?? "", S("inferred_data_type"), L("total_count") ?? 0, L("null_count") ?? 0, L("empty_count") ?? 0, L("distinct_count") ?? 0,
+                I("min_length"), I("max_length"), S("min_value"), S("max_value"),
+                L("blank_count"), L("type_invalid_count"), L("standard_count"), L("normalizable_count"), L("invalid_count"), S("semantic_type"), S("semantic_status"), S("display_type")));
+        return list;
     }
 
     static async Task<List<T>> Read<T>(SqlConnection conn, string sql, string batchId, Func<SqlDataReader, T> map, CancellationToken ct)

@@ -62,7 +62,7 @@ public class ProfilingResultService(IFabricGateway fabric, BronzeSnapshotService
 
 // 2026-11-28(토) [프로파일링 리뷰 화면 목업 반영]으로 컬럼별 집계값(전체 · NULL · 빈값 · 형식 검사 건수 · 값 유형)을 이름 그대로 전달하도록 추가
 public record ProfilingColumnDto(string Name, bool Pii, string InferredFormat, int? MatchRate, string[] Samples, long Unique, string Range,
-    long? Total = null, long? NullCount = null, long? EmptyCount = null, long? BlankCount = null, long? TypeInvalidCount = null, long? StandardCount = null, long? NormalizableCount = null, long? InvalidCount = null, string? SemanticType = null, string? SemanticStatus = null);
+    long? Total = null, long? NullCount = null, long? EmptyCount = null, long? BlankCount = null, long? TypeInvalidCount = null, long? StandardCount = null, long? NormalizableCount = null, long? InvalidCount = null, string? SemanticType = null, string? SemanticStatus = null, string? DisplayType = null);
 public record ProfilingFileDto(string Id, string Label, string KindText, ProfilingColumnDto[] Columns, int? CategoricalCount);
 public record ProcessingFileDto(string Id, string Name, string KindText, int ProfilingPercent, int DqPercent, string Status, string? QuarantineSummary);
 // 2026-11-19(목) [파일이 하나일 때 끝나기 전까지 게이지가 0%라 진행을 알 수 없어서] 실행 시작 시각(StartedAt)과 지금 하는 일(StepText) 추가
@@ -123,7 +123,7 @@ public static partial class ResultsMapper
         var files = states.Where(f => f.Profiled).Select(f => new ProfilingFileDto(
             f.Id, f.Label, Kind(f),
             f.Columns.Select(c => new ProfilingColumnDto(c.Name, false, c.InferredType ?? "알 수 없음", null, [], c.DistinctCount, RangeOf(c),
-                c.TotalCount, c.NullCount, c.EmptyCount, c.BlankCount, c.TypeInvalidCount, c.StandardCount, c.NormalizableCount, c.InvalidCount, c.SemanticType, c.SemanticStatus)).ToArray(),
+                c.TotalCount, c.NullCount, c.EmptyCount, c.BlankCount, c.TypeInvalidCount, c.StandardCount, c.NormalizableCount, c.InvalidCount, c.SemanticType, c.SemanticStatus, c.DisplayType)).ToArray(),
             null)).ToArray();
 
         var allDone = states.Count > 0 && states.All(f => f.DqDone);

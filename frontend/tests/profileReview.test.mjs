@@ -1,7 +1,7 @@
 // 2026-11-28(토) [프로파일링 리뷰 화면 목업 반영]으로 누락률 · 형식 불일치 · 100% 막대 · 필터 계산 테스트 추가
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { badCount, filterRows, missRate, segments, summarize } from '../src/pages/profiling/profileReview.mjs';
+import { badCount, filterRows, missRate, segments, summarize, valueType } from '../src/pages/profiling/profileReview.mjs';
 
 const col = (name, over = {}) => ({ name, total: 1000, nullCount: 0, emptyCount: 0, invalidCount: 0, ...over });
 
@@ -21,13 +21,23 @@ test('형식 불일치 건수는 invalid_count이고 없으면 null이다', () =
   assert.equal(badCount(col('a', { invalidCount: undefined })), null);
 });
 
-test('100% 막대는 네 값이 모두 있어야 만들고 합이 전체 행과 같은지 알려 준다', () => {
-  const ok = segments(col('a', { standardCount: 900, normalizableCount: 53, invalidCount: 12, blankCount: 35 }));
+// 2026-11-29(일) [보련님 답변: total_count = null + blank + standard + normalizable + invalid]으로 막대 시험을 다섯 값 기준으로 수정
+test('100% 막대는 다섯 값이 모두 있어야 만들고 합이 전체 행과 같은지 알려 준다', () => {
+  const ok = segments(col('a', { standardCount: 900, normalizableCount: 53, invalidCount: 12, nullCount: 20, blankCount: 15 }));
   assert.equal(ok.sum, 1000);
   assert.equal(ok.matchesTotal, true);
-  assert.deepEqual(ok.items.map((i) => i.label), ['표준 형식', '정규화 가능', '형식 불일치', '누락']);
-  assert.equal(segments(col('a', { standardCount: 900, normalizableCount: 53, invalidCount: 12 })), null);
-  assert.equal(segments(col('a', { standardCount: 900, normalizableCount: 53, invalidCount: 12, blankCount: 30 })).matchesTotal, false);
+  assert.deepEqual(ok.items.map((i) => i.label), ['표준 형식', '정규화 가능', '형식 불일치', 'NULL', '빈 값']);
+  assert.equal(segments(col('a', { standardCount: 900, normalizableCount: 53, invalidCount: 12, nullCount: 20 })), null);
+  assert.equal(segments(col('a', { standardCount: 900, normalizableCount: 53, invalidCount: 12, nullCount: 20, blankCount: 30 })).matchesTotal, false);
+});
+
+test('값 유형은 display_type을 먼저, 없으면 semantic_type을 쓴다', () => {
+  assert.deepEqual(valueType(col('a', { displayType: 'IDENTIFIER_CANDIDATE', semanticType: 'EMAIL' })), { label: '식별자 후보', status: null });
+  assert.deepEqual(valueType(col('a', { displayType: 'URL' })), { label: 'URL', status: null });
+  assert.deepEqual(valueType(col('a', { semanticType: 'PHONE', semanticStatus: 'checked' })), { label: '전화번호', status: 'checked' });
+  assert.deepEqual(valueType(col('a', { semanticType: 'DATE_OF_BIRTH' })), { label: '생년월일', status: null });
+  assert.equal(valueType(col('a')), null);
+  assert.equal(valueType(col('a', { displayType: 'NEW_KIND' })).label, 'NEW_KIND');
 });
 
 test('요약 카드는 컬럼마다 값이 있을 때만 센다', () => {

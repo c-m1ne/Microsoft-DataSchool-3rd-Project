@@ -4,6 +4,7 @@ import type { ProfilingColumn } from '../../data/types';
 export interface SemanticRow {
   name: string;
   semanticType: string | null;
+  semanticStatus: string | null;
   checked: number | null;
   missing: number | null;
   firstFail: number | null;

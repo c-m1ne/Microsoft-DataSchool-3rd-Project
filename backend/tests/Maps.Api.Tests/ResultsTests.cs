@@ -371,7 +371,7 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
     {
         var col = Col(A, 1, "연락처", "string", 1000, 910, null, null) with
         {
-            NullCount = 20, EmptyCount = 15, BlankCount = 35, TypeInvalidCount = 2, StandardCount = 900, NormalizableCount = 53, InvalidCount = 12, SemanticType = "phone", SemanticStatus = "checked",
+            NullCount = 20, EmptyCount = 15, BlankCount = 35, TypeInvalidCount = 2, StandardCount = 900, NormalizableCount = 53, InvalidCount = 12, SemanticType = "phone", SemanticStatus = "checked", DisplayType = "URL",
         };
         var batch = await Confirmed("결과사형식", "running", new([col], [Run(A, "dqa", 1, T0.AddMinutes(5))], []));
         var c = (await Get("admin", $"/api/batches/{batch}/profiling")).GetProperty("files")[0].GetProperty("columns")[0];
@@ -385,6 +385,8 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         Assert.Equal(12, c.GetProperty("invalidCount").GetInt64());
         Assert.Equal("phone", c.GetProperty("semanticType").GetString());
         Assert.Equal("checked", c.GetProperty("semanticStatus").GetString());
+        // 2026-11-29(일) [보련님 답변: 값 유형 일부는 display_type에 있다]으로 값 유형 표시 컬럼이 이름 그대로 전달되는지 확인
+        Assert.Equal("URL", c.GetProperty("displayType").GetString());
     }
 
     [Fact] public async Task DQ_리뷰는_상태와_결정을_합치고_격리_칸은_비운다()

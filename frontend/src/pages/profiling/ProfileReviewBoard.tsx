@@ -2,14 +2,14 @@
 // 2026-11-28(토) [결과가 없을 때도 개발계에서 박스를 확인하려고] 파일이 없어도 화면 틀을 비어 있는 채로 보이도록 수정
 import { useEffect, useMemo, useState } from 'react';
 import type { ProfilingColumn, ProfilingFile } from '../../data/types';
-import { badCount, filterRows, missRate, segments, summarize } from './profileReview.mjs';
+import { badCount, filterRows, missRate, segments, summarize, valueType } from './profileReview.mjs';
 import type { ReviewFilter } from './profileReview.mjs';
 import { MarkDot, ReviewMark, ReviewMarkLegend } from './ReviewMark';
 
 const n = (v: number) => v.toLocaleString('ko-KR');
 const dash = <span style={{ color: 'var(--f6E6E73)' }}>—</span>;
 const card = { background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 4 } as const;
-const SEG_COLOR = { standard: 'var(--b1D1D1F)', normalizable: 'var(--b6E6E73)', invalid: 'var(--danger-solid)', blank: 'var(--bC7C7CC)' } as const;
+const SEG_COLOR = { standard: 'var(--b1D1D1F)', normalizable: 'var(--b6E6E73)', invalid: 'var(--danger-solid)', null: 'var(--bAEAEB2)', blank: 'var(--bC7C7CC)' } as const;
 const GRID = 'minmax(0, 1.6fr) 96px minmax(0, 1fr) 150px 80px 100px';
 
 function SummaryCard({ label, value, tint, on, onClick }: { label: string; value: number | null; tint: string; on?: boolean; onClick?: () => void }) {
@@ -54,7 +54,7 @@ function Detail({ col, total }: { col?: ProfilingColumn; total: number | null })
         <span style={{ fontWeight: 600 }}>{miss === null ? '—' : `${miss}%`}</span>
       </div>
 
-      <ReviewMark kind="orange" note="standard_count · normalizable_count · invalid_count · blank_count를 합치면 전체 행이 되는지, 누락이 blank_count인지 데이터 팀 확인 전">
+      <div>
         <div style={{ fontSize: 16, fontWeight: 700 }}>형식 검사 결과</div>
         {seg ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 10 }}>
@@ -71,12 +71,12 @@ function Detail({ col, total }: { col?: ProfilingColumn; total: number | null })
                 </div>
               ))}
             </div>
-            {!seg.matchesTotal && <div style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>네 값의 합이 전체 행과 달라요.</div>}
+            {!seg.matchesTotal && <div style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>다섯 값의 합이 전체 행과 달라요.</div>}
           </div>
         ) : (
           <div style={{ marginTop: 8, fontSize: 13, color: 'var(--f6E6E73)' }}>데이터 없음 · 형식 검사 결과를 아직 받지 못했어요.</div>
         )}
-      </ReviewMark>
+      </div>
 
       <ReviewMark kind="red" note="값별 건수와 상위 값 분포를 담은 컬럼이 column_profile에 없음 (보련님 확인 중)">
         <div style={{ fontSize: 16, fontWeight: 700 }}>관측값 분포</div>
@@ -115,12 +115,8 @@ export function ProfileReviewBoard({ files, fileLabel, onFile }: { files: Profil
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 16, marginBottom: 16 }}>
         <SummaryCard label="전체 행" value={sum.rows} tint="var(--bF2F2F4)" />
         <SummaryCard label="전체 컬럼" value={sum.columns} tint="var(--bF2F2F4)" />
-        <ReviewMark kind="orange" note="누락이 blank_count인지 null_count + empty_count인지 데이터 팀 확인 전">
-          <SummaryCard label="누락이 있는 컬럼" value={sum.missing} tint="#FFF1DB" on={filter === 'miss'} onClick={() => setFilter(filter === 'miss' ? 'all' : 'miss')} />
-        </ReviewMark>
-        <ReviewMark kind="orange" note="invalid_count와 type_invalid_count 중 어느 쪽이 형식 불일치 건수인지 데이터 팀 확인 전">
-          <SummaryCard label="형식 불일치 컬럼" value={sum.bad} tint="#FDECEA" on={filter === 'bad'} onClick={() => setFilter(filter === 'bad' ? 'all' : 'bad')} />
-        </ReviewMark>
+        <SummaryCard label="누락이 있는 컬럼" value={sum.missing} tint="#FFF1DB" on={filter === 'miss'} onClick={() => setFilter(filter === 'miss' ? 'all' : 'miss')} />
+        <SummaryCard label="형식 불일치 컬럼" value={sum.bad} tint="#FDECEA" on={filter === 'bad'} onClick={() => setFilter(filter === 'bad' ? 'all' : 'bad')} />
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.65fr) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
         <section aria-label="컬럼 목록" style={{ ...card, padding: 20, minWidth: 0 }}>
@@ -135,18 +131,19 @@ export function ProfileReviewBoard({ files, fileLabel, onFile }: { files: Profil
             </ReviewMark>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: GRID, gap: 12, alignItems: 'center', minHeight: 40, padding: '0 12px', background: 'var(--bF5F5F7)', borderRadius: 4, fontSize: 12, fontWeight: 700, color: 'var(--f6E6E73)' }}>
-            <span>컬럼</span><span>추론 타입</span><span>값 유형<MarkDot kind="orange" note="semantic_type으로 채우는 게 맞는지 데이터 팀 확인 전" /></span>
-            <span style={{ textAlign: 'right' }}>누락률<MarkDot kind="orange" note="누락의 뜻 확인 전" /></span><span style={{ textAlign: 'right' }}>고유값</span><span style={{ textAlign: 'right' }}>형식 불일치<MarkDot kind="orange" note="invalid_count가 맞는지 확인 전" /></span>
+            <span>컬럼</span><span>추론 타입</span><span>값 유형<MarkDot kind="orange" note="semantic_status에 어떤 값이 오는지, 그 값을 화면에 어떻게 보일지 데이터 팀 확인 전" /></span>
+            <span style={{ textAlign: 'right' }}>누락률</span><span style={{ textAlign: 'right' }}>고유값</span><span style={{ textAlign: 'right' }}>형식 불일치</span>
           </div>
           {rows.map((c) => {
             const on = c.name === current?.name;
             const miss = missRate(c);
             const bad = badCount(c);
+            const vt = valueType(c);
             return (
               <button key={c.name} type="button" aria-pressed={on} onClick={() => setSel(c.name)} style={{ display: 'grid', gridTemplateColumns: GRID, gap: 12, alignItems: 'center', width: '100%', minHeight: 52, padding: '0 12px', border: 0, borderBottom: '1px solid var(--fF0F0F2)', boxShadow: `inset 3px 0 0 ${on ? 'var(--b1D1D1F)' : 'transparent'}`, background: on ? 'var(--bF2F2F4)' : 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', font: 'inherit', fontSize: 13, textAlign: 'left', cursor: 'pointer' }}>
                 <span style={{ fontWeight: on ? 800 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}{c.pii && <span title="개인정보 컬럼" aria-label="개인정보" style={{ marginLeft: 6, color: 'var(--f6E6E73)' }}>🔒</span>}</span>
                 <span><span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 4, background: 'var(--bEDEDF0)', color: 'var(--f3A3A3C)' }}>{c.inferredFormat}</span></span>
-                <span style={{ color: 'var(--f3A3A3C)' }}>{c.semanticType || dash}</span>
+                <span style={{ color: 'var(--f3A3A3C)' }}>{vt ? <>{vt.label}{vt.status && <span style={{ marginLeft: 6, fontSize: 11, color: 'var(--f6E6E73)' }}>{vt.status}</span>}</> : dash}</span>
                 <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, fontVariantNumeric: 'tabular-nums' }}>
                   <span aria-hidden="true" style={{ width: 48, height: 6, borderRadius: 2, background: 'var(--bEDEDF0)', overflow: 'hidden', display: 'block' }}>
                     <span style={{ display: 'block', height: '100%', width: `${Math.min(100, miss ?? 0)}%`, background: (miss ?? 0) > 0 ? '#8A4B00' : 'var(--bC7C7CC)' }} />

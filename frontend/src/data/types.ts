@@ -160,6 +160,8 @@ export interface ProfilingColumn {
   invalidCount?: number | null;
   semanticType?: string | null;
   semanticStatus?: string | null;
+  // 2026-11-29(일) [보련님 답변: URL · URI · 식별자 · 코드 · 범주 후보는 display_type에 있다]으로 값 유형 표시 컬럼 추가
+  displayType?: string | null;
 }
 
 export interface ProfilingFile {

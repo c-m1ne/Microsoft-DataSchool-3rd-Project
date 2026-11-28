@@ -107,7 +107,7 @@ export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result
       )}
 
       {tab === 'semantic' && (
-        <ReviewMark kind="orange" note="column_profile의 semantic_type · standard_count · normalizable_count · invalid_count · blank_count로 채움. 최초 실패 = 정규화 가능 + 불일치, 검사값 + 누락값이 입력 행 − 빈 행이 되는지는 데이터 팀 확인 전">
+        <ReviewMark kind="orange" note="column_profile의 semantic_type · semantic_status · standard_count · normalizable_count · invalid_count · null_count · blank_count로 채움(검사값 + 누락값 = 전체 행은 보련님 확인). 최초 실패 · 정제 후 통과 · 최종 실패는 목업 숫자 관계에 맞춘 해석이고 semantic_status 값의 뜻은 확인 전">
           <section aria-label="의미 타입 검사" style={{ ...card, padding: 20, overflowX: 'auto' }}>
             <div style={{ minWidth: 760 }}>
               <div style={{ display: 'grid', gridTemplateColumns: GRID, gap: 12, alignItems: 'center', minHeight: 40, padding: '0 12px', background: 'var(--bF5F5F7)', borderRadius: 4, fontSize: 12, fontWeight: 700, color: 'var(--f6E6E73)' }}>
@@ -120,7 +120,7 @@ export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result
                     <span style={{ display: 'block', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
                     {cur.id === 'all' && <span style={{ display: 'block', fontSize: 11, color: 'var(--f6E6E73)' }}>{r.file}</span>}
                   </span>
-                  <span>{r.semanticType}</span>
+                  <span>{r.semanticType}{r.semanticStatus && <span style={{ marginLeft: 6, fontSize: 11, color: 'var(--f6E6E73)' }}>{r.semanticStatus}</span>}</span>
                   <span style={{ textAlign: 'right' }}>{cell(r.checked)}</span>
                   <span style={{ textAlign: 'right' }}>{cell(r.missing)}</span>
                   <span style={{ textAlign: 'right' }}>{cell(r.firstFail)}</span>

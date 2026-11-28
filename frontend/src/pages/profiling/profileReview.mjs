@@ -1,7 +1,8 @@
 // 2026-11-28(토) [프로파일링 리뷰 화면 목업 반영]으로 컬럼 요약 · 필터 · 정렬 계산 추가
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-/** 누락률(%) = (NULL + 빈값) / 전체 행, 소수 첫째 자리까지. 값이 모자라면 null. 누락의 뜻은 데이터 팀 확인 전(blank_count와 같은지 확인 안 됨) */
+// 2026-11-29(일) [보련님 답변: 누락은 null_count + empty_count, blank_count에는 NULL이 없다]으로 확인 안 됨 문구 정리
+/** 누락률(%) = (NULL + 빈값) / 전체 행, 소수 첫째 자리까지. 값이 모자라면 null */
 export function missRate(c) {
   const total = num(c.total);
   const nul = num(c.nullCount);
@@ -10,17 +11,18 @@ export function missRate(c) {
   return Math.round(((nul + emp) / total) * 1000) / 10;
 }
 
-/** 형식 불일치 건수. invalid_count로 보며 type_invalid_count와 어느 쪽이 맞는지는 데이터 팀 확인 전. 없으면 null */
+/** 형식 불일치 건수 = invalid_count(이메일 · 전화번호 · 생년월일 형식 오류). type_invalid_count(추론 타입 변환 실패)는 다른 검사라 더하지 않는다. 없으면 null */
 export function badCount(c) {
   return num(c.invalidCount);
 }
 
-/** 100% 누적 막대 구간(표준 형식 · 정규화 가능 · 형식 불일치 · 누락). 네 값이 모두 있어야 하며, 합이 전체 행과 같은지도 함께 돌려준다 */
+// 2026-11-29(일) [보련님 답변: total_count = null + blank + standard + normalizable + invalid]으로 NULL 구간을 추가하고 누락 구간을 빈 값(blank_count)으로 수정
+/** 100% 누적 막대 구간(표준 형식 · 정규화 가능 · 형식 불일치 · NULL · 빈 값). 다섯 값이 모두 있어야 하며, 합이 전체 행과 같은지도 함께 돌려준다. 형식 검사를 한 컬럼에서만 합이 맞는다 */
 export function segments(c) {
-  const parts = [num(c.standardCount), num(c.normalizableCount), num(c.invalidCount), num(c.blankCount)];
+  const parts = [num(c.standardCount), num(c.normalizableCount), num(c.invalidCount), num(c.nullCount), num(c.blankCount)];
   if (parts.some((v) => v === null)) return null;
-  const [standard, normalizable, invalid, blank] = parts;
-  const sum = standard + normalizable + invalid + blank;
+  const [standard, normalizable, invalid, nul, blank] = parts;
+  const sum = standard + normalizable + invalid + nul + blank;
   const total = num(c.total);
   return {
     sum,
@@ -29,9 +31,24 @@ export function segments(c) {
       { key: 'standard', label: '표준 형식', count: standard },
       { key: 'normalizable', label: '정규화 가능', count: normalizable },
       { key: 'invalid', label: '형식 불일치', count: invalid },
-      { key: 'blank', label: '누락', count: blank },
+      { key: 'null', label: 'NULL', count: nul },
+      { key: 'blank', label: '빈 값', count: blank },
     ],
   };
+}
+
+const DISPLAY_TYPE = { URL: 'URL', URI: 'URI', IDENTIFIER_CANDIDATE: '식별자 후보', CODE_CANDIDATE: '코드 후보', CATEGORY_CANDIDATE: '범주 후보' };
+const SEMANTIC_TYPE = { EMAIL: '이메일', PHONE: '전화번호', DATE_OF_BIRTH: '생년월일' };
+
+// 2026-11-29(일) [보련님 답변: 값 유형은 display_type과 semantic_type 두 곳에 나뉘어 있다]으로 값 유형 표시 계산 추가
+/** 값 유형 표시. display_type이 있으면 그것을, 없으면 semantic_type(EMAIL · PHONE · DATE_OF_BIRTH)을 쓴다. semantic_status는 함께 돌려준다. 둘 다 없으면 null */
+export function valueType(c) {
+  const d = typeof c.displayType === 'string' && c.displayType ? c.displayType : null;
+  if (d) return { label: DISPLAY_TYPE[d.toUpperCase()] ?? d, status: null };
+  const t = typeof c.semanticType === 'string' && c.semanticType ? c.semanticType : null;
+  if (!t) return null;
+  const status = typeof c.semanticStatus === 'string' && c.semanticStatus ? c.semanticStatus : null;
+  return { label: SEMANTIC_TYPE[t.toUpperCase()] ?? t, status };
 }
 
 /** 요약 카드 네 개: 전체 행 · 전체 컬럼 · 누락이 있는 컬럼 · 형식 불일치 컬럼. 알 수 없으면 null */
