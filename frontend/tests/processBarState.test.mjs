@@ -17,6 +17,7 @@ test('회원사를 고르지 않았으면 회원사 선택 안내를 보이고 �
   assert.equal(s.kind, 'idle');
   assert.equal(s.title, '처리할 회원사를 선택해 주세요');
   assert.equal(s.pick, true);
+  assert.equal(s.sub, '');
   assert.equal(s.target, null);
 });
 

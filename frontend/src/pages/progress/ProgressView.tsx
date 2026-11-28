@@ -1,3 +1,4 @@
+// 2026-11-28(토) [처리할 일을 요약 · 최근 활동 옆으로 옮겨 달라는 요청]으로 처리할 일 막대를 요약 · 최근 활동과 같은 크기의 카드로 바꿔 세 카드를 한 줄에 배치
 // 2026-11-27(금) [브랜드 모드에서 완료 표시 색도 모드별로 바뀌게] 현재 단계 위의 완료 글자색을 --accent-on으로 수정
 // 2026-11-27(금) [브랜드 모드에서 진행된 단계를 연한 오렌지로 보이게 하려고] 완료 카드의 배경 · 테두리 · 막대 · 연결선 · 모서리 표시를 --done 계열 색으로 수정
 // 2026-11-27(금) [잠긴 AI 매핑 카드를 빨간색이 아니라 회색으로 보이게 해 달라는 요청]으로 잠김 표시 색을 빨강에서 회색으로 수정
@@ -227,26 +228,8 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
         <StageFlow tiles={tiles} allDone={allDone} />
       </section>
 
-      <section style={{ borderTop: '1px solid var(--fE5E5EA)', paddingTop: 20 }}>
-        <h2 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 600 }}>처리할 일</h2>
-        <div style={{ background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', borderRadius: 4, padding: '16px 20px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16 }}>
-          <span style={{ width: 40, height: 40, borderRadius: 4, border: '1px solid rgba(255,255,255,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
-            <Icon d="M5 12h14 M13 6l6 6-6 6" size={20} sw={1.8} />
-          </span>
-          <div style={{ flex: '1 1 280px', minWidth: 0 }}>
-            <div style={{ fontWeight: 600, fontSize: 15 }}>{todo.title}</div>
-            <div style={{ marginTop: 2, fontSize: 13, opacity: 0.72 }}>{todo.description}</div>
-          </div>
-          {todo.ctaLabel && todo.targetStage !== undefined && (
-            <button type="button" onClick={() => onOpenStage(todo.targetStage as number)} style={{ ...btn, height: 36, padding: '0 18px', fontSize: 14, background: '#6E6E73', color: '#FFFFFF' }}>
-              {todo.ctaLabel}
-            </button>
-          )}
-        </div>
-      </section>
-
       <section style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'stretch' }}>
-        <div style={{ ...card, flex: '1.6 1 420px', minWidth: 0, minHeight: 148, display: 'flex', flexDirection: 'column', gap: 22 }}>
+        <div style={{ ...card, flex: '1 1 280px', minWidth: 0, minHeight: 148, display: 'flex', flexDirection: 'column', gap: 22 }}>
           <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>요약</h2>
           {snapshot && snapshot.kpi.length > 0 ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '18px 20px' }}>
@@ -277,6 +260,23 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
             </div>
           ) : (
             <p style={{ margin: 0, fontSize: 14, color: 'var(--f6E6E73)', lineHeight: 1.6 }}>아직 활동이 없어요.</p>
+          )}
+        </div>
+        <div style={{ ...card, flex: '1 1 280px', minWidth: 0, minHeight: 148, display: 'flex', flexDirection: 'column', gap: 22, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', border: 0 }}>
+          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>처리할 일</h2>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14 }}>
+            <span style={{ width: 40, height: 40, borderRadius: 4, border: '1px solid rgba(255,255,255,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+              <Icon d="M5 12h14 M13 6l6 6-6 6" size={20} sw={1.8} />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 600, fontSize: 15 }}>{todo.title}</div>
+              <div style={{ marginTop: 2, fontSize: 13, opacity: 0.72 }}>{todo.description}</div>
+            </div>
+          </div>
+          {todo.ctaLabel && todo.targetStage !== undefined && (
+            <button type="button" onClick={() => onOpenStage(todo.targetStage as number)} style={{ ...btn, alignSelf: 'flex-start', height: 36, padding: '0 18px', fontSize: 14, background: '#6E6E73', color: '#FFFFFF' }}>
+              {todo.ctaLabel}
+            </button>
           )}
         </div>
       </section>
