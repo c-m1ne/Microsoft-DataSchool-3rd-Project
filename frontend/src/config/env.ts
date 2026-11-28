@@ -11,4 +11,6 @@ export const env = {
   // 2026-11-27(금) [바로가기의 Fabric 모니터링 링크를 달아 달라는 요청]으로 설정이 없으면 Fabric 모니터링 허브 주소를 기본값으로 수정
   fabricMonitorUrl: (import.meta.env.VITE_FABRIC_MONITOR_URL as string | undefined) || 'https://app.fabric.microsoft.com/monitoringhub',
   enableInspector: import.meta.env.VITE_ENABLE_INSPECTOR === 'true',
+  // 2026-11-28(토) [프로파일링 리뷰의 확인 전 영역을 박스로 표시하려고] 개발계에서만 켜는 확인 표시 설정 추가
+  showReviewMarks: import.meta.env.VITE_SHOW_REVIEW_MARKS === 'true',
 } as const;

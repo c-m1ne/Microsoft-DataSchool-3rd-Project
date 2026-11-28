@@ -149,6 +149,17 @@ export interface ProfilingColumn {
   samples: string[];
   unique: number;
   range: string;
+  // 2026-11-28(토) [프로파일링 리뷰 화면 목업 반영]으로 컬럼별 집계값 추가 (column_profile 컬럼 이름 그대로, 값이 없으면 없다. 각 뜻은 데이터 팀 확인 전)
+  total?: number | null;
+  nullCount?: number | null;
+  emptyCount?: number | null;
+  blankCount?: number | null;
+  typeInvalidCount?: number | null;
+  standardCount?: number | null;
+  normalizableCount?: number | null;
+  invalidCount?: number | null;
+  semanticType?: string | null;
+  semanticStatus?: string | null;
 }
 
 export interface ProfilingFile {

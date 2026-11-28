@@ -366,6 +366,27 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         Assert.Equal(4, r.GetProperty("reasons")[0].GetProperty("count").GetInt64());
     }
 
+    // 2026-11-28(토) [프로파일링 리뷰에 형식 검사 결과를 보여주려고] column_profile의 새 컬럼 값이 이름 그대로 화면까지 전달되는지 확인하는 시험 추가
+    [Fact] public async Task 프로파일링_컬럼에_형식_검사_집계값이_이름_그대로_붙는다()
+    {
+        var col = Col(A, 1, "연락처", "string", 1000, 910, null, null) with
+        {
+            NullCount = 20, EmptyCount = 15, BlankCount = 35, TypeInvalidCount = 2, StandardCount = 900, NormalizableCount = 53, InvalidCount = 12, SemanticType = "phone", SemanticStatus = "checked",
+        };
+        var batch = await Confirmed("결과사H", "running", new([col], [Run(A, "dqa", 1, T0.AddMinutes(5))], []));
+        var c = (await Get("admin", $"/api/batches/{batch}/profiling")).GetProperty("files")[0].GetProperty("columns")[0];
+        Assert.Equal(1000, c.GetProperty("total").GetInt64());
+        Assert.Equal(20, c.GetProperty("nullCount").GetInt64());
+        Assert.Equal(15, c.GetProperty("emptyCount").GetInt64());
+        Assert.Equal(35, c.GetProperty("blankCount").GetInt64());
+        Assert.Equal(2, c.GetProperty("typeInvalidCount").GetInt64());
+        Assert.Equal(900, c.GetProperty("standardCount").GetInt64());
+        Assert.Equal(53, c.GetProperty("normalizableCount").GetInt64());
+        Assert.Equal(12, c.GetProperty("invalidCount").GetInt64());
+        Assert.Equal("phone", c.GetProperty("semanticType").GetString());
+        Assert.Equal("checked", c.GetProperty("semanticStatus").GetString());
+    }
+
     [Fact] public async Task DQ_리뷰는_상태와_결정을_합치고_격리_칸은_비운다()
     {
         var meta = new MetaResults([Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100"), Col(B, 1, "상담ID", "string", 50, 50, "A1", "Z9")],

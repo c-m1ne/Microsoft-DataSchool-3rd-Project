@@ -3,7 +3,9 @@ using Microsoft.Data.SqlClient;
 
 namespace Maps.Api.Integrations;
 
-public record ProfileColumnRow(string FileId, int Position, string Name, string? InferredType, long TotalCount, long NullCount, long EmptyCount, long DistinctCount, int? MinLength, int? MaxLength, string? MinValue, string? MaxValue);
+// 2026-11-28(토) [프로파일링 리뷰에 형식 검사 결과를 보여주려고] column_profile의 새 컬럼 7개(blank · type_invalid · standard · normalizable · invalid · semantic_type · semantic_status)를 읽도록 추가 (각 컬럼의 뜻은 데이터 팀 확인 전이라 이름 그대로 전달)
+public record ProfileColumnRow(string FileId, int Position, string Name, string? InferredType, long TotalCount, long NullCount, long EmptyCount, long DistinctCount, int? MinLength, int? MaxLength, string? MinValue, string? MaxValue,
+    long? BlankCount = null, long? TypeInvalidCount = null, long? StandardCount = null, long? NormalizableCount = null, long? InvalidCount = null, string? SemanticType = null, string? SemanticStatus = null);
 
 public record DqRunRow(string DqRunId, int AttemptNo, string FileId, string? RunKind, string? RunStatus, DateTime? StartedAt, DateTime? CompletedAt, string? FailedStage, string? ErrorCode, string? PublishStatus, string? SchemaId = null, string? RuleSetVersion = null, string? SourceBatchId = null);
 
@@ -30,7 +32,8 @@ public class FabricMetaReader(string connectionString) : IMetaReader
 {
     // 같은 파일 · 컬럼을 다시 돌리면 행이 쌓이므로 가장 최근 프로파일만 쓴다
     const string ColumnsSql = """
-        SELECT file_id, column_position, column_name, inferred_data_type, total_count, null_count, empty_count, distinct_count, min_length, max_length, min_value, max_value
+        SELECT file_id, column_position, column_name, inferred_data_type, total_count, null_count, empty_count, distinct_count, min_length, max_length, min_value, max_value,
+            blank_count, type_invalid_count, standard_count, normalizable_count, invalid_count, semantic_type, semantic_status
         FROM (
             SELECT *, ROW_NUMBER() OVER (PARTITION BY file_id, column_name ORDER BY profiled_at DESC) AS rn
             FROM profiling.column_profile WHERE batch_id = @b
@@ -54,7 +57,8 @@ public class FabricMetaReader(string connectionString) : IMetaReader
         var b = batchId.ToString();
 
         var columns = await Read(conn, ColumnsSql, b, r =>
-            new ProfileColumnRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Long(r, 4), Long(r, 5), Long(r, 6), Long(r, 7), IntOrNull(r, 8), IntOrNull(r, 9), Str(r, 10), Str(r, 11)), ct);
+            new ProfileColumnRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Long(r, 4), Long(r, 5), Long(r, 6), Long(r, 7), IntOrNull(r, 8), IntOrNull(r, 9), Str(r, 10), Str(r, 11),
+                LongOrNull(r, 12), LongOrNull(r, 13), LongOrNull(r, 14), LongOrNull(r, 15), LongOrNull(r, 16), Str(r, 17), Str(r, 18)), ct);
         var runs = await Read(conn, RunsSql, b, r =>
             new DqRunRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Str(r, 4), Time(r, 5), Time(r, 6), Str(r, 7), Str(r, 8), Str(r, 9), Str(r, 10), Str(r, 11), Str(r, 12)), ct);
         var rules = await Read(conn, RulesSql, b, r =>
@@ -74,6 +78,7 @@ public class FabricMetaReader(string connectionString) : IMetaReader
 
     static string? Str(SqlDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
     static int? IntOrNull(SqlDataReader r, int i) => r.IsDBNull(i) ? null : Convert.ToInt32(r.GetValue(i));
+    static long? LongOrNull(SqlDataReader r, int i) => r.IsDBNull(i) ? null : Convert.ToInt64(r.GetValue(i));
     static int Int(SqlDataReader r, int i) => r.IsDBNull(i) ? 0 : Convert.ToInt32(r.GetValue(i));
     static long Long(SqlDataReader r, int i) => r.IsDBNull(i) ? 0 : Convert.ToInt64(r.GetValue(i));
     static DateTime? Time(SqlDataReader r, int i) => r.IsDBNull(i) ? null : r.GetDateTime(i);

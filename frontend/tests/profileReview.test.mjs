@@ -1,0 +1,47 @@
+// 2026-11-28(토) [프로파일링 리뷰 화면 목업 반영]으로 누락률 · 형식 불일치 · 100% 막대 · 필터 계산 테스트 추가
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { badCount, filterRows, missRate, segments, summarize } from '../src/pages/profiling/profileReview.mjs';
+
+const col = (name, over = {}) => ({ name, total: 1000, nullCount: 0, emptyCount: 0, invalidCount: 0, ...over });
+
+test('누락률은 NULL과 빈값을 더해 전체 행으로 나누고 소수 첫째 자리까지 본다', () => {
+  assert.equal(missRate(col('a', { nullCount: 20, emptyCount: 15 })), 3.5);
+  assert.equal(missRate(col('b')), 0);
+});
+
+test('전체 행이나 NULL · 빈값을 모르면 누락률도 모른다', () => {
+  assert.equal(missRate(col('a', { total: null })), null);
+  assert.equal(missRate(col('a', { total: 0 })), null);
+  assert.equal(missRate(col('a', { nullCount: undefined })), null);
+});
+
+test('형식 불일치 건수는 invalid_count이고 없으면 null이다', () => {
+  assert.equal(badCount(col('a', { invalidCount: 12 })), 12);
+  assert.equal(badCount(col('a', { invalidCount: undefined })), null);
+});
+
+test('100% 막대는 네 값이 모두 있어야 만들고 합이 전체 행과 같은지 알려 준다', () => {
+  const ok = segments(col('a', { standardCount: 900, normalizableCount: 53, invalidCount: 12, blankCount: 35 }));
+  assert.equal(ok.sum, 1000);
+  assert.equal(ok.matchesTotal, true);
+  assert.deepEqual(ok.items.map((i) => i.label), ['표준 형식', '정규화 가능', '형식 불일치', '누락']);
+  assert.equal(segments(col('a', { standardCount: 900, normalizableCount: 53, invalidCount: 12 })), null);
+  assert.equal(segments(col('a', { standardCount: 900, normalizableCount: 53, invalidCount: 12, blankCount: 30 })).matchesTotal, false);
+});
+
+test('요약 카드는 컬럼마다 값이 있을 때만 센다', () => {
+  const cols = [col('a'), col('b', { nullCount: 10 }), col('c', { invalidCount: 3 })];
+  assert.deepEqual(summarize(cols), { rows: 1000, columns: 3, missing: 1, bad: 1 });
+  const unknown = summarize([col('a'), col('b', { invalidCount: undefined })]);
+  assert.equal(unknown.bad, null);
+  assert.deepEqual(summarize([]), { rows: null, columns: 0, missing: 0, bad: 0 });
+});
+
+test('컬럼 찾기 · 누락 있음 · 형식 불일치 필터와 정렬', () => {
+  const cols = [col('ID'), col('PHONE', { nullCount: 35, invalidCount: 12 }), col('URL', { nullCount: 5, invalidCount: 3 })];
+  assert.deepEqual(filterRows(cols, { q: 'ph' }).map((c) => c.name), ['PHONE']);
+  assert.deepEqual(filterRows(cols, { filter: 'miss' }).map((c) => c.name), ['PHONE', 'URL']);
+  assert.deepEqual(filterRows(cols, { filter: 'bad', sort: 'bad' }).map((c) => c.name), ['PHONE', 'URL']);
+  assert.deepEqual(filterRows(cols, { sort: 'miss' }).map((c) => c.name), ['PHONE', 'URL', 'ID']);
+});
