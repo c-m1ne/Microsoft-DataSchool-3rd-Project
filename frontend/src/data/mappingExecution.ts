@@ -24,6 +24,18 @@ export interface MappingExecutionRelease {
   fabricStatus: string | null;
 }
 
+export interface MappingExecutionBlocker {
+  releaseId: string;
+  fileId: string;
+  version: string;
+  fabricJobId: string | null;
+  fabricStatus: string | null;
+  executionStatus: string | null;
+  goldStatus: string | null;
+  sameSource: boolean;
+  retirementAllowed: boolean;
+}
+
 export interface GoldLoadStatus {
   fabricJobId?: string | null;
   status: string | null;
@@ -52,6 +64,11 @@ export function createMappingExecutionApi(call: ApiCall) {
       call(`${release(batchId, releaseId)}/${action}`, { method: 'POST' }),
     retryExecution: (batchId: string, releaseId: string, expectedJobId: string) =>
       call(`${release(batchId, releaseId)}/retry-execution?expectedJobId=${encodeURIComponent(expectedJobId)}`, { method: 'POST' }),
+    blocker: (batchId: string, releaseId: string) =>
+      call<MappingExecutionBlocker | undefined>(`${release(batchId, releaseId)}/blocker`),
+    retireBlocker: (batchId: string, releaseId: string, blocker: MappingExecutionBlocker) =>
+      call(`${release(batchId, releaseId)}/retire-blocker?expectedBlockerId=${encodeURIComponent(blocker.releaseId)}&expectedBlockerVersion=${encodeURIComponent(blocker.version)}` +
+        (blocker.fabricJobId ? `&expectedJobId=${encodeURIComponent(blocker.fabricJobId)}` : ''), { method: 'POST' }),
     goldLoad: {
       start: (batchId: string, releaseId: string) =>
         call<GoldLoadStatus>(`${release(batchId, releaseId)}/gold-load`, { method: 'POST' }),
@@ -79,6 +96,8 @@ export function executionDisplay(release?: MappingExecutionRelease): { text: str
   if (!release) return { text: '타겟모델을 저장하고 현재 판본의 서버 저장 이력을 확인해 주세요.' };
   if (release.preparationRetryAllowed && !release.revokedAt && !release.dispatchedAt)
     return { text: release.fabricStatus === 'Cancelled' ? '실행 준비 취소 · 재시도 가능' : '실행 준비 실패 · 재시도 가능' };
+  if (release.executionStatus === 'RETIRED_UNCLAIMED')
+    return { text: '이전 미실행 릴리스 종료 · 실행 잠금 해제' };
   if (release.executionRetryAllowed === true && release.dispatchedAt && !release.revokedAt && !release.completedAt)
     return { text: '매핑엔진 실행 실패 · 재시도 가능' };
   if (release.executionStatus === 'FAILED' || failedFabric(release.fabricStatus))
@@ -116,6 +135,7 @@ export type StatusTone = 'done' | 'run' | 'now' | 'err' | 'next';
 
 export function executionTone(release?: MappingExecutionRelease): StatusTone {
   if (!release) return 'next';
+  if (release.executionStatus === 'RETIRED_UNCLAIMED') return 'err';
   if (release.executionStatus === 'FAILED' || failedFabric(release.fabricStatus)) return 'err';
   if (release.preparationRetryAllowed && !release.revokedAt && !release.dispatchedAt) return 'err';
   if (release.completedAt) return 'done';
@@ -134,6 +154,11 @@ const blockers: Record<string, string> = {
   mapping_execution_evidence_changed: '타겟, 매핑 결정 또는 Silver 입력이 변경됐어요. 확정 상태를 다시 확인해 주세요.',
   mapping_execution_configuration_required: '이 환경에서 매핑엔진 실행 설정을 확인해 주세요.',
   mapping_execution_concurrent_change: '다른 요청이 실행 상태를 변경했어요. 현재 상태를 다시 확인해 주세요.',
+  mapping_execution_blocker_changed: '배치 잠금 또는 현재 실행 릴리스가 변경됐어요. 실행 상태를 새로고침해 주세요.',
+  mapping_execution_blocker_not_allowed: '이전 실행의 안전한 종료 조건을 충족하지 못했어요. 원본별 실행 및 Gold 처리 상태를 확인해 주세요.',
+  mapping_execution_unclaimed_failed_retired: '실행 권한 획득 전 실패한 이전 릴리스를 종료했어요.',
+  mapping_execution_unclaimed_cancelled_retired: '실행 권한 획득 전 취소된 이전 릴리스를 종료했어요.',
+  mapping_execution_undispatched_retired: '실행을 접수하지 않은 이전 릴리스를 종료했어요.',
   mapping_execution_batch_active: '이 배치의 다른 매핑 실행 릴리스가 활성 상태예요. 후속 처리 및 잠금 해제 여부를 담당자와 확인한 뒤 다시 실행해 주세요.',
   mapping_preparation_dispatch_failed: 'Fabric 준비 요청의 결과가 불명확해요. 중복 실행을 차단했으니 Fabric 작업과 서버 기록을 확인해 주세요.',
   mapping_preparation_fabric_bad_request: 'Fabric이 준비 요청 형식을 거부했어요. Notebook 설정과 요청 계약을 확인해 주세요.',

@@ -177,9 +177,27 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
         return;
       }
       // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
-      if (!(await confirm({ title: '매핑엔진을 실행할까요?', message: '현재 확정된 타겟과 매핑의 실행을 승인하고 Fabric 매핑엔진을 실행해요.', confirmLabel: '실행' }))) return;
+      const blocker = latest.activatedAt ? undefined : await api.blocker(batchId, latest.releaseId);
+      if (blocker && !blocker.retirementAllowed) {
+        setError(blocker.sameSource
+          ? '이전 실행을 안전하게 종료할 수 없어요. Fabric 실행 및 Gold 처리 상태를 확인해 주세요.'
+          : '다른 원본의 실행이 배치를 사용 중이에요. 해당 원본에서 매핑엔진 재시도 또는 Gold 적재를 먼저 완료해 주세요.');
+        return;
+      }
+      const accepted = blocker
+        ? await confirm({
+            title: '이전 미실행 릴리스를 종료하고 실행할까요?',
+            message: `이전 릴리스 ${blocker.releaseId}의 미실행 여부를 서버에서 재검증하고, 기존 이력은 보존해요. ${blocker.sameSource ? '현재 원본의 새 승인 판본으로 실행해요.' : '이전 타겟 판본의 다른 원본은 적재하지 않고 종료하며 현재 판본으로 실행해요.'}`,
+            confirmLabel: '종료 후 실행',
+          })
+        : await confirm({ title: '매핑엔진을 실행할까요?', message: '현재 확정된 타겟과 매핑의 실행을 승인하고 Fabric 매핑엔진을 실행해요.', confirmLabel: '실행' });
+      if (!accepted) return;
       setProgress('실행 승인 및 Fabric 매핑엔진 요청 중…');
       if (!latest.approvedAt) await api.transition(batchId, latest.releaseId, 'approve');
+      if (blocker) {
+        setProgress('이전 실행 종료 상태와 현재 승인 판본을 검증하는 중…');
+        await api.retireBlocker(batchId, latest.releaseId, blocker);
+      }
       if (!latest.activatedAt) await api.transition(batchId, latest.releaseId, 'activate');
       await api.transition(batchId, latest.releaseId, 'start');
       setRelease(await api.read(batchId, latest.releaseId, undefined, fileId));

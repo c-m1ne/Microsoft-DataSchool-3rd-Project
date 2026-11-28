@@ -383,6 +383,146 @@ public sealed class MappingExecutionReleaseTests
         }
     }
 
+    static MappingExecutionRelease ReplacementRelease()
+    {
+        var row = UnclaimedFailedDispatch();
+        row.Id = Guid.NewGuid();
+        row.InputDigest = Fingerprint;
+        row.ActiveBatchId = null;
+        row.ActivatedAt = null;
+        row.ActivatedBy = null;
+        row.DispatchId = null;
+        row.DispatchedAt = null;
+        row.DispatchedBy = null;
+        row.ExecutionStatus = null;
+        row.FabricJobId = Guid.NewGuid().ToString("D");
+        return row;
+    }
+
+    [Fact]
+    public void Blocker_replacement_preserves_other_sources_of_the_same_target()
+    {
+        var old = UnclaimedFailedDispatch();
+        var next = ReplacementRelease();
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.CanReplaceBlocker(old, next, Target, Target));
+        next.FileId = Guid.NewGuid();
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanReplaceBlocker(old, next, Target, Target));
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanReplaceBlocker(old, next, null, Target));
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.CanReplaceBlocker(old, next, Target, Guid.NewGuid()));
+        next.CustomerId = Guid.NewGuid();
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanReplaceBlocker(old, next, Target, Guid.NewGuid()));
+        next.CustomerId = Customer;
+        next.BatchId = Guid.NewGuid();
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanReplaceBlocker(old, next, Target, Guid.NewGuid()));
+    }
+
+    [Theory]
+    [InlineData("Failed", true)]
+    [InlineData("Cancelled", true)]
+    [InlineData("Completed", false)]
+    [InlineData("InProgress", false)]
+    [InlineData("Deduped", false)]
+    [InlineData("Unavailable", false)]
+    [InlineData(null, false)]
+    public void Only_unclaimed_terminal_registered_execution_can_be_retired(string? status, bool allowed)
+    {
+        var row = UnclaimedFailedDispatch();
+        Assert.Equal(allowed, Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetireUnclaimedBlocker(row, status));
+        row.ClaimId = Guid.NewGuid();
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetireUnclaimedBlocker(row, status));
+    }
+
+    [Fact]
+    public void Retirement_retains_the_old_job_and_never_reports_mapping_or_gold_success()
+    {
+        var row = UnclaimedFailedDispatch();
+        var dispatch = row.DispatchId;
+        var job = row.FabricJobId;
+        var approval = row.ApprovedAt;
+        var actor = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.ApplyBlockerRetirement(row, "Failed", actor, now));
+        Assert.Equal(dispatch, row.DispatchId);
+        Assert.Equal(job, row.FabricJobId);
+        Assert.Equal(approval, row.ApprovedAt);
+        Assert.Equal(now, row.RevokedAt);
+        Assert.Equal(actor, row.RevokedBy);
+        Assert.Equal("RETIRED_UNCLAIMED", row.ExecutionStatus);
+        Assert.Null(row.ActiveBatchId);
+        Assert.Null(row.GoldMappingRunId);
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryExecution(row, "Failed"));
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.GoldCompletedSuccessfully(row));
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.ApplyBlockerRetirement(row, "Failed", actor, now));
+    }
+
+    [Fact]
+    public void Claimed_ambiguous_or_gold_work_cannot_be_retired()
+    {
+        Action<MappingExecutionRelease>[] changes =
+        [
+            row => row.ClaimedAt = DateTime.UtcNow,
+            row => row.CompletedAt = DateTime.UtcNow,
+            row => row.FabricJobId = null,
+            row => row.ExecutionStatus = "RUNNING",
+            row => row.ExecutionStatus = "CANDIDATE_READY",
+            row => row.GoldMappingRunId = Guid.NewGuid(),
+            row => row.GoldDispatchId = Guid.NewGuid(),
+            row => row.GoldStatus = "FAILED",
+            row => row.GoldClaimId = Guid.NewGuid(),
+        ];
+        foreach (var change in changes)
+        {
+            var row = UnclaimedFailedDispatch();
+            change(row);
+            Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.ApplyBlockerRetirement(row, "Failed", Guid.NewGuid(), DateTime.UtcNow));
+            Assert.Equal(Batch, row.ActiveBatchId);
+        }
+    }
+
+    [Fact]
+    public void Undispatched_and_previously_revoked_unclaimed_locks_can_be_retired_without_losing_history()
+    {
+        var row = ReplacementRelease();
+        row.ActiveBatchId = Batch;
+        row.ActivatedAt = DateTime.UtcNow;
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.ApplyBlockerRetirement(row, null, Guid.NewGuid(), DateTime.UtcNow));
+        Assert.Null(row.ActiveBatchId);
+        Assert.Equal("mapping_execution_undispatched_retired", row.ExecutionCode);
+        row = UnclaimedFailedDispatch();
+        var previousActor = Guid.NewGuid();
+        var previousTime = DateTime.UtcNow.AddMinutes(-1);
+        row.RevokedBy = previousActor;
+        row.RevokedAt = previousTime;
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.ApplyBlockerRetirement(row, "Failed", Guid.NewGuid(), DateTime.UtcNow));
+        Assert.Equal(previousActor, row.RevokedBy);
+        Assert.Equal(previousTime, row.RevokedAt);
+    }
+
+    [Fact]
+    public async Task Blocker_lookup_is_batch_scoped_and_concurrent_claim_blocks_retirement()
+    {
+        var opts = new DbContextOptionsBuilder<MapsDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var first = new MapsDbContext(opts);
+        await using var second = new MapsDbContext(opts);
+        var old = UnclaimedFailedDispatch();
+        var replacement = ReplacementRelease();
+        first.AddRange(old, replacement);
+        await first.SaveChangesAsync();
+        var store = new ExecutionReleaseStore(second, null!);
+        Assert.Null(await store.FindOtherActiveReleaseAsync(Guid.NewGuid(), replacement.Id, default));
+        var stale = await store.FindOtherActiveReleaseAsync(Batch, replacement.Id, default);
+        Assert.NotNull(stale);
+        var next = await store.FindAsync(Batch, replacement.Id, default);
+        Assert.NotNull(next);
+        old.ClaimId = Guid.NewGuid();
+        old.ClaimedAt = DateTime.UtcNow;
+        old.ExecutionStatus = "RUNNING";
+        Assert.True(await new ExecutionReleaseStore(first, null!).SaveAsync(old, default));
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.ApplyBlockerRetirement(stale!, "Failed", Guid.NewGuid(), DateTime.UtcNow));
+        Assert.False(await store.SaveBlockerRetirementAsync(stale!, next!, default));
+        Assert.Equal(Batch, (await first.MappingExecutionReleases.AsNoTracking().SingleAsync(x => x.Id == old.Id)).ActiveBatchId);
+    }
+
     [Fact]
     public async Task A_concurrent_claim_prevents_replacing_the_reserved_dispatch()
     {
