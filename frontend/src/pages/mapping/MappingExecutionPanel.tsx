@@ -97,8 +97,9 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
     { text: '매핑엔진 연결 확인 필요', tone: 'next', candidateReady: false, deliveryVerified: false },
   )}</> : null;
   const prepared = isPrepared(release);
-  const retryable = !prepared && release?.preparationRetryAllowed === true;
-  const blocked = Boolean(release?.revokedAt || release?.dispatchedAt || release?.completedAt ||
+  const executionRetryable = prepared && release?.executionRetryAllowed === true && Boolean(release.fabricJobId);
+  const retryable = executionRetryable || (!prepared && release?.preparationRetryAllowed === true);
+  const blocked = Boolean(release?.revokedAt || (release?.dispatchedAt && !executionRetryable) || release?.completedAt ||
     release?.preparationPending || (!prepared && release?.preparationCode && !retryable));
   const deliveryVerified = currentVerified && Boolean(release?.releaseId);
   const controlsBlocked = disabled || working || loading || !loaded || blocked || !currentVerified || !deliveryVerified;
@@ -127,6 +128,18 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
       setRelease(latest);
       if (!latest || latest.releaseId !== release?.releaseId) {
         setError('현재 판본의 저장 이력이 변경됐어요. 타겟모델저장과 실행 상태를 다시 확인해 주세요.');
+        return;
+      }
+      if (executionRetryable) {
+        const previousJobId = release?.fabricJobId;
+        if (!previousJobId || latest.fabricJobId !== previousJobId || latest.executionRetryAllowed !== true || !isPrepared(latest)) {
+          setError('재시도 대상이 변경됐어요. 현재 실행 상태를 다시 확인해 주세요.');
+          return;
+        }
+        if (!(await confirm({ title: '매핑엔진을 다시 실행할까요?', message: '실행 권한을 획득하기 전에 실패한 작업만 현재 승인 판본으로 다시 요청해요.', confirmLabel: '재시도' }))) return;
+        setProgress('이전 실행 종료 및 입력 판본 검증 후 재시도 요청 중…');
+        await api.retryExecution(batchId, latest.releaseId, previousJobId);
+        setRelease(await api.read(batchId, latest.releaseId, undefined, fileId));
         return;
       }
       if (latest?.revokedAt || latest?.dispatchedAt || latest?.completedAt || latest?.preparationPending) {
@@ -200,7 +213,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
       {codes.length > 0 && <p role="alert">{codes.map(describeExecutionCode).join(' · ')}</p>}
       {release?.releaseId && <p>실행 릴리스 ID: {release.releaseId}</p>}
       {release?.mappingRunId && <p>매핑 실행 ID: {release.mappingRunId}</p>}
-      {release?.fabricJobId && <p>{retryable ? '이전 Fabric 준비 작업 ID' : 'Fabric 작업 ID'}: {release.fabricJobId}</p>}
+      {release?.fabricJobId && <p>{executionRetryable ? '이전 Fabric 실행 작업 ID' : retryable ? '이전 Fabric 준비 작업 ID' : 'Fabric 작업 ID'}: {release.fabricJobId}</p>}
       {release?.fabricStatus && <p>Fabric 상태: {release.fabricStatus}</p>}
       {release?.joinBaseRows != null && release.joinOutputRows != null &&
         <p>기준 원본 {release.joinBaseRows.toLocaleString()}행 · JOIN 결과 {release.joinOutputRows.toLocaleString()}행 ·

@@ -340,6 +340,137 @@ public sealed class MappingExecutionReleaseTests
         Assert.False(store2.IsSqlBacked);
     }
 
+    static MappingExecutionRelease UnclaimedFailedDispatch() => new()
+    {
+        Id = Release, CustomerId = Customer, BatchId = Batch, FileId = File, ActiveBatchId = Batch,
+        PreparedAt = DateTime.UtcNow, PreparationCode = "package.content.verified.v1",
+        PackageUri = "synthetic-package", PackageSha256 = Hash, InputDigest = Hash,
+        ApprovedAt = DateTime.UtcNow, ActivatedAt = DateTime.UtcNow,
+        DispatchId = Guid.NewGuid(), DispatchedBy = Guid.NewGuid(), DispatchedAt = DateTime.UtcNow,
+        FabricJobId = Guid.NewGuid().ToString("D"), ExecutionStatus = "DISPATCH_RESERVED",
+        InputJson = "{}", Version = Guid.NewGuid(),
+    };
+
+    [Theory]
+    [InlineData("Failed", true)]
+    [InlineData("Cancelled", false)]
+    [InlineData("InProgress", false)]
+    [InlineData("Completed", false)]
+    [InlineData("Unavailable", false)]
+    [InlineData(null, false)]
+    public void Execution_retry_requires_verified_failed_job_before_claim(string? status, bool allowed)
+    {
+        Assert.Equal(allowed, Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryExecution(UnclaimedFailedDispatch(), status));
+    }
+
+    [Fact]
+    public void Execution_retry_rejects_unsafe_or_ambiguous_reservations()
+    {
+        Action<MappingExecutionRelease>[] changes =
+        [
+            row => row.ClaimId = Guid.NewGuid(), row => row.ClaimedAt = DateTime.UtcNow,
+            row => row.CompletedAt = DateTime.UtcNow, row => row.RevokedAt = DateTime.UtcNow,
+            row => row.ActiveBatchId = null, row => row.ApprovedAt = null, row => row.PackageSha256 = null,
+            row => row.DispatchId = null, row => row.FabricJobId = null, row => row.FabricJobId = "invalid",
+            row => row.ExecutionStatus = "RUNNING", row => row.ExecutionStatus = "FAILED",
+            row => row.GoldMappingRunId = Guid.NewGuid(), row => row.GoldDispatchId = Guid.NewGuid(),
+        ];
+        foreach (var change in changes)
+        {
+            var row = UnclaimedFailedDispatch();
+            change(row);
+            Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryExecution(row, "Failed"));
+        }
+    }
+
+    [Fact]
+    public async Task A_concurrent_claim_prevents_replacing_the_reserved_dispatch()
+    {
+        var opts = new DbContextOptionsBuilder<MapsDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var first = new MapsDbContext(opts);
+        await using var second = new MapsDbContext(opts);
+        var seed = UnclaimedFailedDispatch();
+        first.Add(seed);
+        await first.SaveChangesAsync();
+        var stale = await second.MappingExecutionReleases.SingleAsync();
+        var oldDispatch = seed.DispatchId;
+        seed.ClaimId = Guid.NewGuid();
+        seed.ClaimedAt = DateTime.UtcNow;
+        seed.ExecutionStatus = "RUNNING";
+        Assert.True(await new ExecutionReleaseStore(first, null!).SaveAsync(seed, default));
+        stale.DispatchId = Guid.NewGuid();
+        Assert.False(await new ExecutionReleaseStore(second, null!).SaveAsync(stale, default));
+        var current = await second.MappingExecutionReleases.SingleAsync();
+        Assert.Equal(oldDispatch, current.DispatchId);
+        Assert.Equal(seed.ClaimId, current.ClaimId);
+    }
+
+    [Fact]
+    public async Task Two_retry_reservations_cannot_both_replace_the_same_dispatch()
+    {
+        var opts = new DbContextOptionsBuilder<MapsDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var first = new MapsDbContext(opts);
+        await using var second = new MapsDbContext(opts);
+        var seed = UnclaimedFailedDispatch();
+        first.Add(seed);
+        await first.SaveChangesAsync();
+        var stale = await second.MappingExecutionReleases.SingleAsync();
+        seed.DispatchId = Guid.NewGuid();
+        seed.FabricJobId = null;
+        Assert.True(await new ExecutionReleaseStore(first, null!).SaveAsync(seed, default));
+        stale.DispatchId = Guid.NewGuid();
+        stale.FabricJobId = null;
+        Assert.False(await new ExecutionReleaseStore(second, null!).SaveAsync(stale, default));
+        var current = await second.MappingExecutionReleases.SingleAsync();
+        Assert.Equal(seed.DispatchId, current.DispatchId);
+        Assert.Equal(Batch, current.ActiveBatchId);
+        Assert.NotNull(current.ApprovedAt);
+    }
+
+    [Fact]
+    public async Task Failed_dispatch_archive_is_repeat_safe_and_preserves_old_identity()
+    {
+        var storage = new FakeStorage();
+        var store = new ExecutionPackageStore(storage, storage, "abfss://synthetic/Files/pipeline");
+        var row = UnclaimedFailedDispatch();
+        var key = $"customers/{Customer:D}/projects/{Batch:D}/mapping_execution_attempts/{Release:D}/{row.DispatchId:D}.json";
+        Assert.True(await store.ArchiveUnclaimedDispatchAsync(row, default));
+        Assert.True(await store.ArchiveUnclaimedDispatchAsync(row, default));
+        var bytes = await storage.GetAsync(key, default);
+        Assert.NotNull(bytes);
+        using var json = JsonDocument.Parse(bytes!);
+        Assert.Equal(row.DispatchId, json.RootElement.GetProperty("dispatchId").GetGuid());
+        Assert.Equal(row.FabricJobId, json.RootElement.GetProperty("fabricJobId").GetString());
+        Assert.Equal("Failed", json.RootElement.GetProperty("fabricStatus").GetString());
+        row.FabricJobId = Guid.NewGuid().ToString("D");
+        Assert.False(await store.ArchiveUnclaimedDispatchAsync(row, default));
+        row.ClaimId = Guid.NewGuid();
+        Assert.False(await store.ArchiveUnclaimedDispatchAsync(row, default));
+    }
+
+    [Fact]
+    public async Task Retry_requires_the_exact_prepared_package_bytes_and_uri()
+    {
+        var storage = new FakeStorage();
+        const string root = "abfss://synthetic/Files/pipeline";
+        var store = new ExecutionPackageStore(storage, storage, root);
+        var row = UnclaimedFailedDispatch();
+        var content = new { synthetic = true };
+        var sha = MappingExecutionInput.Sha256(JsonSerializer.SerializeToUtf8Bytes(content));
+        var key = $"customers/{Customer:D}/projects/{Batch:D}/mapping_release/{Release:D}/{sha}.json";
+        row.PackageSha256 = sha;
+        row.PackageUri = $"{root}/{key}";
+        Assert.False(await store.VerifyPreparedPackageAsync(row, default));
+        Assert.Equal(sha, storage.Seed(key, content));
+        Assert.True(await store.VerifyPreparedPackageAsync(row, default));
+        row.PackageUri += ".other";
+        Assert.False(await store.VerifyPreparedPackageAsync(row, default));
+        row.PackageUri = $"{root}/{key}";
+        storage.CorruptReadback = true;
+        Assert.False(await store.VerifyPreparedPackageAsync(row, default));
+        Assert.Equal(0, storage.Writes);
+    }
+
     [Fact]
     public async Task Preparation_delivery_verification_requires_all_pinned_objects_without_writing()
     {
