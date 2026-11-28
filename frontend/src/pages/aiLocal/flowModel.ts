@@ -2,12 +2,15 @@ import type { SourceRef } from './schemaMetadata';
 import type { PublicStandardMetadata } from '../../data/aiPreviewColumns';
 export type PreviewDecision = 'pending' | 'approved-preview' | 'rejected-preview';
 export type PreviewDictionary = 'public' | 'project' | 'unregistered';
+export type DictionaryAdditionOrigin = 'manual' | 'ai_new';
 
 export interface TargetColumn {
   id: string;
   sourceId?: string;
   /** An explicitly reviewed Target-only column with no Source binding. */
   sourceUnbound?: boolean;
+  /** Explicit row addition, never inferred from a missing dictionary ID. */
+  dictionaryAdditionOrigin?: DictionaryAdditionOrigin;
   /** Explicit user selection in the Target design preview; never inferred from a name. */
   primaryKey?: boolean;
   candidateId?: string;

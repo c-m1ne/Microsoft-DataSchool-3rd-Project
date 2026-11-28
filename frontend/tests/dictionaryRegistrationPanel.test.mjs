@@ -19,3 +19,14 @@ test('panel loads verified candidates per target and refreshes after registering
   assert.match(panel, /setRefreshVersion\(version => version \+ 1\)/);
   assert.match(panel, /partial.length > 0/);
 });
+
+const flow = readFileSync(new URL('../src/pages/aiLocal/DevAiFlow.tsx', import.meta.url), 'utf8');
+const confirm = readFileSync(new URL('../src/data/targetConfirm.ts', import.meta.url), 'utf8');
+test('only explicitly added manual rows or accepted autonomous recommendations carry dictionary provenance', () => {
+  assert.match(flow, /sourceUnbound: true, dictionaryAdditionOrigin: 'manual'/);
+  assert.match(flow, /item.autonomousNew === true/);
+  assert.match(flow, /dictionaryAdditionOrigin: workspace.physicalColumns/);
+  assert.match(flow, /dictionaryAdditionOrigin: row.dictionaryAdditionOrigin/);
+  assert.match(confirm, /!workspace.suppliedTarget && !candidateId && !search/);
+  assert.match(panel, /candidate.origin === 'manual' \? '직접 행 추가' : 'AI 자율 추천'/);
+});
