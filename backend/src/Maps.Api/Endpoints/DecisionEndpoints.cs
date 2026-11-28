@@ -156,7 +156,7 @@ public static class DecisionEndpoints
             }
             var result = await ledger.DecideAsync(batchId, targetId, b, auth.Binding, u.Identity?.Name ?? "", ct);
             if (result.Outcome is LedgerOutcome.Saved or LedgerOutcome.Replayed)
-                await TargetEndpoints.PublishAfterMappingDecisionAsync(batchId, db, context, ct, auth.Binding.TargetVersion);
+                context.Response.Headers["X-Maps-Target-Delivery"] = "target_delivery_explicit_required";
             return LedgerResponse(result);
         }).RequireAuthorization(Policies.AdminOnly);
 
@@ -168,7 +168,7 @@ public static class DecisionEndpoints
             if (!auth.Allowed || auth.Binding is null || auth.Scope is null) return MappingAuthorityRequired();
             var result = await ledger.ExcludeRemainingAsync(batchId, b, auth.Scope, auth.Binding, u.Identity?.Name ?? "", ct);
             if (result.Outcome == LedgerOutcome.Saved)
-                await TargetEndpoints.PublishAfterMappingDecisionAsync(batchId, db, context, ct, auth.Binding.TargetVersion);
+                context.Response.Headers["X-Maps-Target-Delivery"] = "target_delivery_explicit_required";
             return LedgerResponse(result);
         }).RequireAuthorization(Policies.AdminOnly);
 
@@ -183,7 +183,7 @@ public static class DecisionEndpoints
             if (sure.Count > 0 && auth.Scope is null) return MappingAuthorityRequired();
             var r = await ledger.BulkApproveAsync(batchId, b.Scope == "all" ? "all" : $"table:{b.TableId!.Trim()}", sure, auth.Binding, auth.Scope, u.Identity?.Name ?? "", ct);
             if (r.Outcome != LedgerOutcome.Saved) return LedgerResponse(r);
-            await TargetEndpoints.PublishAfterMappingDecisionAsync(batchId, db, context, ct, auth.Binding.TargetVersion);
+            context.Response.Headers["X-Maps-Target-Delivery"] = "target_delivery_explicit_required";
             return Results.Ok(new { decisionId = r.DecisionId, approvedTargetIds = r.TargetIds, approvedCount = r.TargetIds!.Count, resultVersion = auth.Binding.ResultVersion });
         }).RequireAuthorization(Policies.AdminOnly);
 

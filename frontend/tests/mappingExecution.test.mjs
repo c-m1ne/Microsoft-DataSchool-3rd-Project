@@ -34,9 +34,11 @@ test('existing release discovery uses a read and shares the selected batch and t
     requests.push([path, init?.method ?? 'GET']);
   });
   await api.current('batch-a', 'target-a');
+  await api.prepare('batch-a', 'target-a', 'release-a');
   await api.transition('batch-a', 'release-a', 'start');
   assert.deepEqual(requests, [
     ['/api/batches/batch-a/mapping-execution/releases/current?targetVersion=target-a', 'GET'],
+    ['/api/batches/batch-a/mapping-execution/releases/prepare?targetVersion=target-a&expectedReleaseId=release-a', 'POST'],
     ['/api/batches/batch-a/mapping-execution/releases/release-a/start', 'POST'],
   ]);
 });
@@ -61,6 +63,17 @@ test('previous release details are hidden during delivery and until the current 
   assert.match(panel, /showCurrentRelease = !disabled && !working && !loading && currentVerified/);
   assert.match(panel, /\{showCurrentRelease && <>[\s\S]*?release\?\.releaseId[\s\S]*?release\?\.fabricJobId[\s\S]*?release\?\.fabricStatus[\s\S]*?<\/>\}/);
   assert.match(panel, /\[api, batchId, releaseId, polling, disabled, working, currentVerified, requestKey\]/);
+});
+
+test('execution requires a server-verified delivery and rechecks the same release before preparing', () => {
+  const panel = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
+  const ledger = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /deliveryVerified = currentVerified && Boolean\(release\?\.releaseId\)/);
+  assert.match(panel, /controlsBlocked = .*\|\| !deliveryVerified/);
+  assert.match(panel, /!latest \|\| latest\.releaseId !== release\?\.releaseId/);
+  assert.match(panel, /api\.prepare\(batchId, targetVersion, latest\.releaseId\)/);
+  assert.match(ledger, /delivered = executionStatus\?\.deliveryVerified === true/);
+  assert.match(executionDisplay(undefined).text, /타겟모델을 저장/);
 });
 
 test('failed preparation shows retry only when the server confirms eligibility', () => {

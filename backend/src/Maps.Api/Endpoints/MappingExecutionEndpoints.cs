@@ -159,26 +159,34 @@ public static partial class MappingExecutionEndpoints
         return Results.NoContent();
     }
 
-    static async Task<IResult> PrepareAsync(Guid batchId, string? targetVersion, MapsDbContext db, ITargetDocumentReader targets,
+    static async Task<IResult> PrepareAsync(Guid batchId, string? targetVersion, Guid? expectedReleaseId, MapsDbContext db,
         IServiceProvider services, IConfiguration settings, ExecutionReleaseStore store, IHttpClientFactory http,
         CancellationToken ct)
     {
         if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
         if (targetVersion is not null && !TargetEndpoints.Id(targetVersion)) return Results.BadRequest();
         var jobs = FabricMappingJobs.Create(http, settings);
-        if (jobs is null || ExecutionPackageStore.Create(settings) is null)
+        var packages = ExecutionPackageStore.Create(settings);
+        if (jobs is null || packages is null)
             return Unavailable("mapping_execution_configuration_required");
         var customer = await db.Batches.AsNoTracking().Where(x => x.Id == batchId)
             .Select(x => (Guid?)x.CompanyId).SingleOrDefaultAsync(ct);
         if (customer is null) return Results.NotFound();
         if (!await AllowsCustomerAsync(db, batchId, customer.Value, ct)) return Results.Forbid();
-        var delivery = await TargetEndpoints.DeliverAsync(batchId, db, targets, services, settings, ct,
-            includeMapping: true, expectedTargetVersion: targetVersion);
-        if (delivery.Reference is not { } reference) return Conflict(delivery.Code);
-        if (targetVersion is not null && reference.TargetVersion != targetVersion) return Conflict(Rejected);
-        var captured = await store.CaptureAsync(reference, ct);
-        if (captured is null || await store.FindAsync(batchId, captured.Id, ct) is not { } release)
-            return Conflict(Rejected);
+        // Preparation consumes a previously published, read-back verified delivery. It must never publish one.
+        targetVersion ??= (await TargetEndpoints.ActiveAsync(db, batchId, ct))?.Target;
+        if (targetVersion is null) return Conflict("mapping_execution_delivery_required");
+        var releases = await store.ListAsync(batchId, customer.Value, ct);
+        MappingExecutionRelease? release = null;
+        foreach (var candidate in releases)
+        {
+            if (expectedReleaseId is not null && candidate.Id != expectedReleaseId.Value) continue;
+            if (MappingExecutionEvidence.Deserialize(candidate.InputJson).Delivery.TargetVersion != targetVersion ||
+                await store.CurrentAsync(candidate, ct) is null) continue;
+            release = await store.FindAsync(batchId, candidate.Id, ct);
+            break;
+        }
+        if (release is null) return Conflict("mapping_execution_delivery_required");
         if (release.RevokedAt is not null) return Conflict("mapping_execution_revoked");
         if (PackageVerified(release)) return View(release);
         if (release.ApprovedAt is not null) return Conflict("mapping_execution_legacy_package_requires_review");
@@ -204,7 +212,16 @@ public static partial class MappingExecutionEndpoints
         if (release.PreparationCode is null && release.FabricJobId is not null)
             return Conflict("mapping_execution_concurrent_change");
         var input = await store.CurrentAsync(release, ct);
-        if (input is null) return Conflict(Rejected);
+        if (input is null || input.Delivery.TargetVersion != targetVersion) return Conflict(Rejected);
+        try
+        {
+            if (!await packages.VerifyDeliveryAsync(input.Delivery, ct))
+                return Conflict("mapping_execution_delivery_required");
+        }
+        catch (Exception e) when (e is Azure.RequestFailedException or Azure.Identity.AuthenticationFailedException or ResultStoreException)
+        {
+            return Unavailable("mapping_execution_delivery_unavailable");
+        }
 
         // Reserve before calling Fabric. An ambiguous response must not launch a second preparation.
         release.PreparationCode = PreparationPending;

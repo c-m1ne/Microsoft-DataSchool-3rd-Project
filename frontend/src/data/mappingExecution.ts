@@ -39,8 +39,8 @@ export function createMappingExecutionApi(call: ApiCall) {
       call<MappingExecutionRelease | undefined>(`${root(batchId)}/current${targetQuery(targetVersion)}`, { signal }),
     read: (batchId: string, releaseId: string, signal?: AbortSignal) =>
       call<MappingExecutionRelease>(release(batchId, releaseId), { signal }),
-    prepare: (batchId: string, targetVersion: string) =>
-      call<{ releaseId: string }>(`${root(batchId)}/prepare${targetQuery(targetVersion)}`, { method: 'POST' }),
+    prepare: (batchId: string, targetVersion: string, expectedReleaseId: string) =>
+      call<{ releaseId: string }>(`${root(batchId)}/prepare${targetQuery(targetVersion)}&expectedReleaseId=${encodeURIComponent(expectedReleaseId)}`, { method: 'POST' }),
     transition: (batchId: string, releaseId: string, action: 'approve' | 'activate' | 'start') =>
       call(`${release(batchId, releaseId)}/${action}`, { method: 'POST' }),
     goldLoad: {
@@ -67,7 +67,7 @@ function failedFabric(status: string | null) {
 }
 
 export function executionDisplay(release?: MappingExecutionRelease): { text: string; polling?: boolean } {
-  if (!release) return { text: '확정된 타겟과 매핑으로 실행 패키지를 준비할 수 있어요.' };
+  if (!release) return { text: '타겟모델을 저장하고 현재 판본의 서버 저장 이력을 확인해 주세요.' };
   if (release.preparationRetryAllowed && !release.revokedAt && !release.dispatchedAt)
     return { text: release.fabricStatus === 'Cancelled' ? '실행 준비 취소 · 재시도 가능' : '실행 준비 실패 · 재시도 가능' };
   if (release.executionStatus === 'FAILED' || failedFabric(release.fabricStatus))
@@ -118,6 +118,8 @@ const blockers: Record<string, string> = {
   REQUIRED_TARGET_UNMAPPED: '필수 타겟 컬럼에 연결된 원본이 없어서 실행을 막았어요. 대응 원본이 없는 필수(PK 등) 타겟 컬럼에 원본을 연결하거나 타겟 설계에서 필수 여부를 확인해 주세요. 어느 컬럼인지는 Fabric이 알려주지 않아 화면의 "대응 원본 없음" 표시로 찾아야 해요.',
   target_delivery_design_metadata_required: '타겟의 기본 키와 물리 자료형을 확정해 주세요.',
   TRANSFORM_ARGUMENTS_UNRESOLVED: '변환 연산자와 필요한 인자를 확정해 주세요. 날짜 변환에는 원본 날짜 형식이 필요할 수 있어요.',
+  mapping_execution_delivery_required: '현재 타겟·매핑 판본의 OneLake 저장 이력을 확인하지 못했어요. 타겟모델저장을 먼저 진행해 주세요.',
+  mapping_execution_delivery_unavailable: 'OneLake 저장 증거를 읽지 못했어요. 저장소 연결 상태를 확인해 주세요.',
   mapping_execution_evidence_changed: '타겟, 매핑 결정 또는 Silver 입력이 변경됐어요. 확정 상태를 다시 확인해 주세요.',
   mapping_execution_configuration_required: '이 환경에서 매핑엔진 실행 설정을 확인해 주세요.',
   mapping_execution_concurrent_change: '다른 요청이 실행 상태를 변경했어요. 현재 상태를 다시 확인해 주세요.',
