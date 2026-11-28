@@ -51,15 +51,15 @@ public sealed class MappingReviewEvidenceReader(MapsDbContext db, IFabricGateway
             }
             var run = await fabric.GetProfilingRunAsync(batch.ProfilingRunId!, ct);
             if (run is null) return null;
-            var results = await meta.GetAsync(batch.Id, ct);
+            var runs = await meta.GetRunsAsync(batch.Id, ct);
             var history = await silver.GetAsync(batch.Id, ct);
-            if (results is null || history is null) return null;
+            if (runs is null || history is null) return null;
             var decisions = await db.Decisions.AsNoTracking().Where(d => d.BatchId == batch.Id &&
                 d.Stage == SilverLoad.Stage && d.RevertedByDecisionId == null).ToListAsync(ct);
             var pins = new List<MappingReviewEvidence>(selected.Count);
             foreach (var (fileId, source) in selected.OrderBy(item => item.Key, StringComparer.Ordinal))
             {
-                var pin = Select(batch, fileId, source, run, results.Runs, history, decisions);
+                var pin = Select(batch, fileId, source, run, runs, history, decisions);
                 if (pin is null) return null;
                 pins.Add(pin);
             }

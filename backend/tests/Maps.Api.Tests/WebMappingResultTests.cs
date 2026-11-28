@@ -106,7 +106,15 @@ public class WebMappingResultTests
     sealed class ReviewMeta : IMetaReader
     {
         public MetaResults? Value { get; set; }
-        public Task<MetaResults?> GetAsync(Guid batchId, CancellationToken ct) => Task.FromResult(Value);
+        public bool FailAggregateRead { get; set; }
+        public int HistoryReads { get; private set; }
+        public Task<MetaResults?> GetAsync(Guid batchId, CancellationToken ct) =>
+            FailAggregateRead ? throw new InvalidOperationException("Synthetic aggregate unavailable") : Task.FromResult(Value);
+        public Task<IReadOnlyList<DqRunRow>?> GetRunsAsync(Guid batchId, CancellationToken ct)
+        {
+            HistoryReads++;
+            return Task.FromResult(Value?.Runs);
+        }
     }
 
     sealed class ReviewSilver : ISilverLoadReader
@@ -979,7 +987,14 @@ public class WebMappingResultTests
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(startRoute, null)).StatusCode);
         Assert.Equal(0, await app.RecordCountAsync());
         app.Silver.Value = [silver];
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(startRoute, null)).StatusCode);
+        var historyReads = app.Meta.HistoryReads;
+        app.Meta.FailAggregateRead = true;
+        try
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(startRoute, null)).StatusCode);
+            Assert.True(app.Meta.HistoryReads > historyReads);
+        }
+        finally { app.Meta.FailAggregateRead = false; }
         Assert.Equal(1, await app.RecordCountAsync());
         using var stored = JsonDocument.Parse(app.Store.Objects.Single(kv =>
             kv.Key.StartsWith(MappingResultRegistrar.KeyPrefix, StringComparison.Ordinal)).Value);
@@ -1195,7 +1210,14 @@ public class WebMappingResultTests
         foreach (var input in inputs)
         {
             var file = input.Id.ToString("D");
-            Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(Start(file), null)).StatusCode);
+            var historyReads = app.Meta.HistoryReads;
+            app.Meta.FailAggregateRead = true;
+            try
+            {
+                Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(Start(file), null)).StatusCode);
+                Assert.True(app.Meta.HistoryReads > historyReads);
+            }
+            finally { app.Meta.FailAggregateRead = false; }
             var review = await Json(await admin.GetAsync(Review(file)));
             var binding = review.GetProperty("binding");
             var resultVersion = binding.GetProperty("resultVersion").GetString();
