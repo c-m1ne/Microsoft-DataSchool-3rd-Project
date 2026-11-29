@@ -18,8 +18,9 @@ export type DictionaryPage = Omit<SnapshotPage, 'source' | 'terms'> & {
 };
 export type DictionaryCandidate = { columnId: string; label: string; physicalName: string; dataType: string; origin: 'manual' | 'ai_new' };
 export type DictionarySelection = { columnId: string; kind: DictionaryKind };
-export type DictionaryRegistration = { columnId: string; label: string; status: 'registered' | 'existing_public' | 'existing_project' | 'conflict' };
-export type DictionaryMatch = { query: string; terms: DictionaryRow[] };
+export type DictionaryRegistration = { columnId: string; label: string; status: 'registered' | 'existing_public' | 'existing_project' | 'conflict'; searchStatus?: 'indexed' | 'pending' | 'disabled' | null };
+export type DictionaryMatch = { query: string; terms: DictionaryRow[]; searchStatus?: 'ok' | 'pending' | 'partial' | 'disabled' | 'unavailable' };
+export type DictionarySearchSync = { status: 'ok' | 'partial' | 'disabled' | 'unavailable'; total: number; indexed: number };
 
 export function createPublicTermSnapshotApi(base: string, auth: () => Promise<Record<string, string>>) {
   const path = base + '/api/ai/public-standards/snapshot';
@@ -48,6 +49,8 @@ export function createPublicTermSnapshotApi(base: string, auth: () => Promise<Re
     },
     matches: (queries: string[], signal: AbortSignal) =>
       request<DictionaryMatch[]>(dictionaryPath + '/matches', signal, { queries }),
+    syncProjectSearch: (signal: AbortSignal) =>
+      request<DictionarySearchSync>(dictionaryPath + '/sync-search', signal, {}),
     registrationCandidates: (batchId: string, revision: string, tableId: string, signal: AbortSignal) =>
       request<DictionaryCandidate[]>(registrationPath(batchId) + '/candidates?' + new URLSearchParams({ revision, tableId }), signal),
     register: (batchId: string, revision: string, tableId: string, selections: DictionarySelection[], signal: AbortSignal) =>

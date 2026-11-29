@@ -380,9 +380,12 @@ function useFlowState() {
         matched: !!source,
       }];
     })).filter((proposal, index, all) => all.findIndex(item => item.key === proposal.key) === index);
+    const projectFallback = projectMatches.some(match => !!match.searchStatus && match.searchStatus !== 'ok');
     const projectText = projectProposals.length ? '맵스사전 프로젝트표준 추천 · ' + projectProposals.map(item =>
-      item.logicalName + ' (' + item.physicalName + ')').join(', ') : projectReply.status === 'rejected'
-      ? '등록 프로젝트표준 조회를 완료하지 못했습니다.' : '';
+      item.logicalName + ' (' + item.physicalName + ')').join(', ') +
+      (projectFallback ? ' · AI Search 미동기화 항목은 등록 사전에서 확인' : '') : projectReply.status === 'rejected'
+      ? '등록 프로젝트표준 조회를 완료하지 못했습니다.' : projectFallback
+      ? '프로젝트표준 AI Search 상태를 확인해 주세요.' : '';
 
     const search = publicReply.status === 'fulfilled' ? publicReply.value ?? null : null;
     const fallbackIds = new Set(search?.outcomes.filter(item =>

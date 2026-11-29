@@ -26,6 +26,7 @@ public static class MapsDictionaryEndpoints
     public sealed record Selection(string ColumnId, string Kind);
     public sealed record Registration(string Revision, string TableId, Selection[] Selections);
     public sealed record MatchQuery(string[] Queries);
+    sealed record RegistrationReceipt(string ColumnId, string Label, string Status, string? SearchStatus = null);
     internal sealed record Row(string Id, string Label, string[] Aliases, string Kind, string Source,
         string? Definition, string? PhysicalName, string? DataType, Guid? CompanyId, string? CompanyName,
         string? Revision, DateTime? RegisteredAt);
@@ -44,6 +45,7 @@ public static class MapsDictionaryEndpoints
         var group = app.MapGroup("/api/ai/maps-dictionary").RequireAuthorization(Policies.AdminOrViewer);
         group.MapGet("", BrowseAsync);
         group.MapPost("matches", MatchAsync).RequireAuthorization(Policies.AdminOnly);
+        group.MapPost("sync-search", SyncSearchAsync).RequireAuthorization(Policies.AdminOnly);
         var registration = app.MapGroup("/api/batches/{batchId:guid}/maps-dictionary").RequireAuthorization(Policies.AdminOnly);
         registration.MapGet("candidates", CandidatesAsync);
         registration.MapPost("register", RegisterAsync);
@@ -200,13 +202,30 @@ public static class MapsDictionaryEndpoints
         if (request.Queries is not { Length: > 0 and <= 64 } ||
             request.Queries.Any(q => q is null || q.Length is < 1 or > 120 || q.Any(char.IsControl)))
             return Error(400, "INVALID_DICTIONARY_QUERY");
+        var queries = request.Queries.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var records = await ReadAsync(db, null, ct);
-        return Results.Ok(request.Queries.Distinct(StringComparer.OrdinalIgnoreCase).Select(query => new
+        var lookup = await ProjectDictionarySearch.LookupAsync(context, queries);
+        return Results.Ok(queries.Select(query =>
         {
-            query, terms = records.Where(row => Matches(row.Entry, query))
-                .OrderBy(row => row.CompanyName, StringComparer.Ordinal).ThenBy(row => row.Entry.Label, StringComparer.Ordinal)
-                .ThenBy(row => row.Id).Take(8).Select(ProjectRow).ToArray()
+            // SQL remains authoritative for active registrations and exact matches.
+            var matches = records.Where(row => Matches(row.Entry, query)).ToArray();
+            var indexed = matches.Where(row => lookup.ReferenceIds.Contains(row.Id.ToString("D"))).ToArray();
+            return new
+            {
+                query, searchStatus = lookup.Status != "ok" ? lookup.Status : indexed.Length != matches.Length ? "pending" : "ok",
+                terms = matches.OrderByDescending(row => lookup.ReferenceIds.Contains(row.Id.ToString("D")))
+                    .ThenBy(row => row.CompanyName, StringComparer.Ordinal).ThenBy(row => row.Entry.Label, StringComparer.Ordinal)
+                    .ThenBy(row => row.Id).Take(8).Select(ProjectRow).ToArray()
+            };
         }).ToArray());
+    }
+
+    static async Task<IResult> SyncSearchAsync(HttpContext context, MapsDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var rows = (await ReadAsync(db, null, ct)).Select(ProjectRow).ToArray();
+        var result = await ProjectDictionarySearch.SyncAsync(context, rows);
+        return Results.Ok(new { status = result.Status, total = result.Total, indexed = result.IndexedIds.Count });
     }
 
     static async Task<(Batch? Batch, Candidate[]? Candidates)> ReadCandidatesAsync(Guid batchId,
@@ -300,8 +319,12 @@ public static class MapsDictionaryEndpoints
             return Error(400, "INVALID_DICTIONARY_SELECTION");
         try
         {
-            return await db.Database.CreateExecutionStrategy().ExecuteAsync<IResult>(async () =>
+            List<Entry>? committedEntries = null;
+            List<RegistrationReceipt>? committedReceipts = null;
+            var response = await db.Database.CreateExecutionStrategy().ExecuteAsync<IResult>(async () =>
             {
+                committedEntries = null;
+                committedReceipts = null;
                 db.ChangeTracker.Clear();
                 await using var transaction = db.Database.IsRelational()
                     ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
@@ -320,15 +343,15 @@ public static class MapsDictionaryEndpoints
                 var publicNames = await PublicNamesAsync(context, entries.Where(entry => !previous.Any(row => Conflicts(row, entry)))
                     .Select(entry => new Candidate(entry.ColumnId, entry.Label, entry.PhysicalName, entry.DataType, "")));
                 if (publicNames is null) return Error(503, "PUBLIC_DICTIONARY_CHECK_UNAVAILABLE");
-                var results = new List<object>();
+                var results = new List<RegistrationReceipt>();
                 foreach (var entry in entries)
                 {
                     if (previous.Any(row => Same(row, entry)))
-                    { results.Add(new { entry.ColumnId, entry.Label, status = "existing_project" }); continue; }
+                    { results.Add(new(entry.ColumnId, entry.Label, "existing_project")); continue; }
                     if (previous.Any(row => Conflicts(row, entry)))
-                    { results.Add(new { entry.ColumnId, entry.Label, status = "conflict" }); continue; }
+                    { results.Add(new(entry.ColumnId, entry.Label, "conflict")); continue; }
                     if (InPublic(publicNames, entry.Label, entry.PhysicalName))
-                    { results.Add(new { entry.ColumnId, entry.Label, status = "existing_public" }); continue; }
+                    { results.Add(new(entry.ColumnId, entry.Label, "existing_public")); continue; }
                     db.Decisions.Add(new Decision
                     {
                         BatchId = batchId, Stage = Stage, Action = Register,
@@ -337,12 +360,37 @@ public static class MapsDictionaryEndpoints
                         Actor = context.User.Identity?.Name ?? "", Note = JsonSerializer.Serialize(entry, Json),
                     });
                     previous.Add(entry);
-                    results.Add(new { entry.ColumnId, entry.Label, status = "registered" });
+                    results.Add(new(entry.ColumnId, entry.Label, "registered"));
                 }
                 await db.SaveChangesAsync(ct);
                 if (transaction is not null) await transaction.CommitAsync(ct);
+                committedEntries = entries;
+                committedReceipts = results;
                 return Results.Ok(results);
             });
+            if (committedEntries is null || committedReceipts is null) return response;
+            // Search writes are outside the SQL transaction and its retry strategy.
+            var selected = committedEntries.Where(entry => committedReceipts.Any(receipt =>
+                receipt.ColumnId == entry.ColumnId && (receipt.Status is "registered" or "existing_project"))).ToArray();
+            if (selected.Length == 0) return response;
+            try
+            {
+                var records = (await ReadAsync(db, null, ct)).Where(row => selected.Any(entry => Same(row.Entry, entry))).ToArray();
+                var sync = await ProjectDictionarySearch.SyncAsync(context, records.Select(ProjectRow).ToArray());
+                return Results.Ok(committedReceipts.Select(receipt =>
+                {
+                    if (receipt.Status is not ("registered" or "existing_project")) return receipt;
+                    var entry = selected.Single(value => value.ColumnId == receipt.ColumnId);
+                    var matching = records.Where(row => Same(row.Entry, entry)).ToArray();
+                    var status = matching.Length == 1 ? sync.For(matching[0].Id.ToString("D")) : "pending";
+                    return receipt with { SearchStatus = status };
+                }).ToArray());
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is InvalidOperationException or System.Data.Common.DbException)
+            {
+                return Results.Ok(committedReceipts.Select(receipt => receipt.Status is "registered" or "existing_project"
+                    ? receipt with { SearchStatus = "pending" } : receipt).ToArray());
+            }
         }
         catch (Exception ex) when (ex is TargetStoreException or ResultStoreException or InvalidOperationException or JsonException)
         { return Error(503, "TARGET_DICTIONARY_METADATA_UNAVAILABLE"); }
