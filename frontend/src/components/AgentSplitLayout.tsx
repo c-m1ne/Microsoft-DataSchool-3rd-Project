@@ -1,6 +1,8 @@
+// 2026-11-29(일) [에이전트 아이콘을 반짝임으로 바꿔 달라는 요청]으로 다시 열기 버튼의 Claude 이미지를 반짝임 마크로 수정
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { agentWidthLimits, clampAgentWidth } from './agentSplitLayoutMath.mjs';
 import './agentSplitLayout.css';
+import { SparkleMark } from '../pages/aiLocal/AgentIcons';
 
 type AgentSplitLayoutProps = {
   children: ReactNode;
@@ -124,7 +126,7 @@ export function AgentSplitLayout({ children, agent, agentOpen = true, storageKey
       </div>
       <div className="maps-agent-split-panel"><SplitCtx.Provider value={split}>{agent}</SplitCtx.Provider></div>
       {folded && <button type="button" className="maps-agent-reopen" onClick={() => setFolded(false)}>
-        <img src={`${import.meta.env.BASE_URL}claude-mark.png`} alt="" width={20} height={20} />{reopenLabel}
+        <SparkleMark size={20} />{reopenLabel}
       </button>}
     </>}
   </div>;

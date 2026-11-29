@@ -235,8 +235,9 @@
 .maps-agent-hero .maps-agent-tool-count{background:#fff;color:#1d1d1f;}
 .maps-agent-hero .maps-agent-context,.maps-agent-hero .maps-agent-body{background:#f5f5f7;}
 .maps-agent-hero .maps-agent-history-panel>button{border-radius:8px;}
-.maps-agent-hero .maps-agent-avatar{width:30px;height:30px;border-radius:50%;background:#fff;border:1px solid #e5e5ea;}
-.maps-agent-hero .maps-agent-avatar img{display:block;width:18px;height:18px;}
+/* 2026-11-29(일) [에이전트 아이콘을 반짝임으로 바꿔 달라는 요청]으로 대화 아이콘을 어두운 둥근 사각형 + 흰 별로 수정 */
+.maps-agent-hero .maps-agent-avatar{width:30px;height:30px;border-radius:9px;background:#1d1d1f;color:#fff;border:0;}
+.maps-agent-hero .maps-agent-avatar svg{display:block;}
 .maps-agent-hero .maps-agent-bubble{background:#fff;border:1px solid #e5e5ea;border-radius:4px 14px 14px 14px;}
 .maps-agent-hero .maps-agent-turn.user p{background:var(--b1D1D1F);color:var(--on-strong);border-radius:14px 14px 4px 14px;}
 .maps-agent-hero .maps-agent-apply{background:#fff;border-radius:12px;}
@@ -246,7 +247,7 @@
 .maps-agent-hero .maps-agent-composer-footer button,.maps-agent-hero .maps-agent-composer-footer .maps-agent-send{border-radius:8px;}
 .maps-agent-hero .maps-agent-palette{border-radius:10px;}
 /* 2026-11-28(토) [헤더 아이콘을 Claude 공식 이미지로 바꿔 달라는 요청]으로 이미지 크기 스타일 추가 */
-.maps-agent-hero .maps-agent-logo img{display:block;width:24px;height:24px;}
+.maps-agent-hero .maps-agent-logo svg{display:block;width:24px;height:24px;}
 
 /* 2026-11-28(토) [좁아지면 헤더가 깨지고 기록 · 새 채팅을 입력창 아래로 옮겨 달라는 요청]으로 헤더 오른쪽 버튼 묶음, 입력창 아래 도구 버튼, 한 줄 말줄임 스타일 추가 */
 .maps-agent-hero .maps-agent-header-actions{margin-left:auto;display:flex;gap:6px;flex:none;}
