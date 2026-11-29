@@ -10,7 +10,7 @@ internal sealed record TargetMappingEvidence(string TargetColumn, string TargetT
 
 internal static class AzureOpenAiEvidenceAssistant
 {
-    private static readonly DefaultAzureCredential Credential = new();
+    private static readonly DefaultAzureCredential Credential = Maps.Api.Integrations.OperationTimeouts.CreateCredential();
     private static readonly string[] Scopes = ["https://cognitiveservices.azure.com/.default"];
 
     internal static bool IsEnabled(IConfiguration configuration) =>

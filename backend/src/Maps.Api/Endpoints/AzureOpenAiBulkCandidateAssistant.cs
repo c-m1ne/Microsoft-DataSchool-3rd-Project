@@ -12,7 +12,7 @@ internal sealed record BulkSourceColumn(string Id, string Name, string? Type,
 /// <summary>Generates independent, review-only suggestions for the current Source preview.</summary>
 internal static class AzureOpenAiBulkCandidateAssistant
 {
-    private static readonly DefaultAzureCredential Credential = new();
+    private static readonly DefaultAzureCredential Credential = Maps.Api.Integrations.OperationTimeouts.CreateCredential();
     private static readonly string[] Scopes = ["https://cognitiveservices.azure.com/.default"];
 
     internal static async Task<IReadOnlyDictionary<string, AiDraftCandidate>> GenerateAsync(

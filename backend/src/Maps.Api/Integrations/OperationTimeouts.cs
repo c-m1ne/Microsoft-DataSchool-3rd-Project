@@ -14,6 +14,13 @@ internal static class OperationTimeouts
 
     public static DefaultAzureCredential CreateCredential() => new(CreateCredentialOptions());
 
+    public static ManagedIdentityCredentialOptions CreateManagedCredentialOptions() => new(ManagedIdentityId.SystemAssigned)
+    {
+        Retry = { NetworkTimeout = System.Threading.Timeout.InfiniteTimeSpan }
+    };
+
+    public static ManagedIdentityCredential CreateManagedCredential() => new(CreateManagedCredentialOptions());
+
     public static BlobClientOptions CreateBlobOptions() => new()
     {
         Retry = { NetworkTimeout = System.Threading.Timeout.InfiniteTimeSpan }

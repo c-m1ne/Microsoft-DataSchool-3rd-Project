@@ -22,6 +22,7 @@ public class OperationTimeoutTests
     {
         var expected = System.Threading.Timeout.InfiniteTimeSpan;
         Assert.Equal(expected, OperationTimeouts.CreateCredentialOptions().Retry.NetworkTimeout);
+        Assert.Equal(expected, OperationTimeouts.CreateManagedCredentialOptions().Retry.NetworkTimeout);
         Assert.Equal(expected, OperationTimeouts.CreateBlobOptions().Retry.NetworkTimeout);
         Assert.Equal(expected, OperationTimeouts.CreateDataLakeOptions().Retry.NetworkTimeout);
     }

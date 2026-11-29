@@ -10,8 +10,8 @@ internal static class ProjectDictionarySearch
 {
     const string Edition = "maps-project-standard-v1";
     const string Prefix = "maps-project-";
-    static readonly ManagedIdentityCredential Managed = new(ManagedIdentityId.SystemAssigned);
-    static readonly DefaultAzureCredential Local = new();
+    static readonly ManagedIdentityCredential Managed = Maps.Api.Integrations.OperationTimeouts.CreateManagedCredential();
+    static readonly DefaultAzureCredential Local = Maps.Api.Integrations.OperationTimeouts.CreateCredential();
     static readonly TokenRequestContext Scope = new(["https://search.azure.com/.default"]);
     static string ReferenceId(MapsDictionaryEndpoints.Row row) => Prefix + Guid.Parse(row.Id).ToString("N");
     static string Quote(string value) => "'" + value.Replace("'", "''", StringComparison.Ordinal) + "'";

@@ -13,7 +13,7 @@ internal sealed record MappingAiAnswer(string? SourceId, string Reason);
 /// <summary>Independent, review-only suggestions for rule-unmatched Target columns.</summary>
 internal static class AzureOpenAiMappingSuggestionAssistant
 {
-    private static readonly DefaultAzureCredential Credential = new();
+    private static readonly DefaultAzureCredential Credential = Maps.Api.Integrations.OperationTimeouts.CreateCredential();
     private static readonly string[] Scopes = ["https://cognitiveservices.azure.com/.default"];
 
     internal static async Task<IReadOnlyDictionary<string, MappingAiAnswer>> GenerateAsync(

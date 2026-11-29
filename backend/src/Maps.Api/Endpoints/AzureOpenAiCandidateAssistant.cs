@@ -11,7 +11,7 @@ internal sealed record AiDraftCandidate(string? Term, string Reason, ModelTarget
 /// <summary>Generates an independent, unverified logical term using only scoped Source information.</summary>
 internal static class AzureOpenAiCandidateAssistant
 {
-    private static readonly DefaultAzureCredential Credential = new();
+    private static readonly DefaultAzureCredential Credential = Maps.Api.Integrations.OperationTimeouts.CreateCredential();
     private static readonly string[] Scopes = ["https://cognitiveservices.azure.com/.default"];
 
     internal static async Task<AiDraftCandidate> GenerateRequiredAsync(
