@@ -1,3 +1,4 @@
+// 2026-11-30(월) [AI 매핑 화면 버튼 배치 · 박스 정리 · 에이전트 모양 변경 요청]으로 저장 · 실행 버튼을 한 줄로 모으고 새로고침 아래에 엑셀 다운로드를 두며, 흩어진 박스를 줄이고 에이전트를 타겟 설계 에이전트 모양으로 수정
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { Modal } from '../../components/Modal';
@@ -7,6 +8,7 @@ import type { CustomerTargetRow } from '../../data/targetConfirm';
 import { verifiedMappingSourceName } from './customerMappingTargets';
 import { allowsIdentity, buildRecommendedChoices, buildReviewDecision, canPublishMapping, confirmableRecommendationLinks, dateParser, overlayReviewDrafts, remainingUnlinkedExclusion, reviewComplete, reviewDeliveryKey, reviewTargetLinks, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
 import { AgentIcon } from '../aiLocal/AgentIcons';
+import { AgentAssistantTurn, MappingAgentFrame } from './MappingAgentFrame';
 import { OperationalWorkbookButton } from './OperationalWorkbookButton';
 import { MappingExecutionPanel, RetryIconButton } from './MappingExecutionPanel';
 import type { StatusTone } from '../../data/mappingExecution';
@@ -27,7 +29,7 @@ const statusLabel = { approved: '승인', excluded: '이행 제외', rejected: '
 
 type ReviewPanelProps = {
   batchId: string; onExit: () => void; initialTarget?: CustomerTargetRow; inventoryRows?: readonly CustomerTargetRow[];
-  renderScopePicker?: (blocked: boolean) => ReactNode;
+  renderScopePicker?: (blocked: boolean, extra?: ReactNode) => ReactNode;
 };
 
 export function MappingLedgerReviewPanel(props: ReviewPanelProps) {
@@ -36,14 +38,12 @@ export function MappingLedgerReviewPanel(props: ReviewPanelProps) {
   if (props.initialTarget?.mappingMode !== 'independent' || props.initialTarget.sourceScope !== 'table' || files.length !== 2)
     return <FileReviewPanel {...props} />;
   const fileId = files.find(file => file.fileId === selectedFile)?.fileId ?? files[0].fileId;
-  return <FileReviewPanel {...props} key={fileId} fileId={fileId} renderScopePicker={blocked => <>
-    {props.renderScopePicker?.(blocked)}
-    <label className="maps-local-card am-unified-scope">매핑할 원본 파일
+  return <FileReviewPanel {...props} key={fileId} fileId={fileId} renderScopePicker={blocked => props.renderScopePicker?.(blocked,
+    <label className="am-unified-file">매핑할 원본 파일
       <select value={fileId} disabled={blocked} onChange={event => setSelectedFile(event.target.value)}>
         {files.map(file => <option key={file.fileId} value={file.fileId}>{file.name}</option>)}
       </select>
-    </label>
-  </>} />;
+    </label>)} />;
 }
 
 function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, renderScopePicker, fileId }: ReviewPanelProps & { fileId?: string }) {
@@ -340,12 +340,14 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
         setError('');
         setReview({ sourceId: link.source?.columnId, target: link.target, intent });
       };
-      const agentContent = <>
-          <div className="maps-agent-tasks">
-            <button type="button" onClick={() => setAgentTopic('links')}><span className="maps-agent-icon">✧</span><span><strong>연결 근거 살펴보기</strong><small>Target {links.length}개 · 현재 판본</small></span></button>
-            <button type="button" onClick={() => setAgentTopic('pending')}><span className="maps-agent-icon">≡</span><span><strong>미검토 원본 확인</strong><small>{pending.length}개 · 직접 검토 필요</small></span></button>
-            <button type="button" onClick={() => setAgentTopic('types')}><span className="maps-agent-icon">◇</span><span><strong>자료형·변환 방식 확인</strong><small>변환 인자 및 엔진 제약</small></span></button>
-          </div>
+      const agentChips = <div className="maps-agent-term-chips"><strong>이렇게 살펴보세요</strong>
+        <div>
+          <button type="button" onClick={() => setAgentTopic('links')}>연결 근거 살펴보기 · 타겟 {links.length}개</button>
+          <button type="button" onClick={() => setAgentTopic('pending')}>미검토 원본 확인 · {pending.length}개</button>
+          <button type="button" onClick={() => setAgentTopic('types')}>자료형 · 변환 방식 확인</button>
+        </div>
+      </div>;
+      const agentDetail = <>
           {agentTopic === 'links' && <section className="maps-agent-apply"><strong>현재 연결 근거</strong>{links.map(l => <div className="maps-agent-diff" key={targetKey(l.target.tableId,l.target.columnId)}>
             <code>{l.source?.name ?? '미연결'}</code><span>→</span><code>{l.target.name}</code><small>{l.decision?.local ? '검토 완료 · 미저장' : basisLabel[l.basis]}</small>
             <button type="button" className="maps-local-button" disabled={busy} onClick={() => openTarget(l)}>연결 검토</button>
@@ -355,9 +357,9 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
       </>;
       return {
         currentTable,
-        agentContent,
-        before: <>
-        {!renderScopePicker && <>
+        agentChips,
+        agentDetail,
+        before: !renderScopePicker ? <>
         <div className="am-target-picker-label">매핑할 타겟 테이블</div>
         <details className="am-target-picker" key={currentTable}>
           <summary aria-disabled={busy || tables.length === 1} onClick={e => { if (busy || tables.length === 1) e.preventDefault(); }}>
@@ -365,23 +367,25 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
             <span className="am-target-picker-controls"><span className="am-target-picker-status">서버 설계 확정</span>{tables.length > 1 && <span className="am-target-picker-trigger">다른 Target 선택 <span className="am-target-picker-chevron" /></span>}</span>
           </summary>
           {tables.length > 1 && <div className="am-target-options" role="group" aria-label="매핑할 Target 선택">{tables.map(t => <button key={t} type="button" aria-pressed={t === currentTable} disabled={busy || asking} onClick={e => { e.currentTarget.closest('details')?.removeAttribute('open'); setTableId(t); setReview(undefined); setShowAll(false); setTurns([]); setQuestion(''); setAskError(''); }}><strong>{t}</strong>{t === currentTable && <span>현재 선택</span>}</button>)}</div>}
-        </details></>}
+        </details>
         <section className="am-operational-graph" aria-label="매핑할 고객 원본" style={{marginBottom: 12}}>
-          {!renderScopePicker && <><div className="am-target-picker-label">매핑할 고객 원본</div>
+          <div className="am-target-picker-label">매핑할 고객 원본</div>
           <div className="am-restored-source-tab">{sourceName ?? snapshot.scope.sourceTable}</div>
-          {sourceName && sourceName !== snapshot.scope.sourceTable && <p className="maps-local-secondary">{snapshot.scope.sourceTable}</p>}</>}
-          {!fileId && <button type="button" className="maps-local-button" onClick={() => setAgentOpen(v => !v)}>{agentOpen ? 'MAPSgent 닫기' : 'MAPSgent'}</button>}
-          {snapshot.decisions.some(d=>d.stale) && <p role="alert">이전 판본 결정은 되돌린 후 다시 검토해 주세요.</p>}
+          {sourceName && sourceName !== snapshot.scope.sourceTable && <p className="maps-local-secondary">{snapshot.scope.sourceTable}</p>}
         </section>
-        </>,
+        </> : null,
         editor: <div style={{ minWidth: 0 }}>
             <section id="operational-mapping-columns" className="am-operational-graph" aria-label="Source와 Target 연결">
               <div className="am-unified-graph-heading">
                 <h3>컬럼 연결 검토</h3>
-                <button type="button" className="maps-local-button dark" disabled={busy || asking || !confirmable.length}
-                  onClick={() => confirmRecommendations()}>일괄 확정 · {confirmable.length}개</button>
+                <div className="am-unified-graph-actions">
+                  {!fileId && <button type="button" className="maps-local-button" onClick={() => setAgentOpen(v => !v)}>{agentOpen ? 'MAPSgent 닫기' : 'MAPSgent 열기'}</button>}
+                  <button type="button" className="maps-local-button dark" disabled={busy || asking || !confirmable.length}
+                    onClick={() => confirmRecommendations()}>일괄 확정 · {confirmable.length}개</button>
+                </div>
               </div>
-              <p className="am-operational-empty-links">현재 Target의 서버 추천 연결을 확인하고 확정하세요. 전체 컬럼 확정 시 DB에 저장합니다.</p>
+              {snapshot.decisions.some(d=>d.stale) && <p role="alert">이전 판본 결정은 되돌린 후 다시 검토해 주세요.</p>}
+              <p className="am-operational-empty-links">현재 타겟의 서버 추천 연결을 확인하고 확정하세요. 전체 컬럼 확정 시 DB에 저장합니다.</p>
               <p role="status">{snapshot.scope.recommendationKind === 'ai_mapping_suggestions'
                 ? snapshot.scope.modelUsed ? 'AI·규칙 추천 준비 완료' : '규칙 추천 준비 완료 · 추가 AI 호출 불필요'
                 : '규칙 추천 결과 · AI 추천 미등록'} · 확정 가능 {confirmable.length}개</p>
@@ -432,10 +436,10 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
               {pending.length>0 && <button type="button" className="maps-local-button" disabled={busy} onClick={()=>openSource(pending[0].columnId)}>다음 미검토 원본 · {pending.length}개</button>}
             </section>
           </div>,
-        finish: <>
-        <OperationalWorkbookButton batchId={batchId} fileId={fileId} expected={serverSnapshot} disabled={busy || executionBusy || executionPreparing || !complete}
-          render={(workbookButton, workbookLog) => {
-            // 2026-11-27(금) [저장 및 실행 영역 버튼을 보기 쉽게 나누고 상태를 한 줄로 보여 달라는 요청]으로 위 줄에 엑셀 다운로드 · 매핑결과저장, 아래 줄에 타겟모델저장 · 매핑엔진실행을 두고 상태는 3칸 한 줄로 수정
+        workbook: (render: (button: ReactNode, log: ReactNode) => ReactNode) => <OperationalWorkbookButton batchId={batchId} fileId={fileId} expected={serverSnapshot}
+          disabled={busy || executionBusy || executionPreparing || !complete} render={render} />,
+        finish: (side: ReactNode, workbookLog: ReactNode) => {
+            // 2026-11-30(월) [AI 매핑 버튼 배치 요청]으로 매핑결과저장 · 타겟모델저장 · 매핑엔진실행을 한 줄로 모으고, 오른쪽에 새로고침 아래 타겟모델 Excel 다운로드를 두도록 수정
             const renderFinish = (executionButtons: ReactNode, executionLog: ReactNode, executionStatus?: { text: string; tone: StatusTone; candidateReady: boolean; deliveryVerified: boolean }) => {
               const delivered = executionStatus?.deliveryVerified === true;
               const steps: { key: string; label: string; text: string; tone: StatusTone }[] = [
@@ -446,17 +450,15 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
                 { key: 'run', label: '매핑엔진 실행', tone: executionStatus?.tone ?? 'next', text: executionStatus?.text ?? '매핑엔진 실행 대기 · DB 저장 필요' },
               ];
               const current = steps.find(x => x.tone === 'err') ?? steps.find(x => x.tone === 'run') ?? steps.find(x => x.tone !== 'done') ?? steps[steps.length - 1];
-              return <section className="am-mapping-finish am-finish-workflow" aria-label="매핑 결과 저장 및 실행">
-              <div className="am-finish-toolbar am-finish-toolbar-top" role="group" aria-label="매핑 결과 내보내기 및 저장 버튼">
-                {workbookButton}
+              return <section className="am-mapping-finish am-finish-workflow am-finish-grid" aria-label="매핑 결과 저장 및 실행">
+              <div className="am-finish-toolbar" role="group" aria-label="매핑결과저장, 타겟모델저장, 매핑엔진 실행 버튼">
                 <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !allReviewed || !drafts.length}
                   onClick={() => void completeReview()}>매핑결과저장</button>
-              </div>
-              <div className="am-finish-toolbar" role="group" aria-label="타겟모델 저장 및 매핑엔진 실행 버튼">
                 <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || executionPreparing || !complete}
                   onClick={() => void publish()}>타겟모델저장</button>
                 {executionButtons}
               </div>
+              <div className="am-finish-side" role="group" aria-label="새로고침 및 타겟모델 Excel 다운로드">{side}</div>
               <div className={`am-finish-bar ${current.tone}`} role="status" aria-live="polite" aria-label="저장 및 실행 상태">
                 <span className="am-finish-bar-icon" aria-hidden="true">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={current.tone === 'done' ? 'M5 12.5l4.5 4.5L19 7.5' : current.tone === 'err' ? 'M12 7v6 M12 17h.01' : 'M5 12h14 M13 6l6 6-6 6'} /></svg>
@@ -491,8 +493,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
                   <RetryIconButton disabled onClick={() => undefined} /></div>,
                 null,
               );
-          }} />
-        </>,
+        },
         after: <>
         {review && <Modal label="매핑 근거 및 결정" width={620} radius={8} onClose={()=>{if(!busy)setReview(undefined);}}>
           {/* 2026-11-27(금) [매핑 팝업을 사이트 스타일로 바꾸는 요청]으로 머리글과 원본→타겟 요약을 카드 형태로 수정 */}
@@ -535,37 +536,40 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
     })() : null;
 
   const waiting = busy && (!snapshot || recommending);
-  const agent = <aside className="maps-agent-panel maps-agent-mapping" aria-label="MAPSgent 매핑 근거">
-    <header className="maps-agent-header">
-      <span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
-      <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>매핑 · 현재 서버 판본 근거</span></div>
-      <button type="button" className="maps-agent-tool icon-only" aria-label="MAPSgent 닫기" onClick={() => setAgentOpen(false)}><AgentIcon name="close" /></button>
-    </header>
-    <div className="maps-agent-context"><span>보고 있는 대상</span><span className="maps-agent-badge">{workspace?.currentTable ?? initialTarget?.tableId ?? '타겟 확인 중'}</span></div>
-    <div className="maps-agent-body">
-      <div className="maps-agent-greeting"><h2>어떤 매핑을 살펴볼까요?</h2><p>{workspace ? '현재 Target의 AI 추천과 연결 근거를 확인하고 질문할 수 있어요.' : '매핑을 준비하면 현재 연결 근거와 컬럼별 추천을 확인할 수 있어요.'}</p></div>
-      {workspace?.agentContent}
-          <section className="maps-agent-apply" aria-label="AI 매핑 대화">
-            {turns.map((turn,i) => <p key={i}><strong>{turn.role === 'user' ? '나' : 'MAPSgent'}</strong> · {turn.text}</p>)}
-            {askError && <p role="alert">{askError}</p>}
-          </section>
-    </div>
-        <form className="maps-agent-composer" onSubmit={event => { event.preventDefault(); if (workspace?.currentTable) void askAgent(workspace.currentTable); }}>
-          <textarea aria-label="매핑 질문" value={question} maxLength={240} rows={2} disabled={asking || busy || !workspace}
-            placeholder="추천 근거·자료형 질문 (개인정보 및 실제 데이터 값 입력 금지)" onChange={e=>setQuestion(e.target.value)}/>
-          <div className="maps-agent-composer-footer"><div><span>서버 판본 근거 · 모델 사용 여부는 응답 후 확인</span></div>
-            <button type="submit" className="maps-agent-send" aria-label={asking ? '답변 생성 중' : '질문 보내기'} disabled={asking || busy || !workspace || !question.trim()}>↑</button></div>
-        </form>
-  </aside>;
+  const agent = <MappingAgentFrame running={asking} onClose={() => setAgentOpen(false)}
+    reference={<>
+      <span className="maps-agent-badge"><AgentIcon name="database" size={13} />매핑 · 현재 서버 판본 근거</span>
+      <span className="maps-agent-badge"><AgentIcon name="table" size={13} />{workspace?.currentTable ?? initialTarget?.tableId ?? '타겟 확인 중'}</span>
+    </>}
+    composer={<form className="maps-agent-composer" onSubmit={event => { event.preventDefault(); if (workspace?.currentTable) void askAgent(workspace.currentTable); }}>
+      <textarea aria-label="매핑 질문" value={question} maxLength={240} rows={2} disabled={asking || busy || !workspace}
+        placeholder="추천 근거·자료형 질문 (개인정보 및 실제 데이터 값 입력 금지)" onChange={e=>setQuestion(e.target.value)}/>
+      <div className="maps-agent-composer-footer"><div><span className="maps-agent-model-status">서버 판본 근거 · 모델 사용 여부는 응답 후 확인</span></div>
+        <button type="submit" className="maps-agent-send" aria-label={asking ? '답변 생성 중' : '질문 보내기'} disabled={asking || busy || !workspace || !question.trim()}><AgentIcon name="send" size={17} strokeWidth={2.2} /></button></div>
+    </form>}>
+    <AgentAssistantTurn>
+      <div className="maps-agent-bubble">
+        <strong className="maps-agent-ask">어떤 매핑을 살펴볼까요?</strong>
+        <p className="maps-agent-lead">{workspace ? '현재 타겟의 AI 추천과 연결 근거를 확인하고 질문할 수 있어요.' : '매핑을 준비하면 현재 연결 근거와 컬럼별 추천을 확인할 수 있어요.'}</p>
+        {workspace?.agentChips}
+      </div>
+      {workspace?.agentDetail}
+    </AgentAssistantTurn>
+    {turns.map((turn,i) => turn.role === 'user'
+      ? <div key={i} className="maps-agent-turn user"><p>{turn.text}</p></div>
+      : <AgentAssistantTurn key={i}><div className="maps-agent-bubble"><div className="maps-agent-answer">{turn.text}</div></div></AgentAssistantTurn>)}
+    {askError && <p role="alert" className="maps-agent-error">{askError}</p>}
+  </MappingAgentFrame>;
+
+  const refreshButton = <button type="button" className="maps-local-button" onClick={() => void perform()} disabled={busy || asking || executionBusy || !api || drafts.length > 0}>새로고침</button>;
+  const backButton = !renderScopePicker && <button type="button" className="maps-local-button" onClick={async () => { if (!drafts.length || await confirm({ title: '이전 화면으로 이동할까요?', message: '저장하지 않은 검토가 사라져요.', confirmLabel: '이동', cancelLabel: '머무르기' })) onExit(); }} disabled={busy || asking || executionBusy}>이전</button>;
 
   return <section className="am-operational-review" aria-label="운영 매핑 검토" aria-busy={busy}>
     {renderScopePicker?.(busy || asking || executionBusy || drafts.length > 0)}
-    <div className="am-operational-actions" aria-label="매핑 화면 이동 및 조회">
-      {!renderScopePicker && <button type="button" className="maps-local-button" onClick={async () => { if (!drafts.length || await confirm({ title: '이전 화면으로 이동할까요?', message: '저장하지 않은 검토가 사라져요.', confirmLabel: '이동', cancelLabel: '머무르기' })) onExit(); }} disabled={busy || asking || executionBusy}>이전</button>}
-      <button type="button" className="maps-local-button" onClick={() => void perform()} disabled={busy || asking || executionBusy || !api || drafts.length > 0}>새로고침</button>
-    </div>
-    {message && <p role="status">{message}</p>}
-    {workspace?.finish}
+    {message && <p role="status" className="am-operational-message">{message}</p>}
+    {workspace
+      ? workspace.workbook((workbookButton, workbookLog) => workspace.finish(<>{backButton}{refreshButton}{workbookButton}</>, workbookLog))
+      : <div className="am-operational-actions" aria-label="매핑 화면 이동 및 조회">{backButton}{refreshButton}</div>}
     {error && <div role="alert"><p>{error}</p>
       {!snapshot && <button type="button" className="maps-local-button dark" disabled={busy}
         onClick={() => void perform(undefined, true)}>매핑 후보 다시 준비</button>}

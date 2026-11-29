@@ -47,6 +47,21 @@ export function engineStates(targets: ExportTargetInfo[], goldLoaded: boolean): 
 
 export const isValidExportTable = (name: string) => /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name);
 
+// 2026-11-30(월) [대상 DB에 만들 테이블 구조(CREATE TABLE)를 입력하는 요청]으로 스키마 검사 추가. 서버(ExportEndpoints.CheckSchema)와 같은 규칙이다
+const DDL_RX = /^CREATE\s+TABLE\s+([A-Za-z_][A-Za-z0-9_]{0,63})\s*\(([\s\S]+)\)$/i;
+export const SCHEMA_DDL_MAX = 8000;
+
+export function checkExportSchema(ddl: string, table: string): string | null {
+  const text = ddl.trim().replace(/;\s*$/, '');
+  if (text === '') return null;
+  if (text.length > SCHEMA_DDL_MAX) return `스키마는 ${SCHEMA_DDL_MAX.toLocaleString()}자까지 넣을 수 있어요.`;
+  if (text.includes(';') || text.includes('--') || text.includes('/*')) return 'CREATE TABLE 문 하나만 넣어 주세요. 주석과 세미콜론은 쓸 수 없어요.';
+  const m = DDL_RX.exec(text);
+  if (!m) return 'CREATE TABLE 테이블이름 ( ... ) 형태로 넣어 주세요.';
+  if (table !== '' && m[1].toLowerCase() !== table.toLowerCase()) return `스키마의 테이블 이름(${m[1]})이 Gold 테이블 이름(${table})과 달라요.`;
+  return null;
+}
+
 export function exportErrorMessage(err: unknown): string {
   try {
     const body = JSON.parse((err as Error).message) as { message?: string };
@@ -60,7 +75,8 @@ export function createGoldExportApi(call: ApiCall) {
   return {
     listTargets: () => call<ExportTargetInfo[]>('/api/export-targets', { cache: 'no-store' }),
     list: (batchId: string) => call<BatchExportInfo[]>(root(batchId), { cache: 'no-store' }),
-    start: (batchId: string, targetId: string, tableName: string) =>
-      call<{ id: string; status: string }>(root(batchId), { method: 'POST', body: JSON.stringify({ targetId, tableName }) }),
+    // 2026-11-30(월) [대상 DB 테이블 구조 입력 요청]으로 schemaDdl 전달 추가(비어 있으면 보내지 않는다)
+    start: (batchId: string, targetId: string, tableName: string, schemaDdl?: string) =>
+      call<{ id: string; status: string }>(root(batchId), { method: 'POST', body: JSON.stringify({ targetId, tableName, ...(schemaDdl?.trim() ? { schemaDdl: schemaDdl.trim() } : {}) }) }),
   };
 }

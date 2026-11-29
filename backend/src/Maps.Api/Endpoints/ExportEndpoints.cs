@@ -1,3 +1,4 @@
+// 2026-11-30(월) [대상 DB에 만들 테이블 구조(CREATE TABLE)를 받으려고] 스키마 검사와 파이프라인 전달 추가
 // 2026-11-29(일) [Gold 테이블을 Azure SQL · MySQL · PostgreSQL로 내보내려고] 대상 연결 관리와 내보내기 시작 · 상태 엔드포인트 추가
 using System.Security.Claims;
 using System.Text.RegularExpressions;
@@ -10,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Maps.Api.Endpoints;
 
 public record ExportTargetSave(string Name, string Service, string Engine, string DatabaseName, Guid FabricPipelineId);
-public record ExportStart(Guid TargetId, string TableName);
+public record ExportStart(Guid TargetId, string TableName, string? SchemaDdl = null);
 
 public static partial class ExportEndpoints
 {
@@ -20,6 +21,23 @@ public static partial class ExportEndpoints
     // 테이블 이름은 파이프라인의 TRUNCATE 스크립트에 그대로 들어가므로 식별자 문자만 허용한다
     [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]{0,63}$")] private static partial Regex TableRx();
     public static bool IsValidTable(string name) => TableRx().IsMatch(name);
+
+    // 스키마는 파이프라인이 대상 DB에서 그대로 실행하므로 CREATE TABLE 문 하나(이름 = 내보낼 테이블)만 허용한다. 문장을 이어 붙일 수 있는 세미콜론과 주석은 막는다
+    [GeneratedRegex(@"^CREATE\s+TABLE\s+([A-Za-z_][A-Za-z0-9_]{0,63})\s*\([\s\S]+\)$", RegexOptions.IgnoreCase)] private static partial Regex DdlRx();
+    public const int SchemaMax = 8000;
+    public static string? CheckSchema(string? ddl, string table, out string? clean)
+    {
+        clean = null;
+        var text = (ddl ?? "").Trim().TrimEnd(';').Trim();
+        if (text.Length == 0) return null;
+        if (text.Length > SchemaMax) return "스키마가 너무 길어요.";
+        if (text.Contains(';') || text.Contains("--") || text.Contains("/*")) return "CREATE TABLE 문 하나만 넣어 주세요.";
+        var m = DdlRx().Match(text);
+        if (!m.Success) return "CREATE TABLE 테이블이름 ( ... ) 형태로 넣어 주세요.";
+        if (!string.Equals(m.Groups[1].Value, table, StringComparison.OrdinalIgnoreCase)) return "스키마의 테이블 이름이 Gold 테이블 이름과 달라요.";
+        clean = text;
+        return null;
+    }
 
     public static void MapExports(this IEndpointRouteBuilder app)
     {
@@ -85,6 +103,8 @@ public static partial class ExportEndpoints
         {
             if (!IsValidTable(body.TableName ?? ""))
                 return Results.BadRequest(new { code = "export_table_invalid", message = "테이블 이름을 확인해 주세요." });
+            if (CheckSchema(body.SchemaDdl, body.TableName!, out var schema) is { } schemaError)
+                return Results.BadRequest(new { code = "export_schema_invalid", message = schemaError });
             if (await db.Batches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == batchId, ct) is not { } batch) return Results.NotFound();
             if (batch.RejectedAt is not null) return Results.Conflict(new { code = "batch_rejected", message = "반려된 배치는 내보낼 수 없어요." });
             if (await db.ExportTargets.AsNoTracking().FirstOrDefaultAsync(t => t.Id == body.TargetId && !t.Archived, ct) is not { } target)
@@ -110,7 +130,7 @@ public static partial class ExportEndpoints
                 return Results.Conflict(new { code = "export_running", message = "내보내는 중이에요." });
             }
 
-            try { row.FabricJobId = await runner.StartAsync(target.FabricPipelineId, table, ct); }
+            try { row.FabricJobId = await runner.StartAsync(target.FabricPipelineId, table, schema, ct); }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 row.Status = ExportStatuses.Failed; row.FailureCode = "export_start_failed"; row.CompletedAt = DateTime.UtcNow; row.Version = Guid.NewGuid();

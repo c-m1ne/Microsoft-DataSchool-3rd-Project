@@ -121,8 +121,10 @@ test('mapping recommendation uses the shared spinner only while the recommendati
   assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId, undefined, initialTarget\?\.revision\);\s*\} finally \{\s*setRecommending\(false\);/);
   assert.match(panel, /const waiting = busy && \(!snapshot \|\| recommending\)/);
   assert.match(panel, /<AgentSplitLayout storageKey="mapping"[\s\S]*?agent=\{agent\}>[\s\S]*?\{waiting \? <section[\s\S]*?<WaitingCard ring minHeight=\{240\}/);
-  assert.match(panel, /const agent = <aside className="maps-agent-panel maps-agent-mapping"/);
-  assert.match(panel, /\{workspace\?\.agentContent\}/);
+  // 2026-11-30(월) [AI 매핑 에이전트를 타겟 설계 에이전트와 같은 모양으로 바꾸는 요청]으로 에이전트 틀 사용 시험으로 수정
+  assert.match(panel, /const agent = <MappingAgentFrame running=\{asking\}/);
+  assert.match(panel, /\{workspace\?\.agentChips\}/);
+  assert.match(panel, /\{workspace\?\.agentDetail\}/);
   assert.match(panel, /disabled=\{asking \|\| busy \|\| !workspace\}/);
   assert.match(panel, /renderScopePicker\?\.\(busy \|\| asking \|\| executionBusy \|\| drafts.length > 0\)/);
   assert.match(panel, /\{workspace\?\.after\}/);

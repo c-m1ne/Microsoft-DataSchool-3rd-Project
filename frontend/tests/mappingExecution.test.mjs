@@ -112,7 +112,9 @@ test('mapping delivery actions precede the shared log without changing the execu
   const execution = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../src/pages/mapping/mapping.css', import.meta.url), 'utf8');
   // 2026-11-27(금) [저장 및 실행 영역을 위 줄(엑셀 다운로드 · 매핑결과 DB저장)과 아래 줄(타겟모델저장 · 매핑엔진실행)로 나눠서] 순서 확인을 수정
-  assert.match(ledger, /am-finish-toolbar-top"[\s\S]*?\{workbookButton\}[\s\S]*?completeReview\(\)[\s\S]*?className="am-finish-toolbar"[\s\S]*?publish\(\)[\s\S]*?\{executionButtons\}[\s\S]*?className="am-finish-bar[\s\S]*?className="am-finish-details"[\s\S]*?\{workbookLog\}[\s\S]*?\{executionLog\}/);
+  // 2026-11-30(월) [매핑결과저장 · 타겟모델저장 · 매핑엔진실행을 한 줄로, 새로고침 아래에 엑셀 다운로드를 두는 요청]으로 순서 확인을 수정
+  assert.match(ledger, /className="am-finish-toolbar"[\s\S]*?completeReview\(\)[\s\S]*?publish\(\)[\s\S]*?\{executionButtons\}[\s\S]*?className="am-finish-side"[\s\S]*?\{side\}[\s\S]*?className="am-finish-bar[\s\S]*?className="am-finish-details"[\s\S]*?\{workbookLog\}[\s\S]*?\{executionLog\}/);
+  assert.match(ledger, /<>\{backButton\}\{refreshButton\}\{workbookButton\}<\/>/);
   assert.match(ledger, /disabled=\{busy \|\| executionBusy \|\| !allReviewed \|\| !drafts.length\}/);
   assert.match(ledger, /disabled=\{busy \|\| executionBusy \|\| executionPreparing \|\| !complete\}/);
   assert.match(workbook, /render\(button, log\)/);
@@ -139,7 +141,7 @@ test('Gold 후보가 준비되면 AI 매핑 화면에 골드 테이블 적재하
 // 2026-11-27(금) [저장 및 실행 영역을 컬럼 연결 검토 위로 옮기고 안내 문구를 지우라는 요청]으로 위치 · 이름 시험 추가
 test('저장 및 실행 영역은 컬럼 연결 검토 위에 있고 버튼 이름은 매핑결과저장이다', () => {
   const ledger = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
-  assert.ok(ledger.indexOf('{workspace?.finish}') > 0 && ledger.indexOf('{workspace?.finish}') < ledger.indexOf('{workspace?.before}'));
+  assert.ok(ledger.indexOf('workspace.finish(') > 0 && ledger.indexOf('workspace.finish(') < ledger.indexOf('{workspace?.before}'));
   assert.match(ledger, />매핑결과저장<\/button>/);
   assert.doesNotMatch(ledger, /매핑결과 DB저장/);
   assert.doesNotMatch(ledger, /Receipt 저장 및 읽기 검증을 완료했어요/);

@@ -1,6 +1,8 @@
+// 2026-11-30(월) [AI 매핑 박스 정리 · 에이전트 모양 변경 요청]으로 매핑할 원본 파일 선택을 대상 선택 카드 안으로 합치고 빈 에이전트도 같은 모양으로 수정
 // 2026-11-04(수) [화면설계서 SCR-009 구현]으로 AI 매핑 화면(브리핑 · 연결선 · 승인 반려 · 근거 팝업 · 매핑 도우미) 추가
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import type { ReactNode } from 'react';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
@@ -20,6 +22,7 @@ import { useDirectCsvSession } from '../ai/DirectCsvSession';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { PageHeading } from '../aiLocal/DevTargetLayout';
 import { AgentIcon } from '../aiLocal/AgentIcons';
+import { MappingAgentFrame, AgentAssistantTurn } from './MappingAgentFrame';
 import '../aiLocal/aiLocal.css';
 import './mappingWebPreview.css';
 import { useConfirm } from '../../components/Confirm';
@@ -209,7 +212,7 @@ export function OperationalMappingPage() {
   if (useInventory) {
     const reviewing = !!batchId && enteredBatch === batchId && !!enteredTarget &&
       !!selectedTarget && customerMappingTargetKey(enteredTarget) === customerMappingTargetKey(selectedTarget);
-    const renderScopePicker = (reviewBlocked: boolean) => {
+    const renderScopePicker = (reviewBlocked: boolean, extra?: ReactNode) => {
       const blocked = inventoryBusy || selectionBusy || reviewBlocked;
       const targets = sourceFilterKey ? rows.filter(row => sourceBindingKey(row) === sourceFilterKey) : rows;
       return <section className="maps-local-card am-unified-scope" aria-label="매핑 대상 선택">
@@ -234,6 +237,7 @@ export function OperationalMappingPage() {
             </select>
           </label>
         </div>
+        {extra}
         <div className="am-unified-scope-footer">
           <span>{reviewBlocked ? '현재 작업 완료 또는 미저장 검토 취소 후 대상을 변경할 수 있어요.' :
             '서버에 확정된 타겟과 연결된 원본만 선택할 수 있어요.'}</span>
@@ -264,13 +268,13 @@ export function OperationalMappingPage() {
               setSelectedKey(customerMappingTargetKey({ ...selectedTarget, revision }));
               setInventoryRefresh(value => value + 1);
             }} />}
-        {!selectedMulti && <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agent={<aside className="maps-agent-panel" aria-label="MAPSgent 매핑 근거">
-          <header className="maps-agent-header"><span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
-            <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>매핑 · 서버 근거</span></div>
-          </header>
-          <div className="maps-agent-body"><div className="maps-agent-greeting"><h2>어떤 매핑을 살펴볼까요?</h2>
-            <p>매핑을 준비하면 현재 연결 근거와 컬럼별 추천을 확인할 수 있어요.</p></div></div>
-        </aside>}>
+        {!selectedMulti && <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agent={<MappingAgentFrame
+          reference={<span className="maps-agent-badge"><AgentIcon name="database" size={13} />매핑 · 서버 근거</span>}>
+          <AgentAssistantTurn><div className="maps-agent-bubble">
+            <strong className="maps-agent-ask">어떤 매핑을 살펴볼까요?</strong>
+            <p className="maps-agent-lead">매핑을 준비하면 현재 연결 근거와 컬럼별 추천을 확인할 수 있어요.</p>
+          </div></AgentAssistantTurn>
+        </MappingAgentFrame>}>
           <section className="maps-local-card" aria-label="컬럼 연결 검토">
             <h3>컬럼 연결 검토</h3>
             {actions}

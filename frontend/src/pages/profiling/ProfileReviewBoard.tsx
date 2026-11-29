@@ -1,10 +1,11 @@
+// 2026-11-30(월) [개발계 확인용 표시를 지우고 요약 카드 글씨를 선명하게, 아이콘 자리에 이모티콘을 넣어 달라는 요청]으로 범례 제거와 요약 카드 수정
 // 2026-11-28(토) [승인된 프로파일링 리뷰 목업 반영]으로 요약 카드 · 컬럼 표 · 상세 패널 화면 추가 (확인 전 영역은 개발계에서 빨강 · 주황 박스로 표시)
 // 2026-11-28(토) [결과가 없을 때도 개발계에서 박스를 확인하려고] 파일이 없어도 화면 틀을 비어 있는 채로 보이도록 수정
 import { useEffect, useMemo, useState } from 'react';
 import type { ProfilingColumn, ProfilingFile } from '../../data/types';
 import { badCount, distributionNote, filterRows, hasDistribution, missRate, segments, summarize, valueType } from './profileReview.mjs';
 import type { ReviewFilter } from './profileReview.mjs';
-import { MarkDot, ReviewMarkLegend } from './ReviewMark';
+import { MarkDot } from './ReviewMark';
 
 const n = (v: number) => v.toLocaleString('ko-KR');
 const dash = <span style={{ color: 'var(--f6E6E73)' }}>—</span>;
@@ -12,12 +13,12 @@ const card = { background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)',
 const SEG_COLOR = { standard: 'var(--b1D1D1F)', normalizable: 'var(--b6E6E73)', invalid: 'var(--danger-solid)', null: 'var(--bAEAEB2)', blank: 'var(--bC7C7CC)' } as const;
 const GRID = 'minmax(0, 1.6fr) 96px minmax(0, 1fr) 150px 80px 100px';
 
-function SummaryCard({ label, value, tint, on, onClick }: { label: string; value: number | null; tint: string; on?: boolean; onClick?: () => void }) {
+function SummaryCard({ label, value, tint, icon, on, onClick }: { label: string; value: number | null; tint: string; icon: string; on?: boolean; onClick?: () => void }) {
   const body = (
     <>
-      <span aria-hidden="true" style={{ width: 44, height: 44, flex: 'none', borderRadius: 4, background: tint }} />
+      <span aria-hidden="true" style={{ width: 44, height: 44, flex: 'none', borderRadius: 4, background: tint, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22 }}>{icon}</span>
       <span>
-        <span style={{ display: 'block', fontSize: 13, color: 'var(--f6E6E73)' }}>{label}</span>
+        <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--f3A3A3C)' }}>{label}</span>
         <span style={{ display: 'block', fontSize: 28, fontWeight: 800, lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' }}>{value === null ? '—' : n(value)}</span>
       </span>
     </>
@@ -133,7 +134,6 @@ export function ProfileReviewBoard({ files, fileLabel, onFile }: { files: Profil
   );
   return (
     <>
-      <ReviewMarkLegend />
       {!file && <div role="note" style={{ ...card, padding: '14px 20px', marginBottom: 16, fontSize: 14, color: 'var(--f6E6E73)' }}>데이터 없음 · 프로파일링 결과를 아직 받지 못했어요</div>}
       {files.length > 1 && file && (
         <label style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16, fontSize: 13, color: 'var(--f6E6E73)' }}>
@@ -144,10 +144,10 @@ export function ProfileReviewBoard({ files, fileLabel, onFile }: { files: Profil
         </label>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 16, marginBottom: 16 }}>
-        <SummaryCard label="전체 행" value={sum.rows} tint="var(--bF2F2F4)" />
-        <SummaryCard label="전체 컬럼" value={sum.columns} tint="var(--bF2F2F4)" />
-        <SummaryCard label="누락이 있는 컬럼" value={sum.missing} tint="#FFF1DB" on={filter === 'miss'} onClick={() => setFilter(filter === 'miss' ? 'all' : 'miss')} />
-        <SummaryCard label="형식 불일치 컬럼" value={sum.bad} tint="#FDECEA" on={filter === 'bad'} onClick={() => setFilter(filter === 'bad' ? 'all' : 'bad')} />
+        <SummaryCard label="전체 행" value={sum.rows} tint="var(--bF2F2F4)" icon="📄" />
+        <SummaryCard label="전체 컬럼" value={sum.columns} tint="var(--bF2F2F4)" icon="🗂️" />
+        <SummaryCard label="누락이 있는 컬럼" value={sum.missing} tint="#FFF1DB" icon="⚠️" on={filter === 'miss'} onClick={() => setFilter(filter === 'miss' ? 'all' : 'miss')} />
+        <SummaryCard label="형식 불일치 컬럼" value={sum.bad} tint="#FDECEA" icon="❌" on={filter === 'bad'} onClick={() => setFilter(filter === 'bad' ? 'all' : 'bad')} />
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.65fr) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
         <section aria-label="컬럼 목록" style={{ ...card, padding: 20, minWidth: 0 }}>

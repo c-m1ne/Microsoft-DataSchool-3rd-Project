@@ -27,7 +27,7 @@
 .am-operational-toolbar select { display: block; width: 100%; margin-top: 6px; min-height: 42px; }
 .am-operational-graph, .am-operational-editor { min-width: 0; background: var(--bFFFFFF); border: 1px solid var(--fE5E5EA); border-radius: 18px; padding: 16px; }
 .am-operational-graph .am-section-head { flex-wrap: wrap; align-items: center; overflow-wrap: anywhere; }
-.am-operational-empty-links { margin: 0 0 14px; font-size: 13px; color: var(--f6E6E73); }
+.am-operational-empty-links { margin: 0 0 14px; font-size: 13px; color: var(--danger); }
 .am-operational-graph-scroll { overflow: auto; max-height: 580px; }
 .am-operational-grid { display: grid; min-width: 512px; align-items: start; }
 .am-operational-heading { height: 26px; font-size: 12px; color: var(--f6E6E73); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -84,10 +84,9 @@
 .maps-unified-mapping .am-unified-fields select { border-radius: 0; min-height: 36px; font-size: 14px; }
 .maps-unified-mapping .am-unified-fields label { font-size: 12px; }
 .maps-unified-mapping .maps-agent-split { column-gap: 4px; }
+/* 2026-11-30(월) [AI 매핑 에이전트를 타겟 모델 에이전트와 같은 모양으로 바꿔 달라는 요청]으로 옅은 머리말 덮어쓰기와 모서리 2px 지정 제거 */
 /* 2026-11-27(금) [AI 에이전트 창이 아직도 작다는 요청]으로 창 높이를 화면 높이에 맞춰 더 키우고, 아래 모서리를 끌어 직접 늘릴 수 있게 수정 */
-.maps-unified-mapping .maps-agent-panel { border-radius: 2px; top: 12px; height: clamp(660px, calc(100vh - 110px), 1200px); min-height: 560px; max-height: none; resize: vertical; }
-.maps-unified-mapping .maps-agent-header { background: var(--bF5F5F7); color: var(--f1D1D1F); }
-.maps-unified-mapping .maps-agent-header-title span { color: var(--f6E6E73); }
+.maps-unified-mapping .maps-agent-panel { top: 12px; height: clamp(660px, calc(100vh - 110px), 1200px); min-height: 560px; max-height: none; resize: vertical; }
 .maps-unified-mapping .maps-local-target-empty-icon { border-radius: 2px; border: 1px solid var(--fE5E5EA); }
 .maps-unified-mapping .am-operational-node,
 .maps-unified-mapping .am-restored-target,
@@ -188,3 +187,29 @@
 @media (prefers-reduced-motion: reduce) { .am-finish-bar-steps li.run i { animation: none; } }
 .am-restored-small { padding: 0 6px !important; font-size: 10.5px !important; }
 .am-restored-target-name { min-width: 70px; }
+
+/* 2026-11-30(월) [AI 매핑 화면 박스가 흩어져 보기 힘들고 본문이 짧다는 요청]으로 저장 버튼 묶음 · 파일 선택 · 에이전트 문구 · 본문 최소 높이 스타일 추가 */
+.maps-unified-mapping .am-unified-scope .am-unified-file { display: flex; flex-direction: column; gap: 7px; margin-top: 14px; font-size: 12px; font-weight: 600; color: var(--f6E6E73); }
+.maps-unified-mapping .am-unified-scope .am-unified-file select { width: 100%; min-height: 36px; font-size: 14px; border-radius: 0; }
+.am-operational-message { margin: 0 0 12px; font-size: 13px; color: var(--f6E6E73); }
+.am-unified-graph-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.maps-unified-mapping .am-operational-graph:not([aria-label="매핑할 고객 원본"]) { min-height: 520px; box-sizing: border-box; }
+.maps-agent-lead { margin: 6px 0 0; font-size: 13px; line-height: 1.55; color: var(--f6E6E73); }
+.maps-agent-error { margin: 8px 0 0; font-size: 13px; color: var(--danger); }
+.am-operational-review .am-finish-workflow.am-finish-grid {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 12px; align-items: start;
+}
+.am-operational-review .am-finish-grid > .am-finish-toolbar { grid-column: 1; grid-row: 1; padding: 0; }
+.am-operational-review .am-finish-grid > .am-finish-side {
+  grid-column: 2; grid-row: 1 / span 3; display: flex; flex-direction: column; gap: 8px; min-width: 150px;
+}
+.am-operational-review .am-finish-grid > .am-finish-side > button,
+.am-operational-review .am-finish-grid > .am-finish-side > .maps-local-button { width: 100%; justify-content: center; }
+.am-operational-review .am-finish-grid > .am-finish-bar,
+.am-operational-review .am-finish-grid > .am-finish-next,
+.am-operational-review .am-finish-grid > .am-finish-details { grid-column: 1; margin-top: 0; }
+@media (max-width: 850px) {
+  .am-operational-review .am-finish-workflow.am-finish-grid { grid-template-columns: 1fr; }
+  .am-operational-review .am-finish-grid > .am-finish-side { grid-column: 1; grid-row: auto; flex-direction: row; flex-wrap: wrap; }
+  .am-operational-review .am-finish-grid > .am-finish-side > button { width: auto; flex: 1 1 auto; }
+}

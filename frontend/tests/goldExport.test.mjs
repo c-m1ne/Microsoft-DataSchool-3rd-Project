@@ -9,7 +9,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/data/goldExport.ts'
 }).outputText;
 const mod = { exports: {} };
 new Function('exports', 'require', 'module', code)(mod.exports, () => null, mod);
-const { engineStates, isValidExportTable, exportErrorMessage } = mod.exports;
+const { engineStates, isValidExportTable, exportErrorMessage, checkExportSchema } = mod.exports;
 
 const azure = { id: 'a', name: '개발 Azure SQL', service: 'Azure SQL', engine: 'sqlserver', databaseName: 'SQLDB-Maps-Targets' };
 
@@ -46,4 +46,19 @@ test('테이블 이름은 식별자 문자만 허용한다', () => {
 test('서버 오류 문구를 그대로 보여 주고 본문이 없으면 기본 문구를 쓴다', () => {
   assert.equal(exportErrorMessage(new Error(JSON.stringify({ message: '이미 내보낸 배치예요. 다시 내보낼 수 없어요.' }))), '이미 내보낸 배치예요. 다시 내보낼 수 없어요.');
   assert.match(exportErrorMessage(new Error('boom')), /다시 시도/);
+});
+
+// 2026-11-30(월) [대상 DB 테이블 구조 입력 요청]으로 스키마 검사 시험 추가
+const ddl = 'CREATE TABLE CONSULTATION_EVENT (\n  CONSULTATION_EVENT_NO VARCHAR(64) NOT NULL PRIMARY KEY,\n  CONSULTATION_CONTENT VARCHAR(4000),\n  CONSULTATION_EVENT_DTM DATETIME\n);';
+
+test('CREATE TABLE 하나이고 테이블 이름이 같으면 통과한다(대소문자 무시, 끝 세미콜론 허용)', () => {
+  assert.equal(checkExportSchema(ddl, 'consultation_event'), null);
+  assert.equal(checkExportSchema('', 'x'), null);
+});
+
+test('다른 문장 · 주석 · 다른 테이블 이름은 막는다', () => {
+  assert.ok(checkExportSchema(ddl, 'OTHER'));
+  assert.ok(checkExportSchema('DROP TABLE A', 'A'));
+  assert.ok(checkExportSchema('CREATE TABLE A (X INT); DROP TABLE B', 'A'));
+  assert.ok(checkExportSchema('CREATE TABLE A (X INT) -- x', 'A'));
 });

@@ -1,3 +1,4 @@
+// 2026-11-30(월) [요약 카드 글씨를 선명하게 하고 아이콘 자리에 이모티콘을 넣고 격리 12행 보기 버튼을 없애 달라는 요청]으로 요약 카드 수정과 격리 보기 버튼 제거
 // 2026-11-28(토) [실버 테이블 적재 DQ 목업 반영]으로 DQ 검사 결과를 요약 카드 · 비율 · 탭(기술 경고 · 의미 타입 검사 · 격리 상세) 화면으로 추가 (확인 전 영역은 개발계에서 빨강 · 주황 박스로 표시)
 // 2026-11-29(일) [DQ 결과 화면 2단계: 기술 경고 · 의미 타입 검사 탭을 서버 집계로 채워서] 프로파일링 조회를 없애고 서버가 준 경고 · 의미 타입 행을 쓰도록 수정
 // 2026-11-29(일) [DQ 결과 화면 3단계: 격리 상세를 실제 격리 행으로 보여주려고] 실제 제공자에서는 격리 상세 탭과 격리 보기 버튼이 격리 행 목록(DqQuarantineList)을 쓰도록 수정 (미리보기 제공자는 기존 분포 표 그대로)
@@ -18,12 +19,12 @@ type Tab = 'tech' | 'semantic' | 'quarantine';
 const TABS: Array<[Tab, string]> = [['tech', '기술 경고'], ['semantic', '의미 타입 검사'], ['quarantine', '격리 상세']];
 
 // 2026-11-29(일) [DQ 요약 카드에 실제 행 수를 보여주려고] 값이 없을 때 문구를 고르게 수정 (행 수를 저장하지 않은 실행은 조회 불가, 전체 합계를 못 낼 때는 —)
-function Stat({ label, value, tint, empty }: { label: string; value: number | null; tint: string; empty: string }) {
+function Stat({ label, value, tint, icon, empty }: { label: string; value: number | null; tint: string; icon: string; empty: string }) {
   return (
     <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 16, padding: 20, width: '100%', boxSizing: 'border-box' }}>
-      <span aria-hidden="true" style={{ width: 44, height: 44, flex: 'none', borderRadius: 4, background: tint }} />
+      <span aria-hidden="true" style={{ width: 44, height: 44, flex: 'none', borderRadius: 4, background: tint, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22 }}>{icon}</span>
       <span>
-        <span style={{ display: 'block', fontSize: 13, color: 'var(--f6E6E73)' }}>{label}</span>
+        <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--f3A3A3C)' }}>{label}</span>
         {value === null
           ? <span style={{ display: 'block', fontSize: 16, fontWeight: 500, lineHeight: '33px', color: 'var(--f6E6E73)' }}>{empty}</span>
           : <span style={{ display: 'block', fontSize: 28, fontWeight: 800, lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' }}>{n(value)}</span>}
@@ -38,7 +39,7 @@ const percent = (rate: number | null) => {
   return p === null ? '—' : `${p}%`;
 };
 
-export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result: DqCheckResult; fileId: string; onFile: (id: string) => void; onQuarantine: () => void }) {
+export function DqResultBoard({ result, fileId, onFile }: { result: DqCheckResult; fileId: string; onFile: (id: string) => void }) {
   const provider = useDataProvider();
   const [tab, setTab] = useState<Tab>('semantic');
 
@@ -67,10 +68,10 @@ export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result
       </label>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 16, marginBottom: 16 }}>
-        <Stat label="입력 행" value={cur.total} tint="var(--bF2F2F4)" empty={empty} />
-        <Stat label="Silver 후보" value={cur.ok} tint="#E3F4EC" empty={empty} />
-        <Stat label="격리" value={cur.quarantined} tint="#FDECEA" empty={empty} />
-        <Stat label="빈 행 제외" value={cur.excludedBlank ?? null} tint="var(--bF2F2F4)" empty={empty} />
+        <Stat label="입력 행" value={cur.total} tint="var(--bF2F2F4)" icon="📥" empty={empty} />
+        <Stat label="Silver 후보" value={cur.ok} tint="#E3F4EC" icon="✅" empty={empty} />
+        <Stat label="격리" value={cur.quarantined} tint="#FDECEA" icon="🚧" empty={empty} />
+        <Stat label="빈 행 제외" value={cur.excludedBlank ?? null} tint="var(--bF2F2F4)" icon="🧹" empty={empty} />
       </div>
       {cur.id === 'all' && (pending > 0 || missing > 0 || notReady > 0) && (
         <p role="status" style={{ margin: '-4px 0 16px', fontSize: 13, color: 'var(--f6E6E73)' }}>
@@ -96,9 +97,6 @@ export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result
           Silver 후보 비율
           <b style={{ fontSize: 22, fontVariantNumeric: 'tabular-nums' }}>{rate === null ? empty : `${rate}%`}</b>
         </span>
-        <button type="button" onClick={() => (provider.kind === 'api' ? setTab('quarantine') : onQuarantine())} style={{ font: 'inherit', fontSize: 14, fontWeight: 600, minHeight: 40, padding: '0 18px', borderRadius: 4, border: '1px solid var(--f1D1D1F)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
-          {cur.quarantined === null ? '격리 데이터 보기' : `격리 ${n(cur.quarantined)}행 보기`}
-        </button>
       </div>
 
       <div role="tablist" aria-label="DQ 검사 결과 종류" style={{ display: 'flex', gap: 28, borderBottom: '1px solid var(--fE5E5EA)', marginBottom: 16 }}>
