@@ -51,19 +51,25 @@ export function valueType(c) {
   return { label: SEMANTIC_TYPE[t.toUpperCase()] ?? t, status };
 }
 
+// 2026-11-29(일) [보련님 요청: 형식 검사 대상이 아닌 컬럼은 invalid_count가 NULL이 정상이라 불일치 없음이 —로 나오던 문제]로 집계 불가 판정을 추가
+/** 형식 불일치를 세지 못하는 컬럼인지: 형식 검사 결과(type_invalid_count)나 판정 상태(semantic_status)가 없거나, 의미 타입이 확정 · 후보인데 invalid_count가 없는 컬럼 */
+function cannotCountBad(c) {
+  if (num(c.typeInvalidCount) === null || !c.semanticStatus) return true;
+  return !!c.semanticType && ['CONFIRMED', 'CANDIDATE'].includes(c.semanticStatus) && num(c.invalidCount) === null;
+}
+
 /** 요약 카드 네 개: 전체 행 · 전체 컬럼 · 누락이 있는 컬럼 · 형식 불일치 컬럼. 알 수 없으면 null */
 // 2026-11-28(토) [결과가 없을 때 0으로 보이면 거짓이라] 컬럼이 하나도 없으면 모든 값을 null(알 수 없음)로 돌려주도록 수정
 export function summarize(columns) {
   if (columns.length === 0) return { rows: null, columns: null, missing: null, bad: null };
   const rows = columns.length > 0 ? num(columns[0].total) : null;
   const rates = columns.map(missRate);
-  const bads = columns.map(badCount);
   return {
     rows,
     columns: columns.length,
     missing: rates.some((v) => v === null) ? null : rates.filter((v) => v > 0).length,
-    // 2026-11-29(일) [형식 검사는 이메일 · 전화번호 · 생년월일 컬럼에만 값이 있어 나머지 컬럼 때문에 카드가 항상 —로 나오던 문제]로 검사한 컬럼만 세고, 검사한 컬럼이 하나도 없을 때만 null로 수정
-    bad: bads.every((v) => v === null) ? null : bads.filter((v) => v !== null && v > 0).length,
+    // 2026-11-29(일) [보련님 요청: 불일치 없음은 0, 집계 불가만 —]으로 집계 불가 컬럼이 하나라도 있으면 null, 아니면 불일치가 있는 컬럼 수(없으면 0)로 수정
+    bad: columns.some(cannotCountBad) ? null : columns.filter((c) => (badCount(c) ?? 0) > 0).length,
   };
 }
 

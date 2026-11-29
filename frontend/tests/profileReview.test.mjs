@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import { badCount, distributionNote, filterRows, hasDistribution, isCodeOrCategory, missRate, segments, summarize, valueType } from '../src/pages/profiling/profileReview.mjs';
 
 const col = (name, over = {}) => ({ name, total: 1000, nullCount: 0, emptyCount: 0, invalidCount: 0, ...over });
+// 2026-11-29(일) [형식 불일치 집계 불가 판정에 type_invalid_count · semantic_status가 필요해서] 요약 시험용 컬럼 추가
+const sc = (name, over = {}) => col(name, { typeInvalidCount: 0, semanticStatus: 'NONE', ...over });
 
 test('누락률은 NULL과 빈값을 더해 전체 행으로 나누고 소수 첫째 자리까지 본다', () => {
   assert.equal(missRate(col('a', { nullCount: 20, emptyCount: 15 })), 3.5);
@@ -41,16 +43,26 @@ test('값 유형은 display_type을 먼저, 없으면 semantic_type을 쓴다', 
 });
 
 test('요약 카드는 컬럼마다 값이 있을 때만 센다', () => {
-  const cols = [col('a'), col('b', { nullCount: 10 }), col('c', { invalidCount: 3 })];
+  const cols = [sc('a'), sc('b', { nullCount: 10 }), sc('c', { invalidCount: 3 })];
   assert.deepEqual(summarize(cols), { rows: 1000, columns: 3, missing: 1, bad: 1 });
-  const unknown = summarize([col('a', { invalidCount: undefined }), col('b', { invalidCount: undefined })]);
-  assert.equal(unknown.bad, null);
 });
 
-// 2026-11-29(일) [형식 검사는 일부 컬럼에만 있어 형식 불일치 컬럼 카드가 —로 나오던 문제]를 막으려고 시험 추가
-test('형식 검사를 하지 않은 컬럼이 섞여 있어도 검사한 컬럼 중 불일치가 있는 수를 센다', () => {
-  const cols = [col('EMAIL', { invalidCount: 8 }), col('PHONE', { invalidCount: 6 }), col('NAME', { invalidCount: undefined }), col('ID', { invalidCount: null }), col('OK', { invalidCount: 0 })];
+// 2026-11-29(일) [보련님 요청: 형식 불일치 컬럼 카드는 불일치 없음이면 0, 집계 불가만 —]으로 시험을 새 규칙에 맞게 수정
+test('형식 검사 대상이 아닌 컬럼(invalid_count NULL)이 섞여 있어도 불일치 컬럼 수를 센다', () => {
+  const cols = [sc('EMAIL', { invalidCount: 8, semanticType: 'EMAIL', semanticStatus: 'CONFIRMED' }), sc('PHONE', { invalidCount: 6, semanticType: 'PHONE', semanticStatus: 'CONFIRMED' }), sc('NAME', { invalidCount: undefined }), sc('ID', { invalidCount: null }), sc('OK', { invalidCount: 0 })];
   assert.equal(summarize(cols).bad, 2);
+});
+
+test('검사 대상 컬럼이 없거나 불일치가 없으면 0이다', () => {
+  assert.equal(summarize([sc('A', { invalidCount: null }), sc('B', { invalidCount: null })]).bad, 0);
+  assert.equal(summarize([sc('EMAIL', { invalidCount: 0, semanticType: 'EMAIL', semanticStatus: 'CONFIRMED' })]).bad, 0);
+});
+
+test('의미 타입이 확정 · 후보인데 invalid_count가 없거나 판정 값이 없으면 집계 불가(null)다', () => {
+  assert.equal(summarize([sc('E', { invalidCount: null, semanticType: 'EMAIL', semanticStatus: 'CONFIRMED' })]).bad, null);
+  assert.equal(summarize([sc('E', { invalidCount: null, semanticType: 'EMAIL', semanticStatus: 'CANDIDATE' })]).bad, null);
+  assert.equal(summarize([sc('A', { typeInvalidCount: null })]).bad, null);
+  assert.equal(summarize([sc('A', { semanticStatus: null })]).bad, null);
 });
 
 test('컬럼 찾기 · 누락 있음 · 형식 불일치 필터와 정렬', () => {
