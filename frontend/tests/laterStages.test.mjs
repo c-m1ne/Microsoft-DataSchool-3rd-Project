@@ -102,3 +102,24 @@ test('원본 파일별 골드 적재 상태는 읽지 못한 파일이 있으면
   assert.equal(mergeGold([done, { phase: 'err', text: '' }]).phase, 'err');
   assert.equal(mergeGold([done, done]).phase, 'done');
 });
+
+// 2026-11-29(일) [뒤 단계 읽기가 느려도 진행 현황이 막히지 않게 했는지 확인하려고] 읽기 대기 제한 시험 추가
+import { createLaterReader } from '../src/data/laterReader.mjs';
+
+test('느린 읽기는 정해진 시간만 기다리고 지난번 값을 쓰며 끝나면 다음 호출에서 새 값을 쓴다', async () => {
+  const read = createLaterReader({ ttlMs: 100, waitMs: 20 });
+  const slow = () => new Promise((resolve) => setTimeout(() => resolve('new'), 60));
+  assert.equal(await read('a', () => Promise.resolve('first')), 'first');
+  await new Promise((resolve) => setTimeout(resolve, 110));
+  const started = Date.now();
+  assert.equal(await read('a', slow), 'first');
+  assert.ok(Date.now() - started < 55);
+  await new Promise((resolve) => setTimeout(resolve, 70));
+  assert.equal(await read('a', () => Promise.resolve('unused')), 'new');
+});
+
+test('처음부터 느리면 값 없이 돌려주고 읽기가 실패해도 오류를 던지지 않는다', async () => {
+  const read = createLaterReader({ ttlMs: 1000, waitMs: 10 });
+  assert.equal(await read('b', () => new Promise((resolve) => setTimeout(() => resolve('late'), 50))), undefined);
+  assert.equal(await createLaterReader()('c', () => Promise.reject(new Error('x'))), undefined);
+});
