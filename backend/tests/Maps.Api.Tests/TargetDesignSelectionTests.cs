@@ -111,6 +111,79 @@ public class TargetDesignSelectionTests
         Assert.Equal(2, (await ReadJson(await client.GetAsync(route))).GetProperty("tables").GetArrayLength());
     }
 
+    [Theory]
+    [InlineData("GOLD_LOADED", true)]
+    [InlineData("NOTHING_TO_LOAD", true)]
+    [InlineData("gold_failed", false)]
+    [InlineData("candidate_only", false)]
+    [InlineData("missing_claim", false)]
+    [InlineData("active_lock", false)]
+    [InlineData("approval_only", false)]
+    [InlineData("preparation_pending", false)]
+    [InlineData("dispatch_pending", false)]
+    [InlineData("another_approval", false)]
+    public async Task Target_selection_requires_settled_execution_and_preserves_release_history(string state, bool allowed)
+    {
+        using var app = new App();
+        using var client = await app.StartAsync();
+        var first = await client.PostAsJsonAsync(app.Route + "/confirm", Body("c1"));
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var firstRevision = (await ReadJson(first)).GetProperty("revision").GetString()!;
+        var second = await client.PostAsJsonAsync(app.Route + "/confirm",
+            Body("c2", requestId: "second-design", additionalDesign: true));
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        var secondRevision = (await ReadJson(second)).GetProperty("revision").GetString()!;
+        var before = app.Objects.Items.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
+
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+        var now = DateTime.UtcNow;
+        var release = new MappingExecutionRelease
+        {
+            Id = Guid.NewGuid(), BatchId = app.BatchId, CustomerId = app.CompanyId, FileId = Guid.NewGuid(),
+            Version = Guid.NewGuid(), InputDigest = new string('a', 64), InputJson = "{}", CreatedAt = now,
+            ApprovedAt = now, ActivatedAt = now, DispatchId = Guid.NewGuid(), CompletedAt = now,
+            ExecutionStatus = "CANDIDATE_READY", GoldCompletedAt = now, GoldStatus = "GOLD_LOADED",
+            GoldDispatchId = Guid.NewGuid(), GoldClaimId = Guid.NewGuid(), GoldMappingRunId = Guid.NewGuid(),
+        };
+        switch (state)
+        {
+            case "NOTHING_TO_LOAD": release.GoldStatus = state; break;
+            case "gold_failed": release.GoldStatus = "FAILED"; release.GoldCode = "synthetic_failure"; break;
+            case "candidate_only": release.GoldCompletedAt = null; release.GoldStatus = null; break;
+            case "missing_claim": release.GoldClaimId = null; break;
+            case "active_lock": release.ActiveBatchId = app.BatchId; break;
+            case "approval_only":
+                release.ActivatedAt = null; release.DispatchId = null; release.CompletedAt = null;
+                release.ExecutionStatus = null; release.GoldCompletedAt = null; release.GoldStatus = null;
+                release.GoldDispatchId = null; release.GoldClaimId = null; release.GoldMappingRunId = null;
+                break;
+            case "preparation_pending": release.PreparationCode = "preparation.pending.v1"; break;
+            case "dispatch_pending": release.CompletedAt = null; break;
+            case "another_approval":
+                db.MappingExecutionReleases.Add(new MappingExecutionRelease
+                {
+                    Id = Guid.NewGuid(), BatchId = app.BatchId, CustomerId = app.CompanyId, FileId = Guid.NewGuid(),
+                    Version = Guid.NewGuid(), InputDigest = new string('b', 64), InputJson = "{}", CreatedAt = now,
+                    ApprovedAt = now,
+                });
+                break;
+        }
+        db.MappingExecutionReleases.Add(release);
+        await db.SaveChangesAsync();
+        var history = JsonSerializer.Serialize(await db.MappingExecutionReleases.AsNoTracking().OrderBy(r => r.Id).ToListAsync());
+
+        var selection = await client.PostAsync(app.Route + "/select/" + secondRevision, null);
+        Assert.Equal(allowed ? HttpStatusCode.NoContent : HttpStatusCode.Conflict, selection.StatusCode);
+        if (!allowed)
+            Assert.Equal("TARGET_SELECTION_EXECUTION_LOCKED", (await ReadJson(selection)).GetProperty("code").GetString());
+        Assert.Equal(allowed ? secondRevision : firstRevision,
+            (await ReadJson(await client.GetAsync(app.Route))).GetProperty("revision").GetString());
+        Assert.Equal(history, JsonSerializer.Serialize(await db.MappingExecutionReleases.AsNoTracking().OrderBy(r => r.Id).ToListAsync()));
+        Assert.Equal(before.Count, app.Objects.Items.Count);
+        foreach (var kv in before) Assert.Equal(kv.Value, app.Objects.Items[kv.Key]);
+    }
+
     static async Task<JsonElement> ReadJson(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
 
