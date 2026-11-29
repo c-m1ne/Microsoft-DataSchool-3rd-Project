@@ -33,13 +33,15 @@ export interface EngineState {
   label: string;
   targets: ExportTargetInfo[];
   open: boolean;
+  locked: boolean;
 }
 
-// 엔진은 관리자가 등록한 대상 연결(파이프라인)이 있을 때만 열린다. 없으면 막는다
-export function engineStates(targets: ExportTargetInfo[]): EngineState[] {
+// 2026-11-29(일) [Gold 적재 전에는 내보내기를 못 하게] 적재 전 잠금 추가
+// Gold 적재가 끝나기 전에는 모두 잠기고, 끝난 뒤에는 관리자가 등록한 대상 연결(파이프라인)이 있는 엔진만 열린다. 없으면 막는다
+export function engineStates(targets: ExportTargetInfo[], goldLoaded: boolean): EngineState[] {
   return EXPORT_ENGINES.map(({ engine, label }) => {
     const mine = targets.filter((t) => t.engine === engine);
-    return { engine, label, targets: mine, open: mine.length > 0 };
+    return { engine, label, targets: mine, open: goldLoaded && mine.length > 0, locked: !goldLoaded };
   });
 }
 

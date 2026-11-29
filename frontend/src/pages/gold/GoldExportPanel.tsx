@@ -15,7 +15,8 @@ const STATUS = {
 } as const;
 
 export function GoldExportPanel() {
-  const { goldExport: api } = useDataProvider();
+  const provider = useDataProvider();
+  const api = provider.goldExport;
   const { session } = useSession();
   const confirm = useConfirm();
   const batchId = useSelectedBatch()?.id;
@@ -26,6 +27,9 @@ export function GoldExportPanel() {
   const [table, setTable] = useState('');
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
+  // 2026-11-29(일) [Gold 적재가 끝난 뒤에만 내보내려고] 적재 완료 여부를 읽어 잠금에 쓰도록 추가
+  const [goldLoaded, setGoldLoaded] = useState(false);
+  const readGold = provider.getGoldLoadResult;
 
   const reload = useCallback(async () => {
     if (!api || !batchId) return;
@@ -39,6 +43,14 @@ export function GoldExportPanel() {
   }, [api, batchId]);
 
   useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    if (!readGold || !batchId || goldLoaded) return;
+    let off = false;
+    const check = () => { readGold().then((r) => { if (!off && r?.exportReady) setGoldLoaded(true); }).catch(() => undefined); };
+    check();
+    const id = window.setInterval(check, 10000);
+    return () => { off = true; window.clearInterval(id); };
+  }, [readGold, batchId, goldLoaded]);
   const running = rows.some((r) => r.status === 'running');
   useEffect(() => {
     if (!running) return;
@@ -47,11 +59,11 @@ export function GoldExportPanel() {
   }, [running, reload]);
 
   if (!api || !batchId) return null;
-  const engines = engineStates(targets ?? []);
+  const engines = engineStates(targets ?? [], goldLoaded);
   const open = engines.flatMap((e) => e.targets);
   const target = open.find((t) => t.id === picked) ?? open[0];
   const tableOk = isValidExportTable(table);
-  const canStart = !viewer && !working && !!target && tableOk;
+  const canStart = goldLoaded && !viewer && !working && !!target && tableOk;
 
   const start = async () => {
     if (!target || !canStart) return;
@@ -71,8 +83,18 @@ export function GoldExportPanel() {
   return (
     <section style={card} aria-label="대상 DB로 내보내기">
       <h2 style={{ margin: '0 0 4px', fontSize: 17, fontWeight: 600 }}>대상 DB로 내보내기</h2>
-      <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginBottom: 12 }}>Gold 테이블을 대상 데이터베이스로 옮겨요. 준비되지 않은 DB는 선택할 수 없어요.</div>
-      {targets === undefined ? <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>대상 연결을 불러오고 있어요.</div> : engines.map((e) => e.open
+      <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginBottom: 12 }}>Gold 테이블을 대상 데이터베이스로 옮겨요. {goldLoaded ? '준비되지 않은 DB는 선택할 수 없어요.' : 'Gold 적재가 끝나면 내보낼 수 있어요.'}</div>
+      {targets === undefined ? <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>대상 연결을 불러오고 있어요.</div> : engines.map((e) => e.locked
+        ? (
+          <div key={e.engine} aria-disabled="true" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, borderRadius: 12, border: '1px solid var(--fE5E5EA)', background: 'var(--bF2F2F4)', color: 'var(--f6E6E73)', cursor: 'not-allowed' }}>
+            <span style={{ flex: 1 }}>
+              <b style={{ display: 'block', fontSize: 14, fontWeight: 600 }}>{e.label}</b>
+              <span style={{ display: 'block', fontSize: 12 }}>Gold 적재가 끝나면 열려요.</span>
+            </span>
+            <span style={{ fontSize: 12, fontWeight: 600 }}>잠겨 있어요</span>
+          </div>
+        )
+        : e.open
         ? e.targets.map((t) => {
           const on = t.id === target?.id;
           return (
@@ -97,7 +119,7 @@ export function GoldExportPanel() {
         ))}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
         <label htmlFor="export-table" style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>Gold 테이블 이름</label>
-        <input id="export-table" value={table} onChange={(e) => setTable(e.target.value.trim())} placeholder="예: gold_sales" spellCheck={false} aria-invalid={table !== '' && !tableOk}
+        <input id="export-table" disabled={!goldLoaded} value={table} onChange={(e) => setTable(e.target.value.trim())} placeholder="예: gold_sales" spellCheck={false} aria-invalid={table !== '' && !tableOk}
           style={{ font: 'inherit', fontFamily: mono, fontSize: 13, minHeight: 36, padding: '0 10px', borderRadius: 10, border: `1px solid ${table !== '' && !tableOk ? 'var(--danger)' : 'var(--fE5E5EA)'}`, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' }} />
         <button type="button" disabled={!canStart} onClick={() => void start()} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, marginLeft: 'auto', background: canStart ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: canStart ? 'pointer' : 'not-allowed', opacity: canStart ? 1 : 0.5 }}>내보내기</button>
       </div>
