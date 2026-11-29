@@ -16,14 +16,15 @@ if (string.IsNullOrWhiteSpace(conn) && !builder.Environment.IsDevelopment())
 builder.Services.AddDbContext<MapsDbContext>(o =>
 {
     if (string.IsNullOrWhiteSpace(conn)) o.UseInMemoryDatabase("maps-dev");
-    else o.UseSqlServer(WithUnlimitedSqlTimeouts(conn), sql => { sql.CommandTimeout(0); sql.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(10), errorNumbersToAdd: null); });
+    // 2026-11-17(화) [서버리스 DB가 멈춰 있다 깨어날 때 첫 요청이 연결 시간 초과로 실패해서] 연결 시간을 60초로 늘리고 일시 오류 재시도 추가
+    else o.UseSqlServer(WithConnectTimeout(conn), sql => sql.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(10), errorNumbersToAdd: null));
 });
 
-static string WithUnlimitedSqlTimeouts(string conn)
+// 2026-11-17(화) [연결 문자열에 시간 제한이 없으면 기본 15초라 DB가 깨어나기 전에 끊겨서] 지정하지 않았을 때만 60초로 설정
+static string WithConnectTimeout(string conn)
 {
     var b = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(conn);
-    b.ConnectTimeout = 0;
-    b.CommandTimeout = 0;
+    if (!b.ContainsKey("Connect Timeout") && !b.ContainsKey("Connection Timeout")) b.ConnectTimeout = 60;
     return b.ConnectionString;
 }
 
@@ -40,7 +41,7 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(Policies.RequesterOnly, p => p.RequireRole(Roles.Requester))
     .AddPolicy(MappingExecutionEndpoints.ServicePolicy, p => p.RequireAuthenticatedUser()
         .RequireAssertion(context => MappingExecutionEndpoints.IsService(context.User, builder.Configuration)));
-builder.Services.AddHttpClient("mapping-fabric", client => { client.BaseAddress = new Uri("https://api.fabric.microsoft.com/"); client.Timeout = System.Threading.Timeout.InfiniteTimeSpan; })
+builder.Services.AddHttpClient("mapping-fabric", client => client.BaseAddress = new Uri("https://api.fabric.microsoft.com/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
 // 2026-11-16(월) [적재 시작을 실제 Fabric 파이프라인 실행으로 연결]하려고 Fabric:WorkspaceId · PipelineId 설정이 있으면 실제 게이트웨이를 쓰도록 수정
@@ -50,8 +51,8 @@ if (string.IsNullOrWhiteSpace(fabricWorkspace) || string.IsNullOrWhiteSpace(fabr
     builder.Services.AddScoped<IFabricGateway, NotConfiguredFabricGateway>();
 else
 {
-    builder.Services.AddHttpClient("fabric", c => { c.BaseAddress = new Uri("https://api.fabric.microsoft.com/"); c.Timeout = System.Threading.Timeout.InfiniteTimeSpan; });
-    builder.Services.AddSingleton<Azure.Core.TokenCredential>(_ => OperationTimeouts.CreateCredential());
+    builder.Services.AddHttpClient("fabric", c => c.BaseAddress = new Uri("https://api.fabric.microsoft.com/"));
+    builder.Services.AddSingleton<Azure.Core.TokenCredential>(_ => new Azure.Identity.DefaultAzureCredential());
     builder.Services.AddScoped<IFabricGateway>(sp => new FabricGateway(
         sp.GetRequiredService<IHttpClientFactory>().CreateClient("fabric"),
         sp.GetRequiredService<Azure.Core.TokenCredential>(),
@@ -101,8 +102,8 @@ else
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<DirectCsvPreviewCache>();
 // The Azure model client is opt-in and never called during application startup.
-builder.Services.AddHttpClient("maps-openai", client => client.Timeout = System.Threading.Timeout.InfiniteTimeSpan);
-builder.Services.AddHttpClient("maps-search", client => client.Timeout = System.Threading.Timeout.InfiniteTimeSpan)
+builder.Services.AddHttpClient("maps-openai", client => client.Timeout = TimeSpan.FromSeconds(25));
+builder.Services.AddHttpClient("maps-search", client => client.Timeout = TimeSpan.FromSeconds(10))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<BronzeSnapshotService>();
 builder.Services.AddScoped<ProfilingResultService>();
@@ -117,7 +118,7 @@ else
     // 2026-11-16(월) [Teams 메시지에서 바로 사이트로 들어가도록] Teams:SiteUrl이 https 주소일 때만 열기 버튼에 쓰도록 추가
     var teamsSiteUrl = builder.Configuration["Teams:SiteUrl"];
     if (!Uri.TryCreate(teamsSiteUrl, UriKind.Absolute, out var siteUri) || siteUri.Scheme != Uri.UriSchemeHttps) teamsSiteUrl = null;
-    builder.Services.AddSingleton<ITeamsNotifier>(_ => new TeamsWebhookNotifier(new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan }, teamsAdminUrl, teamsRequesterUrl, teamsSiteUrl));
+    builder.Services.AddSingleton<ITeamsNotifier>(_ => new TeamsWebhookNotifier(new HttpClient { Timeout = TimeSpan.FromSeconds(15) }, teamsAdminUrl, teamsRequesterUrl, teamsSiteUrl));
 }
 // 2026-11-09(월) [stmapspoc01 권한이 준비되어] Storage:AccountName 설정이 있으면 Blob 업로드 주소 발급을 쓰도록 수정
 var storageAccount = builder.Configuration["Storage:AccountName"];
@@ -126,16 +127,16 @@ if (string.IsNullOrWhiteSpace(storageAccount))
 else
     // 2026-11-18(수) [반려할 때 배치 폴더를 한 번에 지우려고] 폴더 삭제용 Data Lake 클라이언트를 함께 넘기도록 수정
     builder.Services.AddSingleton<IUploadUrlIssuer>(_ => new BlobUploadUrlIssuer(
-        new Azure.Storage.Blobs.BlobServiceClient(new Uri($"https://{storageAccount}.blob.core.windows.net"), OperationTimeouts.CreateCredential(), OperationTimeouts.CreateBlobOptions()),
-        new Azure.Storage.Files.DataLake.DataLakeServiceClient(new Uri($"https://{storageAccount}.dfs.core.windows.net"), OperationTimeouts.CreateCredential(), OperationTimeouts.CreateDataLakeOptions()),
+        new Azure.Storage.Blobs.BlobServiceClient(new Uri($"https://{storageAccount}.blob.core.windows.net"), new Azure.Identity.DefaultAzureCredential()),
+        new Azure.Storage.Files.DataLake.DataLakeServiceClient(new Uri($"https://{storageAccount}.dfs.core.windows.net"), new Azure.Identity.DefaultAzureCredential()),
         builder.Configuration["Storage:Container"] ?? "data"));
 // 2026-11-18(수) [회원사 등록 때 Entra 계정을 확인하려고] Entra 설정이 있으면 Graph 사용자 조회를 쓰도록 추가 (서버 관리 ID에 Graph User.Read.All 권한 필요)
 if (!string.IsNullOrWhiteSpace(entraTenant) && !string.IsNullOrWhiteSpace(entraClient))
 {
-    builder.Services.AddHttpClient("graph", c => { c.BaseAddress = new Uri("https://graph.microsoft.com/"); c.Timeout = System.Threading.Timeout.InfiniteTimeSpan; });
+    builder.Services.AddHttpClient("graph", c => c.BaseAddress = new Uri("https://graph.microsoft.com/"));
     builder.Services.AddSingleton<IEntraDirectory>(sp => new GraphEntraDirectory(
         sp.GetRequiredService<IHttpClientFactory>().CreateClient("graph"),
-        OperationTimeouts.CreateCredential(),
+        new Azure.Identity.DefaultAzureCredential(),
         sp.GetRequiredService<ILogger<GraphEntraDirectory>>()));
 }
 else
@@ -164,7 +165,7 @@ if (string.IsNullOrWhiteSpace(storageAccount) || string.IsNullOrWhiteSpace(targe
 else
     builder.Services.AddSingleton<ITargetStore>(_ => new AdlsTargetStore(
         new BlobJsonObjectStore(
-            new Azure.Storage.Blobs.BlobServiceClient(new Uri($"https://{storageAccount}.blob.core.windows.net"), OperationTimeouts.CreateCredential(), OperationTimeouts.CreateBlobOptions())
+            new Azure.Storage.Blobs.BlobServiceClient(new Uri($"https://{storageAccount}.blob.core.windows.net"), new Azure.Identity.DefaultAzureCredential())
                 .GetBlobContainerClient(targetContainer),
             targetPrefix),
         builder.Configuration.GetValue<bool>("TargetStore:AllowWrites")));
@@ -177,7 +178,7 @@ if (string.IsNullOrWhiteSpace(storageAccount) || string.IsNullOrWhiteSpace(targe
     builder.Services.AddSingleton<ITargetDocumentReader, NotConfiguredJsonObjectReader>();
 else
     builder.Services.AddSingleton<ITargetDocumentReader>(_ => new BlobTargetDocumentReader(
-        new Azure.Storage.Blobs.BlobServiceClient(new Uri($"https://{storageAccount}.blob.core.windows.net"), OperationTimeouts.CreateCredential(), OperationTimeouts.CreateBlobOptions())
+        new Azure.Storage.Blobs.BlobServiceClient(new Uri($"https://{storageAccount}.blob.core.windows.net"), new Azure.Identity.DefaultAzureCredential())
             .GetBlobContainerClient(targetContainer), targetPrefix));
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])

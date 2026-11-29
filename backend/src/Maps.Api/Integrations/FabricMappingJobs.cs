@@ -20,7 +20,7 @@ public sealed class FabricMappingJobs(HttpClient http, TokenCredential credentia
             notebook == pipeline) return null;
         // 2026-11-26(목) [골드 적재 연결 전에도 매핑 실행은 그대로 쓰도록] 골드 파이프라인 ID는 없어도 만들어지게 선택 설정으로 둠
         _ = Guid.TryParse(settings["Fabric:GoldPipelineId"], out var gold);
-        return new(factory.CreateClient("mapping-fabric"), OperationTimeouts.CreateCredential(), workspace, notebook, pipeline, gold == pipeline ? default : gold);
+        return new(factory.CreateClient("mapping-fabric"), new DefaultAzureCredential(), workspace, notebook, pipeline, gold == pipeline ? default : gold);
     }
 
     public Task<string> StartPreparationAsync(Dictionary<string, string> executionRequest, CancellationToken ct)

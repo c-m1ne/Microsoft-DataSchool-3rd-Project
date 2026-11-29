@@ -120,7 +120,7 @@ public sealed class ExecutionPackageStore(IJsonObjectStore writer, IJsonObjectRe
         var location = Stage12PhysicalReviewStore.ResolveOneLakeLocation(settings);
         if (location is null || !location.Prefix.EndsWith("/Files/pipeline", StringComparison.Ordinal) ||
             location.Prefix.Split('/').Any(p => p is "." or "..")) return null;
-        var container = new BlobServiceClient(location.ServiceUri, OperationTimeouts.CreateCredential(), OperationTimeouts.CreateBlobOptions())
+        var container = new BlobServiceClient(location.ServiceUri, new DefaultAzureCredential())
             .GetBlobContainerClient(location.Container);
         var root = $"abfss://{location.Container}@onelake.dfs.fabric.microsoft.com/{location.Prefix}";
         return new(new BlobJsonObjectStore(container, location.Prefix), new BlobJsonObjectReader(container, location.Prefix), root);

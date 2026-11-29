@@ -58,7 +58,7 @@ public sealed class Stage12PhysicalReviewStore(IJsonObjectStore writer, IJsonObj
         {
             var location = ResolveOneLakeLocation(settings);
             if (location is null) return null;
-            var oneLake = new BlobServiceClient(location.ServiceUri, OperationTimeouts.CreateCredential(), OperationTimeouts.CreateBlobOptions())
+            var oneLake = new BlobServiceClient(location.ServiceUri, new DefaultAzureCredential())
                 .GetBlobContainerClient(location.Container);
             return new(new BlobJsonObjectStore(oneLake, location.Prefix), new BlobJsonObjectReader(oneLake, location.Prefix),
                 settings.GetValue<bool>("Stage12PhysicalReview:AllowWrites"));
@@ -73,7 +73,7 @@ public sealed class Stage12PhysicalReviewStore(IJsonObjectStore writer, IJsonObj
         if (normalized.Length == 0 || normalized.Split('/').Any(part => part is "." or ".." ||
             !Regex.IsMatch(part, @"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\z"))) return null;
         var blobs = new BlobServiceClient(new Uri($"https://{account}.blob.core.windows.net"),
-            OperationTimeouts.CreateCredential(), OperationTimeouts.CreateBlobOptions()).GetBlobContainerClient(container);
+            new DefaultAzureCredential()).GetBlobContainerClient(container);
         return new(new BlobJsonObjectStore(blobs, normalized), new BlobJsonObjectReader(blobs, normalized),
             settings.GetValue<bool>("Stage12PhysicalReview:AllowWrites") && settings.GetValue<bool>("TargetStore:AllowWrites"));
     }

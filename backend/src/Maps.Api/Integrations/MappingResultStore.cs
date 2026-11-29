@@ -112,7 +112,7 @@ public static class MappingResultLocations
     {
         var location = Resolve(settings);
         if (location is null || location.Prefix.Trim('/').Length == 0) return new NotConfiguredMappingResultWriter();
-        var container = new Azure.Storage.Blobs.BlobServiceClient(location.ServiceUri, OperationTimeouts.CreateCredential(), OperationTimeouts.CreateBlobOptions())
+        var container = new Azure.Storage.Blobs.BlobServiceClient(location.ServiceUri, new Azure.Identity.DefaultAzureCredential())
             .GetBlobContainerClient(location.Container);
         return new MappingResultWriter(new BlobJsonObjectStore(container, location.Prefix), settings.GetValue<bool>("MappingResultStore:AllowWrites"));
     }
@@ -121,7 +121,7 @@ public static class MappingResultLocations
     {
         var location = Resolve(settings);
         return location is null ? new NotConfiguredJsonObjectReader()
-            : new BlobMappingResultReader(new Azure.Storage.Blobs.BlobServiceClient(location.ServiceUri, OperationTimeouts.CreateCredential(), OperationTimeouts.CreateBlobOptions())
+            : new BlobMappingResultReader(new Azure.Storage.Blobs.BlobServiceClient(location.ServiceUri, new Azure.Identity.DefaultAzureCredential())
                 .GetBlobContainerClient(location.Container), location.Prefix);
     }
 }

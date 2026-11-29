@@ -13,7 +13,7 @@ internal sealed record MappingAiAnswer(string? SourceId, string Reason);
 /// <summary>Independent, review-only suggestions for rule-unmatched Target columns.</summary>
 internal static class AzureOpenAiMappingSuggestionAssistant
 {
-    private static readonly DefaultAzureCredential Credential = Maps.Api.Integrations.OperationTimeouts.CreateCredential();
+    private static readonly DefaultAzureCredential Credential = new();
     private static readonly string[] Scopes = ["https://cognitiveservices.azure.com/.default"];
 
     internal static async Task<IReadOnlyDictionary<string, MappingAiAnswer>> GenerateAsync(
@@ -65,6 +65,7 @@ internal static class AzureOpenAiMappingSuggestionAssistant
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            timeout.CancelAfter(TimeSpan.FromSeconds(60));
             var credential = context.RequestServices.GetService<TokenCredential>() ?? Credential;
             var token = await credential.GetTokenAsync(new TokenRequestContext(Scopes), timeout.Token);
             var client = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("maps-openai");
