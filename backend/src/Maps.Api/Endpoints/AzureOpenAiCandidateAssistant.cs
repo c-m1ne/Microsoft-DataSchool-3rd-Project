@@ -11,7 +11,7 @@ internal sealed record AiDraftCandidate(string? Term, string Reason, ModelTarget
 /// <summary>Generates an independent, unverified logical term using only scoped Source information.</summary>
 internal static class AzureOpenAiCandidateAssistant
 {
-    private static readonly DefaultAzureCredential Credential = Maps.Api.Integrations.OperationTimeouts.CreateCredential();
+    private static readonly DefaultAzureCredential Credential = new();
     private static readonly string[] Scopes = ["https://cognitiveservices.azure.com/.default"];
 
     internal static async Task<AiDraftCandidate> GenerateRequiredAsync(
@@ -106,6 +106,7 @@ internal static class AzureOpenAiCandidateAssistant
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            timeout.CancelAfter(TimeSpan.FromSeconds(20));
             var credential = context.RequestServices.GetService<TokenCredential>() ?? Credential;
             var token = await credential.GetTokenAsync(new TokenRequestContext(Scopes), timeout.Token);
             var client = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("maps-openai");
