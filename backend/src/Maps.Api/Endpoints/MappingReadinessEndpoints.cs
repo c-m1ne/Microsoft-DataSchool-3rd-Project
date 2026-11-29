@@ -166,9 +166,10 @@ public static class MappingReadinessEndpoints
                     sourceCheck = resolved is { Length: 1 } && resolved[0] == bindings[0]
                         ? new(Complete, "current_source_binding_verified")
                         : new(Incomplete, "target_source_binding_unverified");
-                    if (sourceCheck.State == Complete && Guid.TryParseExact(bindings[0].FileId, "D", out var sourceFileId))
+                    if (sourceCheck.State == Complete)
                     {
-                        var record = await VerifiedMappingReviewAuthority.ConfirmedSourceResults(db, batchId, target.Version, sourceFileId, allowLegacy: true)
+                        var others = TargetEndpoints.OtherConfirmedRevisions(db, batchId, target.Version);
+                        var record = await db.MappingResultRecords.AsNoTracking().Where(r => r.BatchId == batchId && !others.Contains(r.TargetVersion))
                             .OrderByDescending(r => r.Sequence).FirstOrDefaultAsync(ct);
                         resultCheck = new(Incomplete, "registered_web_result_required");
                         if (record is not null && record.ObjectKey.StartsWith(MappingResultRegistrar.KeyPrefix, StringComparison.Ordinal) &&

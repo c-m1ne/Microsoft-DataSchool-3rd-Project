@@ -1,5 +1,5 @@
 // 2026-11-04(수) [화면설계서 SCR-009 구현]으로 AI 매핑 화면(브리핑 · 연결선 · 승인 반려 · 근거 팝업 · 매핑 도우미) 추가
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
 import { Modal } from '../../components/Modal';
@@ -209,12 +209,9 @@ export function OperationalMappingPage() {
   if (useInventory) {
     const reviewing = !!batchId && enteredBatch === batchId && !!enteredTarget &&
       !!selectedTarget && customerMappingTargetKey(enteredTarget) === customerMappingTargetKey(selectedTarget);
-    const renderScopePicker = (reviewBlocked: boolean, sourcePicker?: ReactNode) => {
+    const renderScopePicker = (reviewBlocked: boolean) => {
       const blocked = inventoryBusy || selectionBusy || reviewBlocked;
       const targets = sourceFilterKey ? rows.filter(row => sourceBindingKey(row) === sourceFilterKey) : rows;
-      const independentFiles = selectedTarget?.mappingMode === 'independent' &&
-        selectedTarget.sourceScope === 'table' && selectedTarget.sourceFiles.length === 2
-        ? selectedTarget.sourceFiles : undefined;
       return <section className="maps-local-card am-unified-scope" aria-label="매핑 대상 선택">
         <div className="am-unified-fields">
           <label>회원사<strong className="am-unified-company">{batch?.company ?? '회원사 선택 필요'}</strong></label>
@@ -228,15 +225,13 @@ export function OperationalMappingPage() {
             </select>
           </label>
           <label>매핑할 고객 원본
-            {sourcePicker ?? (independentFiles ? <select aria-label="매핑할 고객 원본" value={independentFiles[0].fileId} disabled>
-              {independentFiles.map(file => <option key={file.fileId} value={file.fileId}>{file.name}</option>)}
-            </select> : <select aria-label="매핑할 고객 원본" value={(selectedTarget && sourceBindingKey(selectedTarget)) || sourceFilterKey || ''}
+            <select aria-label="매핑할 고객 원본" value={(selectedTarget && sourceBindingKey(selectedTarget)) || sourceFilterKey || ''}
               disabled={blocked || !sourceGroups.size} onChange={event => selectCustomerSource(event.target.value)}>
               <option value="" disabled>{selectedTarget ? 'Source 연결 확인 필요' : '고객 원본 선택'}</option>
               {[...sourceGroups].map(([key, matches]) => <option key={key} value={key}>
                 {mappingSourceLabel(matches[0])} · {matches[0].runId}
               </option>)}
-            </select>)}
+            </select>
           </label>
         </div>
         <div className="am-unified-scope-footer">
@@ -263,29 +258,26 @@ export function OperationalMappingPage() {
         key={customerMappingTargetKey(enteredTarget)} batchId={batchId} initialTarget={enteredTarget}
         inventoryRows={enteredInventory} onExit={exitOperationalMapping} renderScopePicker={renderScopePicker} /> : <>
         {renderScopePicker(false)}
-        <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agent={<aside className="maps-agent-panel" aria-label="MAPSgent 매핑 근거">
-          <header className="maps-agent-header"><span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
-            <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>매핑 · 서버 근거</span></div>
-          </header>
-          <div className="maps-agent-body"><div className="maps-agent-greeting"><h2>어떤 매핑을 살펴볼까요?</h2>
-            <p>확정된 매핑 판본을 준비하면 연결 근거를 질문할 수 있어요.</p></div></div>
-          <div className="maps-agent-composer"><textarea aria-label="매핑 질문" rows={2} disabled placeholder="매핑 대상을 먼저 준비해 주세요." /></div>
-        </aside>}>
         {targetApi && selectedMulti && selectedTarget && selectedTarget.batchId === batchId &&
           <SourceJoinPanel key={customerMappingTargetKey(selectedTarget)}
             api={targetApi} batchId={selectedTarget.batchId} revision={selectedTarget.revision} onSaved={revision => {
               setSelectedKey(customerMappingTargetKey({ ...selectedTarget, revision }));
               setInventoryRefresh(value => value + 1);
             }} />}
-        {!selectedMulti && <>
+        {!selectedMulti && <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agent={<aside className="maps-agent-panel" aria-label="MAPSgent 매핑 근거">
+          <header className="maps-agent-header"><span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
+            <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>매핑 · 서버 근거</span></div>
+          </header>
+          <div className="maps-agent-body"><div className="maps-agent-greeting"><h2>어떤 매핑을 살펴볼까요?</h2>
+            <p>매핑을 준비하면 현재 연결 근거와 컬럼별 추천을 확인할 수 있어요.</p></div></div>
+        </aside>}>
           <section className="maps-local-card" aria-label="컬럼 연결 검토">
             <h3>컬럼 연결 검토</h3>
             {actions}
             <div className="maps-local-target-empty"><span className="maps-local-target-empty-icon"><AgentIcon name="table" size={26} /></span>
               <strong>아직 매핑 후보가 없어요</strong><p>확정된 타겟과 고객 원본을 선택해 매핑을 준비하세요.</p></div>
           </section>
-        </>}
-        </AgentSplitLayout>
+        </AgentSplitLayout>}
       </>}
     </main>} />;
   }

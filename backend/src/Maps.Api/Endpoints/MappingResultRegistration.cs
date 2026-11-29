@@ -217,11 +217,9 @@ public static class MappingResultRegistrar
             default, null, response, null, actor);
         if (recommendation is not null)
         {
-            if (!Guid.TryParseExact(source.FileId, "D", out var sourceFileId))
-                return RegistrationOutcome.Skipped("MAPPING_AI_SCOPE_CHANGED");
-            var scopedResults = VerifiedMappingReviewAuthority.ConfirmedSourceResults(db, batch.Id, target.Version, sourceFileId, allowLegacy: true);
+            var otherRevisions = TargetEndpoints.OtherConfirmedRevisions(db, batch.Id, target.Version);
             var initial = await TargetEndpoints.ActiveAsync(db, batch.Id, ct);
-            var initialResult = await scopedResults
+            var initialResult = await db.MappingResultRecords.AsNoTracking().Where(r => r.BatchId == batch.Id && !otherRevisions.Contains(r.TargetVersion))
                 .OrderByDescending(r => r.Sequence).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct);
             if (initial is null || initial.Target != target.Version || initial.Note != target.StructureFingerprint)
                 return RegistrationOutcome.Skipped("MAPPING_AI_SCOPE_CHANGED");
@@ -285,7 +283,7 @@ public static class MappingResultRegistrar
             }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             // A recommendation cannot replace a result after a user has made a server decision.
             var latest = await TargetEndpoints.ActiveAsync(db, batch.Id, ct);
-            var latestResult = await scopedResults
+            var latestResult = await db.MappingResultRecords.AsNoTracking().Where(r => r.BatchId == batch.Id && !otherRevisions.Contains(r.TargetVersion))
                 .OrderByDescending(r => r.Sequence).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct);
             var latestView = await BronzeSourceEndpoints.CurrentViewAsync(batch.Id, source.FileId,
                 services.GetRequiredService<ISourceSchemaReader>(), ct);
