@@ -25,7 +25,7 @@ test('successful DB writes retain the locked review until verification and disca
   const firstInvalidation = save.indexOf('setSnapshot(undefined)');
   assert.ok(acknowledgment >= 0 && read > acknowledgment);
   assert.ok(firstClear > read && firstInvalidation > read);
-  assert.match(save, /catch \(e\) \{[\s\S]*?setDrafts\(\[\]\);\s*setSnapshot\(undefined\);\s*throw e;/);
+  assert.match(save, /catch \(e\) \{[\s\S]*?setDrafts\(\[\]\);\s*setAgentSnapshot\(undefined\);\s*setSnapshot\(undefined\);\s*throw e;/);
   assert.match(save, /setDrafts\(\[\]\);\s*setSnapshot\(latest\);/);
   assert.match(save, /finally \{ locked\.current = false; setBusy\(false\)/);
 });
