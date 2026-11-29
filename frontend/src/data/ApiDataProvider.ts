@@ -13,6 +13,9 @@ import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, C
 // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
 import { BatchCancelledError, BatchInProgressError, NoUploadedFilesError } from './batchErrors';
 import { buildProgress } from './progressFromBatch';
+import { applyLaterStages } from './laterStages.mjs';
+import { readLaterInput } from './laterProgress';
+import { ROUTES } from '../routes';
 // 2026-11-18(수) [회원사 계정 연결]로 회원사 접근 · 저장 오류 연결 추가
 import { CompanySaveError, MemberAccessError } from './memberErrors';
 import { getSelectedBatch } from '../session/selectedBatch';
@@ -300,7 +303,13 @@ export function createApiProvider(
         : [null, null];
       // 2026-11-23(월) [적재를 관리자가 시작하게 바뀌어서] 적재 중 · 실패 · 끝남을 단계에 보여주려고 확인 전에는 적재 실행 상태도 함께 읽도록 추가
       const run = summary.startedAt && !summary.reviewedAt ? await call<IngestRun>(`/api/batches/${batchId}/run`).catch(() => null) : null;
-      return buildProgress(summary, profiling, review, run);
+      const snapshot = buildProgress(summary, profiling, review, run);
+      // 2026-11-29(일) [하단바가 타겟 모델 설계 · AI 매핑 · 골드 적재 단계의 할 일을 보이게 해 달라는 요청]으로 실버 적재가 끝난 건은 뒤 단계 상태도 읽어 채우도록 추가
+      if (snapshot.stages[4].state === 'done' && !summary.finishedAt && !summary.rejectedAt) {
+        const later = await readLaterInput(call, batchId, role).catch(() => undefined);
+        snapshot.todo = applyLaterStages(snapshot.stages, later, ROUTES.aiTargetPreview) ?? snapshot.todo;
+      }
+      return snapshot;
     },
     getBatchSummary: async (batchId) => {
       try {
