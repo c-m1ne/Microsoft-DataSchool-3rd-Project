@@ -230,10 +230,14 @@ export interface ProfilingResult {
 export interface DqFile {
   id: string;
   label: string;
-  total: number;
+  // 2026-11-29(일) [DQ 요약 카드에 실제 행 수를 보여주려고] 행 수를 저장하지 않은 실행은 0이 아니라 null이고, 빈 행 제외 · 후보 비율(0~1) · 행 수 저장 여부 추가
+  total: number | null;
   // 2026-11-19(목) [격리 방식을 2026-11-20 회의에서 정해서 값이 아직 없어] 정상 · 격리 건수는 없으면 null로 두고 "데이터 없음"으로 보여주도록 수정
   ok: number | null;
   quarantined: number | null;
+  excludedBlank?: number | null;
+  rate?: number | null;
+  state?: 'completed' | 'counts_not_recorded';
 }
 
 export interface DqReason {
@@ -245,9 +249,14 @@ export interface DqReason {
 }
 
 export interface DqCheckResult {
-  total: number;
+  total: number | null;
   ok: number | null;
   quarantined: number | null;
+  // 2026-11-29(일) [전체 합계는 모든 파일이 끝나고 행 수가 있을 때만 보이려고] 빈 행 제외 · 후보 비율 · 끝나지 않은 파일 수 · 행 수가 없는 파일 수 추가
+  excludedBlank?: number | null;
+  rate?: number | null;
+  pendingFiles?: number;
+  countsMissingFiles?: number;
   files: DqFile[];
   reasons: DqReason[];
   /** 파일 × 규칙 격리 분포. counts는 reasons 순서와 같다 */

@@ -20,8 +20,9 @@ public static class ResultEndpoints
             Read(batchId, db, results, log, ct, s => ResultsMapper.ToProfiling(s)))
             .RequireAuthorization(Policies.AdminOrViewer);
 
-        g.MapGet("{batchId:guid}/dq", (Guid batchId, MapsDbContext db, ProfilingResultService results, ILogger<Program> log, CancellationToken ct) =>
-            Read(batchId, db, results, log, ct, s => ResultsMapper.ToDqCheck(s)))
+        // 2026-11-29(일) [Silver 후보 비율의 분모가 아직 정해지지 않아서] 설정(Dq:SilverRateDenominator = ExcludingBlank)으로 B안을 고를 수 있게 추가. 기본은 입력 행(A안)
+        g.MapGet("{batchId:guid}/dq", (Guid batchId, MapsDbContext db, ProfilingResultService results, IConfiguration config, ILogger<Program> log, CancellationToken ct) =>
+            Read(batchId, db, results, log, ct, s => ResultsMapper.ToDqCheck(s, string.Equals(config["Dq:SilverRateDenominator"], "ExcludingBlank", StringComparison.OrdinalIgnoreCase))))
             .RequireAuthorization(Policies.AdminOrViewer);
 
         // 결정은 우리 DB에 있어서 파일별로 지금 유효한 결정만 모아 상태에 반영한다 (되돌린 결정은 빼고 결정 대상은 파일 ID)

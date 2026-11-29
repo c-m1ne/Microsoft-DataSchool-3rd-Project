@@ -1,7 +1,7 @@
 // 2026-11-28(토) [실버 테이블 적재 DQ 목업 반영]으로 의미 타입 검사 표 계산 시험 추가
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { semanticRow, semanticRows, silverRate } from '../src/pages/dq/dqSemantic.mjs';
+import { ratePercent, semanticRow, semanticRows } from '../src/pages/dq/dqSemantic.mjs';
 
 const col = (o) => ({ name: 'email', total: 1000, semanticType: 'EMAIL', semanticStatus: null, standardCount: 971, normalizableCount: 8, invalidCount: 6, nullCount: 5, blankCount: 10, ...o });
 
@@ -25,8 +25,12 @@ test('의미 타입이 없는 컬럼은 표에 올리지 않는다', () => {
   assert.deepEqual(semanticRows([col({}), col({ name: 'memo', semanticType: null }), col({ name: 'x', semanticType: '' })]).map((r) => r.name), ['email']);
 });
 
-test('Silver 후보 비율', () => {
-  assert.equal(silverRate(982, 1000), 98.2);
-  assert.equal(silverRate(0, 0), 0);
-  assert.equal(silverRate(null, 1000), null);
+// 2026-11-29(일) [후보 비율을 서버가 계산해서] 비율 변환 시험으로 교체
+test('Silver 후보 비율은 서버 값(0~1)을 %로 바꾸고 값이 없으면 null', () => {
+  assert.equal(ratePercent(1991 / 2000), 99.55);
+  assert.equal(ratePercent(0.991), 99.1);
+  assert.equal(ratePercent(1), 100);
+  assert.equal(ratePercent(0), 0);
+  assert.equal(ratePercent(null), null);
+  assert.equal(ratePercent(undefined), null);
 });

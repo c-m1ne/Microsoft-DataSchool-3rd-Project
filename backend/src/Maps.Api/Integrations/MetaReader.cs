@@ -11,7 +11,9 @@ public record ProfileColumnRow(string FileId, int Position, string Name, string?
     // 2026-11-29(일) [값 분포 컬럼이 column_profile에 생겨서] 값 분포 JSON 문자열과 상태 추가 (필드 뜻은 데이터 팀 확인 전)
     string? ValueDistribution = null, string? ValueDistributionStatus = null);
 
-public record DqRunRow(string DqRunId, int AttemptNo, string FileId, string? RunKind, string? RunStatus, DateTime? StartedAt, DateTime? CompletedAt, string? FailedStage, string? ErrorCode, string? PublishStatus, string? SchemaId = null, string? RuleSetVersion = null, string? SourceBatchId = null);
+// 2026-11-29(일) [DQ 결과 화면 요약 카드에 입력 행 · Silver 후보 · 격리 · 빈 행 제외를 보여주려고] dq_run_history의 행 수 컬럼 4개 추가 (보련님 문서: 실행이 끝난 뒤에만 값이 있고 옛 실행은 NULL)
+public record DqRunRow(string DqRunId, int AttemptNo, string FileId, string? RunKind, string? RunStatus, DateTime? StartedAt, DateTime? CompletedAt, string? FailedStage, string? ErrorCode, string? PublishStatus, string? SchemaId = null, string? RuleSetVersion = null, string? SourceBatchId = null,
+    long? InputRowCount = null, long? CandidateRowCount = null, long? QuarantineRowCount = null, long? ExcludedBlankRowCount = null);
 
 public record DqRuleRow(string DqRunId, int AttemptNo, string FileId, string? RuleSetVersion, string RuleId, long AffectedRowCount, long EvaluatedRowCount, double? WarningRate);
 
@@ -46,9 +48,9 @@ public class FabricMetaReader(string connectionString) : IMetaReader
             FROM profiling.column_profile WHERE batch_id = @b
         ) x WHERE rn = 1 ORDER BY file_id, column_position
         """;
+    // 2026-11-29(일) [행 수 컬럼이 없는 환경에서도 조회 전체가 실패하지 않게] 컬럼을 이름으로 읽도록 SELECT * 로 수정
     const string RunsSql = """
-        SELECT dq_run_id, attempt_no, file_id, run_kind, run_status, started_at, completed_at, failed_stage, error_code, publish_status, schema_id, rule_set_version, source_batch_id
-        FROM dbo.dq_run_history WHERE source_batch_id = @b
+        SELECT * FROM dbo.dq_run_history WHERE source_batch_id = @b
         """;
     const string RulesSql = """
         SELECT dq_run_id, attempt_no, file_id, rule_set_version, rule_id, affected_row_count, evaluated_row_count, warning_rate
@@ -57,9 +59,22 @@ public class FabricMetaReader(string connectionString) : IMetaReader
 
     public static string BuildConnectionString(string sqlEndpoint, string database) => FabricBronzeReader.BuildConnectionString(sqlEndpoint, database);
 
-    static Task<List<DqRunRow>> ReadRunsAsync(SqlConnection conn, string batchId, CancellationToken ct) =>
-        Read(conn, RunsSql, batchId, r =>
-            new DqRunRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), Str(r, 4), Time(r, 5), Time(r, 6), Str(r, 7), Str(r, 8), Str(r, 9), Str(r, 10), Str(r, 11), Str(r, 12)), ct);
+    static async Task<List<DqRunRow>> ReadRunsAsync(SqlConnection conn, string batchId, CancellationToken ct)
+    {
+        await using var cmd = new SqlCommand(RunsSql, conn);
+        cmd.Parameters.AddWithValue("@b", batchId);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        var at = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < r.FieldCount; i++) at[r.GetName(i)] = i;
+        string? S(string n) => at.TryGetValue(n, out var i) ? Str(r, i) : null;
+        long? L(string n) => at.TryGetValue(n, out var i) ? LongOrNull(r, i) : null;
+        DateTime? T(string n) => at.TryGetValue(n, out var i) ? Time(r, i) : null;
+        var list = new List<DqRunRow>();
+        while (await r.ReadAsync(ct))
+            list.Add(new DqRunRow(S("dq_run_id") ?? "", (int)(L("attempt_no") ?? 0), S("file_id") ?? "", S("run_kind"), S("run_status"), T("started_at"), T("completed_at"), S("failed_stage"), S("error_code"), S("publish_status"), S("schema_id"), S("rule_set_version"), S("source_batch_id"),
+                L("input_row_count"), L("candidate_row_count"), L("quarantine_row_count"), L("excluded_blank_row_count")));
+        return list;
+    }
 
     public async Task<IReadOnlyList<DqRunRow>?> GetRunsAsync(Guid batchId, CancellationToken ct)
     {
