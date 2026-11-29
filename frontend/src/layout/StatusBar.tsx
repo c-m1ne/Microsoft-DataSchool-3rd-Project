@@ -1,3 +1,4 @@
+// 2026-11-29(일) [타겟 모델 설계 안내를 눌러 그 화면으로 가게 하려고] 7단계에 없는 경로로 이동 추가
 // 2026-11-28(토) [하단바 위아래 크기를 줄여 달라는 요청]으로 아이콘 박스를 34px에서 30px로 수정
 // 2026-11-28(토) [어느 화면에서든 지금 실행 중인 작업을 확인하게 해 달라는 요청]으로 하단바를 검정 처리 상태 바로 교체하고, 회원사 선택과 서버 연결 상태는 상단바로 이동
 // 2026-11-27(금) [분야별 에이전트 표시를 없애고 처리 중인 회원사 선택을 상태 줄로 옮기라는 요청]으로 에이전트 버튼 제거, 회원사 버튼 추가
@@ -70,7 +71,8 @@ export function StatusBar({ conn }: { conn: Connection }) {
   if (isRequester) return offBanner;
 
   const state = processBarState({ company: selected?.company, snapshot: live, linked: !selectedBatch && !!selectedLinked }, STAGE_TITLES);
-  const action = state.pick ? picker.open : state.target !== null ? () => navigate(STAGE_ROUTES[state.target as number]) : undefined;
+  // 2026-11-29(일) [타겟 모델 설계 안내를 눌러 그 화면으로 가게 하려고] 7단계에 없는 경로로 이동 추가
+  const action = state.pick ? picker.open : state.route ? () => navigate(state.route as string) : state.target !== null ? () => navigate(STAGE_ROUTES[state.target as number]) : undefined;
   const iconLabel = state.pick ? '처리할 회원사 선택' : state.kind === 'err' ? '문제가 생긴 단계로 이동' : '해당 단계로 이동';
   const iconBody =
     state.kind === 'run' ? (
