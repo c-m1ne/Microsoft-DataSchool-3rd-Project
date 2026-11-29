@@ -1,0 +1,19 @@
+/* 2026-11-30(월) [블루홀 테마를 사이트에 반영해 달라는 요청]으로 화면 모드 '블루홀' 추가: 연한 하늘색 바탕, 진한 남색 강조, 파란 상단바(흰색 MAPS), 회색 처리 상태 줄 */
+/* 전경 · 배경 색 토큰(--f■■■■■■ · --b■■■■■■)을 이 모드에서만 파란 계열 값으로 바꾼다. 화면 코드는 건드리지 않는다. */
+:root[data-theme="bluehole"]{--f1D1D1F:#08203F;--b1D1D1F:#0A2A55;--f333336:#0F2C50;--b333336:#0F2C50;--f3A3A3C:#16335A;--b3A3A3C:#16335A;--f424245:#1D3D63;--b424245:#1D3D63;--f48484A:#254669;--b48484A:#254669;--f5E5E5E:#36587E;--b5E5E5E:#36587E;--f6E6E73:#4A6788;--b6E6E73:#4A6788;--f86868B:#587594;--b86868B:#6F8DAB;--f8C8C8C:#6B88A6;--b8C8C8C:#6B88A6;--f8E8E93:#7592B0;--b8E8E93:#7592B0;--fA1A1A6:#8EA9C4;--bA1A1A6:#8EA9C4;--fAEAEB2:#A3BBD3;--bAEAEB2:#A3BBD3;--fC7C7CC:#BBD0E4;--bC7C7CC:#BBD0E4;--fD1D1D6:#C6D8E9;--bD1D1D6:#C6D8E9;--fFFFFFF:#FFFFFF;--bFFFFFF:#FFFFFF;--fFAFAFA:#F7FBFE;--bFAFAFA:#F7FBFE;--fF5F5F7:#EAF3FB;--bF5F5F7:#EAF3FB;--fF2F2F4:#E3EEF8;--bF2F2F4:#E3EEF8;--fF0F0F2:#DEEAF6;--bF0F0F2:#DEEAF6;--fEDEDF0:#D9E7F5;--bEDEDF0:#D9E7F5;--fE8E8ED:#D2E2F2;--bE8E8ED:#D2E2F2;--fE5E5EA:#C9DCEF;--bE5E5EA:#C9DCEF;--ink-rgb:8,32,63;--paper-rgb:255,255,255;--on-strong:#FFFFFF;color-scheme:light;--danger:#C62828;--danger-bg:rgba(198,40,40,.1);--danger-solid:#C62828;--success:#1E8E3E;--accent:#185A9D;--accent-soft:#DCEBF8;--accent-on:#8DC3F0;--mark:#185A9D}
+
+/* 상단바: 한 가지 파랑 위에 흰색 MAPS. 안쪽 칩은 흰색 바탕 + 남색 글씨로 읽히게 한다 */
+:root[data-theme="bluehole"] .app-header{background:#185A9D !important;border-bottom-color:#185A9D !important}
+:root[data-theme="bluehole"] .app-header .lp-logo span{color:#FFFFFF !important}
+:root[data-theme="bluehole"] .app-header [aria-label="MAPS 홈"]{color:#FFFFFF !important}
+:root[data-theme="bluehole"] .app-header .wa-icon{color:#FFFFFF}
+:root[data-theme="bluehole"] .app-header .wa-icon:hover:not(:disabled){background:rgba(255,255,255,.16)}
+:root[data-theme="bluehole"] .app-header .wa-icon[aria-expanded="true"]{background:rgba(255,255,255,.24) !important}
+:root[data-theme="bluehole"] .app-header .app-hdr-chip{background:#FFFFFF !important;border-color:#FFFFFF !important;color:#08203F}
+:root[data-theme="bluehole"] .app-header .app-hdr-status{background:#FFFFFF;border-radius:16px;height:32px;padding:0 12px !important}
+:root[data-theme="bluehole"] .app-header .app-hdr-badge{background:#FFFFFF !important;color:#185A9D !important}
+:root[data-theme="bluehole"] .app-header [aria-label="계정과 권한"]{background:#FFFFFF !important;color:#08203F !important}
+:root[data-theme="bluehole"] .app-header [aria-label="계정과 권한"]:hover:not(:disabled){background:#DCEBF8 !important}
+
+/* 처리 상태 줄: 단계가 바뀌어도 진해지지 않는 회색 */
+:root[data-theme="bluehole"] [role="region"][aria-label="처리 상태"]{background:#58585D !important}
