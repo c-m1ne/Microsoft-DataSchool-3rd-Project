@@ -49,3 +49,30 @@ export function applyLaterStages(stages, input, targetRoute) {
   stages[6] = idle('done', g.text);
   return { title: '골드 적재를 마쳤어요', description: '결과를 확인하고 내보내기를 진행해요', ctaLabel: '골드 테이블 적재 열기', targetStage: 6 };
 }
+
+// 2026-11-29(일) [원본 파일별로 따로 매핑한 건은 파일마다 실행 기록이 따로 있어서] 파일별 상태를 한 건의 상태로 합치는 함수 추가
+/** 파일별 매핑엔진 상태를 하나로 합친다. 오류 → 실행 중 → 진행 필요(일부만 끝난 경우 포함) → 모두 끝남 순으로 우선한다 */
+export function mergeMapping(list) {
+  if (list.length === 0) return undefined;
+  const pick = (tone) => list.find((item) => item.tone === tone);
+  const err = pick('err');
+  if (err) return err;
+  const running = pick('run');
+  if (running) return running;
+  if (list.every((item) => item.tone === 'done')) return list[0];
+  const waiting = list.find((item) => item.tone === 'now') ?? list.find((item) => item.tone === 'next');
+  return { tone: waiting.tone, text: waiting.text };
+}
+
+/** 파일별 골드 적재 상태를 하나로 합친다. 읽지 못한 파일이 있으면 undefined */
+export function mergeGold(list) {
+  if (list.length === 0 || list.some((item) => !item)) return undefined;
+  const pick = (phase) => list.find((item) => item.phase === phase);
+  const err = pick('err');
+  if (err) return err;
+  const running = pick('run');
+  if (running) return running;
+  const ready = pick('ready');
+  if (ready) return ready;
+  return list[0];
+}

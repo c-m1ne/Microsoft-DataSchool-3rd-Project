@@ -1,5 +1,6 @@
 // 2026-11-26(목) [AI 매핑 다음 단계에서 골드 테이블로 적재하려고] 골드 테이블 적재 패널 추가
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useDataProvider } from '../../data/DataProviderContext';
 import { describeExecutionCode, executionError, goldLoadDisplay, isCandidateReady,
   type GoldLoadStatus, type MappingExecutionRelease } from '../../data/mappingExecution';
@@ -11,7 +12,13 @@ const card = { background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)',
 export function GoldLoadPanel() {
   const confirm = useConfirm();
   const { mappingExecution: api, targetConfirm, operationalMappingReview } = useDataProvider();
-  const batchId = useSelectedBatch()?.id;
+  const batch = useSelectedBatch();
+  const batchId = batch?.id;
+  const companyId = batch?.companyId;
+  const [params] = useSearchParams();
+  const requestedFile = params.get('file') ?? undefined;
+  const [scope, setScope] = useState<{ revision?: string; files: Array<{ fileId: string; name: string }> }>();
+  const [selectedFile, setSelectedFile] = useState<string>();
   const [release, setRelease] = useState<MappingExecutionRelease | null | undefined>(undefined);
   const [load, setLoad] = useState<GoldLoadStatus>();
   const [loadVerified, setLoadVerified] = useState(false);
@@ -19,19 +26,43 @@ export function GoldLoadPanel() {
   const [error, setError] = useState('');
   const locked = useRef(false);
 
+  // 2026-11-29(일) [원본 파일별로 따로 매핑한 건은 골드 화면이 실행 기록을 못 찾던 문제]로 원본 파일 목록을 읽고 고른 파일 기준으로 실행 기록을 찾도록 수정
   useEffect(() => {
     if (!api || (!targetConfirm && !operationalMappingReview) || !batchId) return;
     const controller = new AbortController();
+    setScope(undefined);
     setRelease(undefined);
     const target = targetConfirm
       ? targetConfirm.get(batchId, controller.signal).then(result => result.state === 'confirmed' ? result.revision : undefined)
       : operationalMappingReview!.read(batchId).then(review => review.binding.targetVersion);
     void target
-      .then(revision => revision ? api.current(batchId, revision, controller.signal) : undefined)
+      .then(async revision => {
+        if (!revision || !targetConfirm?.listCustomerTables || !companyId) return { revision, files: [] };
+        const inventory = await targetConfirm.listCustomerTables(companyId, controller.signal).catch(() => undefined);
+        const row = inventory?.tables.find(item => item.batchId === batchId && item.revision === revision &&
+          item.mappingMode === 'independent' && item.sourceScope === 'table' && item.sourceFiles.length === 2);
+        return { revision, files: row?.sourceFiles ?? [] };
+      })
+      .then((value) => { if (!controller.signal.aborted) setScope(value); })
+      .catch((err) => { if (!controller.signal.aborted) { setRelease(null); setError(executionError(err)); } });
+    return () => controller.abort();
+  }, [api, targetConfirm, operationalMappingReview, batchId, companyId]);
+
+  const files = scope?.files ?? [];
+  const fileId = files.length === 2
+    ? (files.find(file => file.fileId === selectedFile)?.fileId ?? files.find(file => file.fileId === requestedFile)?.fileId ?? files[0].fileId)
+    : undefined;
+  const revision = scope?.revision;
+  useEffect(() => {
+    if (!api || !batchId || !scope) return;
+    const controller = new AbortController();
+    setRelease(undefined);
+    setError('');
+    void (revision ? api.current(batchId, revision, controller.signal, fileId) : Promise.resolve(undefined))
       .then((value) => { if (!controller.signal.aborted) setRelease(value ?? null); })
       .catch((err) => { if (!controller.signal.aborted) { setRelease(null); setError(executionError(err)); } });
     return () => controller.abort();
-  }, [api, targetConfirm, operationalMappingReview, batchId]);
+  }, [api, batchId, scope, revision, fileId]);
 
   const display = goldLoadDisplay(load?.status ?? null, load?.fabricStatus);
   const releaseId = release?.releaseId;
@@ -99,6 +130,12 @@ export function GoldLoadPanel() {
           <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>골드 테이블에 적재</h2>
           <p role="status" style={{ margin: '4px 0 0', fontSize: 14, color: display.failed ? 'var(--f1D1D1F)' : 'var(--f6E6E73)' }}>{working ? '적재 요청을 보내는 중이에요.' : note}</p>
         </div>
+        {files.length === 2 && <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: 'var(--f6E6E73)' }}>적재할 원본 파일
+          <select value={fileId} disabled={working} onChange={event => setSelectedFile(event.target.value)}
+            style={{ font: 'inherit', fontSize: 14, minHeight: 36, borderRadius: 10, border: '1px solid var(--fE5E5EA)', padding: '0 10px', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' }}>
+            {files.map(file => <option key={file.fileId} value={file.fileId}>{file.name}</option>)}
+          </select>
+        </label>}
         <button type="button" onClick={() => void start()} disabled={!canStart || working}
           style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: canStart ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: canStart && !working ? 'pointer' : 'not-allowed', whiteSpace: 'nowrap' }}>
           {load?.retryAllowed ? '적재 재시도' : '골드 테이블에 적재'}

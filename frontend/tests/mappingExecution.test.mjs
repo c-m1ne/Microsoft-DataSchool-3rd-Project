@@ -128,7 +128,7 @@ test('mapping delivery actions precede the shared log without changing the execu
 test('Gold 후보가 준비되면 AI 매핑 화면에 골드 테이블 적재하러 가기 버튼이 나온다', () => {
   const panel = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
   const exec = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
-  assert.match(panel, /executionStatus\?\.candidateReady && [\s\S]*?to=\{ROUTES\.gold\}>골드 테이블 적재하러 가기/);
+  assert.match(panel, /executionStatus\?\.candidateReady && [\s\S]*?: ROUTES\.gold\}>골드 테이블 적재하러 가기/);
   assert.match(exec, /candidateReady: currentVerified && !working && isCandidateReady\(release\)/);
   assert.equal(isCandidateReady({ completedAt: 'x', executionStatus: 'CANDIDATE_READY' }), true);
   assert.equal(isCandidateReady({ completedAt: 'x', executionStatus: 'CANDIDATE_READY_WITH_QUARANTINE' }), true);
@@ -196,7 +196,9 @@ test('common target execution panel passes file scope through review and prepara
   assert.match(panel, /operationalMappingReview\.read\(batchId, undefined, fileId\)/);
   assert.match(panel, /api\.prepare\(batchId, targetVersion, latest\.releaseId, fileId\)/);
   assert.match(ledger, /return complete \? <MappingExecutionPanel[\s\S]*?fileId=\{fileId\}/);
-  assert.match(ledger, /!fileId && <Link[^>]*to=\{ROUTES\.gold\}/);
+  // 2026-11-29(일) [원본 파일을 고른 매핑에서도 골드 적재 버튼이 보이게 해 달라는 제보]로 버튼을 숨기던 조건을 고른 파일을 넘기는 링크로 수정하며 시험 수정
+  assert.match(ledger, /<Link[^>]*to=\{fileId \? `\$\{ROUTES\.gold\}\?file=\$\{encodeURIComponent\(fileId\)\}` : ROUTES\.gold\}/);
+  assert.doesNotMatch(ledger, /!fileId && <Link[^>]*to=\{ROUTES\.gold\}/);
 });
 
 test('another active release produces an explicit batch lock message', () => {

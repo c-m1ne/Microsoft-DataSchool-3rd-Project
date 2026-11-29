@@ -306,7 +306,7 @@ export function createApiProvider(
       const snapshot = buildProgress(summary, profiling, review, run);
       // 2026-11-29(일) [하단바가 타겟 모델 설계 · AI 매핑 · 골드 적재 단계의 할 일을 보이게 해 달라는 요청]으로 실버 적재가 끝난 건은 뒤 단계 상태도 읽어 채우도록 추가
       if (snapshot.stages[4].state === 'done' && !summary.finishedAt && !summary.rejectedAt) {
-        const later = await readLaterInput(call, batchId, role).catch(() => undefined);
+        const later = await readLaterInput(call, batchId, role, getSelectedBatch()?.companyId).catch(() => undefined);
         snapshot.todo = applyLaterStages(snapshot.stages, later, ROUTES.aiTargetPreview) ?? snapshot.todo;
       }
       return snapshot;

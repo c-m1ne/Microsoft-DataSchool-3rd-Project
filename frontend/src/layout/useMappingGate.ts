@@ -29,7 +29,8 @@ export function useMappingGate(stopAfterSilverDone = false): MappingGate {
   const batchId = useSelectedBatch()?.id ?? '';
   const { pathname } = useLocation();
   const applies = provider.kind === 'api' && !!batchId && !!session && session.role !== 'requester';
-  const live = useLiveStages(applies, stopAfterSilverDone);
+  // 2026-11-29(일) [다른 화면으로 옮긴 뒤 AI 매핑이 계속 잠겨 있던 문제]로 화면 이동 시와 주기적으로 진행 현황을 다시 읽도록 수정
+  const live = useLiveStages(applies, stopAfterSilverDone, { refreshKey: pathname, idleMs: stopAfterSilverDone ? undefined : 10_000 });
   const [target, setTarget] = useState<{ id: string; done: boolean; failed: boolean } | null>(null);
 
   // 2026-11-27(금) [타겟모델 저장 중 다른 화면에 갔다 오면 AI 매핑 메뉴가 막히던 제보]로 타겟 확정 읽기를 방어하도록 수정
