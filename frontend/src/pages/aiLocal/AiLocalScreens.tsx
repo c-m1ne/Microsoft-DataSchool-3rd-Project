@@ -21,6 +21,7 @@ import { targetColumnPhysicalName, physicalSqlIdentifier, canSelectTargetPrimary
 import { downloadPreviewText, targetOutputNames } from './targetOutputNames';
 import { sourceRefLabel } from './schemaMetadata';
 import './aiLocal.css';
+import './targetSourceFlow.css';
 import './devTargetUpload.css';
 import { AiWorkflowProgress } from '../../layout/AiWorkflowProgress';
 import { AgentIcon } from './AgentIcons';
@@ -408,14 +409,13 @@ export function TargetDesignPage() {
   const contextLine = (label: string, value?: { linked: number; unmatched: number; ambiguous: number }) => value &&
     <div className="mt-muted">{label}: 연결 {value.linked}개 · 미연결 {value.unmatched}개 · 중복 {value.ambiguous}개</div>;
 
-  if (multiSourceDesign && !viewOnly) return <PageGuard><MultiSourceTargetDesign key={flow.batchId} onBack={() => setMultiSourceDesign(false)} /></PageGuard>;
+  if (multiSourceDesign && !viewOnly) return <PageGuard><MultiSourceTargetDesign key={flow.batchId} initialFileId={flow.bronze?.fileId} onBack={() => setMultiSourceDesign(false)} /></PageGuard>;
   return <PageGuard><TargetFrame title="타겟 모델 설계"
     active="design" meta={meta} done={done} locked={locked} lockHint="컬럼을 하나 이상 추가하면 열려요" onGo={step => void steps.go(step)}
     agent={<AiAgentPanel viewOnly={!!viewOnly} onNotice={setNotification} externalPrompt={prompt} />}
     footer={<StepFooter hint={flow.busy ? '처리 중이에요…' : `확정 ${confirmed} / ${flow.columns.length}`}
       right={<button type="button" className="mt-btn primary" disabled={steps.empty || flow.busy} onClick={() => void steps.go('review')}>타겟 검토</button>} />}>
-    {!viewOnly && !!flow.batchId && <div className="mt-row"><button type="button" className="mt-btn" disabled={flow.busy} onClick={() => setMultiSourceDesign(true)}>여러 원본으로 타겟 1개 설계</button></div>}
-    <BronzeSourcePicker disabled={viewOnly} />
+    <BronzeSourcePicker disabled={viewOnly} onConnectSources={() => setMultiSourceDesign(true)} />
     {!metaReady && <div className="mt-banner warn" role="status"><span><strong>Source 스키마를 확인한 뒤 설계를 시작할 수 있어요.</strong> 위 Source 목록에서 준비 상태를 확인해 주세요. 메타데이터가 없다면 데이터 준비 단계에서 Schema Registry와 자료형 추론이 끝난 뒤 다시 확인해 주세요.</span>
       <Link to={ROUTES.progress} className="mt-btn small">진행 현황으로</Link></div>}
     {flow.designError && <p className="mt-banner error" role="alert"><span>{flow.designError}</span></p>}
@@ -795,13 +795,21 @@ export function FinalReviewPage() {
     {flow.designError && <p className="mt-banner error" role="alert"><span>{flow.designError}</span></p>}
     {saveNotice && <div className="mt-banner ok" role="status"><span>{saveNotice}</span></div>}
     {serverError && <p className="mt-banner error" role="alert"><span>{serverError}</span></p>}
-    {additionalFiles.length > 0 && <label className="maps-local-card">
-      같은 타겟에 독립 매핑할 두 번째 원본
-      <select disabled={serverBusy} value={additionalFileId} onChange={event => setAdditionalFileId(event.target.value)}>
-        <option value="">선택 안 함</option>
-        {additionalFiles.map(file => <option key={file.fileId} value={file.fileId}>{file.displayName}</option>)}
-      </select>
-    </label>}
+    {additionalFiles.length > 0 && hasPendingDesign && !viewOnly && <section className="target-source-card" aria-label="타겟테이블 사용 원본">
+      <label className="target-source-label" htmlFor="additional-target-source">
+        {additionalFiles.length === 1
+          ? `${additionalFiles[0].displayName}에도 이 타겟테이블을 사용할까요?`
+          : '다른 원본에도 이 타겟테이블을 사용할까요?'}
+      </label>
+      <div className="target-source-select-wrap">
+        <select id="additional-target-source" className="target-source-select" disabled={serverBusy}
+          value={additionalFileId} onChange={event => setAdditionalFileId(event.target.value)}>
+          <option value="">현재 원본만 사용</option>
+          {additionalFiles.map(file => <option key={file.fileId} value={file.fileId}>{additionalFiles.length === 1 ? '같은 타겟테이블 사용' : `${file.displayName}에도 사용`}</option>)}
+        </select>
+      </div>
+      {additionalFileId && <p className="target-source-note" role="status">선택한 원본은 파일별로 매핑해요.</p>}
+    </section>}
     {isConfirmed && !hasPendingDesign ? <section className="mt-done" aria-label="타겟 확정 완료">
       <span className="mt-done-icon"><AgentIcon name="check" size={20} /></span>
       <div style={{ flex: 1 }}><strong>타겟 설계를 확정했어요</strong><span className="mt-muted">{statusNote}</span></div>
