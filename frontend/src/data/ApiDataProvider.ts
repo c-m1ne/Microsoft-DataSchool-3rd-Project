@@ -13,7 +13,7 @@ import { createGoldExportApi } from './goldExport';
 import { toGoldLoadResult, type GoldResultResponse } from './goldResult';
 import { createRagWebReviewApi } from './ragWebReview';
 import { entraEnabled } from '../session/entra';
-import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DataDeleteState, DqCheckResult, DqReviewResult, HistoryEntry, ImportRun, ImportStarted, IngestRun, MemberBatch, MyCompany, ProfilingResult, RejectResult, SelectableMember, UploadSummary } from './types';
+import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DataDeleteState, DqCheckResult, DqReviewResult, HistoryEntry, ImportRun, ImportStarted, IngestRun, MemberBatch, MyCompany, ProfilingResult, QuarantinePage, RejectResult, SelectableMember, UploadSummary } from './types';
 // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
 import { BatchCancelledError, BatchInProgressError, NoUploadedFilesError } from './batchErrors';
 import { buildProgress } from './progressFromBatch';
@@ -437,6 +437,8 @@ export function createApiProvider(
     getProfiling: () => readResult<ProfilingResult>('/profiling'),
     getDqCheck: () => readResult<DqCheckResult>('/dq'),
     getDqReview: () => readResult<DqReviewResult>('/dq-review'),
+    // 2026-11-29(일) [DQ 결과 화면 3단계: 사용자 결정 — 관리자만] 격리 상세 한 페이지 조회 연결
+    getQuarantinePage: role === 'admin' ? (fileId, offset) => readResult<QuarantinePage>(`/quarantine?file=${encodeURIComponent(fileId)}&offset=${offset}`) : undefined,
     // 2026-11-23(월) [프로파일링을 프로파일링 화면의 시작 버튼으로 시작하게 바뀌어서] 프로파일링 시작 호출 추가
     startProfiling: () =>
       withBatch((id) => post(`/api/batches/${id}/profiling/start`)).catch((err) => {
