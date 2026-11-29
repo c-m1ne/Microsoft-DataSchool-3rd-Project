@@ -18,6 +18,7 @@ export type ReviewSort = 'orig' | 'miss' | 'bad';
 export declare function missRate(c: ProfilingColumn): number | null;
 export declare function badCount(c: ProfilingColumn): number | null;
 export declare function valueType(c: ProfilingColumn): { label: string; status: string | null } | null;
+export declare function isCodeOrCategory(c: ProfilingColumn): boolean;
 export declare function hasDistribution(c: ProfilingColumn): boolean;
 export declare function distributionNote(c: ProfilingColumn): string | null;
 export declare function segments(c: ProfilingColumn): ReviewSegments | null;

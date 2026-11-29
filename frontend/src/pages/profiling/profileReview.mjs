@@ -62,15 +62,24 @@ export function summarize(columns) {
     rows,
     columns: columns.length,
     missing: rates.some((v) => v === null) ? null : rates.filter((v) => v > 0).length,
-    bad: bads.some((v) => v === null) ? null : bads.filter((v) => v > 0).length,
+    // 2026-11-29(일) [형식 검사는 이메일 · 전화번호 · 생년월일 컬럼에만 값이 있어 나머지 컬럼 때문에 카드가 항상 —로 나오던 문제]로 검사한 컬럼만 세고, 검사한 컬럼이 하나도 없을 때만 null로 수정
+    bad: bads.every((v) => v === null) ? null : bads.filter((v) => v !== null && v > 0).length,
   };
 }
 
 // 2026-11-29(일) [값 분포 컬럼이 column_profile에 생겨서] 값 분포가 있는지와 없을 때 이유 문구 계산 추가. 상태 값의 뜻은 표에서 본 값으로 짐작한 것이라 데이터 팀 확인 전
-/** 값 분포를 보일 수 있는지: 풀린 값 분포에 상위 값이 하나라도 있어야 한다 */
+// 2026-11-29(일) [사용자 요청: 관측값 분포는 코드형과 범주형만]으로 값 분포를 코드 후보 · 범주 후보 컬럼에만 보이도록 수정
+const DISTRIBUTION_TYPES = ['CODE_CANDIDATE', 'CATEGORY_CANDIDATE'];
+
+/** 값 분포를 보일 수 있는 유형인지: display_type이 코드 후보 또는 범주 후보 */
+export function isCodeOrCategory(c) {
+  return typeof c.displayType === 'string' && DISTRIBUTION_TYPES.includes(c.displayType.toUpperCase());
+}
+
+/** 값 분포를 보일 수 있는지: 코드 · 범주 유형이고, 풀린 값 분포에 상위 값이 하나라도 있어야 한다 */
 export function hasDistribution(c) {
   const d = c.valueDistribution;
-  return !!d && Array.isArray(d.topValues) && d.topValues.length > 0;
+  return isCodeOrCategory(c) && !!d && Array.isArray(d.topValues) && d.topValues.length > 0;
 }
 
 const NOTE = {
@@ -81,6 +90,8 @@ const NOTE = {
 /** 값 분포가 없을 때 이유. 상태를 모르면 상태 이름을 그대로 보이고, 상태도 없으면 null */
 export function distributionNote(c) {
   const s = typeof c.valueDistributionStatus === 'string' && c.valueDistributionStatus ? c.valueDistributionStatus : null;
+  if (s?.startsWith('EXCLUDED_')) return NOTE[s] ?? '개인정보 여부를 판단하지 못해 값 분포를 제공하지 않아요';
+  if (!isCodeOrCategory(c)) return '코드형이나 범주형 컬럼만 값 분포를 보여줘요';
   if (!s) return null;
   if (s === 'PROVIDED') return hasDistribution(c) ? null : '값 분포를 읽지 못했어요';
   if (NOTE[s]) return NOTE[s];
