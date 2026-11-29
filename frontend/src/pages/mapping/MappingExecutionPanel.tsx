@@ -16,7 +16,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
   // 2026-11-27(금) [매핑엔진 실행 준비 중에는 타겟모델 엑셀과 타겟모델저장이 눌리면 안 된다는 요청]으로 실행 상태를 확인하거나 준비하는 동안을 알려 주는 콜백 추가
   onPreparingChange?: (preparing: boolean) => void;
   // 2026-11-27(금) [저장 및 실행 상태를 진행 현황처럼 한 줄 단계로 보여 달라는 요청]으로 실행 상태 문구와 단계 색을 세 번째 값으로 넘기도록 수정
-  render?: (buttons: ReactNode, log: ReactNode, status?: { text: string; tone: StatusTone; candidateReady: boolean; deliveryVerified: boolean }) => ReactNode;
+  render?: (buttons: ReactNode, log: ReactNode, status?: { text: string; tone: StatusTone; candidateReady: boolean; deliveryVerified: boolean; phase: 'prepare' | 'execute' }) => ReactNode;
 }) {
   const { mappingExecution: api, operationalMappingReview } = useDataProvider();
   const confirm = useConfirm();
@@ -24,6 +24,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
+  const [activePhase, setActivePhase] = useState<'prepare' | 'execute'>('prepare');
   const [progress, setProgress] = useState('');
   useEffect(() => {
     onWorkingChange?.(working);
@@ -91,10 +92,11 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
   }, [api, batchId, releaseId, polling, disabled, working, currentVerified, requestKey, fileId]);
 
   if (!api) return render ? <>{render(
-    <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진실행</button>
+    <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진 실행 준비</button>
+      <button type="button" className="maps-local-button dark" disabled>매핑엔진 실행</button>
       <RetryIconButton disabled onClick={() => undefined} /></div>,
     <p role="status">매핑엔진 연결 확인 필요</p>,
-    { text: '매핑엔진 연결 확인 필요', tone: 'next', candidateReady: false, deliveryVerified: false },
+    { text: '매핑엔진 연결 확인 필요', tone: 'next', candidateReady: false, deliveryVerified: false, phase: 'prepare' },
   )}</> : null;
   const prepared = isPrepared(release);
   const executionRetryable = prepared && release?.executionRetryAllowed === true && Boolean(release.fabricJobId);
@@ -108,9 +110,11 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
   const codes = [release?.preparationPending || prepared || retryable ? null : release?.preparationCode, release?.executionCode]
     .flatMap(code => code?.split(',') ?? []);
 
-  async function run(mode: 'execute' | 'retry') {
-    if (!api || (!verifyReview && !operationalMappingReview) || locked.current || controlsBlocked || (mode === 'retry') !== retryable) return;
+  async function run(mode: 'prepare' | 'execute' | 'retry') {
+    if (!api || (!verifyReview && !operationalMappingReview) || locked.current || controlsBlocked || (mode === 'retry') !== retryable ||
+        (mode === 'prepare' && prepared) || (mode === 'execute' && !prepared)) return;
     locked.current = true;
+    setActivePhase(prepared ? 'execute' : 'prepare');
     setWorking(true);
     setProgress('확정된 타겟과 매핑 판본을 확인하는 중…');
     setError('');
@@ -215,11 +219,14 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
   }
 
   const buttons = <div className="am-finish-buttons" aria-label="매핑엔진 실행">
-    <button type="button" className="maps-local-button dark" disabled={controlsBlocked || retryable}
-      onClick={() => void run('execute')}>매핑엔진실행</button>
+    <button type="button" className="maps-local-button dark" disabled={controlsBlocked || retryable || prepared}
+      onClick={() => void run('prepare')}>매핑엔진 실행 준비</button>
+    <button type="button" className="maps-local-button dark" disabled={controlsBlocked || retryable || !prepared}
+      onClick={() => void run('execute')}>매핑엔진 실행</button>
     {/* 2026-11-27(금) [재시도 버튼이 너무 커서 매핑엔진실행 옆에 작게 두라는 요청]으로 글자 버튼을 둥근 화살표 버튼으로 수정 */}
     <RetryIconButton disabled={controlsBlocked || !retryable} onClick={() => void run('retry')} />
   </div>;
+  const phase = working ? activePhase : (release?.dispatchedAt || release?.approvedAt || release?.activatedAt || release?.completedAt) ? 'execute' : 'prepare';
   const statusText = working ? progress || '매핑 실행 요청을 처리하는 중…'
     : disabled ? '타겟·매핑 처리 완료 후 실행 상태를 확인해요.'
     : loading || (loaded && !currentVerified) ? '현재 실행 릴리스와 입력 판본을 확인하는 중…'
@@ -241,7 +248,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
     <button type="button" className="am-finish-text-action" disabled={disabled || working || loading}
       onClick={() => { setError(''); setLoaded(false); setLoading(true); setReload(value => value + 1); }}>실행 상태 새로고침</button>
   </div>;
-  return render ? <>{render(buttons, log, { text: statusText, tone: statusTone, candidateReady: currentVerified && !working && isCandidateReady(release), deliveryVerified })}</> : <>{buttons}{log}</>;
+  return render ? <>{render(buttons, log, { text: statusText, tone: statusTone, candidateReady: currentVerified && !working && isCandidateReady(release), deliveryVerified, phase })}</> : <>{buttons}{log}</>;
 }
 
 export function RetryIconButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {

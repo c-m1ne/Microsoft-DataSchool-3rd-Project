@@ -442,33 +442,31 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
         finish: <>
         <OperationalWorkbookButton batchId={batchId} fileId={fileId} expected={serverSnapshot} disabled={busy || executionBusy || executionPreparing || !complete}
           render={(workbookButton, workbookLog) => {
-            // 2026-11-27(금) [저장 및 실행 영역 버튼을 보기 쉽게 나누고 상태를 한 줄로 보여 달라는 요청]으로 위 줄에 엑셀 다운로드 · 매핑결과저장, 아래 줄에 타겟모델저장 · 매핑엔진실행을 두고 상태는 3칸 한 줄로 수정
-            const renderFinish = (executionButtons: ReactNode, executionLog: ReactNode, executionStatus?: { text: string; tone: StatusTone; candidateReady: boolean; deliveryVerified: boolean }) => {
+            // Keep execution actions together and the export at the end.
+            const renderFinish = (executionButtons: ReactNode, executionLog: ReactNode, executionStatus?: { text: string; tone: StatusTone; candidateReady: boolean; deliveryVerified: boolean; phase: 'prepare' | 'execute' }) => {
               const delivered = executionStatus?.deliveryVerified === true;
               const steps: { key: string; label: string; text: string; tone: StatusTone }[] = [
                 { key: 'save', label: '매핑결과저장', tone: saveError ? 'err' : operation === 'save' ? 'run' : complete ? 'done' : allReviewed ? 'now' : 'next',
                   text: operation === 'save' ? deliveryProgress : complete ? '전체 컬럼 DB 저장 완료' : allReviewed ? '전체 검토 완료 · DB 저장 대기' : `미검토 원본 ${snapshot.scope.sources.length-decisions.length}개 · 미저장 검토 ${drafts.length}개` },
                 { key: 'publish', label: '타겟모델 저장', tone: publishError ? 'err' : operation === 'publish' ? 'run' : delivered ? 'done' : complete ? 'now' : 'next',
                   text: operation === 'publish' ? deliveryProgress : delivered ? '타겟모델 저장 이력 및 현재 판본 확인 완료 · 데이터팀 수신 별도 확인 필요' : publishedInSession ? 'OneLake 저장 완료 · 실행용 저장 이력 확인 필요' : complete ? '타겟모델 저장 필요' : '타겟모델 저장 대기 · DB 저장 필요' },
-                { key: 'run', label: '매핑엔진 실행', tone: executionStatus?.tone ?? 'next', text: executionStatus?.text ?? '매핑엔진 실행 대기 · DB 저장 필요' },
+                { key: 'run', label: executionStatus?.phase === 'execute' ? '매핑엔진 실행' : '매핑엔진 실행 준비', tone: executionStatus?.tone ?? 'next', text: executionStatus?.text ?? '매핑엔진 실행 대기 · DB 저장 필요' },
               ];
               const current = busy && !operation && !recommending
                 ? { label: '매핑결과 조회', text: '현재 서버 매핑 판본을 확인하는 중…', tone: 'run' as const }
                 : steps.find(x => x.tone === 'run') ?? steps.find(x => x.tone === 'err') ?? steps.find(x => x.tone !== 'done') ?? steps[steps.length - 1];
               return <section className="am-mapping-finish am-finish-workflow" aria-label="매핑 결과 저장 및 실행">
-              <div className="am-finish-toolbar am-finish-toolbar-top" role="group" aria-label="매핑 결과 내보내기 및 저장 버튼">
-                {workbookButton}
+              <div className="am-finish-toolbar" role="group" aria-label="매핑 저장, 실행 및 Excel 다운로드">
                 <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !allReviewed || !drafts.length}
                   onClick={() => void completeReview()}>매핑결과저장</button>
-              </div>
-              <div className="am-finish-toolbar" role="group" aria-label="타겟모델 저장 및 매핑엔진 실행 버튼">
                 <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || executionPreparing || !complete}
                   onClick={() => void publish()}>타겟모델저장</button>
                 {executionButtons}
+                <div className="am-finish-download">{workbookButton}</div>
               </div>
               <div className={`am-finish-bar ${current.tone}`} role="status" aria-live="polite" aria-label="저장 및 실행 상태">
                 <span className="am-finish-bar-icon" aria-hidden="true">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={current.tone === 'done' ? 'M5 12.5l4.5 4.5L19 7.5' : current.tone === 'err' ? 'M12 7v6 M12 17h.01' : 'M5 12h14 M13 6l6 6-6 6'} /></svg>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{current.tone === 'run' ? <circle className="am-finish-spinner" cx="12" cy="12" r="8" strokeDasharray="38 13" /> : <path d={current.tone === 'done' ? 'M5 12.5l4.5 4.5L19 7.5' : current.tone === 'err' ? 'M12 7v6 M12 17h.01' : 'M5 12h14 M13 6l6 6-6 6'} />}</svg>
                 </span>
                 <div className="am-finish-bar-text"><strong>{current.label}</strong><span>{current.text}</span></div>
                 <ol className="am-finish-bar-steps" aria-label="저장 및 실행 단계">
@@ -496,7 +494,8 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
               batchId={batchId} targetVersion={snapshot.binding.targetVersion} fileId={fileId}
               reviewKey={reviewDeliveryKey(snapshot)} deliveryRefresh={deliveryRefresh} disabled={busy} onWorkingChange={setExecutionBusy} onPreparingChange={setExecutionPreparing}
               render={renderFinish} /> : renderFinish(
-                <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진실행</button>
+                <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진 실행 준비</button>
+                  <button type="button" className="maps-local-button dark" disabled>매핑엔진 실행</button>
                   <RetryIconButton disabled onClick={() => undefined} /></div>,
                 null,
               );
