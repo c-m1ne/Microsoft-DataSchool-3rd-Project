@@ -29,7 +29,7 @@ function sourceRef(source: BronzeSourceSummary) {
   return { batchId: source.batchId, fileId: source.fileId, displayName: source.displayName, revision: source.revision };
 }
 
-export function BronzeSourcePicker({ disabled }: { disabled: boolean }) {
+export function BronzeSourcePicker({ disabled, onConnectSources }: { disabled: boolean; onConnectSources?: () => void }) {
   const confirm = useConfirm();
   const flow = useDevAiFlow();
   const api = flow.bronzeSources;
@@ -77,9 +77,13 @@ export function BronzeSourcePicker({ disabled }: { disabled: boolean }) {
   const currentSource = current?.batchId === batchId ? current : undefined;
   const needsRetry = !!error || !!flow.designError || (!!sources && (sources.length === 0 || sources.some(source => source.state !== 'ready' || !usableSource(source))));
 
+  const canConnectSources = !!onConnectSources && !disabled && currentSource?.state === 'ready' &&
+    !!sources?.some(source => source.fileId === currentSource.fileId && source.state === 'ready' && usableSource(source)) &&
+    sources.filter(source => source.state === 'ready' && usableSource(source)).length > 1;
+
   if (sources?.length === 1 && currentSource?.state === 'ready' && !needsRetry && !loading && !flow.busy) return null;
 
-  return <section className="maps-local-card maps-meta-source" aria-label="Fabric META Source" aria-busy={loading || flow.busy}>
+  return <section className="target-source-card maps-meta-source" aria-label="Fabric META Source" aria-busy={loading || flow.busy}>
     <div className="maps-local-upload-text">
       <strong>Source 스키마 · Fabric META</strong>
       <span role="status">{!batchId
@@ -101,7 +105,7 @@ export function BronzeSourcePicker({ disabled }: { disabled: boolean }) {
       {sources.map(source => {
         const selected = flow.bronze?.fileId === source.fileId && flow.bronze.batchId === batchId;
         const activeSource = currentSource?.fileId === source.fileId && currentSource.schemaHash === source.revision && currentSource.state === source.state;
-        return <li key={source.fileId} className="maps-meta-source-item">
+        return <li key={source.fileId} className="maps-meta-source-item target-source-file">
           <strong>{source.displayName}</strong>
           {' · '}{source.columnCount === null ? '컬럼 정보 없음' : `컬럼 ${source.columnCount}개`} · {source.rowCount === null ? '행 수 미조회' : `${source.rowCount.toLocaleString()}행`} · {bronzeStateLabels[source.state]}
           {source.reason === 'schema_metadata_missing' ? <span className="maps-local-secondary">등록 파일은 확인됐지만 이 파일의 스키마가 아직 생성되지 않았어요. 데이터 준비 단계 완료 후 다시 확인해 주세요.</span> : source.reason && ` (${source.reason})`}
@@ -118,6 +122,10 @@ export function BronzeSourcePicker({ disabled }: { disabled: boolean }) {
         </li>;
       })}
     </ul>}
+    {canConnectSources && <div className="target-source-action">
+      <button type="button" className="target-source-soft-button" disabled={loading || flow.busy}
+        onClick={() => onConnectSources?.()}>다른 원본과 연결해서 설계</button>
+    </div>}
     {list?.batchId === batchId && list?.truncated && <p role="status">Source가 많아 앞의 32개만 표시했어요.</p>}
     {flow.busy && <p role="status">Source 스키마를 설계 입력에 연결하고 있어요.</p>}
     {needsRetry && <button type="button" className="maps-local-link-button" disabled={disabled || !batchId || loading || flow.busy}

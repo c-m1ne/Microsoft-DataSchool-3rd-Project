@@ -1,0 +1,70 @@
+.target-source-card {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 18px 24px 22px;
+  background: var(--bFFFFFF);
+  border: 1px solid var(--fE5E5EA);
+  border-radius: 20px;
+}
+.target-source-label {
+  display: block;
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--f1D1D1F);
+  overflow-wrap: anywhere;
+}
+.target-source-select-wrap { position: relative; min-width: 0; max-width: 100%; }
+.target-source-select-wrap::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 17px;
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid var(--f6E6E73);
+  border-bottom: 1.5px solid var(--f6E6E73);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+.target-source-select-wrap .target-source-select {
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 36px 0 14px;
+  border: 1px solid var(--fE5E5EA);
+  border-radius: 12px;
+  background: var(--bFFFFFF);
+  color: var(--f1D1D1F);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.target-source-select:focus-visible,
+.target-source-soft-button:focus-visible,
+.target-source-primary-button:focus-visible { outline: 2px solid var(--f1D1D1F); outline-offset: 2px; }
+.target-source-select:disabled,
+.target-source-soft-button:disabled,
+.target-source-primary-button:disabled { opacity: .45; cursor: not-allowed; }
+.target-source-note { margin: 10px 0 0; font-size: 13px; color: var(--f6E6E73); }
+.target-source-action { display: flex; justify-content: flex-start; margin-top: 12px; }
+.target-source-card .target-source-file { padding: 12px 16px; border: 1px solid var(--fE5E5EA); border-radius: 14px; }
+.target-source-soft-button,
+.target-source-primary-button {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.target-source-soft-button { background: var(--bE8E8ED); color: var(--f1D1D1F); }
+.target-source-primary-button { background: var(--b1D1D1F); color: var(--fFFFFFF); }
+@media (max-width: 600px) {
+  .target-source-card { padding: 16px; }
+  .target-source-action { flex-wrap: wrap; }
+}

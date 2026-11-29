@@ -35,7 +35,7 @@ function logicalType(physical: string): string | null {
   return null;
 }
 
-export function MultiSourceTargetDesign({ onBack }: { onBack: () => void }) {
+export function MultiSourceTargetDesign({ onBack, initialFileId }: { onBack: () => void; initialFileId?: string }) {
   const { session } = useSession();
   const batch = useSelectedBatch();
   const batchId = batch?.id;
@@ -76,11 +76,13 @@ export function MultiSourceTargetDesign({ onBack }: { onBack: () => void }) {
       if (controller.signal.aborted) return;
       if (value.batchId !== batchId || value.sources.some(s => s.batchId !== batchId)) throw new Error('배치 정보가 일치하지 않아요.');
       setList(value.sources);
+      if (initialFileId && value.sources.some(source => source.fileId === initialFileId && sourceReady(source)))
+        setSelected([initialFileId]);
       if (value.truncated) setNotice('앞의 32개 원본만 표시해요.');
     }).catch(e => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '스키마 조회에 실패했어요.'); })
       .finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => request.current?.abort();
-  }, [admin, batchId, session, bronzeApi, targetApi, refresh]);
+  }, [admin, batchId, session, bronzeApi, targetApi, refresh, initialFileId]);
 
   const total = list.filter(s => selected.includes(s.fileId)).reduce((n,s) => n + (s.columnCount ?? 0),0);
   const loadedIds = loaded.map(s => s.ref.fileId);
@@ -250,15 +252,15 @@ export function MultiSourceTargetDesign({ onBack }: { onBack: () => void }) {
       hint={busy ? '처리 중이에요…' : undefined}
       right={saved ? undefined : <button type="button" className="mt-btn primary" disabled={!admin || busy || !loaded.length}
         onClick={() => step === 'confirm' ? void save() : go(step === 'design' ? 'review' : 'confirm')}>{step === 'design' ? '타겟 검토' : step === 'review' ? '타겟 확정' : '설계 저장'}</button>} />}>
-    <section className="maps-local-card maps-meta-source" aria-label="Fabric META Source" aria-busy={busy}>
-      <strong>Source 스키마 · Fabric META</strong><p className="maps-local-secondary">타겟 설계에 사용할 원본을 선택해 주세요.</p>
-      <ul className="maps-meta-source-list">{list.map(source => <li className="maps-meta-source-item" key={source.fileId}>
+    <section className="target-source-card" aria-label="Fabric META Source" aria-busy={busy}>
+      <strong className="target-source-label">함께 사용할 원본을 선택해 주세요.</strong>
+      <ul className="maps-meta-source-list">{list.map(source => <li className="maps-meta-source-item target-source-file" key={source.fileId}>
         <label><input type="checkbox" checked={selected.includes(source.fileId)} disabled={!admin || busy || saved || !!loaded.length || !sourceReady(source)}
           onChange={e=>changeSelection(source.fileId,e.target.checked)} /> <strong>{source.displayName}</strong> · 컬럼 {source.columnCount ?? '미확인'}개 · {sourceReady(source) ? '준비 완료' : '준비 미완료'}</label>
       </li>)}</ul>
       <p role="status">선택한 원본 {selected.length}개 · 컬럼 {total}개</p>
-      <button type="button" className="mt-btn primary" disabled={!admin || busy || saved || !!loaded.length || selected.length<2} onClick={()=>void loadSources()}>선택한 스키마 불러오기</button>{' '}
-      <button type="button" className="mt-btn" disabled={busy || saved} onClick={async()=>{
+      <button type="button" className="target-source-primary-button" disabled={!admin || busy || saved || !!loaded.length || selected.length<2} onClick={()=>void loadSources()}>선택한 스키마 불러오기</button>{' '}
+      <button type="button" className="target-source-soft-button" disabled={busy || saved} onClick={async()=>{
         if (columns.length && !(await confirm({title:'Source 선택을 다시 시작할까요?',message:'저장하지 않은 통합 설계는 초기화돼요.',confirmLabel:'다시 선택'}))) return;
         setRefresh(v=>v+1);
       }}>다시 선택</button>
@@ -278,7 +280,7 @@ export function MultiSourceTargetDesign({ onBack }: { onBack: () => void }) {
           <td><input className="mt-cell-input mono" aria-label={`${row.sourceName} 물리명`} value={row.physicalName} disabled={busy||saved||step!=='design'||!!row.candidateId} onChange={e=>changeColumn(row.id,{physicalName:e.target.value.toUpperCase()})}/></td>
           <td><input className="mt-cell-input mono" aria-label={`${row.sourceName} 자료형`} value={row.dataType} disabled={busy||saved||step!=='design'||!!row.candidateId} onChange={e=>changeColumn(row.id,{dataType:e.target.value.toUpperCase()})}/></td>
           <td>{sourceById(row.fileId)?.ref.displayName}<br/><code>{row.sourceName}</code></td>
-          <td><select aria-label={`${row.sourceName} 표준 후보`} value={row.candidateId} disabled={busy||saved||step!=='design'} onChange={e=>chooseCandidate(row,e.target.value)}><option value="">직접 검토</option>{publicCandidates(row).map(c=><option key={c.id} value={c.id}>{c.logicalName}</option>)}</select></td>
+          <td><div className="target-source-select-wrap"><select className="target-source-select" aria-label={`${row.sourceName} 표준 후보`} value={row.candidateId} disabled={busy||saved||step!=='design'} onChange={e=>chooseCandidate(row,e.target.value)}><option value="">직접 검토</option>{publicCandidates(row).map(c=><option key={c.id} value={c.id}>{c.logicalName}</option>)}</select></div></td>
           <td><input type="checkbox" aria-label={`${row.physicalName} 검토`} checked={row.reviewed} disabled={busy||saved||step==='confirm'} onChange={e=>changeColumn(row.id,{reviewed:e.target.checked})}/></td>
           <td><button type="button" className="mt-btn small" disabled={busy||saved||step!=='design'} onClick={()=>{setColumns(old=>old.filter(c=>c.id!==row.id)); if(pk===row.id)setPk('');}}>삭제</button></td></tr>)}
         {!columns.length && <tr><td colSpan={8}>원본 컬럼을 타겟에 추가해 주세요.</td></tr>}
