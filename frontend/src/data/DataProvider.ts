@@ -1,5 +1,5 @@
 // 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
-import type { BatchQueue, ImportRun, ImportStarted, BatchSummary, BronzeResult, CancelledBatch, DataDeleteState, IngestRun, RejectResult, UploadSummary, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, MemberBatch, GoldResult, GoldLoadResult, GoldTableRows, GoldQuarantineRows, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MyCompany, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
+import type { BatchQueue, ImportRun, ImportStarted, BatchSummary, BronzeResult, CancelledBatch, DataDeleteState, IngestRun, RejectResult, UploadSummary, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, MemberBatch, GoldResult, GoldLoadResult, GoldTableRows, GoldQuarantineRows, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MyCompany, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantinePage, QuarantineRow } from './types';
 import type { UploadFilesFn } from './upload';
 
 /**
@@ -57,6 +57,8 @@ export interface DataProvider {
   getQuarantineDetail(): Promise<QuarantineDetail | null>;
   /** 사유별 격리 행 미리보기 */
   getQuarantineRows(reasonId: string): Promise<QuarantineRow[]>;
+  // 2026-11-29(일) [DQ 결과 화면 3단계] 실제 제공자의 관리자만 가진다. fileId는 all 또는 파일 ID, offset은 0부터 격리 행 단위(한 번에 30행)
+  getQuarantinePage?(fileId: string, offset: number): Promise<QuarantinePage | null>;
   /** 격리 데이터 내려받기 (비밀번호 · 방식 미정, 연동 전에는 없다) */
   downloadQuarantine?(format: 'csv' | 'xlsx', maskPii: boolean): Promise<void>;
   // 2026-11-04(수) [SCR-008 구현]으로 DQ 리뷰 조회 · 결정 · 되돌리기 함수 자리 추가

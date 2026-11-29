@@ -34,6 +34,18 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         public Task<IReadOnlyList<SilverLoadRow>?> GetAsync(Guid batchId, CancellationToken ct) => Task.FromResult(Rows);
     }
 
+    // 2026-11-29(일) [DQ 결과 화면 3단계: 격리 상세] Silver 격리 행 · Bronze 원본 값 읽기를 흉내 내는 클래스 추가
+    public class FakeQuarantine : IQuarantineReader
+    {
+        public IReadOnlyList<QuarantineRecord>? Rows { get; set; } = [];
+        public List<(IReadOnlyList<QuarantineRun> Runs, int Offset, int Size)> Calls { get; } = [];
+        public Task<IReadOnlyList<QuarantineRecord>?> GetPageAsync(Guid batchId, IReadOnlyList<QuarantineRun> runs, int offset, int pageSize, CancellationToken ct)
+        {
+            Calls.Add((runs, offset, pageSize));
+            return Task.FromResult(Rows?.Skip(offset).Take(pageSize).ToList() as IReadOnlyList<QuarantineRecord>);
+        }
+    }
+
     sealed class MemoryTargetObjects(Dictionary<string, byte[]> objects) : IJsonObjectStore
     {
         public Task<bool> PutAsync(string key, byte[] content, CancellationToken ct)
@@ -51,6 +63,7 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         public BronzeResultTests.FakeBronze Bronze { get; } = new();
         public FakeMeta Meta { get; } = new();
         public FakeSilver Silver { get; } = new();
+        public FakeQuarantine Quarantine { get; } = new();
         internal MappingResultTests.FakeReader Targets { get; } = new();
         protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder b) =>
             b.ConfigureServices(s =>
@@ -61,6 +74,7 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
                 s.AddSingleton<IBronzeReader>(Bronze);
                 s.AddSingleton<IMetaReader>(Meta);
                 s.AddSingleton<ISilverLoadReader>(Silver);
+                s.AddSingleton<IQuarantineReader>(Quarantine);
                 s.AddSingleton<ITargetDocumentReader>(Targets);
             });
     }
@@ -569,6 +583,78 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         var r = await Get("admin", $"/api/batches/{batch}/dq");
         Assert.Equal(0, r.GetProperty("detailNotReadyFiles").GetInt32());
         Assert.Equal(9, r.GetProperty("quarantined").GetInt64());
+    }
+
+    // 2026-11-29(일) [DQ 결과 화면 3단계: 사용자 결정 — 관리자만, 원본 그대로, 한 번에 30행] 격리 상세 시험 추가
+    static QuarantineRecord QRow(string file, string record, string? column = "CONTACT_EMAIL", string? type = "EMAIL", string? rule = "SEM_EMAIL", string? value = "a@b", bool values = true) =>
+        new(file, record, T0, column is null && rule is null ? [] : [new QuarantineFailure(2, column, rule, type)],
+            values ? [new KeyValuePair<string, string?>("고객ID", record), new KeyValuePair<string, string?>("CONTACT_EMAIL", value)] : null);
+
+    [Fact] public async Task 격리_상세는_관리자에게_30행_한_페이지로_원본_값과_함께_준다()
+    {
+        f.Quarantine.Rows = Enumerable.Range(0, 40).Select(i => QRow(A, $"r{i:00}", value: $"bad{i}@x")).ToList();
+        f.Quarantine.Calls.Clear();
+        var batch = await Confirmed("결과사격리1", "succeeded", CountedMeta(Counted(A, "dqa", 1000, 960, 40, 0), Counted(B, "dqb", 1000, 1000, 0, 0)));
+        var r = await Get("admin", $"/api/batches/{batch}/quarantine");
+        Assert.Equal(40, r.GetProperty("total").GetInt64());
+        Assert.Equal(30, r.GetProperty("pageSize").GetInt32());
+        var rows = r.GetProperty("rows").EnumerateArray().ToList();
+        Assert.Equal(30, rows.Count);
+        Assert.Equal("r00", rows[0].GetProperty("recordId").GetString());
+        Assert.Equal("상담내역", Path.GetFileNameWithoutExtension(rows[0].GetProperty("fileName").GetString()));
+        var fail = rows[0].GetProperty("failures")[0];
+        Assert.Equal("CONTACT_EMAIL", fail.GetProperty("column").GetString());
+        Assert.Equal("EMAIL", fail.GetProperty("semanticType").GetString());
+        Assert.Equal("bad0@x", fail.GetProperty("value").GetString());
+        Assert.Equal("고객ID", rows[0].GetProperty("fields")[0].GetProperty("name").GetString());
+        Assert.Equal(30, f.Quarantine.Calls[^1].Size);
+        Assert.Equal(0, f.Quarantine.Calls[^1].Offset);
+        Assert.Equal(2, f.Quarantine.Calls[^1].Runs.Count);
+
+        var next = await Get("admin", $"/api/batches/{batch}/quarantine?offset=30");
+        Assert.Equal(10, next.GetProperty("rows").GetArrayLength());
+        Assert.Equal(30, f.Quarantine.Calls[^1].Offset);
+    }
+
+    [Fact] public async Task 격리_상세는_조회자와_요청사에게_열지_않는다()
+    {
+        var batch = await Confirmed("결과사격리2", "succeeded", CountedMeta(Counted(A, "dqa", 1000, 991, 9, 0), Counted(B, "dqb", 1000, 1000, 0, 0)));
+        Assert.Equal(HttpStatusCode.Forbidden, (await As("viewer").GetAsync($"/api/batches/{batch}/quarantine")).StatusCode);
+        Assert.NotEqual(HttpStatusCode.OK, (await As("requester").GetAsync($"/api/batches/{batch}/quarantine")).StatusCode);
+    }
+
+    [Fact] public async Task 격리_상세는_파일을_고르면_그_파일_실행만_읽고_격리가_0건이면_읽지_않는다()
+    {
+        f.Quarantine.Rows = [QRow(A, "r1")];
+        f.Quarantine.Calls.Clear();
+        var batch = await Confirmed("결과사격리3", "succeeded", CountedMeta(Counted(A, "dqa", 1000, 999, 1, 0), Counted(B, "dqb", 1000, 1000, 0, 0)));
+        var one = await Get("admin", $"/api/batches/{batch}/quarantine?file={A}");
+        Assert.Equal(1, one.GetProperty("total").GetInt64());
+        Assert.Equal([A], f.Quarantine.Calls[^1].Runs.Select(x => x.FileId).ToArray());
+
+        f.Quarantine.Calls.Clear();
+        var none = await Get("admin", $"/api/batches/{batch}/quarantine?file={B}");
+        Assert.Equal(0, none.GetProperty("total").GetInt64());
+        Assert.Empty(none.GetProperty("rows").EnumerateArray());
+        Assert.Empty(f.Quarantine.Calls);
+    }
+
+    [Fact] public async Task 격리_상세는_원본_값이나_사유를_못_읽으면_비워서_준다()
+    {
+        f.Quarantine.Rows = [QRow(A, "r1", values: false), QRow(A, "r2", column: null, type: null, rule: null)];
+        var batch = await Confirmed("결과사격리4", "succeeded", CountedMeta(Counted(A, "dqa", 1000, 998, 2, 0), Counted(B, "dqb", 1000, 1000, 0, 0)));
+        var rows = (await Get("admin", $"/api/batches/{batch}/quarantine")).GetProperty("rows").EnumerateArray().ToList();
+        Assert.Equal(JsonValueKind.Null, rows[0].GetProperty("fields").ValueKind);
+        Assert.Equal(JsonValueKind.Null, rows[0].GetProperty("failures")[0].GetProperty("value").ValueKind);
+        Assert.Empty(rows[1].GetProperty("failures").EnumerateArray());
+    }
+
+    [Fact] public async Task 격리_읽기_설정이_없으면_404다()
+    {
+        f.Quarantine.Rows = null;
+        var batch = await Confirmed("결과사격리5", "succeeded", CountedMeta(Counted(A, "dqa", 1000, 991, 9, 0), Counted(B, "dqb", 1000, 1000, 0, 0)));
+        Assert.Equal(HttpStatusCode.NotFound, (await As("admin").GetAsync($"/api/batches/{batch}/quarantine")).StatusCode);
+        f.Quarantine.Rows = [];
     }
 
     [Fact] public async Task DQ가_끝난_파일이_없으면_404와_다시_확인_표시()

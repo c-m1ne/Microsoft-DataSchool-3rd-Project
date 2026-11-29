@@ -307,6 +307,32 @@ export interface QuarantineDetail {
   sourceDeletedNote?: string;
 }
 
+// 2026-11-29(일) [DQ 결과 화면 3단계: 격리 상세] 격리 행 한 페이지. 사용자 결정(2026-11-29): 관리자만, 원본 값 그대로, 한 번에 30행. fields가 null이면 원본 값을 읽지 못한 것, failures가 비면 사유가 저장되지 않은 실행
+export interface QuarantineField {
+  name: string;
+  value: string | null;
+}
+export interface QuarantineFailure {
+  column: string | null;
+  semanticType: string | null;
+  ruleId: string | null;
+  value: string | null;
+}
+export interface QuarantinePageRow {
+  fileId: string;
+  fileName: string;
+  recordId: string;
+  quarantinedAt: string | null;
+  failures: QuarantineFailure[];
+  fields: QuarantineField[] | null;
+}
+export interface QuarantinePage {
+  total: number;
+  offset: number;
+  pageSize: number;
+  rows: QuarantinePageRow[];
+}
+
 export interface QuarantineRow {
   recordKey: string;
   fileName: string;
