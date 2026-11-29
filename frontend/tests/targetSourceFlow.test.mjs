@@ -25,7 +25,8 @@ test('join design opens from the source picker with the active source preselecte
 });
 
 test('source controls use existing stage color tokens and rounded sizing', () => {
-  assert.ok(styles.includes('border-radius: 20px'));
+  // 2026-11-30(월) [소스 카드와 파일 박스 라운딩을 지우라는 요청]으로 둥근 모서리 확인을 제거
+  assert.ok(!styles.includes('border-radius: 20px'));
   assert.ok(styles.includes('border-radius: 12px'));
   assert.ok(styles.includes('min-height: 44px'));
   assert.ok(styles.includes('var(--b1D1D1F)'));

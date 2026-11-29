@@ -173,6 +173,8 @@ a{color:var(--f1D1D1F)}a:hover{color:var(--f6E6E73)}
 .rail-co-x:focus-visible{outline:2px solid var(--f1D1D1F);outline-offset:1px}
 @media (hover:none){.rail-co-x{opacity:1}}
 .wa-card section{border-radius:2px!important}
+/* 2026-11-30(월) [내용이 짧아도 본문 박스가 화면 아래까지 차 보이게 해 달라는 요청]으로 작업 화면 카드에 최소 높이 추가 (상단바 · 상태 줄 · 제목줄 · 여백 약 250px을 뺀 높이) */
+.wa-card{min-height:calc(100vh - 250px);box-sizing:border-box}
 @keyframes wapulse{50%{opacity:.3}}
 .wa-pulse{animation:wapulse 1.2s ease-in-out infinite}
 @media (prefers-reduced-motion: reduce){.wa-pulse{animation:none}}

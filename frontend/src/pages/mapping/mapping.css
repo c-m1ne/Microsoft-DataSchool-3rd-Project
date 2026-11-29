@@ -238,7 +238,6 @@
 }
 
 /* 2026-11-27(금) [저장 및 실행 영역 버튼을 보기 쉽게 나누고 상태를 한 줄로 보여 달라는 요청]으로 위 줄 구분선, 재시도 둥근 화살표 버튼, 3칸 한 줄 상태 스타일 추가 */
-.am-operational-review .am-finish-workflow > .am-finish-toolbar-top { border-bottom: 1px solid var(--fE5E5EA); margin-bottom: 14px; }
 .am-operational-review .am-finish-buttons { align-items: center; }
 .am-retry-icon {
   width: 32px; height: 32px; flex: 0 0 32px; padding: 0; border-radius: 50%;

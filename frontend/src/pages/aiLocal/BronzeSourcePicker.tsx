@@ -1,3 +1,4 @@
+// 2026-11-30(월) [소스 스키마 카드를 한글로 바꾸고 파일 정보를 줄바꿈해 달라는 요청]으로 제목 · 주의 문구 · 파일 목록 표기 수정
 import { useEffect, useRef, useState } from 'react';
 import { bronzeStateLabels, type BronzeSourceList, type BronzeSourceSummary } from '../../data/bronzeSource';
 import { useDevAiFlow } from './DevAiFlow';
@@ -71,7 +72,7 @@ export function BronzeSourcePicker({ disabled, onConnectSources }: { disabled: b
     return () => request.abort();
   }, [api, batchId, disabled, retry]);
 
-  if (!api) return <section className="maps-local-card" aria-label="Fabric META Source"><strong>Source 스키마</strong><p className="maps-local-secondary">이 계정 또는 환경에서는 META Source를 조회할 수 없어요.</p></section>;
+  if (!api) return <section className="maps-local-card" aria-label="Fabric META Source"><strong className="target-source-title">소스 스키마</strong><p className="maps-local-secondary">이 계정 또는 환경에서는 META Source를 조회할 수 없어요.</p></section>;
   const sources = list?.batchId === batchId ? list?.sources : undefined;
   const current = flow.result?.source;
   const currentSource = current?.batchId === batchId ? current : undefined;
@@ -85,11 +86,10 @@ export function BronzeSourcePicker({ disabled, onConnectSources }: { disabled: b
 
   return <section className="target-source-card maps-meta-source" aria-label="Fabric META Source" aria-busy={loading || flow.busy}>
     <div className="maps-local-upload-text">
-      <strong>Source 스키마 · Fabric META</strong>
-      <span role="status">{!batchId
-        ? '진행 현황에서 배치를 선택한 뒤 설계 시작하기를 눌러 주세요.'
-        : loading ? '선택한 배치의 META Source를 자동으로 불러오는 중이에요.'
-        : '등록된 파일과 Schema Registry·자료형 추론 결과를 확인합니다. 원본 데이터 행은 조회하지 않아요.'}</span>
+      <strong className="target-source-title">소스 스키마 · 패브릭 메타</strong>
+      {!batchId || loading
+        ? <span role="status">{!batchId ? '진행 현황에서 배치를 선택한 뒤 설계 시작하기를 눌러 주세요.' : '선택한 배치의 META Source를 자동으로 불러오는 중이에요.'}</span>
+        : <span role="status" className="target-source-caution"><b>주의!</b> 등록된 파일과 Schema Registry·자료형 추론 결과를 확인합니다. 원본 데이터 행은 조회하지 않아요.</span>}
     </div>
     {error && <p role="alert">{error}</p>}
     {currentSource && flow.result && <div className="maps-meta-schema">
@@ -100,25 +100,31 @@ export function BronzeSourcePicker({ disabled, onConnectSources }: { disabled: b
       {currentSource.state !== 'ready' && <p className="maps-local-secondary">자료형 추론 완료 후 META 상태를 다시 확인해 주세요.</p>}
     </div>}
     {sources && sources.length === 0 && <p role="status">이 배치에서 조회되는 META Source가 없어요.</p>}
-    {sources && sources.length > 1 && <p role="status">설계할 Source 파일을 선택해 주세요.</p>}
+    {sources && sources.length > 1 && <p role="status">설계할 소스 파일을 선택해 주세요.</p>}
     {sources && sources.length > 0 && <ul className="maps-meta-source-list" aria-label="META Source 목록">
       {sources.map(source => {
         const selected = flow.bronze?.fileId === source.fileId && flow.bronze.batchId === batchId;
         const activeSource = currentSource?.fileId === source.fileId && currentSource.schemaHash === source.revision && currentSource.state === source.state;
         return <li key={source.fileId} className="maps-meta-source-item target-source-file">
-          <strong>{source.displayName}</strong>
-          {' · '}{source.columnCount === null ? '컬럼 정보 없음' : `컬럼 ${source.columnCount}개`} · {source.rowCount === null ? '행 수 미조회' : `${source.rowCount.toLocaleString()}행`} · {bronzeStateLabels[source.state]}
-          {source.reason === 'schema_metadata_missing' ? <span className="maps-local-secondary">등록 파일은 확인됐지만 이 파일의 스키마가 아직 생성되지 않았어요. 데이터 준비 단계 완료 후 다시 확인해 주세요.</span> : source.reason && ` (${source.reason})`}
-          {source.columnCount !== null && source.columnCount > MAX_COLUMNS && ' · 컬럼 64개 초과'}
-          {activeSource ? <span role="status"> · 설계 입력 연결됨</span> : <> {' '}<button type="button" className="maps-local-link-button" disabled={disabled || !usableSource(source) || flow.busy || loading}
+          <ul className="target-source-facts">
+            <li><strong>{source.displayName}</strong></li>
+            <li>컬럼 : {source.columnCount === null ? '정보 없음' : `${source.columnCount}개`}</li>
+            <li>행 수 : {source.rowCount === null ? '미조회' : `${source.rowCount.toLocaleString()}행`}</li>
+            <li>상태 : {bronzeStateLabels[source.state]}</li>
+            {source.reason === 'schema_metadata_missing' ? <li className="maps-local-secondary">등록 파일은 확인됐지만 이 파일의 스키마가 아직 생성되지 않았어요. 데이터 준비 단계 완료 후 다시 확인해 주세요.</li> : source.reason && <li>{`(${source.reason})`}</li>}
+            {source.columnCount !== null && source.columnCount > MAX_COLUMNS && <li>컬럼 64개 초과</li>}
+            <li>
+          {activeSource ? <span role="status">설계 입력 연결됨</span> : <button type="button" className="maps-local-link-button" disabled={disabled || !usableSource(source) || flow.busy || loading}
             // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
             onClick={async () => {
               if ((flow.columns.length || flow.file || flow.contextUploads?.customer_metadata || flow.contextUploads?.business_concept) &&
                   !(await confirm({ title: '이 Source로 전환할까요?', message: '현재 작업 중인 설계와 참조 자료가 변경될 수 있어요.', confirmLabel: '전환' }))) return;
               void flow.analyzeBronze(sourceRef(source));
             }}>
-            {selected ? '이 Source 다시 분석' : '이 Source로 설계'}
-          </button></>}
+            {selected ? '이 소스 다시 분석' : '이 소스로 설계'}
+          </button>}
+            </li>
+          </ul>
         </li>;
       })}
     </ul>}

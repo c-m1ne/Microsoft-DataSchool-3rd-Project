@@ -1,3 +1,4 @@
+// 2026-11-30(월) [격리 12행 보기 버튼을 없애 달라는 요청]으로 격리 팝업 열기 연결 제거
 // 2026-11-29(일) [프로파일링과 프로파일링 리뷰를 한 화면으로 합쳐서] 이동 문구를 프로파일링으로 수정
 // 2026-11-28(토) [실버 테이블 적재 DQ 목업 반영]으로 결과 본문을 DqResultBoard로 교체하고 쓰지 않는 도넛 · 계산 함수 제거
 // 2026-11-23(월) [프로파일링 리뷰에서 DQ 검사 결과 화면을 그대로 보여주려고] 결과 화면만 따로 쓸 수 있게 DqCheckView 추가
@@ -13,14 +14,12 @@ import { StageFrame } from '../../layout/StageFrame';
 import { stageSteps } from '../../layout/stageSteps';
 import { ROUTES } from '../../routes';
 import { DqResultBoard } from './DqResultBoard';
-import { QuarantineModal } from './QuarantineModal';
 
 /** 프로파일링 리뷰 안에서 쓰는 DQ 검사 결과 (제목줄 없이 결과 화면만) */
 export function DqCheckView() {
   const provider = useDataProvider();
   const [result, setResult] = useState<DqCheckResult | null | undefined>(undefined);
   const [fileId, setFileId] = useState<string>('all');
-  const [qOpen, setQOpen] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -44,9 +43,8 @@ export function DqCheckView() {
       ) : result === null ? (
         <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
       ) : (
-        <DqResultBoard result={result} fileId={fileId} onFile={setFileId} onQuarantine={() => setQOpen(true)} />
+        <DqResultBoard result={result} fileId={fileId} onFile={setFileId} />
       )}
-      {qOpen && <QuarantineModal onClose={() => setQOpen(false)} />}
     </>
   );
 }
@@ -57,7 +55,6 @@ export function DqCheckPage() {
   const navigate = useNavigate();
   const [result, setResult] = useState<DqCheckResult | null | undefined>(undefined);
   const [fileId, setFileId] = useState<string>('all');
-  const [qOpen, setQOpen] = useState(false);
   // 2026-11-19(목) [DQ 검사가 끝나는 대로 화면에 나타나게] 읽기 실패 안내 · 결과가 아직 없을 때 10초 간격 다시 읽기 추가
   const [loadError, setLoadError] = useState(false);
   const [tick, setTick] = useState(0);
@@ -98,9 +95,8 @@ export function DqCheckPage() {
         // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사 기준으로 안내]하려고 빈 화면 안내 문구 수정
         <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." />
       ) : (
-        <DqResultBoard result={result} fileId={fileId} onFile={setFileId} onQuarantine={() => setQOpen(true)} />
+        <DqResultBoard result={result} fileId={fileId} onFile={setFileId} />
       )}
-      {qOpen && <QuarantineModal onClose={() => setQOpen(false)} />}
     </StageFrame>
   );
 }
