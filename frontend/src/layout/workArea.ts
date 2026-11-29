@@ -1,3 +1,4 @@
+// 2026-11-30(월) [단계가 깊어질수록 블루홀 색이 진해지게 해 달라는 요청]으로 경로에서 단계 번호(1~7)를 구하는 workDepth 추가
 // 2026-11-25(수) [작업 영역 요청]으로 작업 영역 항목 정의와 이동 경로 계산 추가
 import type { ProgressSnapshot, StageState } from '../data/types';
 import { ROUTES, STAGE_ROUTES } from '../routes';
@@ -29,6 +30,11 @@ export const WORK_ITEMS: WorkItem[] = [
 /** 이 경로가 작업 영역(단계 목록 옆)에 놓이는 화면인지 */
 export function inWorkArea(pathname: string): boolean {
   return WORK_ITEMS.some((it) => it.match.some((m) => pathname === m || pathname.startsWith(`${m}/`)));
+}
+
+/** 이 경로의 단계 번호(1~7). 작업 영역 밖이면 0 */
+export function workDepth(pathname: string): number {
+  return WORK_ITEMS.findIndex((it) => isItemActive(it, pathname)) + 1;
 }
 
 export function isItemActive(item: WorkItem, pathname: string): boolean {

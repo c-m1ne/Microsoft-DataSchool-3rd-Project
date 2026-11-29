@@ -1,7 +1,9 @@
+// 2026-11-30(월) [랜딩 페이지에도 블루홀 모드를 만들어 달라는 요청]으로 로그인 옆에 화면 모드(기본 · 블루홀 · 블루홀(서큘러)) 설정 톱니 추가
 // 2026-11-24(화) [랜딩 리뉴얼 목업 확정]으로 랜딩 공통 메뉴 · 푸터 · 맨 위로 버튼 추가
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ROUTES } from '../../routes';
+import { LANDING_THEME_OPTIONS, useTheme } from '../../theme/ThemeContext';
 import { HeroBackground } from './HeroBackground';
 import './landing.css';
 
@@ -38,6 +40,47 @@ export function Banner({ title, seed }: { title: string; seed: number }) {
 
 export function Reveal({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <div className={`lp-rv ${className}`}>{children}</div>;
+}
+
+function ModeGear() {
+  const { theme, setTheme } = useTheme();
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent) {
+        if (e.key === 'Escape') setOn(false);
+      } else if (!(e.target as Element | null)?.closest('.lp-gear')) setOn(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [on]);
+  return (
+    <div className="lp-gear">
+      <button type="button" className="lp-gearbtn" aria-label="화면 모드 설정" aria-haspopup="dialog" aria-expanded={on} onClick={() => setOn((v) => !v)}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" />
+        </svg>
+      </button>
+      {on && (
+        <div className="lp-pop" role="dialog" aria-label="화면 모드">
+          <div className="cap">화면 모드</div>
+          <div role="radiogroup" aria-label="화면 모드" className="seg">
+            {LANDING_THEME_OPTIONS.map(([key, label]) => (
+              <button key={key} type="button" role="radio" aria-checked={theme === key} onClick={() => setTheme(key)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function LandingLayout() {
@@ -100,9 +143,12 @@ export function LandingLayout() {
               <path d={open ? 'M6 6l12 12M18 6L6 18' : 'M4 7h16M4 12h16M4 17h16'} />
             </svg>
           </button>
-          <button type="button" className="lp-navbtn" onClick={() => navigate(ROUTES.login)}>
-            로그인
-          </button>
+          <div className="lp-navright">
+            <ModeGear />
+            <button type="button" className="lp-navbtn" onClick={() => navigate(ROUTES.login)}>
+              로그인
+            </button>
+          </div>
           <nav className={`lp-drawer${open ? ' on' : ''}`} aria-label="모바일 메뉴">
             {MENU.map((m) => (
               <NavLink key={m.to} to={m.to}>

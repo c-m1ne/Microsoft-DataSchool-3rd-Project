@@ -10,10 +10,13 @@
 :root[data-theme="bluehole"] .app-header .wa-icon:hover:not(:disabled){background:rgba(255,255,255,.16)}
 :root[data-theme="bluehole"] .app-header .wa-icon[aria-expanded="true"]{background:rgba(255,255,255,.24) !important}
 :root[data-theme="bluehole"] .app-header .app-hdr-chip{background:#FFFFFF !important;border-color:#FFFFFF !important;color:#08203F}
-:root[data-theme="bluehole"] .app-header .app-hdr-status{background:#FFFFFF;border-radius:16px;height:32px;padding:0 12px !important}
+:root[data-theme="bluehole"] .app-header .app-hdr-status{background:#FFFFFF;border-radius:2px;height:32px;padding:0 12px !important}
 :root[data-theme="bluehole"] .app-header .app-hdr-badge{background:#FFFFFF !important;color:#185A9D !important}
 :root[data-theme="bluehole"] .app-header [aria-label="계정과 권한"]{background:#FFFFFF !important;color:#08203F !important}
 :root[data-theme="bluehole"] .app-header [aria-label="계정과 권한"]:hover:not(:disabled){background:#DCEBF8 !important}
 
 /* 처리 상태 줄: 단계가 바뀌어도 진해지지 않는 회색 */
 :root[data-theme="bluehole"] [role="region"][aria-label="처리 상태"]{background:#58585D !important}
+
+/* 블루홀에서는 에이전트 이름 MAPS를 색 없이 흰색으로 쓴다 */
+:root[data-theme="bluehole"] .maps-agent-wordmark i{color:#FFFFFF !important}

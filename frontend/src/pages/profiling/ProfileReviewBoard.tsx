@@ -1,3 +1,4 @@
+// 2026-11-30(월) [오른쪽 컬럼 상세 박스가 왼쪽 목록보다 짧게 끝나서]로 두 박스의 높이를 같게 늘려 아래까지 채우도록 수정
 // 2026-11-30(월) [개발계 확인용 표시를 지우고 요약 카드 글씨를 선명하게, 아이콘 자리에 이모티콘을 넣어 달라는 요청]으로 범례 제거와 요약 카드 수정
 // 2026-11-28(토) [승인된 프로파일링 리뷰 목업 반영]으로 요약 카드 · 컬럼 표 · 상세 패널 화면 추가 (확인 전 영역은 개발계에서 빨강 · 주황 박스로 표시)
 // 2026-11-28(토) [결과가 없을 때도 개발계에서 박스를 확인하려고] 파일이 없어도 화면 틀을 비어 있는 채로 보이도록 수정
@@ -149,7 +150,7 @@ export function ProfileReviewBoard({ files, fileLabel, onFile }: { files: Profil
         <SummaryCard label="누락이 있는 컬럼" value={sum.missing} tint="#FFF1DB" icon="⚠️" on={filter === 'miss'} onClick={() => setFilter(filter === 'miss' ? 'all' : 'miss')} />
         <SummaryCard label="형식 불일치 컬럼" value={sum.bad} tint="#FDECEA" icon="❌" on={filter === 'bad'} onClick={() => setFilter(filter === 'bad' ? 'all' : 'bad')} />
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.65fr) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.65fr) minmax(0, 1fr)', gap: 16, alignItems: 'stretch' }}>
         <section aria-label="컬럼 목록" style={{ ...card, padding: 20, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
             <input type="search" aria-label="컬럼 찾기" placeholder="컬럼 찾기" value={q} onChange={(e) => setQ(e.target.value)} className="e-field" style={{ font: 'inherit', fontSize: 13, width: 220, minHeight: 36, boxSizing: 'border-box', padding: '0 10px', border: '1px solid var(--fD1D1D6)', borderRadius: 4, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' }} />

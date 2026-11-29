@@ -1,3 +1,4 @@
+// 2026-11-30(월) [단계가 깊어질수록 블루홀 색이 진해지게 해 달라는 요청]으로 작업 영역 제목 옆에 수심(단계 번호) 표시 추가
 // 2026-11-29(일) [프로파일링이 시작돼도 브론즈에 지금 할 일 점이 남던 문제]로 화면을 옮길 때와 주기적으로 진행 현황을 다시 읽도록 수정
 // 2026-11-27(금) [우리 브랜드 색이 화면 곳곳에 자연스럽게 녹아들게 하려고] 작업 영역 단계 목록의 완료 체크 · 진행 점 · 선택 막대 색을 --mark로 수정
 // 2026-11-26(목) [실버 테이블 적재와 타겟 모델 설계 전에는 AI 매핑을 잠그려고] AI 매핑 항목에 잠금 표시 추가
@@ -13,7 +14,7 @@ import { ROUTES } from '../routes';
 import { CHROME_H } from './chrome';
 import { MAPPING_LOCK_HINT, useMappingGate } from './useMappingGate';
 import { useLiveStages } from './useLiveStages';
-import { isItemActive, itemState, WORK_ITEMS } from './workArea';
+import { isItemActive, itemState, WORK_ITEMS, workDepth } from './workArea';
 
 // 실행 중인 단계가 없으면 진행 현황을 다시 읽지 않아서, 다른 곳에서 시작한 작업의 상태가 늦게 보이지 않도록 주기를 둔다
 const IDLE_REFRESH_MS = 10_000;
@@ -48,6 +49,7 @@ export function WorkAreaPane() {
   const [collapsed, setCollapsed] = useState(false);
   const lockRegistration = !!session && session.role !== 'requester';
   const gate = useMappingGate();
+  const depth = workDepth(pathname);
 
   return (
     <aside
@@ -81,6 +83,7 @@ export function WorkAreaPane() {
           </svg>
         </button>
         {!collapsed && <span style={{ fontSize: 13, fontWeight: 600 }}>작업 영역</span>}
+        {!collapsed && depth > 0 && <span className="wa-depth">수심 {depth} / {WORK_ITEMS.length}</span>}
       </div>
 
       <button
