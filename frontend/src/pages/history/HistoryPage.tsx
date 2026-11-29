@@ -45,6 +45,7 @@ export function HistoryPage() {
     </div>
   );
 
+  // 2026-11-29(일) [시각이 날짜 + 시간으로 내려와 줄바꿈되며 깨지던 문제]로 시각 칸 너비를 넓히고 줄바꿈 방지 수정
   return (
     <PaneFrame pane={<SidePane title="결정 이력" items={paneItems} />} title="결정 이력" sub="누가 언제 무엇을 결정했는지 남아요. 되돌린 결정도 지워지지 않고 기록돼요.">
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: 14 }}>
@@ -55,13 +56,13 @@ export function HistoryPage() {
 
       {rows === undefined ? null : view === '표' ? (
         <section style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '4px 24px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '64px 100px 110px minmax(0, 1.2fr) 150px minmax(0, 1fr)', gap: 16, alignItems: 'center', minHeight: 44, borderBottom: '1px solid var(--fE5E5EA)', fontSize: 13, color: 'var(--f6E6E73)' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '136px 100px 110px minmax(0, 1.2fr) 150px minmax(0, 1fr)', gap: 16, alignItems: 'center', minHeight: 44, borderBottom: '1px solid var(--fE5E5EA)', fontSize: 13, color: 'var(--f6E6E73)' }}>
             <span>시각</span><span>단계</span><span>결정</span><span>대상</span><span>결정자</span><span>메모</span>
           </div>
           {list.length === 0 && empty}
           {list.map((h, i) => (
-            <div key={`${h.time}-${i}`} className="e-it" style={{ display: 'grid', gridTemplateColumns: '64px 100px 110px minmax(0, 1.2fr) 150px minmax(0, 1fr)', gap: 16, alignItems: 'center', minHeight: 54, borderBottom: '1px solid var(--fF0F0F2)', fontSize: 14 }}>
-              <span style={{ color: 'var(--f6E6E73)' }}>{h.time}</span>
+            <div key={`${h.time}-${i}`} className="e-it" style={{ display: 'grid', gridTemplateColumns: '136px 100px 110px minmax(0, 1.2fr) 150px minmax(0, 1fr)', gap: 16, alignItems: 'center', minHeight: 54, borderBottom: '1px solid var(--fF0F0F2)', fontSize: 14 }}>
+              <span style={{ color: 'var(--f6E6E73)', whiteSpace: 'nowrap' }}>{h.time}</span>
               <span>{stageName(h.stage)}</span>
               <span><span style={chipStyle(h.reverted)}>{h.action}</span></span>
               <span style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.target}</span>
@@ -74,8 +75,8 @@ export function HistoryPage() {
         <section style={{ background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '24px 28px 6px' }}>
           {list.length === 0 && empty}
           {list.map((h, i) => (
-            <div key={`${h.time}-${i}`} className="e-it" style={{ display: 'grid', gridTemplateColumns: '52px 20px minmax(0, 1fr)', gap: 14 }}>
-              <span style={{ fontSize: 13, color: 'var(--f6E6E73)', paddingTop: 1 }}>{h.time}</span>
+            <div key={`${h.time}-${i}`} className="e-it" style={{ display: 'grid', gridTemplateColumns: '124px 20px minmax(0, 1fr)', gap: 14 }}>
+              <span style={{ fontSize: 13, color: 'var(--f6E6E73)', paddingTop: 1, whiteSpace: 'nowrap' }}>{h.time}</span>
               <span style={{ position: 'relative', display: 'flex', justifyContent: 'center' }}>
                 <span style={{ position: 'absolute', top: 0, bottom: 0, width: 2, background: 'var(--bE5E5EA)' }} />
                 <span style={{ position: 'relative', marginTop: 4, width: 12, height: 12, borderRadius: '50%', boxSizing: 'border-box', background: h.reverted ? 'var(--bFFFFFF)' : 'var(--b1D1D1F)', border: h.reverted ? '1.5px dashed var(--fAEAEB2)' : '0' }} />
