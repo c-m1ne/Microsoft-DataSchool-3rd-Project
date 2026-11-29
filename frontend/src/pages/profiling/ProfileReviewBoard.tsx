@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ProfilingColumn, ProfilingFile } from '../../data/types';
 import { badCount, distributionNote, filterRows, hasDistribution, missRate, segments, summarize, valueType } from './profileReview.mjs';
 import type { ReviewFilter } from './profileReview.mjs';
-import { MarkDot, ReviewMark, ReviewMarkLegend } from './ReviewMark';
+import { MarkDot, ReviewMarkLegend } from './ReviewMark';
 
 const n = (v: number) => v.toLocaleString('ko-KR');
 const dash = <span style={{ color: 'var(--f6E6E73)' }}>—</span>;
@@ -105,15 +105,14 @@ function Detail({ col, total }: { col?: ProfilingColumn; total: number | null })
         )}
       </div>
 
-      {/* 2026-11-29(일) [값 분포 컬럼이 column_profile에 생겨서] 빨간 자리표시자를 실제 값 분포로 바꾸고, 필드 뜻이 추정이라 주황 박스로 표시 */}
-      <ReviewMark kind="orange" note="value_distribution(JSON)의 top_values · other_count · valid_count 뜻은 컬럼 한 건의 실제 값에서 본 이름으로 짐작함. 데이터 팀 확인 전">
-        <div style={{ fontSize: 16, fontWeight: 700 }}>관측값 분포</div>
-        {col && hasDistribution(col) && col.valueDistribution ? (
-          <Distribution d={col.valueDistribution} />
-        ) : (
-          <div style={{ marginTop: 6, fontSize: 13, color: 'var(--f6E6E73)' }}>{col && distributionNote(col) ? `${distributionNote(col)}.` : '데이터 없음 · 값별 건수를 아직 받지 못했어요.'}</div>
-        )}
-      </ReviewMark>
+      {/* 2026-11-29(일) [값 분포 컬럼이 column_profile에 생겨서] 빨간 자리표시자를 실제 값 분포로 바꿈 */}
+      {/* 2026-11-29(일) [사용자 요청: 관측값 분포는 코드 · 범주만 보이기로 정해서] 관측값 분포의 주황 박스 제거 (필드 뜻 확인은 인계 문서에 확인 안 됨으로 남김) */}
+      <div style={{ fontSize: 16, fontWeight: 700 }}>관측값 분포</div>
+      {col && hasDistribution(col) && col.valueDistribution ? (
+        <Distribution d={col.valueDistribution} />
+      ) : (
+        <div style={{ marginTop: 6, fontSize: 13, color: 'var(--f6E6E73)' }}>{col && distributionNote(col) ? `${distributionNote(col)}.` : '데이터 없음 · 값별 건수를 아직 받지 못했어요.'}</div>
+      )}
     </>
   );
 }
@@ -158,9 +157,8 @@ export function ProfileReviewBoard({ files, fileLabel, onFile }: { files: Profil
             {chip('all', '전체')}
             {chip('miss', '누락 있음')}
             {chip('bad', '형식 불일치')}
-            <ReviewMark kind="orange" note="값 유형이 코드 후보 · 범주 후보이고 상위 값이 있는 컬럼만 보여줌. 상태 값의 뜻은 표에서 본 값으로 짐작함. 데이터 팀 확인 전">
-              {chip('dist', '값 분포 있음')}
-            </ReviewMark>
+            {/* 2026-11-29(일) [사용자 요청: 관측값 분포는 코드 · 범주만 보이기로 정해서] 값 분포 있음 필터의 주황 박스 제거 */}
+            {chip('dist', '값 분포 있음')}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: GRID, gap: 12, alignItems: 'center', minHeight: 40, padding: '0 12px', background: 'var(--bF5F5F7)', borderRadius: 4, fontSize: 12, fontWeight: 700, color: 'var(--f6E6E73)' }}>
             <span>컬럼</span><span>추론 타입</span><span>값 유형<MarkDot kind="orange" note="semantic_status에 어떤 값이 오는지, 그 값을 화면에 어떻게 보일지 데이터 팀 확인 전" /></span>

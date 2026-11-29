@@ -1,8 +1,11 @@
 // 2026-11-28(토) [실버 테이블 적재 DQ 목업 반영]으로 DQ 검사 결과를 요약 카드 · 비율 · 탭(기술 경고 · 의미 타입 검사 · 격리 상세) 화면으로 추가 (확인 전 영역은 개발계에서 빨강 · 주황 박스로 표시)
-// 2026-11-29(일) [DQ 결과 화면 2단계: 기술 경고 · 의미 타입 검사 탭을 서버 집계로 채워서] 프로파일링 조회를 없애고 서버가 준 경고 · 의미 타입 행을 쓰도록 수정 (격리 상세 탭은 3단계 전이라 그대로)
+// 2026-11-29(일) [DQ 결과 화면 2단계: 기술 경고 · 의미 타입 검사 탭을 서버 집계로 채워서] 프로파일링 조회를 없애고 서버가 준 경고 · 의미 타입 행을 쓰도록 수정
+// 2026-11-29(일) [DQ 결과 화면 3단계: 격리 상세를 실제 격리 행으로 보여주려고] 실제 제공자에서는 격리 상세 탭과 격리 보기 버튼이 격리 행 목록(DqQuarantineList)을 쓰도록 수정 (미리보기 제공자는 기존 분포 표 그대로)
 import { useMemo, useState } from 'react';
+import { useDataProvider } from '../../data/DataProviderContext';
 import type { DqCheckResult } from '../../data/types';
 import { ReviewMark, ReviewMarkLegend } from '../profiling/ReviewMark';
+import { DqQuarantineList } from './DqQuarantineList';
 import { ratePercent, semanticTable, warningRows } from './dqSemantic.mjs';
 
 const n = (v: number) => v.toLocaleString('ko-KR');
@@ -36,6 +39,7 @@ const percent = (rate: number | null) => {
 };
 
 export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result: DqCheckResult; fileId: string; onFile: (id: string) => void; onQuarantine: () => void }) {
+  const provider = useDataProvider();
   const [tab, setTab] = useState<Tab>('semantic');
 
   const all = { id: 'all', label: '전체', total: result.total, ok: result.ok, quarantined: result.quarantined, excludedBlank: result.excludedBlank ?? null, rate: result.rate ?? null };
@@ -53,7 +57,7 @@ export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result
 
   return (
     <>
-      <ReviewMarkLegend />
+      {provider.kind !== 'api' && <ReviewMarkLegend />}
       <label style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16, fontSize: 13, color: 'var(--f6E6E73)' }}>
         파일
         <select value={cur.id} onChange={(e) => onFile(e.target.value)} style={{ font: 'inherit', fontSize: 14, minHeight: 38, minWidth: 260, padding: '0 12px', border: '1px solid var(--fD1D1D6)', borderRadius: 4, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' }}>
@@ -92,7 +96,7 @@ export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result
           Silver 후보 비율
           <b style={{ fontSize: 22, fontVariantNumeric: 'tabular-nums' }}>{rate === null ? empty : `${rate}%`}</b>
         </span>
-        <button type="button" onClick={onQuarantine} style={{ font: 'inherit', fontSize: 14, fontWeight: 600, minHeight: 40, padding: '0 18px', borderRadius: 4, border: '1px solid var(--f1D1D1F)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
+        <button type="button" onClick={() => (provider.kind === 'api' ? setTab('quarantine') : onQuarantine())} style={{ font: 'inherit', fontSize: 14, fontWeight: 600, minHeight: 40, padding: '0 18px', borderRadius: 4, border: '1px solid var(--f1D1D1F)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
           {cur.quarantined === null ? '격리 데이터 보기' : `격리 ${n(cur.quarantined)}행 보기`}
         </button>
       </div>
@@ -139,7 +143,8 @@ export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result
               <div key={r.key} style={{ display: 'grid', gridTemplateColumns: GRID, gap: 12, alignItems: 'center', minHeight: 52, padding: '0 12px', borderBottom: '1px solid var(--fF0F0F2)', fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
                 <span style={{ minWidth: 0 }}>
                   <span style={{ display: 'block', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.column}</span>
-                  {cur.id === 'all' && <span style={{ display: 'block', fontSize: 11, color: 'var(--f6E6E73)' }}>{r.file}</span>}
+                  {/* 2026-11-29(일) [전체 보기에서 긴 파일 이름이 옆 열을 덮어서] 파일 이름을 한 줄 말줄임으로 수정 */}
+                  {cur.id === 'all' && <span title={r.file} style={{ display: 'block', fontSize: 11, color: 'var(--f6E6E73)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.file}</span>}
                 </span>
                 <span>{r.type}<span style={{ marginLeft: 6, fontSize: 11, color: 'var(--f6E6E73)' }}>자동 판정 확정</span></span>
                 <span style={{ textAlign: 'right' }}>{cell(r.checked)}</span>
@@ -154,7 +159,9 @@ export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result
         </section>
       )}
 
-      {tab === 'quarantine' && (
+      {tab === 'quarantine' && provider.kind === 'api' && <DqQuarantineList key={cur.id} fileId={cur.id} />}
+
+      {tab === 'quarantine' && provider.kind !== 'api' && (
         <ReviewMark kind="orange" note="파일 × 규칙 격리 분포를 격리 상세로 보여줌. 목업에 이 탭의 내용이 없어 기존 분포를 옮김">
           <section aria-label="격리 상세" style={{ ...card, padding: 20, overflowX: 'auto' }}>
             <div style={{ minWidth: 760 }}>

@@ -9,8 +9,16 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace Maps.Api.Endpoints;
 
+// 2026-11-29(일) [DQ 결과 화면 3단계] 격리 상세 응답. 사용자 결정으로 한 번에 30행. Values가 null이면 원본 값을 읽지 못한 것이고 Failures가 비면 실패 사유가 저장되지 않은 실행이다
+public record QuarantineFieldDto(string Name, string? Value);
+public record QuarantineFailureDto(string? Column, string? SemanticType, string? RuleId, string? Value);
+public record QuarantineRowDto(string FileId, string FileName, string RecordId, DateTime? QuarantinedAt, QuarantineFailureDto[] Failures, QuarantineFieldDto[]? Fields);
+public record QuarantinePageDto(long Total, int Offset, int PageSize, QuarantineRowDto[] Rows);
+
 public static class ResultEndpoints
 {
+    const int QuarantinePageSize = 30;
+
     public static void MapResults(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/batches");
@@ -24,6 +32,25 @@ public static class ResultEndpoints
         g.MapGet("{batchId:guid}/dq", (Guid batchId, MapsDbContext db, ProfilingResultService results, IConfiguration config, ILogger<Program> log, CancellationToken ct) =>
             Read(batchId, db, results, log, ct, s => ResultsMapper.ToDqCheck(s, string.Equals(config["Dq:SilverRateDenominator"], "ExcludingBlank", StringComparison.OrdinalIgnoreCase))))
             .RequireAuthorization(Policies.AdminOrViewer);
+
+        // 2026-11-29(일) [DQ 결과 화면 3단계: 사용자 결정 — 관리자만, 원본 그대로, 열람 기록 없음, 한 번에 30행] 격리 상세 한 페이지. 원본 값은 로그에 남기지 않는다
+        g.MapGet("{batchId:guid}/quarantine", (Guid batchId, string? file, int? offset, MapsDbContext db, ProfilingResultService results, IQuarantineReader reader, ILogger<Program> log, CancellationToken ct) =>
+            ReadAsync(batchId, db, results, log, ct, async s =>
+            {
+                var targets = ResultsMapper.QuarantineTargets(s, string.IsNullOrWhiteSpace(file) ? "all" : file);
+                var from = Math.Max(0, offset ?? 0);
+                var total = targets.Sum(t => t.Rows);
+                if (targets.Count == 0 || from >= total) return new QuarantinePageDto(total, from, QuarantinePageSize, []);
+                var page = await reader.GetPageAsync(batchId, targets.Select(t => t.Run).ToList(), from, QuarantinePageSize, ct);
+                if (page is null) return null;
+                var names = targets.ToDictionary(t => t.FileId, t => t.FileName);
+                return new QuarantinePageDto(total, from, QuarantinePageSize, page.Select(r => new QuarantineRowDto(
+                    r.FileId, names.GetValueOrDefault(r.FileId, r.FileId), r.RecordId, r.QuarantinedAt,
+                    r.Failures.Select(f => new QuarantineFailureDto(f.Column, f.SemanticType, f.RuleId,
+                        f.Column is not null && r.Values?.FirstOrDefault(v => string.Equals(v.Key, f.Column, StringComparison.OrdinalIgnoreCase)) is { Key: not null } hit ? hit.Value : null)).ToArray(),
+                    r.Values?.Select(v => new QuarantineFieldDto(v.Key, v.Value)).ToArray())).ToArray());
+            }))
+            .RequireAuthorization(Policies.AdminOnly);
 
         // 결정은 우리 DB에 있어서 파일별로 지금 유효한 결정만 모아 상태에 반영한다 (되돌린 결정은 빼고 결정 대상은 파일 ID)
         g.MapGet("{batchId:guid}/dq-review", async (Guid batchId, MapsDbContext db, ProfilingResultService results, IFabricGateway fabric, IMemoryCache cache, ILogger<Program> log, CancellationToken ct) =>
@@ -52,7 +79,10 @@ public static class ResultEndpoints
         return ResultsMapper.ToDqReview(snap, active, silver);
     }
 
-    static async Task<IResult> Read<T>(Guid batchId, MapsDbContext db, ProfilingResultService results, ILogger<Program> log, CancellationToken ct, Func<ResultsSnapshot, T?> map) where T : class
+    static Task<IResult> Read<T>(Guid batchId, MapsDbContext db, ProfilingResultService results, ILogger<Program> log, CancellationToken ct, Func<ResultsSnapshot, T?> map) where T : class =>
+        ReadAsync(batchId, db, results, log, ct, s => Task.FromResult(map(s)));
+
+    static async Task<IResult> ReadAsync<T>(Guid batchId, MapsDbContext db, ProfilingResultService results, ILogger<Program> log, CancellationToken ct, Func<ResultsSnapshot, Task<T?>> map) where T : class
     {
         if (await db.Batches.AsNoTracking().FirstOrDefaultAsync(x => x.Id == batchId, ct) is not { } b) return Results.NotFound();
         if (b.RejectedAt is not null) return Results.NotFound(new { message = "반려한 제출이에요." });
@@ -62,7 +92,7 @@ public static class ResultEndpoints
             if (status == ResultsLookup.NotStarted) return Results.NotFound(new { message = "아직 검사를 시작하지 않았어요." });
             if (status == ResultsLookup.NotConfigured) return Results.NotFound(new { message = "검사 결과를 읽을 설정이 아직 없어요." });
             if (status == ResultsLookup.NotVisible || snap is null) return Results.NotFound(new { message = "검사 결과를 아직 읽을 수 없어요. 잠시 뒤 다시 확인해 주세요.", retry = true });
-            return map(snap) is { } body ? Results.Ok(body) : Results.NotFound(new { message = "검사가 끝난 파일이 아직 없어요.", retry = true });
+            return await map(snap) is { } body ? Results.Ok(body) : Results.NotFound(new { message = "검사가 끝난 파일이 아직 없어요.", retry = true });
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

@@ -88,6 +88,7 @@ public record DqCheckDto(long? Total, long? Ok, long? Quarantined, DqFileDto[] F
 public record KeyValueDto(string Key, string Value);
 public record RuleBarDto(string Title, long Count);
 public record DqReviewFileDto(string Id, string Label, string FileName, string RunId, string Status, long? Ok, long? Quarantined, KeyValueDto[] Summary, RuleBarDto[] RuleBars, string[] QuarantineColumns, object[] QuarantineRows);
+public record QuarantineTarget(string FileId, string FileName, QuarantineRun Run, long Rows);
 public record DqReviewDto(DqReviewFileDto[] Files, string? WaitingText);
 
 /// <summary>Fabric 결과를 화면 타입으로 바꾼다. 격리는 2026-11-20 회의에서 정하므로 정상 · 격리 건수는 값을 만들지 않고 null로 둔다.</summary>
@@ -278,6 +279,11 @@ public static partial class ResultsMapper
         long input = files.Sum(f => f.Total!.Value), candidate = files.Sum(f => f.Ok!.Value), quarantine = files.Sum(f => f.Quarantined!.Value), blank = files.Sum(f => f.ExcludedBlank!.Value);
         return new DqCheckDto(input, candidate, quarantine, files, reasons, matrix, blank, RateOf(candidate, input, blank, excludeBlankFromRate), 0, 0, warnings, semantic, newer);
     }
+
+    // 2026-11-29(일) [DQ 결과 화면 3단계: 격리 상세가 화면에서 보는 실행과 같은 실행을 읽게] 파일별로 보여 주는 완료 실행(행 수가 저장된 것)과 격리 행 수를 돌려준다. fileId가 all이면 모든 파일
+    public static IReadOnlyList<QuarantineTarget> QuarantineTargets(ResultsSnapshot s, string fileId) =>
+        States(s, preferCompleted: true).Where(f => f.DqDone && f.CountsRecorded && (fileId == "all" || f.Id == fileId))
+            .Select(f => new QuarantineTarget(f.Id, f.Table.SourceFileName, new QuarantineRun(f.Id, f.Run!.DqRunId, f.Run.AttemptNo), f.Run.QuarantineRowCount!.Value)).ToList();
 
     // 2026-11-20(금) [승인과 반영을 나눠서] 승인됨 · Silver 반영 중 · Silver 반영 실패 상태를 추가하고, Silver 반영 완료는 META의 반영 상태(PUBLISHED)나 성공한 Silver 적재 실행으로 정하도록 수정
     /// <param name="decisions">파일 ID → 지금 유효한 결정("승인", 이전 방식의 "Silver 반영", "반려")</param>
