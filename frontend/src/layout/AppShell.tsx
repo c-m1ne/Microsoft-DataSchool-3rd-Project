@@ -1,3 +1,4 @@
+// 2026-11-30(월) [단계가 깊어질수록 블루홀 색이 진해지게 해 달라는 요청]으로 작업 영역 화면에 data-depth(단계 번호) 추가
 // 2026-11-28(토) [어느 화면에서든 처리 상태를 보게 해 달라는 요청]으로 서버 연결 확인을 셸로 올려 상단바와 하단바가 함께 쓰게 수정
 // 2026-11-26(목) [회원사 진행 상황 화면 추가]로 요청사 왼쪽 메뉴에 진행 상황 항목과 화면 추가
 // 2026-11-25(수) [작업 영역 요청]으로 왼쪽 메뉴와 작업 영역 목록을 본문 옆에 추가
@@ -20,7 +21,7 @@ import { useConnection } from './useConnection';
 import { WorkAreaContext } from './WorkAreaContext';
 import { WorkAreaPane } from './WorkAreaPane';
 import { SidePane, type PaneItem } from './SidePane';
-import { inWorkArea } from './workArea';
+import { inWorkArea, workDepth } from './workArea';
 
 const NO_NOTIFICATIONS: NotificationItem[] = [];
 const NO_STATUS: StatusInfo = {};
@@ -54,12 +55,14 @@ export function AppShell() {
   const inWork = requesterUpload || (session.role !== 'requester' && inWorkArea(pathname));
   // 2026-11-26(목) [타겟 모델 설계도 목업처럼 각지게 요청]으로 타겟 설계 화면도 모서리를 줄이는 대상에 포함
   const squared = !pathname.startsWith(ROUTES.aiMapping);
+  const depth = inWork && !requesterUpload ? workDepth(pathname) : 0;
 
   return (
     // 2026-11-04(수) 목업 앱 루트와 같은 글꼴 · 숫자 폭 · 스무딩을 적용
     // 2026-11-25(수) [목업과 같게 해 달라는 요청]으로 목업 글꼴 순서를 쓰고, AI 매핑 · 타겟 설계 화면을 뺀 화면의 모서리를 줄이는 maps-sq 추가
     <div
       className={squared ? 'maps-sq' : undefined}
+      data-depth={depth || undefined}
       style={{
         fontFamily: "'Segoe UI', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif",
         fontVariantNumeric: 'tabular-nums',
