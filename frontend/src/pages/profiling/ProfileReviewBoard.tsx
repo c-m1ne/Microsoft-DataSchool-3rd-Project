@@ -158,7 +158,7 @@ export function ProfileReviewBoard({ files, fileLabel, onFile }: { files: Profil
             {chip('all', '전체')}
             {chip('miss', '누락 있음')}
             {chip('bad', '형식 불일치')}
-            <ReviewMark kind="orange" note="value_distribution_status가 PROVIDED이고 상위 값이 있는 컬럼만 보여줌. 상태 값의 뜻은 표에서 본 값으로 짐작함. 데이터 팀 확인 전">
+            <ReviewMark kind="orange" note="값 유형이 코드 후보 · 범주 후보이고 상위 값이 있는 컬럼만 보여줌. 상태 값의 뜻은 표에서 본 값으로 짐작함. 데이터 팀 확인 전">
               {chip('dist', '값 분포 있음')}
             </ReviewMark>
           </div>
