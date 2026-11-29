@@ -76,10 +76,13 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
   // 2026-11-27(금) [원본 컬럼을 끌어 타겟에 놓아 직접 매핑하는 요청]으로 끌기 상태 추가
   const [dragSource, setDragSource] = useState<string>();
   const [dropTarget, setDropTarget] = useState<string>();
-  const [agentOpen, setAgentOpen] = useState(!fileId);
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState<{role: 'user' | 'assistant'; text: string}[]>([]);
   const [asking, setAsking] = useState(false);
+  const [pendingQuestion, setPendingQuestion] = useState<{ prompt: string; controller: AbortController }>();
+  const askController = useRef<AbortController>();
+  const sentQuestion = useRef<AbortController>();
+  const [agentSnapshot, setAgentSnapshot] = useState<OperationalReview>();
   const [askError, setAskError] = useState('');
   const [agentTopic, setAgentTopic] = useState<'links' | 'pending' | 'types'>('links');
   const [showAll, setShowAll] = useState(false);
@@ -87,6 +90,15 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
   const [tableId, setTableId] = useState<string>();
   useEffect(() => {
     const controller = new AbortController();
+    askController.current?.abort();
+    askController.current = undefined;
+    sentQuestion.current = undefined;
+    setPendingQuestion(undefined);
+    setAsking(false);
+    setQuestion('');
+    setTurns([]);
+    setAskError('');
+    setAgentSnapshot(undefined);
     setSnapshot(undefined);
     setRecommending(false);
     setDrafts([]);
@@ -109,6 +121,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
       .then(() => api.read(batchId, controller.signal, fileId)).then(async value => {
       if (controller.signal.aborted) return;
       assertSelectedTarget(value, initialTarget);
+      setAgentSnapshot(value);
       if (!fileId && !value.decisions.length && value.scope.recommendationKind !== 'ai_mapping_suggestions') {
         try {
           setRecommending(true);
@@ -129,13 +142,17 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
       if (!controller.signal.aborted) {
         assertSelectedTarget(value, initialTarget);
         setSnapshot(value);
+        setAgentSnapshot(value);
       }
     }).catch(e => {
-      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '조회하지 못했어요.');
+      if (!controller.signal.aborted) {
+        setAgentSnapshot(undefined);
+        setError(e instanceof Error ? e.message : '조회하지 못했어요.');
+      }
     }).finally(() => {
       if (!controller.signal.aborted) { locked.current = false; setBusy(false); }
     });
-    return () => controller.abort();
+    return () => { controller.abort(); askController.current?.abort(); };
   }, [api, batchId, initialTarget, fileId]);
 
   async function perform(write?: () => Promise<void>, prepare = false) {
@@ -152,6 +169,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
         await api.start(batchId, undefined, initialTarget?.revision, fileId);
         const prepared = await api.read(batchId, undefined, fileId);
         assertSelectedTarget(prepared, initialTarget);
+        setAgentSnapshot(prepared);
         if (!fileId && !prepared.decisions.length && prepared.scope.recommendationKind !== 'ai_mapping_suggestions') {
           setRecommending(true);
           try {
@@ -165,6 +183,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
       const latest = await api.read(batchId, undefined, fileId);
       assertSelectedTarget(latest, initialTarget);
       setSnapshot(latest);
+      setAgentSnapshot(latest);
       if (saved) {
         setReview(undefined);
         setExcludeReview(undefined);
@@ -178,9 +197,11 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
         const latest = await api.read(batchId, undefined, fileId);
         assertSelectedTarget(latest, initialTarget);
         setSnapshot(latest);
+        setAgentSnapshot(latest);
         if (saved) setReview(undefined);
       } catch {
         setSnapshot(undefined);
+        setAgentSnapshot(undefined);
         setReview(undefined);
       }
       setError(saved ? '서버 결정 응답은 성공했지만 재조회하지 못했어요. 새로고침으로 확인해 주세요.'
@@ -191,19 +212,60 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
     }
   }
 
-  async function askAgent(table: string) {
-    if (!api || !serverSnapshot || busy || asking || !question.trim()) return;
-    // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
-    if (!(await confirm({ title: 'Azure AI에 질문할까요?', message: '모델 호출 비용이 발생할 수 있으므로 개인정보나 실제 데이터 값은 입력하지 마세요.', confirmLabel: '질문 보내기' }))) return;
+  const chatSnapshot = serverSnapshot ?? agentSnapshot;
+  async function askAgent() {
+    if (!api || askController.current || !question.trim() || (!chatSnapshot && !busy)) return;
+    const controller = new AbortController();
+    askController.current = controller;
+    setAsking(true);
+    setAskError('');
     const prompt = question.trim();
-    setAsking(true); setAskError('');
     try {
-      const answer = await api.ask(serverSnapshot, table, prompt, turns.slice(-6));
-      setTurns(previous => [...previous, {role:'user', text:prompt}, {role:'assistant', text:answer}]);
+      if (!(await confirm({ title: 'Azure AI에 질문할까요?', message: '모델 호출 비용이 발생할 수 있으므로 개인정보나 실제 데이터 값은 입력하지 마세요.', confirmLabel: '질문 보내기' })) || controller.signal.aborted) {
+        if (askController.current === controller) { askController.current = undefined; setAsking(false); }
+        return;
+      }
+      setPendingQuestion({ prompt, controller });
       setQuestion('');
-    } catch (e) { setAskError(e instanceof Error ? e.message : 'AI 답변을 확인하지 못했어요.'); }
-    finally { setAsking(false); }
+    } catch {
+      if (askController.current === controller) { askController.current = undefined; setAsking(false); }
+    }
   }
+
+  // Wait for a verified binding, independently of the mapping operation.
+  useEffect(() => {
+    if (!pendingQuestion || !api) return;
+    const { prompt, controller } = pendingQuestion;
+    if (controller.signal.aborted || askController.current !== controller || sentQuestion.current === controller) return;
+    if (!chatSnapshot && busy) return;
+    const tables = chatSnapshot?.scope.targets.map(target => target.tableId) ?? [];
+    const table = tables.includes(tableId ?? '') ? tableId : tables[0];
+    if (!chatSnapshot || !table) {
+      setPendingQuestion(undefined);
+      setQuestion(prompt);
+      setAskError('현재 매핑 판본을 확인하지 못했어요. 매핑을 준비한 뒤 다시 질문해 주세요.');
+      askController.current = undefined;
+      setAsking(false);
+      return;
+    }
+    sentQuestion.current = controller;
+    setPendingQuestion(undefined);
+    const binding = chatSnapshot;
+    void api.ask(binding, table, prompt, turns.slice(-6), fileId, controller.signal).then(answer => {
+      if (!controller.signal.aborted && askController.current === controller)
+        setTurns(previous => [...previous, { role: 'user', text: prompt }, { role: 'assistant', text: answer }]);
+    }).catch(e => {
+      if (!controller.signal.aborted && askController.current === controller) {
+        setQuestion(prompt);
+        setAskError(e instanceof Error ? e.message : 'AI 답변을 확인하지 못했어요.');
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted && askController.current === controller) {
+        askController.current = undefined;
+        setAsking(false);
+      }
+    });
+  }, [api, pendingQuestion, chatSnapshot, busy, tableId, turns, fileId]);
 
   function stageChoices(choices: ReviewChoice[]) {
     if (!serverSnapshot || locked.current) return;
@@ -240,11 +302,13 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
       } catch (e) {
         // Never retry drafts after a successful 204 or expose an unverified ledger.
         setDrafts([]);
+        setAgentSnapshot(undefined);
         setSnapshot(undefined);
         throw e;
       }
       setDrafts([]);
       setSnapshot(latest);
+      setAgentSnapshot(latest);
       if (!canPublishMapping(latest)) throw new Error('저장은 응답했지만 현재 판본을 다시 확인해 주세요.');
       setMessage('전체 컬럼의 검토 결정을 DB에 저장했어요. 데이터팀 전달은 타겟모델저장 버튼으로 진행하세요.');
     } catch (e) {
@@ -281,6 +345,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
       const before = await api.read(batchId, undefined, fileId);
       assertSelectedTarget(before, initialTarget);
       setSnapshot(before);
+      setAgentSnapshot(before);
       if (reviewDeliveryKey(before) !== expected) throw new Error('검토 판본이 변경됐어요. 현재 결정을 다시 확인해 주세요.');
       setDeliveryProgress('Fabric OneLake에 모델·매핑·Receipt를 저장하고 읽기 검증하는 중입니다.');
       await api.publish(before, fileId);
@@ -288,6 +353,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
       const after = await api.read(batchId, undefined, fileId);
       assertSelectedTarget(after, initialTarget);
       setSnapshot(after);
+      setAgentSnapshot(after);
       if (reviewDeliveryKey(after) !== expected) throw new Error('전달 후 검토 판본이 변경됐어요. 현재 판본을 다시 검토해 주세요.');
       setDeliveryKey(expected);
       setMessage('');
@@ -315,7 +381,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
       const confirmable = confirmableRecommendationLinks(snapshot, currentTable);
       const confirmableIds = new Set(confirmable.map(link => link.target.columnId));
       const confirmRecommendations = async (columnId?: string) => {
-        if (busy || asking || locked.current) return;
+        if (busy || locked.current) return;
         try {
           const choices = buildRecommendedChoices(snapshot, currentTable, () => crypto.randomUUID(), columnId);
           if (!choices.length) return;
@@ -377,7 +443,6 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
           {!renderScopePicker && <><div className="am-target-picker-label">매핑할 고객 원본</div>
           <div className="am-restored-source-tab">{sourceName ?? snapshot.scope.sourceTable}</div>
           {sourceName && sourceName !== snapshot.scope.sourceTable && <p className="maps-local-secondary">{snapshot.scope.sourceTable}</p>}</>}
-          {!fileId && <button type="button" className="maps-local-button" onClick={() => setAgentOpen(v => !v)}>{agentOpen ? 'MAPSgent 닫기' : 'MAPSgent'}</button>}
           {snapshot.decisions.some(d=>d.stale) && <p role="alert">이전 판본 결정은 되돌린 후 다시 검토해 주세요.</p>}
         </section>
         </>,
@@ -385,7 +450,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
             <section id="operational-mapping-columns" className="am-operational-graph" aria-label="Source와 Target 연결">
               <div className="am-unified-graph-heading">
                 <h3>컬럼 연결 검토</h3>
-                <button type="button" className="maps-local-button dark" disabled={busy || asking || !confirmable.length}
+                <button type="button" className="maps-local-button dark" disabled={busy || !confirmable.length}
                   onClick={() => confirmRecommendations()}>일괄 확정 · {confirmable.length}개</button>
               </div>
               <p className="am-operational-empty-links">현재 Target의 서버 추천 연결을 확인하고 확정하세요. 전체 컬럼 확정 시 DB에 저장합니다.</p>
@@ -393,7 +458,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
                 ? snapshot.scope.modelUsed ? 'AI·규칙 추천 준비 완료' : '규칙 추천 준비 완료 · 추가 AI 호출 불필요'
                 : '규칙 추천 결과 · AI 추천 미등록'} · 확정 가능 {confirmable.length}개</p>
               {snapshot.scope.recommendationKind !== 'ai_mapping_suggestions' && !snapshot.decisions.length &&
-                <button type="button" className="maps-local-button" disabled={busy || asking || drafts.length > 0}
+                <button type="button" className="maps-local-button" disabled={busy || drafts.length > 0}
                   onClick={() => void perform(undefined, true)}>AI 추천 다시 시도</button>}
               {snapshot.scope.recommendationKind !== 'ai_mapping_suggestions' && snapshot.decisions.length > 0 &&
                 <p>기존 검토 결정을 보존하기 위해 추천 판본을 자동 교체하지 않아요.</p>}
@@ -423,7 +488,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
                     <button type="button" className="am-restored-target-name" disabled={busy} onClick={()=>openTarget(l)}><strong>{l.target.name}</strong><small>{l.target.dataType}{l.target.isPrimaryKey?' · PK':''} · {l.decision?.local ? '검토 완료 · 미저장' : basisLabel[l.basis]}</small></button>
                     <span className="am-restored-confidence">{l.basis === 'ai' && !l.decision ? 'AI' : '—'}</span>
                     {!l.decision && l.source && <button type="button" className="maps-local-button am-restored-small" disabled={busy} onClick={()=>openTarget(l,'reject')}>반려</button>}
-                    {confirmableIds.has(l.target.columnId) && <button type="button" className="maps-local-button dark am-restored-small" disabled={busy || asking}
+                    {confirmableIds.has(l.target.columnId) && <button type="button" className="maps-local-button dark am-restored-small" disabled={busy}
                       onClick={() => confirmRecommendations(l.target.columnId)}>확정</button>}
                     <button type="button" className="maps-local-button am-restored-small" disabled={busy} onClick={()=>openTarget(l,'approve')}>{l.decision?'검토 보기':confirmableIds.has(l.target.columnId)?'근거 보기':l.source?'직접 검토':'원본 지정'}</button>
                   </div>;})}</div>
@@ -432,7 +497,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
               {unlinked.length>0 && <button type="button" className="am-unused-source-toggle" disabled={busy} aria-expanded={showAll} onClick={()=>setShowAll(v=>!v)}><span className="am-unused-source-count">미연결 원본 <b>{unlinked.length}</b></span><span className="am-unused-source-action">{showAll?'모두 접기':'모두 펼치기'}</span></button>}
               <div className="am-unlinked-review-actions">
                 <div><strong>미연결 검토</strong><p>현재 전체 Target에서 연결 후보가 없는 미검토 원본 {remaining.length}개를 일괄 확정할 수 있어요. 기존 승인과 다른 Target의 후보는 유지합니다.</p></div>
-                <button type="button" className="maps-local-button dark" disabled={busy || asking || executionBusy || !remaining.length}
+                <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !remaining.length}
                   onClick={() => setExcludeReview({key: reviewDeliveryKey(snapshot), reason: ''})}>미연결 검토 일괄확정 · {remaining.length}개</button>
               </div>
               <div className="am-operational-legend"><span className="am-legend-connected">연결한 매핑</span><span className="am-legend-suggested">AI 추천</span><span>원본 컬럼을 끌어 타겟 컬럼에 놓으면 바로 연결을 검토해요. 미연결 원본은 아래 "미연결 원본"을 펼치면 끌 수 있어요.</span><span>일괄확정된 미연결 원본은 이행 제외 초안으로 기록합니다.</span></div>
@@ -529,7 +594,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
             onChange={e => setExcludeReview({...excludeReview, reason: e.target.value})}/></label>
           <div className="am-review-actions end">
           <button type="button" className="maps-local-button" disabled={busy} onClick={() => setExcludeReview(undefined)}>돌아가기</button>
-          <button type="button" className="maps-local-button dark" disabled={busy || asking || executionBusy || !remaining.length ||
+          <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !remaining.length ||
             excludeReview.key !== reviewDeliveryKey(snapshot)} onClick={() => stageChoices(remaining.map(s => ({ action: 'exclude', sourceColumnId: s.columnId,
               operation: 'COPY', format: '', reason: excludeReview.reason, requestId: crypto.randomUUID() })))}>미연결 검토 일괄확정</button>
           </div>
@@ -546,7 +611,6 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
     <header className="maps-agent-header">
       <span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
       <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>매핑 · 현재 서버 판본 근거</span></div>
-      <button type="button" className="maps-agent-tool icon-only" aria-label="MAPSgent 닫기" onClick={() => setAgentOpen(false)}><AgentIcon name="close" /></button>
     </header>
     <div className="maps-agent-context"><span>보고 있는 대상</span><span className="maps-agent-badge">{workspace?.currentTable ?? initialTarget?.tableId ?? '타겟 확인 중'}</span></div>
     <div className="maps-agent-body">
@@ -554,22 +618,25 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
       {workspace?.agentContent}
           <section className="maps-agent-apply" aria-label="AI 매핑 대화">
             {turns.map((turn,i) => <p key={i}><strong>{turn.role === 'user' ? '나' : 'MAPSgent'}</strong> · {turn.text}</p>)}
+            {asking && <p role="status">{pendingQuestion ? '매핑 판본 확인 후 질문을 전송합니다.' : '답변 요청 중...'}</p>}
             {askError && <p role="alert">{askError}</p>}
           </section>
     </div>
-        <form className="maps-agent-composer" onSubmit={event => { event.preventDefault(); if (workspace?.currentTable) void askAgent(workspace.currentTable); }}>
-          <textarea aria-label="매핑 질문" value={question} maxLength={240} rows={2} disabled={asking || busy || !workspace}
+        <form className="maps-agent-composer" onSubmit={event => { event.preventDefault(); void askAgent(); }}>
+          <textarea aria-label="매핑 질문" value={question} maxLength={240} rows={2} disabled={asking || !api}
             placeholder="추천 근거·자료형 질문 (개인정보 및 실제 데이터 값 입력 금지)" onChange={e=>setQuestion(e.target.value)}/>
           <div className="maps-agent-composer-footer"><div><span>서버 판본 근거 · 모델 사용 여부는 응답 후 확인</span></div>
-            <button type="submit" className="maps-agent-send" aria-label={asking ? '답변 생성 중' : '질문 보내기'} disabled={asking || busy || !workspace || !question.trim()}>↑</button></div>
+            <button type="submit" className="maps-agent-send" aria-label={asking ? '답변 생성 중' : '질문 보내기'} disabled={asking || !api || (!chatSnapshot && !busy) || !question.trim()}>↑</button></div>
         </form>
   </aside>;
 
-  return <section className="am-operational-review" aria-label="운영 매핑 검토" aria-busy={busy}>
+  return <section className="am-operational-review" aria-label="운영 매핑 검토">
+    <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agent={agent}>
+      <div aria-busy={busy}>
     {renderScopePicker?.(busy || asking || executionBusy || drafts.length > 0)}
     <div className="am-operational-actions" aria-label="매핑 화면 이동 및 조회">
       {!renderScopePicker && <button type="button" className="maps-local-button" onClick={async () => { if (!drafts.length || await confirm({ title: '이전 화면으로 이동할까요?', message: '저장하지 않은 검토가 사라져요.', confirmLabel: '이동', cancelLabel: '머무르기' })) onExit(); }} disabled={busy || asking || executionBusy}>이전</button>}
-      <button type="button" className="maps-local-button" onClick={() => void perform()} disabled={busy || asking || executionBusy || !api || drafts.length > 0}>새로고침</button>
+      <button type="button" className="maps-local-button" onClick={() => void perform()} disabled={busy || executionBusy || !api || drafts.length > 0}>새로고침</button>
     </div>
     {message && <p role="status">{message}</p>}
     {workspace?.finish}
@@ -584,8 +651,6 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
         onClick={() => void perform(undefined, true)}>매핑 후보 다시 준비</button>}
     </div>}
     {workspace?.before}
-    {!fileId && !workspace && !agentOpen && <div className="am-operational-actions"><button type="button" className="maps-local-button" onClick={() => setAgentOpen(true)}>MAPSgent</button></div>}
-    <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agentOpen={agentOpen} agent={agent}>
       {recommending ? <section className="am-operational-graph" aria-label="컬럼 연결 검토" aria-busy="true">
         <div className="am-unified-graph-heading"><h3>컬럼 연결 검토</h3></div>
         <WaitingCard ring minHeight={240} title="AI가 추천 중입니다..." />
@@ -593,8 +658,9 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
         <div className="am-unified-graph-heading"><h3>컬럼 연결 검토</h3></div>
         {!busy && <p role="status">{error ? '매핑 후보를 다시 준비해 주세요.' : '매핑 후보를 확인할 수 없어요.'}</p>}
       </section>}
+      {workspace?.after}
+      </div>
     </AgentSplitLayout>
-    {workspace?.after}
   </section>;
 }
 
