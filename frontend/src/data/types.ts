@@ -437,6 +437,10 @@ export interface GoldLoadResult {
   startedAt: string;
   finishedAt?: string;
   tables: GoldTableResult[];
+  // 2026-11-29(일) [Gold 적재 결과를 못 읽어도 적재 상태는 보여 주려고] 서버가 아는 적재 상태와 결과를 읽지 못한 이유 추가
+  loadState?: 'done' | 'running' | 'failed';
+  readCode?: 'not_configured' | 'not_found' | 'read_failed' | 'no_export_rows';
+  readDetail?: string;
 }
 
 export interface GoldTableRows {

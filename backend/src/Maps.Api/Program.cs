@@ -156,6 +156,12 @@ if (string.IsNullOrWhiteSpace(fabricMetaEndpoint) || string.IsNullOrWhiteSpace(f
 else
     builder.Services.AddSingleton<IGoldMappingRunResolver>(sp => new FabricGoldMappingRunResolver(
         FabricMetaReader.BuildConnectionString(fabricMetaEndpoint, fabricMetaDb), sp.GetRequiredService<ILogger<FabricGoldMappingRunResolver>>()));
+// 2026-11-29(일) [Gold 적재 결과 화면이 안 뜬다는 제보] 위와 같은 META 설정(Fabric:MetaSqlEndpoint · MetaDatabase)이 있으면 mapping.gold_load_run · target_export에서 결과를 읽도록 추가
+if (string.IsNullOrWhiteSpace(fabricMetaEndpoint) || string.IsNullOrWhiteSpace(fabricMetaDb))
+    builder.Services.AddSingleton<IGoldResultReader, NotConfiguredGoldResultReader>();
+else
+    builder.Services.AddSingleton<IGoldResultReader>(sp => new FabricGoldResultReader(
+        FabricMetaReader.BuildConnectionString(fabricMetaEndpoint, fabricMetaDb), sp.GetRequiredService<ILogger<FabricGoldResultReader>>()));
 builder.Services.AddSingleton<IMappingCandidateSource, NotConfiguredMappingCandidateSource>();
 builder.Services.AddScoped<MappingLedger>();
 // 2026-11-23(월) [타겟 확정 판본을 저장할 자리가 필요해서] ITargetStore 등록 (기본: 미연결)
@@ -228,6 +234,8 @@ app.MapMappingResults();
 app.MapMappingExecution();
 // 2026-11-29(일) [Gold 테이블을 대상 DB로 내보내려고] 내보내기 엔드포인트 연결
 app.MapExports();
+// 2026-11-29(일) [Gold 적재 결과 화면이 안 뜬다는 제보] Gold 적재 결과 엔드포인트 연결
+app.MapGoldResult();
 app.MapStage12PhysicalPreparation();
 app.MapRagWebReview();
 // 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]을 보내려고 알림 엔드포인트 연결

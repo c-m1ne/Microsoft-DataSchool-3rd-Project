@@ -3,12 +3,14 @@ import { createPublicTermSnapshotApi } from './publicTermSnapshot';
 import { emptyProvider, type DataProvider } from './DataProvider';
 import { createAiMappingSuggestionsApi, createDirectCsvAssistantApi, createDirectSourceCsvApi, createPublicTargetSearchApi } from './directSourceCsv';
 import { createBronzeSourceApi } from './bronzeSource';
-import { createTargetConfirmApi } from './targetConfirm';
+import { createTargetConfirmApi, formatKst } from './targetConfirm';
 import { createMappingWebPreviewApi } from './mappingWebPreview';
 import { createOperationalMappingReviewApi } from './operationalMappingReview';
 import { createMappingExecutionApi } from './mappingExecution';
 // 2026-11-29(일) [Gold 테이블을 대상 DB로 내보내려고] 내보내기 API 연결 추가
 import { createGoldExportApi } from './goldExport';
+// 2026-11-29(일) [Gold 적재가 끝났는데 결과 화면이 안 뜬다는 제보] Gold 적재 결과 변환 함수 연결 추가
+import { toGoldLoadResult, type GoldResultResponse } from './goldResult';
 import { createRagWebReviewApi } from './ragWebReview';
 import { entraEnabled } from '../session/entra';
 import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DataDeleteState, DqCheckResult, DqReviewResult, HistoryEntry, ImportRun, ImportStarted, IngestRun, MemberBatch, MyCompany, ProfilingResult, RejectResult, SelectableMember, UploadSummary } from './types';
@@ -157,6 +159,18 @@ export function createApiProvider(
     mappingExecution: role === 'admin' ? createMappingExecutionApi(call) : undefined,
     // 2026-11-29(일) [Gold 테이블을 대상 DB로 내보내려고] 관리자 · 조회자에게 내보내기 API 연결 추가
     goldExport: role === 'requester' ? undefined : createGoldExportApi(call),
+    // 2026-11-29(일) [Gold 적재가 끝났는데 결과 화면이 안 뜬다는 제보] 실제 환경에서도 Gold 적재 결과를 읽도록 연결 추가 (적재를 시작하기 전이면 404라 null)
+    getGoldLoadResult: role === 'requester' ? undefined : async () => {
+      const batch = getSelectedBatch();
+      if (!batch) return null;
+      try {
+        const raw = await call<GoldResultResponse>(`/api/batches/${encodeURIComponent(batch.id)}/gold-result`, { cache: 'no-store' });
+        return toGoldLoadResult(raw, batch.company, formatKst);
+      } catch (err) {
+        if ((err as { status?: number }).status === 404) return null;
+        throw err;
+      }
+    },
     getRagWebReview: role === 'requester' ? undefined : createRagWebReviewApi(baseUrl, authHeaders),
     getMappingReadiness: role === 'requester' ? undefined : async (batchId, signal, targetVersion) => {
       const result = await call<import('../pages/mapping/MappingReadinessPanel').MappingReadiness>(

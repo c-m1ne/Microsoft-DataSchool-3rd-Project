@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useToast } from '../../components/Toast';
 import { useDataProvider } from '../../data/DataProviderContext';
-import { CSV_LABEL, GOLD_PAGE_SIZE, LOAD_LABEL, formatCount, summarizeGoldResult, type Tone } from '../../data/goldResult';
+// 2026-11-29(일) [Gold 결과를 못 읽어도 적재 상태는 보여 주려고] 결과 안내 문구 규칙 연결 추가
+import { CSV_LABEL, GOLD_PAGE_SIZE, LOAD_LABEL, formatCount, goldResultNotice, summarizeGoldResult, type Tone } from '../../data/goldResult';
 import type { GoldLoadResult, GoldQuarantineRows, GoldTableResult, GoldTableRows } from '../../data/types';
 import { useSession } from '../../session/SessionContext';
 
@@ -55,7 +56,8 @@ export function GoldResultPanel() {
   useEffect(() => { void reload(); }, [reload]);
 
   const summary = useMemo(() => (result ? summarizeGoldResult(result.tables) : null), [result]);
-  const active = summary?.active ?? false;
+  // 2026-11-29(일) [테이블별 결과가 없어도 적재 중이면 계속 확인하려고] 테이블이 없는 적재 중 상태도 다시 조회하도록 수정
+  const active = (summary?.active ?? false) || (result?.tables.length === 0 && result.loadState === 'running');
   useEffect(() => {
     if (!active) return;
     const timer = window.setTimeout(() => void reload(), 5000);
@@ -64,7 +66,18 @@ export function GoldResultPanel() {
 
   if (!read || !result || !summary) return null;
   const selected = result.tables.find((t) => t.name === selName) ?? result.tables[0];
-  if (!selected) return null;
+  // 2026-11-29(일) [Gold 적재가 끝났는데 결과 화면이 안 뜬다는 제보] 테이블별 결과가 없으면 화면을 숨기지 않고 적재 상태와 이유를 안내하도록 수정
+  if (!selected) {
+    const notice = goldResultNotice(result);
+    return (
+      <section style={{ ...card, padding: 24, marginBottom: 16 }} aria-label="골드 적재 결과" aria-busy={active}>
+        <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>골드 적재 결과</h2>
+        <div style={{ fontSize: 13, ...muted, marginTop: 2 }}>{result.batchLabel}</div>
+        <div style={{ marginTop: 16, fontSize: 15, fontWeight: 600 }}>{notice.title}</div>
+        <p style={{ margin: '6px 0 0', fontSize: 14, ...muted }}>{notice.reason}{notice.detail ? ` (${notice.detail})` : ''}</p>
+      </section>
+    );
+  }
 
   const act = async (run: (() => Promise<void>) | undefined, done: string) => {
     if (!run) return;
@@ -181,7 +194,9 @@ function TableDetail({ result, table, tab, onTab }: { result: GoldLoadResult; ta
 
       {tab === 'data' && (loaded ? <RowsView table={table} kind="data" /> : <Empty>{emptyMsg}</Empty>)}
       {tab === 'quar' && (loaded ? <RowsView table={table} kind="quar" /> : <Empty>{emptyMsg.replace('데이터', '격리 행')}</Empty>)}
-      {tab === 'schema' && (
+      {/* 2026-11-29(일) [스키마를 아직 읽지 못한 경우 빈 표가 오류처럼 보여서] 컬럼이 없으면 안내 문구를 보여 주도록 수정 */}
+      {tab === 'schema' && table.schema.length === 0 && <Empty>스키마를 아직 받지 못했어요.</Empty>}
+      {tab === 'schema' && table.schema.length > 0 && (
         <div style={{ overflowX: 'auto' }}>
           <table style={{ ...tableStyle, minWidth: 520 }}>
             <thead><tr><th style={th}>컬럼명</th><th style={th}>타입</th><th style={th}>PK</th><th style={th}>NULL 허용</th></tr></thead>

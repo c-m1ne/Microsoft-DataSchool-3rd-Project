@@ -1,5 +1,5 @@
 // 2026-11-29(일) [골드 적재 결과 화면의 집계 · 상태 문구를 화면과 따로 확인하려고] 골드 적재 결과 요약 규칙 추가
-import type { GoldTableCsvState, GoldTableLoadState, GoldTableResult } from './types';
+import type { GoldLoadResult, GoldTableCsvState, GoldTableLoadState, GoldTableResult } from './types';
 
 export const GOLD_PAGE_SIZE = 20;
 
@@ -60,3 +60,53 @@ export function summarizeGoldResult(tables: readonly GoldTableResult[]): GoldRes
 }
 
 export const formatCount = (value: number | null) => (value === null ? '—' : value.toLocaleString('ko-KR'));
+
+// 2026-11-29(일) [Gold 적재가 끝났는데 결과 화면이 안 뜬다는 제보] 서버의 Gold 결과 응답을 화면 타입으로 바꾸고, 결과를 못 읽었을 때 안내 문구를 정하는 규칙 추가
+export interface GoldResultResponse {
+  mappingRunId: string;
+  goldRunId: string | null;
+  targetVersion: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  loadState: NonNullable<GoldLoadResult['loadState']>;
+  readCode: GoldLoadResult['readCode'] | null;
+  readDetail: string | null;
+  tables: Array<Omit<GoldTableResult, 'failureStage' | 'failureReason'> & { failureStage: string | null; failureReason: string | null }>;
+}
+
+// 모르는 값은 0이 아니라 '—'로 둔다
+export function toGoldLoadResult(raw: GoldResultResponse, batchLabel: string, formatTime: (value: string) => string): GoldLoadResult {
+  return {
+    batchLabel,
+    goldRunId: raw.goldRunId ?? '—',
+    mappingRunId: raw.mappingRunId,
+    targetVersion: raw.targetVersion ?? '—',
+    startedAt: raw.startedAt ? formatTime(raw.startedAt) : '—',
+    finishedAt: raw.finishedAt ? formatTime(raw.finishedAt) : undefined,
+    tables: raw.tables.map((t) => ({ ...t, failureStage: t.failureStage ?? undefined, failureReason: t.failureReason ?? undefined })),
+    loadState: raw.loadState,
+    readCode: raw.readCode ?? undefined,
+    readDetail: raw.readDetail ?? undefined,
+  };
+}
+
+const NOTICE_TITLE: Record<NonNullable<GoldLoadResult['loadState']>, string> = {
+  done: '골드 적재는 끝났어요',
+  running: '골드 테이블에 적재하는 중이에요',
+  failed: '골드 적재에 실패했어요',
+};
+
+const NOTICE_REASON: Record<NonNullable<GoldLoadResult['readCode']>, string> = {
+  not_configured: '테이블별 결과를 읽는 설정이 아직 없어요.',
+  not_found: 'Fabric에 이 실행의 적재 기록이 아직 없어요.',
+  read_failed: 'Fabric에서 테이블별 결과를 읽지 못했어요.',
+  no_export_rows: '테이블별 결과가 아직 기록되지 않았어요.',
+};
+
+export function goldResultNotice(result: GoldLoadResult): { title: string; reason: string; detail?: string } {
+  return {
+    title: NOTICE_TITLE[result.loadState ?? 'running'],
+    reason: NOTICE_REASON[result.readCode ?? 'no_export_rows'],
+    detail: result.readCode === 'read_failed' ? result.readDetail : undefined,
+  };
+}
