@@ -119,11 +119,11 @@ test('mapping recommendation uses the shared spinner only while the recommendati
   assert.match(panel, /import \{ WaitingCard \} from '\.\.\/\.\.\/components\/WaitingCard';/);
   assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId, controller\.signal, initialTarget\?\.revision\);\s*\} finally \{\s*if \(!controller\.signal\.aborted\) setRecommending\(false\);/);
   assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId, undefined, initialTarget\?\.revision\);\s*\} finally \{\s*setRecommending\(false\);/);
-  assert.doesNotMatch(panel, /const waiting = busy/);
-  assert.match(panel, /<AgentSplitLayout storageKey="mapping"[\s\S]*?agent=\{agent\}>[\s\S]*?\{recommending \? <section[\s\S]*?<WaitingCard ring minHeight=\{240\}/);
+  assert.match(panel, /const waiting = busy && \(!snapshot \|\| recommending\)/);
+  assert.match(panel, /<AgentSplitLayout storageKey="mapping"[\s\S]*?agent=\{agent\}>[\s\S]*?\{waiting \? <section[\s\S]*?<WaitingCard ring minHeight=\{240\}/);
   assert.match(panel, /const agent = <aside className="maps-agent-panel maps-agent-mapping"/);
   assert.match(panel, /\{workspace\?\.agentContent\}/);
-  assert.match(panel, /disabled=\{asking \|\| !api\}/);
+  assert.match(panel, /disabled=\{asking \|\| busy \|\| !workspace\}/);
   assert.match(panel, /renderScopePicker\?\.\(busy \|\| asking \|\| executionBusy \|\| drafts.length > 0\)/);
   assert.match(panel, /\{workspace\?\.after\}/);
   const waiting = readFileSync(new URL('../src/components/WaitingCard.tsx', import.meta.url), 'utf8');
@@ -132,17 +132,4 @@ test('mapping recommendation uses the shared spinner only while the recommendati
   assert.match(waiting, /<path d="M12 3a9 9 0 0 1 0 18"/);
   assert.match(waiting, /<Spinner size=\{56\} stroke=\{1.8\} ring=\{ring\}/);
   assert.doesNotMatch(panel, /AI \uB9E4\uD551 \uD6C4\uBCF4\uB97C \uC900\uBE44\uD558\uB294 \uC911\u2026/);
-});
-
-test('independent mapping renders the file selector in the unified scope instead of a duplicate lower selector', () => {
-  const page = readFileSync(new URL('../src/pages/mapping/OperationalMappingPage.tsx', import.meta.url), 'utf8');
-  const panel = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
-  assert.ok(page.includes("selectedTarget?.mappingMode === 'independent'"));
-  assert.ok(page.includes('selectedTarget.sourceFiles.length === 2'));
-  assert.ok(page.includes('sourcePicker ?? (independentFiles ?'));
-  assert.ok(page.includes('value={independentFiles[0].fileId} disabled'));
-  assert.ok(panel.includes('props.renderScopePicker(blocked, sourcePicker)'));
-  assert.ok(panel.includes('key={fileId} fileId={fileId}'));
-  assert.ok(panel.includes('value={fileId} disabled={blocked} onChange={event => setSelectedFile(event.target.value)}'));
-  assert.ok(!panel.includes('매핑할 원본 파일'));
 });

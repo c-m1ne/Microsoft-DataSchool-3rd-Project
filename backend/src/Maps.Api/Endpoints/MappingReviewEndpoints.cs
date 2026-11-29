@@ -11,10 +11,10 @@ public static class MappingReviewEndpoints
         string? TargetFingerprint, string? TableId, string? Question, List<QuestionTurn>? RecentTurns);
 
     public static async Task<IResult> AskAsync(Guid batchId, MappingQuestion body, IMappingAuthority authority,
-        HttpContext context, CancellationToken ct, Guid? fileId = null)
+        HttpContext context, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        var gate = await authority.CheckAsync(batchId, fileId, ct);
+        var gate = await authority.CheckAsync(batchId, ct);
         if (!gate.Allowed || gate.Binding is not { } binding || gate.Scope is not { } scope ||
             body.ResultVersion != binding.ResultVersion || body.ResultFingerprint != binding.ResultFingerprint ||
             body.TargetVersion != binding.TargetVersion || body.TargetFingerprint != binding.TargetFingerprint)
@@ -40,7 +40,7 @@ public static class MappingReviewEndpoints
             var answer = await AzureOpenAiEvidenceAssistant.GenerateAsync(context, question,
                 null, null, null, null, ["Selected confirmed table: " + body.TableId],
                 businessDefinition: history, mappingCandidates: evidence);
-            var latest = await authority.CheckAsync(batchId, fileId, ct);
+            var latest = await authority.CheckAsync(batchId, ct);
             if (!latest.Allowed || latest.Binding != binding)
                 return Results.Conflict(new { code = "AI_MAPPING_STALE_VERSION" });
             return Results.Ok(new { answer, executionAllowed = false });

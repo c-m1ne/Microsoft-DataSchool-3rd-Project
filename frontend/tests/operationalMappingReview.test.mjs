@@ -272,15 +272,3 @@ test('unlinked bulk exclusion preserves reviewed sources and candidates in other
   assert.equal(current.decisions.length, 1);
   assert.deepEqual(remainingUnlinkedExclusion(staged), []);
 });
-
-test('mapping chat uses the selected file scope and independent cancellation', async t => {
-  const fileId = '20000000-0000-4000-8000-000000000001';
-  const controller = new AbortController();
-  const mock = t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ answer: 'Synthetic explanation' }), { status: 200 }));
-  const api = createOperationalMappingReviewApi('https://api.example.test', async () => ({}));
-  assert.equal(await api.ask(snapshot, target.tableId, 'Explain mapping', [], fileId, controller.signal), 'Synthetic explanation');
-  const [url, init] = mock.mock.calls[0].arguments;
-  assert.ok(url.endsWith('/mapping/ask?fileId=' + fileId));
-  assert.equal(init.signal, controller.signal);
-  assert.equal(JSON.parse(init.body).resultFingerprint, snapshot.binding.resultFingerprint);
-});
