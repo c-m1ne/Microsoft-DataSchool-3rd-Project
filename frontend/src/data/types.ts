@@ -353,21 +353,6 @@ export interface HelperReply {
 }
 
 // 2026-11-04(수) [SCR-010 · POP-002 · POP-003 · POP-007 · SCR-013 구현]으로 Gold 반영 · 내보내기 데이터 타입 추가
-export interface GoldValidationItem {
-  title: string;
-  detail: string;
-  status: '통과' | '경고' | '실패';
-}
-
-export interface GoldRule {
-  source: string;
-  target: string;
-  /** RENAME · TRANSFORM · CODE · DERIVED · DIRECT · EXCLUDE */
-  kind: string;
-  lineage: string[];
-  examples: Array<{ before: string; after: string }>;
-}
-
 export interface ExportTarget {
   id: string;
   name: string;
@@ -395,20 +380,17 @@ export interface ExportScope {
   columnCount: number;
 }
 
+// 2026-11-29(일) [검증 보고서 · Gold 반영을 골드 적재 결과로 합쳐서] 반영 전 검증 · 규칙 필드를 없애고 반영 표현을 적재로 수정
 export interface GoldResult {
-  reflected: boolean;
-  approvedRules: number;
-  expectedPass: number;
-  expectedQuarantine: number;
-  validation: GoldValidationItem[];
-  rules: GoldRule[];
+  /** 골드 적재를 마쳤는지. 마친 뒤에만 내보내기 · 내려받기가 열린다 */
+  loaded: boolean;
   exportTargets: ExportTarget[];
   /** 없으면 조건 지정 없이 전체만 내보낸다 */
   exportScope?: ExportScope;
   tableName: string;
   totalColumns: number;
-  /** 반영 후: Gold 건수와 격리 건수 */
-  reflectedCount?: number;
+  /** 적재 후: Gold 건수와 격리 건수 */
+  loadedCount?: number;
   quarantinedCount?: number;
   fileName?: string;
 }
@@ -419,6 +401,57 @@ export interface DownloadAttempt {
   noPassword?: boolean;
   remaining?: number;
   locked?: boolean;
+}
+
+// 2026-11-29(일) [골드 적재 결과를 테이블별로 보여 주려고] 골드 적재 결과 · 테이블 상세 타입 추가
+export type GoldTableLoadState = 'done' | 'running' | 'waiting' | 'failed';
+export type GoldTableCsvState = 'ready' | 'making' | 'waiting' | 'failed' | 'none';
+
+export interface GoldColumn {
+  name: string;
+  type: string;
+  primaryKey: boolean;
+  nullable: boolean;
+}
+
+export interface GoldTableResult {
+  name: string;
+  load: GoldTableLoadState;
+  /** null이면 아직 집계하지 못한 값이다 (0은 확인된 0건) */
+  goldRows: number | null;
+  quarantinedRows: number | null;
+  csv: GoldTableCsvState;
+  failureStage?: string;
+  failureReason?: string;
+  schema: GoldColumn[];
+}
+
+export interface GoldLoadResult {
+  batchLabel: string;
+  goldRunId: string;
+  mappingRunId: string;
+  targetVersion: string;
+  startedAt: string;
+  finishedAt?: string;
+  tables: GoldTableResult[];
+}
+
+export interface GoldTableRows {
+  columns: string[];
+  rows: string[][];
+  total: number;
+}
+
+export interface GoldQuarantineRow {
+  rowId: string;
+  column: string;
+  rule: string;
+  reason: string;
+}
+
+export interface GoldQuarantineRows {
+  rows: GoldQuarantineRow[];
+  total: number;
 }
 
 export interface FinishedSummary {

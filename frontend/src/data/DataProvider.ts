@@ -1,5 +1,5 @@
 // 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
-import type { BatchQueue, ImportRun, ImportStarted, BatchSummary, BronzeResult, CancelledBatch, DataDeleteState, IngestRun, RejectResult, UploadSummary, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, MemberBatch, GoldResult, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MyCompany, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
+import type { BatchQueue, ImportRun, ImportStarted, BatchSummary, BronzeResult, CancelledBatch, DataDeleteState, IngestRun, RejectResult, UploadSummary, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, MemberBatch, GoldResult, GoldLoadResult, GoldTableRows, GoldQuarantineRows, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MyCompany, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantineRow } from './types';
 import type { UploadFilesFn } from './upload';
 
 /**
@@ -81,10 +81,8 @@ export interface DataProvider {
   /** 매핑 도우미(RAG)에게 질문 (AI 연동 전에는 없다) */
   askMappingHelper?(question: string, targetId: string | null): Promise<HelperReply>;
   // 2026-11-04(수) [SCR-010 · POP-002 · POP-003 · POP-007 · SCR-013 구현]으로 Gold 조회 · 반영 · 내보내기 · 내려받기 · 종료 요약 함수 자리 추가
-  /** Gold 검증 · 반영 상태. 아직 없으면 null */
+  /** 골드 적재 완료 여부와 내보내기 정보. 아직 없으면 null */
   getGold(): Promise<GoldResult | null>;
-  /** Gold에 반영 (되돌릴 수 없다, 연동 전에는 없다) */
-  reflectGold?(): Promise<void>;
   // 2026-11-25(수) [내보낼 범위를 조건으로 고를 수 있어서] 내보내기 · 내려받기에 범위 매개 변수와 건수 미리보기 함수 추가
   /** 대상 DB로 내보내기. scope는 그룹 ID → 선택지 ID (연동 전에는 없다) */
   exportGold?(targetId: string, scope?: Record<string, string>): Promise<void>;
@@ -99,6 +97,17 @@ export interface DataProvider {
   getIngestRun?(batchId: string): Promise<IngestRun>;
   /** 회원사 비밀번호로 암호 건 파일 내려받기 (방식 미정, 연동 전에는 없다) */
   downloadGold?(format: 'csv' | 'xlsx', includeQuarantine: boolean, password: string, scope?: Record<string, string>): Promise<DownloadAttempt>;
+  // 2026-11-29(일) [골드 적재 결과를 테이블별로 보여 주려고] 적재 결과 · 테이블 행 · 격리 행 · CSV 받기 · 다시 만들기 함수 자리 추가. 연동 전에는 없다
+  /** 골드 적재 결과(테이블별). 아직 없으면 null */
+  getGoldLoadResult?(): Promise<GoldLoadResult | null>;
+  /** 골드 테이블의 현재 데이터를 쪽 단위로 본다 */
+  getGoldTableRows?(table: string, page: number): Promise<GoldTableRows>;
+  /** 이번 실행에서 격리된 행을 쪽 단위로 본다 */
+  getGoldQuarantineRows?(table: string, page: number): Promise<GoldQuarantineRows>;
+  /** 테이블 CSV 받기 (서버가 소유 여부를 확인한 뒤 내려 준다) */
+  downloadGoldTableCsv?(table: string): Promise<void>;
+  /** 골드 적재는 그대로 두고 테이블 CSV만 다시 만든다 */
+  retryGoldTableCsv?(table: string): Promise<void>;
   /** 마이그레이션 종료 요약 (SCR-013). 없으면 null */
   getFinishedSummary(): Promise<FinishedSummary | null>;
   // 2026-11-04(수) [SCR-011 구현]으로 결정 이력 조회 함수 추가

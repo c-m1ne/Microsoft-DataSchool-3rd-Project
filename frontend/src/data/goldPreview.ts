@@ -1,34 +1,48 @@
 // 2026-11-25(수) [Gold 파이프라인이 만들어지기 전에 화면 구성을 확인하려고] 데이터 없이 UI만 보여 주는 워크플로 미리보기용 제공자 추가
 import type { DataProvider } from './DataProvider';
-import type { DownloadAttempt, FinishedSummary, GoldResult } from './types';
+import { GOLD_PAGE_SIZE } from './goldResult';
+import type { DownloadAttempt, FinishedSummary, GoldLoadResult, GoldResult, GoldTableCsvState, GoldTableLoadState } from './types';
 
 export interface GoldPreviewControl {
   /** 회원사에 내려받기 비밀번호가 있는지 (없으면 회원사 관리로 안내하는 창이 보인다) */
   hasPassword: boolean;
+  // 2026-11-29(일) [골드 적재 결과 화면의 상태별 모습을 확인하려고] 적재 결과 상태(일부 실패 · 완료 · 진행 중) 선택 추가
+  scenario: PreviewScenario;
+}
+
+export type PreviewScenario = 'partial' | 'done' | 'running';
+type Row = [GoldTableLoadState, number | null, number | null, GoldTableCsvState];
+const SCENARIOS: Record<PreviewScenario, Row[]> = {
+  partial: [['done', 3, 1, 'ready'], ['done', 2, 0, 'making'], ['failed', null, null, 'none']],
+  done: [['done', 3, 1, 'ready'], ['done', 2, 0, 'ready'], ['done', 2, 0, 'ready']],
+  running: [['done', 3, 1, 'making'], ['running', null, null, 'waiting'], ['waiting', null, null, 'waiting']],
+};
+const NAMES = ['TABLE_A', 'TABLE_B', 'TABLE_C'];
+const COLUMNS = ['COLUMN_1', 'COLUMN_2', 'COLUMN_3'];
+
+function goldLoadResult(scenario: PreviewScenario): GoldLoadResult {
+  const finished = scenario !== 'running';
+  return {
+    batchLabel: '미리보기',
+    goldRunId: '미리보기',
+    mappingRunId: '미리보기',
+    targetVersion: '미리보기',
+    startedAt: '—',
+    finishedAt: finished ? '—' : undefined,
+    tables: SCENARIOS[scenario].map(([load, goldRows, quarantinedRows, csv], i) => ({
+      name: NAMES[i], load, goldRows, quarantinedRows, csv,
+      failureStage: load === 'failed' ? 'Gold_Load' : undefined,
+      failureReason: load === 'failed' ? '미리보기용 실패 사유' : undefined,
+      schema: COLUMNS.map((name, c) => ({ name, type: c === 0 ? 'VARCHAR(20)' : 'VARCHAR(100)', primaryKey: c === 0, nullable: c !== 0 })),
+    })),
+  };
 }
 
 const MAX_TRIES = 5;
 
-function goldBase(reflected: boolean): GoldResult {
+function goldBase(loaded: boolean): GoldResult {
   return {
-    reflected,
-    approvedRules: 0,
-    expectedPass: 0,
-    expectedQuarantine: 0,
-    validation: [
-      { title: '건수 대조', detail: '원본과 Gold의 건수를 맞춰 봐요', status: '통과' },
-      { title: '합계 대조', detail: '숫자 컬럼의 합계와 최솟값, 최댓값을 비교해요', status: '통과' },
-      { title: '해시 대조', detail: '행마다 핵심 값의 해시를 비교해요', status: '통과' },
-      { title: '구조 검증', detail: '컬럼 형식이 규칙과 같은지 확인해요', status: '경고' },
-      { title: '규칙 검증', detail: 'DQ와 업무 규칙을 확인해요', status: '통과' },
-      { title: '관계 검증', detail: '테이블 사이의 관계를 확인해요', status: '통과' },
-      { title: '표본 비교', detail: '무작위 표본의 원본과 변환 결과를 비교해요', status: '통과' },
-      { title: '개인정보', detail: '개인정보 컬럼의 처리를 확인해요', status: '통과' },
-    ],
-    rules: [
-      { source: '원본 컬럼 A', target: 'Gold 컬럼 A', kind: 'RENAME', lineage: ['원본', 'Silver', 'Gold'], examples: [{ before: '변환 전', after: '변환 후' }] },
-      { source: '원본 컬럼 B', target: 'Gold 컬럼 B', kind: 'TRANSFORM', lineage: ['원본', '변환 규칙', 'Gold'], examples: [{ before: '변환 전', after: '변환 후' }] },
-    ],
+    loaded,
     exportTargets: [
       { id: 'preview-1', name: '대상 DB 1', service: 'Azure Database for PostgreSQL', engine: 'PostgreSQL', supported: true },
       { id: 'preview-2', name: '대상 DB 2', service: 'Azure Database for MySQL', engine: 'MySQL', supported: true },
@@ -46,29 +60,39 @@ function goldBase(reflected: boolean): GoldResult {
     },
     tableName: 'table_name',
     totalColumns: 0,
-    reflectedCount: reflected ? 0 : undefined,
-    quarantinedCount: reflected ? 0 : undefined,
+    loadedCount: loaded ? 0 : undefined,
+    quarantinedCount: loaded ? 0 : undefined,
     fileName: 'MAPS_gold_preview.csv',
   };
 }
 
 const summary: FinishedSummary = { company: '회원사', goldCount: 0, quarantinedCount: 0, exportedTo: '대상 DB', finishedAt: '—' };
 
-/** 서버를 부르지 않고 화면 구성만 돌려주는 제공자. 만들 때마다 처음 상태(반영 전)로 시작한다 */
+/** 서버를 부르지 않고 화면 구성만 돌려주는 제공자. 만들 때마다 처음 상태(일부 실패)로 시작한다 */
 export function createGoldPreview(base: DataProvider): { provider: DataProvider; control: GoldPreviewControl } {
-  const control: GoldPreviewControl = { hasPassword: true };
-  let reflected = false;
+  const control: GoldPreviewControl = { hasPassword: true, scenario: 'partial' };
   let tries = 0;
   const provider: DataProvider = {
     ...base,
-    getGold: async () => goldBase(reflected),
-    reflectGold: async () => { reflected = true; },
+    getGold: async () => goldBase(control.scenario === 'done'),
     exportGold: async () => undefined,
     downloadGold: async (): Promise<DownloadAttempt> => {
       if (!control.hasPassword) return { ok: false, noPassword: true };
       tries += 1;
       return tries >= MAX_TRIES ? { ok: false, locked: true } : { ok: false, remaining: MAX_TRIES - tries };
     },
+    getGoldLoadResult: async () => goldLoadResult(control.scenario),
+    getGoldTableRows: async (table, page) => {
+      const total = goldLoadResult(control.scenario).tables.find((t) => t.name === table)?.goldRows ?? 0;
+      const rows = Array.from({ length: Math.max(0, Math.min(GOLD_PAGE_SIZE, total - page * GOLD_PAGE_SIZE)) }, (_, r) => COLUMNS.map((c) => `${c} 값 ${page * GOLD_PAGE_SIZE + r + 1}`));
+      return { columns: COLUMNS, rows, total };
+    },
+    getGoldQuarantineRows: async (table, page) => {
+      const total = goldLoadResult(control.scenario).tables.find((t) => t.name === table)?.quarantinedRows ?? 0;
+      return { rows: page === 0 && total > 0 ? [{ rowId: '행 식별자', column: COLUMNS[0], rule: 'RULE_CODE', reason: '미리보기용 사유' }] : [], total };
+    },
+    downloadGoldTableCsv: async () => undefined,
+    retryGoldTableCsv: async () => undefined,
     getFinishedSummary: async () => summary,
     sendTeamsNotice: async () => ({ sentAt: '미리보기' }),
     getTaskProgress: undefined,

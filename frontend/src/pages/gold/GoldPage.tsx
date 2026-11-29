@@ -1,5 +1,6 @@
 // 2026-11-04(수) [화면설계서 SCR-010 · POP-002 · POP-003 · POP-007 구현]으로 Gold 화면(검증 보고서 · 반영 · 내보내기 · 내려받기) 추가
 // 2026-11-25(수) [Gold 파이프라인 연동 전에 화면 구성을 확인하려고] 워크플로 미리보기 버튼과 내보낼 범위(조건 지정) · 파일 정보 · 격리 토글 추가
+// 2026-11-29(일) [골드 적재 결과 화면으로 합치려고] 검증 보고서 · 승인 규칙 · 데이터 계보 · Gold 반영 버튼과 확인 창을 없애고, 내보내기는 골드 적재 완료 뒤에 열도록 수정
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
@@ -8,7 +9,8 @@ import { useToast } from '../../components/Toast';
 import { ViewerBanner } from '../../components/ViewerBanner';
 import { DataProviderRoot, useDataProvider } from '../../data/DataProviderContext';
 import { GoldLoadPanel } from './GoldLoadPanel';
-import { createGoldPreview, type GoldPreviewControl } from '../../data/goldPreview';
+import { GoldResultPanel } from './GoldResultPanel';
+import { createGoldPreview, type GoldPreviewControl, type PreviewScenario } from '../../data/goldPreview';
 import type { ExportTarget, GoldResult } from '../../data/types';
 import { StageFrame } from '../../layout/StageFrame';
 import { stageSteps } from '../../layout/stageSteps';
@@ -42,12 +44,8 @@ function GoldView({ preview, onPreview, onExit }: ViewProps) {
   const { drafts } = useDirectCsvSession();
   const previewNames = [...new Set(drafts.map(({ workspace }) =>
     targetOutputNames(workspace.physicalName)?.goldBaseName).filter(Boolean))];
-  const toast = useToast();
   const navigate = useNavigate();
   const [gold, setGold] = useState<GoldResult | null | undefined>(undefined);
-  const [ack, setAck] = useState(false);
-  const [ruleIdx, setRuleIdx] = useState(0);
-  const [confirm, setConfirm] = useState<'reflect' | null>(null);
   const [exportTarget, setExportTarget] = useState<ExportTarget | null>(null);
   const [pickedTarget, setPickedTarget] = useState<string | null>(null);
   const [fmt, setFmt] = useState<'csv' | 'xlsx'>('csv');
@@ -58,15 +56,15 @@ function GoldView({ preview, onPreview, onExit }: ViewProps) {
   const [scopeCount, setScopeCount] = useState<number | null>(null);
   const [finished, setFinished] = useState(false);
   const [previewPw, setPreviewPw] = useState(true);
+  const [previewScenario, setPreviewScenario] = useState<PreviewScenario>('partial');
 
-  const load = () => provider.getGold().then(setGold);
   useEffect(() => {
     let alive = true;
     provider.getGold().then((g) => alive && setGold(g));
     return () => {
       alive = false;
     };
-  }, [provider]);
+  }, [provider, previewScenario]);
 
   useEffect(() => {
     let alive = true;
@@ -78,13 +76,9 @@ function GoldView({ preview, onPreview, onExit }: ViewProps) {
   }, [provider, scopeMode, scopeSel]);
 
   const viewer = session?.role === 'viewer';
-  const warnings = gold?.validation.filter((v) => v.status === '경고').length ?? 0;
-  const failures = gold?.validation.filter((v) => v.status === '실패').length ?? 0;
-  const canReflect = !viewer && !!provider.reflectGold && failures === 0 && (warnings === 0 || ack);
   const canExport = !viewer && !!provider.exportGold;
-  const rule = gold?.rules[ruleIdx];
   const scope = gold?.exportScope;
-  const total = gold?.reflectedCount ?? 0;
+  const total = gold?.loadedCount ?? 0;
   const shown = scopeMode === 'custom' ? scopeCount : total;
   const scopeArg = scopeMode === 'custom' ? scopeSel : undefined;
   const pick = (groupId: string, optionId: string) => setScopeSel((p) => ({ ...p, [groupId]: optionId }));
@@ -93,12 +87,6 @@ function GoldView({ preview, onPreview, onExit }: ViewProps) {
     : '전체';
   const fileLabel = (gold?.fileName ?? '').replace(/\.[^.]+$/, '') + (fmt === 'csv' ? '.csv' : '.xlsx');
   const target = gold?.exportTargets.find((t) => t.id === pickedTarget) ?? gold?.exportTargets.find((t) => t.supported);
-
-  const actions = gold && !gold.reflected ? (
-    <button type="button" disabled={!canReflect} title={viewer ? '조회 권한으로는 할 수 없어요' : warnings && !ack ? '검증 보고서의 경고를 확인해 주세요' : !provider.reflectGold ? '백엔드 연동 후 사용할 수 있어요' : undefined} onClick={() => setConfirm('reflect')} style={btn(true, canReflect)}>
-      Gold에 반영
-    </button>
-  ) : null;
 
   const previewBar = preview && onExit && (
     <aside role="status" style={{ ...card, marginBottom: 16, display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', padding: '14px 20px' }}>
@@ -110,6 +98,12 @@ function GoldView({ preview, onPreview, onExit }: ViewProps) {
           {[true, false].map((v) => <button key={String(v)} type="button" aria-pressed={previewPw === v} onClick={() => { preview.hasPassword = v; setPreviewPw(v); }} style={{ font: 'inherit', fontSize: 13, border: 0, borderRadius: 7, minHeight: 28, padding: '0 12px', cursor: 'pointer', background: previewPw === v ? 'var(--bFFFFFF)' : 'transparent', boxShadow: previewPw === v ? '0 1px 2px rgba(0,0,0,.12)' : 'none', color: 'var(--f1D1D1F)', fontWeight: previewPw === v ? 600 : 400 }}>{v ? '있음' : '없음'}</button>)}
         </span>
       </span>
+      <span role="group" aria-label="적재 결과 상태" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+        적재 결과
+        <span style={{ display: 'inline-flex', background: 'var(--bE8E8ED)', borderRadius: 9, padding: 2 }}>
+          {([['partial', '일부 실패'], ['done', '완료'], ['running', '진행 중']] as const).map(([v, label]) => <button key={v} type="button" aria-pressed={previewScenario === v} onClick={() => { preview.scenario = v; setPreviewScenario(v); }} style={{ font: 'inherit', fontSize: 13, border: 0, borderRadius: 7, minHeight: 28, padding: '0 12px', cursor: 'pointer', background: previewScenario === v ? 'var(--bFFFFFF)' : 'transparent', boxShadow: previewScenario === v ? '0 1px 2px rgba(0,0,0,.12)' : 'none', color: 'var(--f1D1D1F)', fontWeight: previewScenario === v ? 600 : 400 }}>{label}</button>)}
+        </span>
+      </span>
       <button type="button" onClick={onExit} style={{ ...btn(false, true), minHeight: 36, fontSize: 13, padding: '0 14px' }}>미리보기 끝내기</button>
     </aside>
   );
@@ -119,100 +113,24 @@ function GoldView({ preview, onPreview, onExit }: ViewProps) {
 
   return (
     // 2026-11-23(월) [단계 막대가 5단계로 합쳐져서] 단계 번호를 데이터 준비 기준으로 수정
-    <StageFrame steps={stageSteps(gold?.reflected ? 7 : 6)} current={6} kicker="5단계 · 수동" chip={gold?.reflected ? '완료' : '지금 할 일'} title="골드 테이블 적재" actions={actions}>
+    <StageFrame steps={stageSteps(gold?.loaded ? 7 : 6)} current={6} kicker="5단계 · 수동" chip={gold?.loaded ? '완료' : '지금 할 일'} title="골드 테이블 적재">
       {previewBar}
       {/* 2026-11-26(목) [AI 매핑 다음 단계에서 골드 테이블로 적재하려고] 골드 적재 패널을 결과 영역 위에 추가 */}
       <GoldLoadPanel />
+      {/* 2026-11-29(일) [골드 적재 결과를 테이블별로 확인하려고] 적재 결과 패널을 적재 패널 아래에 추가 */}
+      <GoldResultPanel key={previewScenario} />
       {!!previewNames.length && <aside style={{ ...card, marginBottom: 16 }} aria-label="예상 Gold 이름">
         <strong>예상 Gold 이름</strong>
         <p>Target 검토 세션의 출력 예시입니다. Gold 반영 상태는 아래 서버 결과를 따릅니다.</p>
         <ul>{previewNames.map(name => <li key={name}><code>{name}</code></li>)}</ul>
       </aside>}
-      {gold !== undefined && !provider.reflectGold && !gold?.reflected && (
-        <aside style={{ ...card, marginBottom: 16 }} role="status">
-          <strong>실제 Gold 적재 연동 대기</strong>
-          <p>이 환경에는 Gold 반영 API가 연결되지 않았어요. 운영 매핑 계약과 서버 적재 결과가 필요합니다. 화면 이동만으로 데이터가 적재되지는 않습니다.</p>
-          <button type="button" style={btn(false, true)} onClick={() => navigate(ROUTES.aiMapping)}>AI 매핑으로 돌아가기</button>
-        </aside>
-      )}
       {gold === undefined ? null : gold === null ? (
         // 2026-11-18(수) [용어를 회원사로 통일하고 선택한 회원사 기준으로 안내]하려고 빈 화면 안내 문구 수정
         <EmptyStage icon={INBOX_ICON} title="아직 받은 데이터가 없어요" description="처리할 회원사를 선택하고 적재 확인을 마치면, 이 화면에 결과가 표시돼요." actions={onPreview && <button type="button" onClick={onPreview} style={btn(false, true)}>워크플로 미리보기</button>} />
       ) : (
         <>
           {viewer && <ViewerBanner />}
-          {gold.reflected && (
-            <section className="e-pop" style={{ background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', borderRadius: 16, padding: '24px 28px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 20 }}>
-              <svg style={{ stroke: 'var(--fFFFFFF)' }} width="40" height="40" viewBox="0 0 24 24" fill="none" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></svg>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 22, fontWeight: 600 }}>Gold 반영 완료</div>
-                <div style={{ fontSize: 15, color: 'var(--fA1A1A6)', marginTop: 2 }}>{n(gold.reflectedCount ?? 0)}건이 Gold에 반영되고 {n(gold.quarantinedCount ?? 0)}건은 위반 규칙과 함께 격리됐어요.</div>
-              </div>
-              <button type="button" onClick={() => navigate(ROUTES.progress)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>진행 현황 보기</button>
-            </section>
-          )}
-
-          {!gold.reflected && (
-            <section style={{ ...card, padding: '18px 24px 20px', marginBottom: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 10 }}>
-                <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>검증 보고서</h2>
-                <span style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>통과 {gold.validation.filter((v) => v.status === '통과').length} · 경고 {warnings} · 실패 {failures}</span>
-                <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--f6E6E73)' }}>Gold 반영 전에 자동으로 만들어져요</span>
-              </div>
-              {gold.validation.map((v) => (
-                <div key={v.title} style={{ display: 'grid', gridTemplateColumns: '90px minmax(0, 1fr) auto', gap: 16, alignItems: 'center', minHeight: 40, borderTop: '1px solid var(--fF0F0F2)', fontSize: 13.5 }}>
-                  <span style={{ fontWeight: 600 }}>{v.title}</span>
-                  <span style={{ color: 'var(--f3A3A3C)' }}>{v.detail}</span>
-                  <span style={{ fontSize: 12, fontWeight: 600, padding: '2px 8px', borderRadius: 6, background: v.status === '통과' ? 'var(--bF2F2F4)' : 'var(--b1D1D1F)', color: v.status === '통과' ? 'var(--f3A3A3C)' : 'var(--fFFFFFF)' }}>{v.status}</span>
-                </div>
-              ))}
-              {warnings > 0 && (
-                <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, padding: '12px 14px', borderRadius: 12, background: 'var(--bF5F5F7)', fontSize: 14, cursor: viewer ? 'not-allowed' : 'pointer' }}>
-                  <input type="checkbox" checked={ack} disabled={viewer} onChange={(e) => setAck(e.target.checked)} />
-                  <b style={{ fontWeight: 600 }}>경고 {warnings}건을 확인했어요</b>
-                  <span style={{ color: 'var(--f6E6E73)' }}>경고를 확인해야 Gold에 반영할 수 있어요</span>
-                </label>
-              )}
-            </section>
-          )}
-
-          {!gold.reflected && (
-            <>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12, marginBottom: 16 }}>
-                {[['승인 가능한 규칙', n(gold.approvedRules)], ['검증 통과 예상', n(gold.expectedPass)], ['검증 실패 시 격리', n(gold.expectedQuarantine)]].map(([k, v]) => (
-                  <div key={k} style={card}>
-                    <div style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>{k}</div>
-                    <div style={{ fontSize: 24, fontWeight: 600 }}>{v}</div>
-                  </div>
-                ))}
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
-                <section style={{ ...card, padding: '8px 8px' }}>
-                  {gold.rules.map((r, i) => (
-                    <button key={`${r.source}-${r.target}`} type="button" onClick={() => setRuleIdx(i)} aria-pressed={i === ruleIdx} style={{ font: 'inherit', width: '100%', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 20px minmax(0, 1fr) 90px', gap: 8, alignItems: 'center', minHeight: 42, padding: '0 12px', border: 0, borderRadius: 10, background: i === ruleIdx ? 'var(--b1D1D1F)' : 'transparent', color: i === ruleIdx ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', cursor: 'pointer', textAlign: 'left', fontFamily: mono, fontSize: 12.5 }}>
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.source}</span><span>→</span><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.target}</span><span style={{ textAlign: 'right', fontSize: 11 }}>{r.kind}</span>
-                    </button>
-                  ))}
-                </section>
-                {rule && (
-                  <section style={card}>
-                    <div style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>데이터 계보</div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '8px 0 14px' }}>
-                      {rule.lineage.map((x, i) => <span key={i} style={{ fontSize: 12, padding: '4px 8px', borderRadius: 6, background: i === rule.lineage.length - 1 ? 'var(--b1D1D1F)' : 'var(--bF2F2F4)', color: i === rule.lineage.length - 1 ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }}>{x}</span>)}
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>변환 전 → 후</div>
-                    {rule.examples.map((e) => (
-                      <div key={e.before} style={{ display: 'grid', gridTemplateColumns: '1fr 20px 1fr', gap: 8, marginTop: 8, fontFamily: mono, fontSize: 12.5 }}>
-                        <span style={{ padding: '6px 10px', borderRadius: 8, background: 'var(--bF2F2F4)' }}>{e.before}</span><span>→</span><span style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--f1D1D1F)' }}>{e.after}</span>
-                      </div>
-                    ))}
-                  </section>
-                )}
-              </div>
-            </>
-          )}
-
-          {gold.reflected && (
+          {gold.loaded && (
             <section style={{ ...card, marginBottom: 16 }} aria-label="내보낼 범위">
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>내보낼 범위</h2>
@@ -245,7 +163,7 @@ function GoldView({ preview, onPreview, onExit }: ViewProps) {
             </section>
           )}
 
-          {gold.reflected && (
+          {gold.loaded && (
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1fr)', gap: 16 }}>
               <section style={card} aria-label="대상 DB로 내보내기">
                 <h2 style={{ margin: '0 0 4px', fontSize: 17, fontWeight: 600 }}>대상 DB로 내보내기</h2>
@@ -295,16 +213,6 @@ function GoldView({ preview, onPreview, onExit }: ViewProps) {
             </div>
           )}
 
-          {confirm === 'reflect' && (
-            <Modal label="Gold 반영 확인" width={420} onClose={() => setConfirm(null)}>
-              <div style={{ fontSize: 16, fontWeight: 600 }}>Gold에 반영할까요?</div>
-              <p style={{ fontSize: 13, color: 'var(--f3A3A3C)', lineHeight: 1.5 }}>승인한 규칙 {n(gold.approvedRules)}건으로 Target Model 기준에 걸러 반영해요. 실패한 레코드는 지우지 않고 격리해요. 반영 후에는 되돌릴 수 없어요.</p>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="button" onClick={() => setConfirm(null)} style={btn(false, true)}>취소</button>
-                <button type="button" onClick={async () => { await provider.reflectGold?.(); setConfirm(null); await load(); toast.show(`Gold 반영 완료 (${n(gold.expectedPass)}건 반영, ${n(gold.expectedQuarantine)}건 격리)`); }} style={btn(true, true)}>반영</button>
-              </div>
-            </Modal>
-          )}
           {exportTarget && (
             <Modal label="내보내기 확인" width={420} onClose={() => setExportTarget(null)}>
               <div style={{ fontSize: 16, fontWeight: 600 }}>{exportTarget.engine}로 내보낼까요?</div>
