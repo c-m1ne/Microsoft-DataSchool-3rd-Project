@@ -28,10 +28,11 @@ test('회원사는 골랐지만 진행 상태를 아직 못 읽었으면 확인 
   assert.equal(s.pick, false);
 });
 
-test('건 없이 고른 연동 회원사는 단계 카드를 눌러 이어가라고 안내한다', () => {
+test('건 없이 고른 연동 회원사는 회원사 이름만 보이고 두 번째 줄은 비어 있다', () => {
   const s = bar({ company: 'B사', snapshot: null, linked: true });
   assert.equal(s.kind, 'todo');
   assert.match(s.title, /B사/);
+  assert.equal(s.sub, '');
 });
 
 test('실행 중인 단계가 있으면 그 단계 이름과 실행 문구를 보이고 그 단계로 이동할 수 있다', () => {

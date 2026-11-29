@@ -1,3 +1,4 @@
+// 2026-11-29(일) [하단바의 "단계 카드를 눌러 이어서 진행해요" 안내를 빼 달라는 요청]으로 해당 단계가 없을 때의 설명 문구 삭제
 // 2026-11-19(목) [진행 현황이 선택한 회원사의 현재 단계를 색으로 보여주려고] 제출 요약 · 프로파일링 · 프로파일링 리뷰 결과로 7단계 상태를 계산하는 함수 추가
 import type { BatchSummary, DqReviewResult, IngestRun, ProfilingResult, ProgressSnapshot, StageInfo, TodoInfo } from './types';
 
@@ -103,6 +104,6 @@ export function buildProgress(summary: BatchSummary, profiling: ProfilingResult 
     stages,
     kpi: [],
     activity: [],
-    todo: todo ?? { title: `${summary.company} 건을 처리하고 있어요`, description: '단계 카드를 눌러 이어서 진행해요' },
+    todo: todo ?? { title: `${summary.company} 건을 처리하고 있어요`, description: '' },
   };
 }

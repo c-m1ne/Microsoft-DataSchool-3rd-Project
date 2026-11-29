@@ -1,3 +1,4 @@
+// 2026-11-29(일) ["단계 카드를 눌러 이어서 진행해요" 안내를 빼 달라는 요청]으로 처리 중 안내의 설명 문구 삭제, 설명이 없으면 줄을 그리지 않도록 수정
 // 2026-11-28(토) [처리할 일을 요약 · 최근 활동 옆으로 옮겨 달라는 요청]으로 처리할 일 막대를 요약 · 최근 활동과 같은 크기의 카드로 바꿔 세 카드를 한 줄에 배치
 // 2026-11-27(금) [브랜드 모드에서 완료 표시 색도 모드별로 바뀌게] 현재 단계 위의 완료 글자색을 --accent-on으로 수정
 // 2026-11-27(금) [브랜드 모드에서 진행된 단계를 연한 오렌지로 보이게 하려고] 완료 카드의 배경 · 테두리 · 막대 · 연결선 · 모서리 표시를 --done 계열 색으로 수정
@@ -133,7 +134,7 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
     (picking && !selectedCompany
       ? { title: '처리할 회원사를 선택해 주세요', description: '파일을 업로드한 회원사를 위 버튼으로 골라요.' }
       : picking && selectedCompany
-        ? { title: `${selectedCompany} 건을 처리하고 있어요`, description: '단계 카드를 눌러 이어서 진행해요' }
+        ? { title: `${selectedCompany} 건을 처리하고 있어요`, description: '' }
         : { title: '업로드를 기다리고 있어요', description: '회원사가 파일 업로드를 마치면 여기서 이어서 진행해요' });
 
   // 목업의 7칸: 등록, 브론즈, 프로파일링(프로파일링 + 리뷰), 실버, 타겟 모델 설계, AI 매핑, 골드
@@ -270,7 +271,7 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
             </span>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 600, fontSize: 15 }}>{todo.title}</div>
-              <div style={{ marginTop: 2, fontSize: 13, opacity: 0.72 }}>{todo.description}</div>
+              {todo.description && <div style={{ marginTop: 2, fontSize: 13, opacity: 0.72 }}>{todo.description}</div>}
             </div>
           </div>
           {todo.ctaLabel && todo.targetStage !== undefined && (
