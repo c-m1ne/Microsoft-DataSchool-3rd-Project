@@ -78,7 +78,9 @@ export function DictionaryRegistrationPanel({ api, inventory, inventoryLoading, 
         try {
           const value = await api.register(target.batchId, target.revision, target.tableId,
             group.map(row => ({ columnId: row.candidate.columnId, kind: choices[row.key] as DictionaryKind })), controller.signal);
-          completed.push(...value.map(item => item.label + ' · ' + statuses[item.status]));
+          completed.push(...value.map(item => item.label + ' · ' + statuses[item.status] +
+            (item.searchStatus === 'indexed' ? ' · AI Search 적재 완료' :
+             item.searchStatus === 'pending' || item.searchStatus === 'disabled' ? ' · AI Search 동기화 필요' : '')));
         } catch (reason) {
           if (controller.signal.aborted) return;
           failures.push(target.name + ': ' + (reason instanceof Error ? reason.message : '적재 실패'));
@@ -92,11 +94,26 @@ export function DictionaryRegistrationPanel({ api, inventory, inventoryLoading, 
     } finally { if (!controller.signal.aborted) setSaving(false); }
   }
 
+  async function syncSearch() {
+    if (!api || loading || saving || disabled) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setSaving(true); setError(''); setResults([]);
+    try {
+      const result = await api.syncProjectSearch(controller.signal);
+      if (!controller.signal.aborted) setResults([result.status === 'disabled' ? 'AI Search 동기화 설정이 필요해요.' :
+        `AI Search 적재 응답 확인 ${result.indexed}/${result.total}건${result.status === 'ok' ? '' : ' · 나머지는 재시도해 주세요.'}`]);
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'AI Search 동기화 실패');
+    } finally { if (!controller.signal.aborted) setSaving(false); }
+  }
+
   const busy = loading || inventoryLoading || saving || disabled;
   return <details className="mt-fold" aria-label="맵스사전 신규 적재" open>
     <summary>맵스사전 신규 적재 <small>{customerName} · {loading || inventoryLoading ? '조회 중' : partial.length || inventoryError || inventory?.unavailableBatchCount ? '일부 미확인 · ' + rows.length + '개' : rows.length + '개'}</small></summary>
     <div className="mt-actions" style={{ marginBottom: 10 }}>
       <button type="button" className="mt-btn small" disabled={busy || !api} onClick={() => { setResults([]); onRefresh(); }}>새로고침</button>
+      <button type="button" className="mt-btn small" disabled={busy || !api} onClick={() => void syncSearch()}>AI Search 동기화</button>
       <button type="button" className="mt-btn primary" disabled={busy || !selected.length} onClick={() => void submit()}>
         {saving ? '적재 중…' : selected.length ? '선택한 ' + selected.length + '개 신규 적재' : '맵스사전 신규 적재'}
       </button>

@@ -27,4 +27,8 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Maps.Api.Tests" />
+  </ItemGroup>
+
 </Project>
