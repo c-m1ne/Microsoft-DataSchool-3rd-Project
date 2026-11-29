@@ -1,3 +1,4 @@
+// 2026-11-29(일) [프로파일링이 시작돼도 브론즈에 지금 할 일 점이 남던 문제]로 화면을 옮길 때와 주기적으로 진행 현황을 다시 읽도록 수정
 // 2026-11-27(금) [우리 브랜드 색이 화면 곳곳에 자연스럽게 녹아들게 하려고] 작업 영역 단계 목록의 완료 체크 · 진행 점 · 선택 막대 색을 --mark로 수정
 // 2026-11-26(목) [실버 테이블 적재와 타겟 모델 설계 전에는 AI 매핑을 잠그려고] AI 매핑 항목에 잠금 표시 추가
 // 2026-11-25(수) [작업 영역 요청]으로 단계 목록을 왼쪽에 두고 누르면 오른쪽에 그 화면이 뜨는 작업 영역 추가
@@ -13,6 +14,9 @@ import { CHROME_H } from './chrome';
 import { MAPPING_LOCK_HINT, useMappingGate } from './useMappingGate';
 import { useLiveStages } from './useLiveStages';
 import { isItemActive, itemState, WORK_ITEMS } from './workArea';
+
+// 실행 중인 단계가 없으면 진행 현황을 다시 읽지 않아서, 다른 곳에서 시작한 작업의 상태가 늦게 보이지 않도록 주기를 둔다
+const IDLE_REFRESH_MS = 10_000;
 
 const STATE_TEXT: Record<StageState, string> = { done: '완료', run: '진행 중', err: '오류', now: '지금 할 일', next: '대기 중' };
 
@@ -40,7 +44,7 @@ export function WorkAreaPane() {
   const selectedBatch = useSelectedBatch();
   const selectedLinked = useSelectedLinked();
   const selected = selectedBatch ?? selectedLinked;
-  const live = useLiveStages(true);
+  const live = useLiveStages(true, false, { refreshKey: pathname, idleMs: IDLE_REFRESH_MS });
   const [collapsed, setCollapsed] = useState(false);
   const lockRegistration = !!session && session.role !== 'requester';
   const gate = useMappingGate();

@@ -36,7 +36,8 @@ export function StageFrame({ steps: pageSteps, current, narrow, onStep, kicker, 
   const { session } = useSession();
   const inWork = useContext(WorkAreaContext);
   // 2026-11-20(금) [프로파일링 중인데 DQ 검사 · 리뷰까지 끝난 것처럼 보여서] 단계 상태를 화면별 고정값이 아니라 실제 진행 상태로 보이도록 수정
-  const live = useLiveStages(!narrow && pageSteps.length === STAGE_ROUTES.length);
+  // 2026-11-29(일) [단계가 바뀌어도 단계 표시가 늦게 바뀌던 문제]로 실행 중인 단계가 없어도 주기적으로 다시 읽도록 수정
+  const live = useLiveStages(!narrow && pageSteps.length === STAGE_ROUTES.length, false, { idleMs: 10_000 });
   const sevenSteps: StageStep[] = live ? pageSteps.map((st, i) => ({ ...st, state: live.stages[i]?.state ?? st.state })) : pageSteps;
   // 7단계로 들어온 목록은 단계 막대에서 5단계(프로파일링 · 리뷰 · 실버 적재가 데이터 준비 하나)로 보여 준다
   const seven = sevenSteps.length === STAGE_ROUTES.length;
