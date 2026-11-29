@@ -27,7 +27,7 @@ const statusLabel = { approved: '승인', excluded: '이행 제외', rejected: '
 
 type ReviewPanelProps = {
   batchId: string; onExit: () => void; initialTarget?: CustomerTargetRow; inventoryRows?: readonly CustomerTargetRow[];
-  renderScopePicker?: (blocked: boolean) => ReactNode;
+  renderScopePicker?: (blocked: boolean, sourcePicker?: ReactNode) => ReactNode;
 };
 
 export function MappingLedgerReviewPanel(props: ReviewPanelProps) {
@@ -36,14 +36,14 @@ export function MappingLedgerReviewPanel(props: ReviewPanelProps) {
   if (props.initialTarget?.mappingMode !== 'independent' || props.initialTarget.sourceScope !== 'table' || files.length !== 2)
     return <FileReviewPanel {...props} />;
   const fileId = files.find(file => file.fileId === selectedFile)?.fileId ?? files[0].fileId;
-  return <FileReviewPanel {...props} key={fileId} fileId={fileId} renderScopePicker={blocked => <>
-    {props.renderScopePicker?.(blocked)}
-    <label className="maps-local-card am-unified-scope">매핑할 원본 파일
-      <select value={fileId} disabled={blocked} onChange={event => setSelectedFile(event.target.value)}>
-        {files.map(file => <option key={file.fileId} value={file.fileId}>{file.name}</option>)}
-      </select>
-    </label>
-  </>} />;
+  return <FileReviewPanel {...props} key={fileId} fileId={fileId} renderScopePicker={blocked => {
+    const sourcePicker = <select aria-label="매핑할 고객 원본" value={fileId} disabled={blocked} onChange={event => setSelectedFile(event.target.value)}>
+      {files.map(file => <option key={file.fileId} value={file.fileId}>{file.name}</option>)}
+    </select>;
+    return props.renderScopePicker
+      ? props.renderScopePicker(blocked, sourcePicker)
+      : <label className="maps-local-card am-unified-scope">매핑할 고객 원본{sourcePicker}</label>;
+  }} />;
 }
 
 function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, renderScopePicker, fileId }: ReviewPanelProps & { fileId?: string }) {

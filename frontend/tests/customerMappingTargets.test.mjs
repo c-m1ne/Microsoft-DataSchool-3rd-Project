@@ -133,3 +133,16 @@ test('mapping recommendation uses the shared spinner only while the recommendati
   assert.match(waiting, /<Spinner size=\{56\} stroke=\{1.8\} ring=\{ring\}/);
   assert.doesNotMatch(panel, /AI \uB9E4\uD551 \uD6C4\uBCF4\uB97C \uC900\uBE44\uD558\uB294 \uC911\u2026/);
 });
+
+test('independent mapping renders the file selector in the unified scope instead of a duplicate lower selector', () => {
+  const page = readFileSync(new URL('../src/pages/mapping/OperationalMappingPage.tsx', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
+  assert.ok(page.includes("selectedTarget?.mappingMode === 'independent'"));
+  assert.ok(page.includes('selectedTarget.sourceFiles.length === 2'));
+  assert.ok(page.includes('sourcePicker ?? (independentFiles ?'));
+  assert.ok(page.includes('value={independentFiles[0].fileId} disabled'));
+  assert.ok(panel.includes('props.renderScopePicker(blocked, sourcePicker)'));
+  assert.ok(panel.includes('key={fileId} fileId={fileId}'));
+  assert.ok(panel.includes('value={fileId} disabled={blocked} onChange={event => setSelectedFile(event.target.value)}'));
+  assert.ok(!panel.includes('매핑할 원본 파일'));
+});
