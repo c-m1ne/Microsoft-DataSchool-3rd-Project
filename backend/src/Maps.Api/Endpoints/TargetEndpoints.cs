@@ -92,11 +92,30 @@ public static partial class TargetEndpoints
         BatchId = batchId, Stage = StageTarget, Action = SelectDesign, Target = revision, Actor = actor,
     };
 
-    internal static Task<bool> HasLockedExecutionAsync(MapsDbContext db, Guid batchId, CancellationToken ct) =>
-        db.MappingExecutionReleases.AsNoTracking().AnyAsync(r => r.BatchId == batchId &&
+    static IQueryable<MappingExecutionRelease> LockedExecutions(MapsDbContext db, Guid batchId) =>
+        db.MappingExecutionReleases.AsNoTracking().Where(r => r.BatchId == batchId &&
             (r.ActiveBatchId != null || r.PreparationCode == "preparation.pending.v1" ||
              (r.ApprovedAt != null && r.RevokedAt == null) ||
-             (r.DispatchId != null && r.CompletedAt == null)), ct);
+             (r.DispatchId != null && r.CompletedAt == null)));
+
+    internal static Task<bool> HasLockedExecutionAsync(MapsDbContext db, Guid batchId, CancellationToken ct) =>
+        LockedExecutions(db, batchId).AnyAsync(ct);
+
+    // Selection preserves historical approvals. Only authoritative successful Gold completion
+    // with a released batch lock may exempt an approval from the selection blocker.
+    static async Task<bool> HasSelectionLockedExecutionAsync(MapsDbContext db, Guid batchId, CancellationToken ct)
+    {
+        var blockers = await LockedExecutions(db, batchId).Select(r => new MappingExecutionRelease
+        {
+            ActiveBatchId = r.ActiveBatchId, PreparationCode = r.PreparationCode,
+            DispatchId = r.DispatchId, CompletedAt = r.CompletedAt, ExecutionStatus = r.ExecutionStatus,
+            GoldCompletedAt = r.GoldCompletedAt, GoldCode = r.GoldCode, GoldStatus = r.GoldStatus,
+            GoldDispatchId = r.GoldDispatchId, GoldClaimId = r.GoldClaimId, GoldMappingRunId = r.GoldMappingRunId,
+        }).ToListAsync(ct);
+        return blockers.Any(r => r.ActiveBatchId != null || r.PreparationCode == "preparation.pending.v1" ||
+            (r.DispatchId != null && r.CompletedAt == null) ||
+            !MappingExecutionEndpoints.GoldCompletedSuccessfully(r));
+    }
 
     static async Task<IResult> SelectRevisionAsync(Guid batchId, string revision, MapsDbContext db,
         ITargetDocumentReader targets, ClaimsPrincipal user, HttpResponse response, CancellationToken ct)
@@ -117,7 +136,7 @@ public static partial class TargetEndpoints
             if (matches.Count != 1) return Conflict("TARGET_SCOPE_CHANGED", "저장된 타겟 판본을 다시 확인해 주세요.");
             var active = await ActiveAsync(db, batchId, ct);
             if (active?.Id == matches[0].Id) return Results.NoContent();
-            if (await HasLockedExecutionAsync(db, batchId, ct))
+            if (await HasSelectionLockedExecutionAsync(db, batchId, ct))
                 return Conflict("TARGET_SELECTION_EXECUTION_LOCKED", "진행 중이거나 승인된 실행 상태를 먼저 확인해 주세요.");
             if (await ConfirmedTargetReader.ReadAsync(batch, matches[0], targets, ct) is null)
                 return Conflict("TARGET_DOCUMENT_UNVERIFIED", "저장된 타겟 문서를 확인할 수 없어요.");
