@@ -14,17 +14,28 @@ const { engineStates, isValidExportTable, exportErrorMessage } = mod.exports;
 const azure = { id: 'a', name: '개발 Azure SQL', service: 'Azure SQL', engine: 'sqlserver', databaseName: 'SQLDB-Maps-Targets' };
 
 test('등록된 연결이 있는 엔진만 열린다', () => {
-  const open = Object.fromEntries(engineStates([azure]).map((e) => [e.engine, e.open]));
+  const open = Object.fromEntries(engineStates([azure], true).map((e) => [e.engine, e.open]));
   assert.deepEqual(open, { sqlserver: true, postgresql: false, mysql: false });
 });
 
 test('연결이 하나도 없으면 셋 다 막힌다', () => {
-  assert.ok(engineStates([]).every((e) => !e.open));
+  assert.ok(engineStates([], true).every((e) => !e.open));
 });
 
 test('PostgreSQL 연결이 등록되면 그 엔진이 열린다', () => {
   const pg = { ...azure, id: 'p', engine: 'postgresql' };
-  assert.equal(engineStates([azure, pg]).find((e) => e.engine === 'postgresql').open, true);
+  assert.equal(engineStates([azure, pg], true).find((e) => e.engine === 'postgresql').open, true);
+});
+
+test('Gold 적재 전에는 연결이 있어도 셋 다 잠긴다', () => {
+  const states = engineStates([azure], false);
+  assert.ok(states.every((e) => e.locked && !e.open));
+});
+
+test('Gold 적재 뒤에는 잠금이 풀리고 연결이 있는 엔진만 열린다', () => {
+  const states = engineStates([azure], true);
+  assert.ok(states.every((e) => !e.locked));
+  assert.deepEqual(states.map((e) => e.open), [true, false, false]);
 });
 
 test('테이블 이름은 식별자 문자만 허용한다', () => {

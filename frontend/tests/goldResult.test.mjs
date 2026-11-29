@@ -62,7 +62,7 @@ test('CSV 대상이 아닌 테이블은 CSV 집계에서 뺀다', () => {
 
 const raw = (over = {}) => ({
   mappingRunId: 'm1', goldRunId: 'g1', targetVersion: 'v1', startedAt: '2026-11-29T01:00:00Z', finishedAt: null,
-  loadState: 'done', readCode: null, readDetail: null, tables: [], ...over,
+  loadState: 'done', exportReady: true, readCode: null, readDetail: null, tables: [], ...over,
 });
 
 test('응답을 화면 모양으로 바꿀 때 모르는 값은 —이고 0은 0으로 남는다', () => {
@@ -74,6 +74,7 @@ test('응답을 화면 모양으로 바꿀 때 모르는 값은 —이고 0은 0
   assert.equal(r.targetVersion, '—');
   assert.equal(r.startedAt, '—');
   assert.equal(r.finishedAt, undefined);
+  assert.equal(r.exportReady, true);
   assert.equal(r.tables[0].goldRows, 0);
   assert.equal(r.tables[0].quarantinedRows, null);
   assert.equal(r.tables[0].failureReason, undefined);

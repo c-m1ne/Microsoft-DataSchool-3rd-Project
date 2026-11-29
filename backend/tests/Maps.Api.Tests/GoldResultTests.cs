@@ -106,6 +106,7 @@ public class GoldResultTests : IClassFixture<GoldResultTests.Factory>
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal(run, f.Reader.Asked.Single());
         Assert.Equal("done", body.GetProperty("loadState").GetString());
+        Assert.True(body.GetProperty("exportReady").GetBoolean());
         Assert.Equal(JsonValueKind.Null, body.GetProperty("readCode").ValueKind);
         Assert.Equal("gold-run-1", body.GetProperty("goldRunId").GetString());
         Assert.Equal("v1", body.GetProperty("targetVersion").GetString());
@@ -124,6 +125,7 @@ public class GoldResultTests : IClassFixture<GoldResultTests.Factory>
         f.Reader.Result = Found("QUEUED", 5);
         var (_, body) = await Get(batch);
         Assert.Equal("running", body.GetProperty("loadState").GetString());
+        Assert.False(body.GetProperty("exportReady").GetBoolean());
         var table = body.GetProperty("tables").EnumerateArray().Single();
         Assert.Equal("running", table.GetProperty("load").GetString());
         Assert.Equal(JsonValueKind.Null, table.GetProperty("goldRows").ValueKind);

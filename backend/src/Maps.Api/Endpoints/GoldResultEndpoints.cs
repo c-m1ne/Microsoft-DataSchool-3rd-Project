@@ -40,6 +40,8 @@ public static class GoldResultEndpoints
                 startedAt = run?.StartedAt,
                 finishedAt = run?.FinishedAt ?? release.GoldCompletedAt,
                 loadState = load,
+                // 2026-11-29(일) [내보내기는 GOLD_LOADED일 때만 열려서] 내보내기 가능 여부 추가
+                exportReady = release.GoldStatus == "GOLD_LOADED",
                 readCode,
                 readDetail = lookup.Outcome == GoldResultOutcome.ReadFailed ? lookup.Detail : null,
                 tables = exports.Select(e => new

@@ -69,6 +69,7 @@ export interface GoldResultResponse {
   startedAt: string | null;
   finishedAt: string | null;
   loadState: NonNullable<GoldLoadResult['loadState']>;
+  exportReady: boolean;
   readCode: GoldLoadResult['readCode'] | null;
   readDetail: string | null;
   tables: Array<Omit<GoldTableResult, 'failureStage' | 'failureReason'> & { failureStage: string | null; failureReason: string | null }>;
@@ -85,6 +86,7 @@ export function toGoldLoadResult(raw: GoldResultResponse, batchLabel: string, fo
     finishedAt: raw.finishedAt ? formatTime(raw.finishedAt) : undefined,
     tables: raw.tables.map((t) => ({ ...t, failureStage: t.failureStage ?? undefined, failureReason: t.failureReason ?? undefined })),
     loadState: raw.loadState,
+    exportReady: raw.exportReady,
     readCode: raw.readCode ?? undefined,
     readDetail: raw.readDetail ?? undefined,
   };
