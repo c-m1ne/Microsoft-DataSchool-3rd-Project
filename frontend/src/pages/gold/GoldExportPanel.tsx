@@ -1,8 +1,9 @@
+// 2026-11-30(월) [대상 DB로 넘길 테이블 구조(CREATE TABLE)를 입력하는 요청]으로 스키마 입력칸 추가
 // 2026-11-29(일) [Gold 테이블을 Azure SQL · MySQL · PostgreSQL로 내보내려고] 대상 DB 내보내기 패널 추가
 import { useCallback, useEffect, useState } from 'react';
 import { useConfirm } from '../../components/Confirm';
 import { useDataProvider } from '../../data/DataProviderContext';
-import { engineStates, exportErrorMessage, isValidExportTable, type BatchExportInfo, type ExportTargetInfo } from '../../data/goldExport';
+import { checkExportSchema, engineStates, exportErrorMessage, isValidExportTable, SCHEMA_DDL_MAX, type BatchExportInfo, type ExportTargetInfo } from '../../data/goldExport';
 import { useSelectedBatch } from '../../session/selectedBatch';
 import { useSession } from '../../session/SessionContext';
 
@@ -25,6 +26,7 @@ export function GoldExportPanel() {
   const [rows, setRows] = useState<BatchExportInfo[]>([]);
   const [picked, setPicked] = useState<string>();
   const [table, setTable] = useState('');
+  const [ddl, setDdl] = useState('');
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   // 2026-11-29(일) [Gold 적재가 끝난 뒤에만 내보내려고] 적재 완료 여부를 읽어 잠금에 쓰도록 추가
@@ -63,15 +65,16 @@ export function GoldExportPanel() {
   const open = engines.flatMap((e) => e.targets);
   const target = open.find((t) => t.id === picked) ?? open[0];
   const tableOk = isValidExportTable(table);
-  const canStart = goldLoaded && !viewer && !working && !!target && tableOk;
+  const ddlError = checkExportSchema(ddl, table);
+  const canStart = goldLoaded && !viewer && !working && !!target && tableOk && !ddlError;
 
   const start = async () => {
     if (!target || !canStart) return;
-    if (!(await confirm({ title: `${target.name}로 내보낼까요?`, message: `Gold 테이블 ${table}을(를) ${target.service}의 ${target.databaseName}에 내보내요. 대상에 같은 이름의 테이블이 있으면 내용을 모두 덮어써요. 한 번 내보내면 다시 내보낼 수 없어요.`, confirmLabel: '내보내기' }))) return;
+    if (!(await confirm({ title: `${target.name}로 내보낼까요?`, message: `Gold 테이블 ${table}을(를) ${target.service}의 ${target.databaseName}에 내보내요. 대상에 같은 이름의 테이블이 있으면 내용을 모두 덮어쓰고, 스키마는 새로 만들 때만 적용돼요. 한 번 내보내면 다시 내보낼 수 없어요.`, confirmLabel: '내보내기' }))) return;
     setWorking(true);
     setError('');
     try {
-      await api.start(batchId, target.id, table);
+      await api.start(batchId, target.id, table, ddl);
     } catch (err) {
       setError(exportErrorMessage(err));
     } finally {
@@ -122,6 +125,13 @@ export function GoldExportPanel() {
         <input id="export-table" disabled={!goldLoaded} value={table} onChange={(e) => setTable(e.target.value.trim())} placeholder="예: gold_sales" spellCheck={false} aria-invalid={table !== '' && !tableOk}
           style={{ font: 'inherit', fontFamily: mono, fontSize: 13, minHeight: 36, padding: '0 10px', borderRadius: 10, border: `1px solid ${table !== '' && !tableOk ? 'var(--danger)' : 'var(--fE5E5EA)'}`, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' }} />
         <button type="button" disabled={!canStart} onClick={() => void start()} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, marginLeft: 'auto', background: canStart ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: canStart ? 'pointer' : 'not-allowed', opacity: canStart ? 1 : 0.5 }}>내보내기</button>
+      </div>
+      <div style={{ marginTop: 14 }}>
+        <label htmlFor="export-ddl" style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)', marginBottom: 6 }}>대상 DB 테이블 구조 (선택)</label>
+        <textarea id="export-ddl" disabled={!goldLoaded} value={ddl} onChange={(e) => setDdl(e.target.value)} rows={6} maxLength={SCHEMA_DDL_MAX} spellCheck={false} aria-invalid={!!ddlError}
+          placeholder={'CREATE TABLE CONSULTATION_EVENT (\n  CONSULTATION_EVENT_NO VARCHAR(64) NOT NULL PRIMARY KEY,\n  CONSULTATION_CONTENT VARCHAR(4000),\n  CONSULTATION_EVENT_DTM DATETIME\n)'}
+          style={{ width: '100%', boxSizing: 'border-box', font: 'inherit', fontFamily: mono, fontSize: 13, lineHeight: 1.5, padding: '10px 12px', borderRadius: 10, resize: 'vertical', border: `1px solid ${ddlError ? 'var(--danger)' : 'var(--fE5E5EA)'}`, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' }} />
+        <p style={{ margin: '6px 0 0', fontSize: 12.5, color: ddlError ? 'var(--danger)' : 'var(--f6E6E73)' }}>{ddlError ?? '비워 두면 대상에서 자동으로 만들어요. 테이블 이름은 위 Gold 테이블 이름과 같아야 하고, 대상에 이미 있으면 적용하지 않아요.'}</p>
       </div>
       {table !== '' && !tableOk && <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--danger)' }}>영문, 숫자, 밑줄만 쓸 수 있고 64자까지예요.</p>}
       {error && <p role="alert" style={{ margin: '10px 0 0', fontSize: 13, color: 'var(--danger)' }}>{error}</p>}

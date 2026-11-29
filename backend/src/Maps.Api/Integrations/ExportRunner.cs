@@ -1,3 +1,4 @@
+// 2026-11-30(월) [대상 DB에 만들 테이블 구조(CREATE TABLE)를 파이프라인에 넘기려고] StartAsync에 schemaDdl 매개변수 추가
 // 2026-11-29(일) [Gold 테이블을 대상 DB로 내보내는 Fabric 파이프라인을 시작하려고] 실행기 인터페이스와 Fabric 구현 추가
 using System.Net;
 using System.Net.Http.Headers;
@@ -11,14 +12,14 @@ namespace Maps.Api.Integrations;
 public interface IExportRunner
 {
     bool Configured { get; }
-    Task<string> StartAsync(Guid pipelineId, string tableName, CancellationToken ct);
+    Task<string> StartAsync(Guid pipelineId, string tableName, string? schemaDdl, CancellationToken ct);
     Task<string?> ReadStatusAsync(Guid pipelineId, string jobId, CancellationToken ct);
 }
 
 public sealed class NotConfiguredExportRunner : IExportRunner
 {
     public bool Configured => false;
-    public Task<string> StartAsync(Guid pipelineId, string tableName, CancellationToken ct) => throw new InvalidOperationException("Export runner is not configured.");
+    public Task<string> StartAsync(Guid pipelineId, string tableName, string? schemaDdl, CancellationToken ct) => throw new InvalidOperationException("Export runner is not configured.");
     public Task<string?> ReadStatusAsync(Guid pipelineId, string jobId, CancellationToken ct) => Task.FromResult<string?>(null);
 }
 
@@ -35,11 +36,14 @@ public sealed class FabricExportRunner(HttpClient http, TokenCredential credenti
             : new NotConfiguredExportRunner();
     }
 
-    public async Task<string> StartAsync(Guid pipelineId, string tableName, CancellationToken ct)
+    public async Task<string> StartAsync(Guid pipelineId, string tableName, string? schemaDdl, CancellationToken ct)
     {
+        // SchemaDdl 매개변수가 없는 기존 파이프라인이 거부하지 않도록 값이 있을 때만 보낸다 (파이프라인에 이 매개변수가 있는지는 확인 안 됨)
+        var parameters = new Dictionary<string, string> { ["TableName"] = tableName };
+        if (!string.IsNullOrWhiteSpace(schemaDdl)) parameters["SchemaDdl"] = schemaDdl;
         using var request = new HttpRequestMessage(HttpMethod.Post, $"v1/workspaces/{workspace:D}/items/{pipelineId:D}/jobs/instances?jobType=Pipeline");
         await Authorize(request, ct);
-        request.Content = JsonContent.Create(new { executionData = new { parameters = new Dictionary<string, string> { ["TableName"] = tableName } } });
+        request.Content = JsonContent.Create(new { executionData = new { parameters } });
         using var response = await http.SendAsync(request, ct);
         var prefix = $"/v1/workspaces/{workspace:D}/items/{pipelineId:D}/jobs/instances/";
         if (response.StatusCode != HttpStatusCode.Accepted)

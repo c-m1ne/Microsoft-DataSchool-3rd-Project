@@ -1,3 +1,4 @@
+// 2026-11-30(월) [대상 DB 테이블 구조(CREATE TABLE) 전달 요청]으로 가짜 실행기에 스키마 기록과 스키마 검사 시험 추가
 // 2026-11-29(일) [Gold 테이블 내보내기가 규칙대로 동작하는지 확인하려고] 내보내기 엔드포인트 · 마이그레이션 스냅샷 테스트 추가
 using System.Net;
 using System.Net.Http.Json;
@@ -24,10 +25,12 @@ public class ExportTests : IClassFixture<ExportTests.Factory>
         public bool FailStart { get; set; }
         public string? Status { get; set; } = "InProgress";
         public List<(Guid Pipeline, string Table)> Started { get; } = [];
-        public Task<string> StartAsync(Guid pipelineId, string tableName, CancellationToken ct)
+        public List<string?> Schemas { get; } = [];
+        public Task<string> StartAsync(Guid pipelineId, string tableName, string? schemaDdl, CancellationToken ct)
         {
             if (FailStart) throw new HttpRequestException("down");
             Started.Add((pipelineId, tableName));
+            Schemas.Add(schemaDdl);
             return Task.FromResult(Guid.NewGuid().ToString("D"));
         }
         public Task<string?> ReadStatusAsync(Guid pipelineId, string jobId, CancellationToken ct) => Task.FromResult(Status);
@@ -103,6 +106,30 @@ public class ExportTests : IClassFixture<ExportTests.Factory>
         var r = await Start(batch, target, table);
         Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
         Assert.Equal("export_table_invalid", await Code(r));
+    }
+
+    [Fact]
+    public async Task Passes_a_single_create_table_statement_to_the_pipeline()
+    {
+        var (batch, target) = await Seed();
+        f.Runner.Schemas.Clear();
+        var ddl = "CREATE TABLE gold_ddl_ok (A VARCHAR(64) NOT NULL PRIMARY KEY, B DATETIME);";
+        var r = await As("admin").PostAsJsonAsync($"/api/batches/{batch}/export", new { targetId = target, tableName = "gold_ddl_ok", schemaDdl = ddl });
+        Assert.Equal(HttpStatusCode.Accepted, r.StatusCode);
+        Assert.Equal("CREATE TABLE gold_ddl_ok (A VARCHAR(64) NOT NULL PRIMARY KEY, B DATETIME)", Assert.Single(f.Runner.Schemas));
+    }
+
+    [Theory]
+    [InlineData("DROP TABLE gold_ddl_bad")]
+    [InlineData("CREATE TABLE gold_ddl_bad (A INT); DROP TABLE x")]
+    [InlineData("CREATE TABLE gold_ddl_bad (A INT) -- x")]
+    [InlineData("CREATE TABLE other_table (A INT)")]
+    public async Task Rejects_schema_that_is_not_one_create_table_for_the_same_table(string ddl)
+    {
+        var (batch, target) = await Seed();
+        var r = await As("admin").PostAsJsonAsync($"/api/batches/{batch}/export", new { targetId = target, tableName = "gold_ddl_bad", schemaDdl = ddl });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        Assert.Equal("export_schema_invalid", await Code(r));
     }
 
     [Fact]
