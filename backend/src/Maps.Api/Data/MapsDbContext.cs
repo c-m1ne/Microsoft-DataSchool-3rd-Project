@@ -21,6 +21,9 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
     // 2026-11-24(Tue) [AI recommendation results need an immutable per-batch version pin] registered MappingResultRecords table
     public DbSet<MappingResultRecord> MappingResultRecords => Set<MappingResultRecord>();
     public DbSet<MappingExecutionRelease> MappingExecutionReleases => Set<MappingExecutionRelease>();
+    // 2026-11-29(일) [Gold 테이블을 대상 DB로 내보내려고] ExportTargets · BatchExports 테이블 등록
+    public DbSet<ExportTarget> ExportTargets => Set<ExportTarget>();
+    public DbSet<BatchExport> BatchExports => Set<BatchExport>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -66,6 +69,25 @@ public class MapsDbContext(DbContextOptions<MapsDbContext> options) : DbContext(
             e.Property(x => x.DeleteFailure).HasMaxLength(1000);
         });
         b.Entity<Decision>().HasIndex(x => x.BatchId);
+        // 2026-11-29(일) [같은 배치 · 대상 · 테이블을 두 번 내보내지 못하게 DB에서도 막으려고] 세 값의 쌍에 유일 인덱스와 동시 변경 토큰 추가
+        b.Entity<ExportTarget>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Service).HasMaxLength(100);
+            e.Property(x => x.Engine).HasMaxLength(20).IsUnicode(false);
+            e.Property(x => x.DatabaseName).HasMaxLength(128);
+            e.Property(x => x.CreatedBy).HasMaxLength(256);
+        });
+        b.Entity<BatchExport>(e =>
+        {
+            e.HasIndex(x => new { x.BatchId, x.TargetId, x.TableName }).IsUnique();
+            e.Property(x => x.TableName).HasMaxLength(64).IsUnicode(false);
+            e.Property(x => x.Status).HasMaxLength(20).IsUnicode(false);
+            e.Property(x => x.FabricJobId).HasMaxLength(64).IsUnicode(false);
+            e.Property(x => x.FailureCode).HasMaxLength(64).IsUnicode(false);
+            e.Property(x => x.StartedBy).HasMaxLength(256);
+            e.Property(x => x.Version).IsConcurrencyToken();
+        });
         // 2026-11-22(일) [같은 컬럼의 중복 결정과 같은 요청 재전송을 DB에서도 막으려고] 매핑 승인 테이블 제약 추가
         b.Entity<MappingApproval>(e =>
         {

@@ -1,0 +1,119 @@
+// 2026-11-29(일) [Gold 테이블을 Azure SQL · MySQL · PostgreSQL로 내보내려고] 대상 DB 내보내기 패널 추가
+import { useCallback, useEffect, useState } from 'react';
+import { useConfirm } from '../../components/Confirm';
+import { useDataProvider } from '../../data/DataProviderContext';
+import { engineStates, exportErrorMessage, isValidExportTable, type BatchExportInfo, type ExportTargetInfo } from '../../data/goldExport';
+import { useSelectedBatch } from '../../session/selectedBatch';
+import { useSession } from '../../session/SessionContext';
+
+const mono = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
+const card = { background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)', borderRadius: 16, padding: '18px 24px', marginBottom: 16 } as const;
+const STATUS = {
+  running: { label: '내보내는 중', color: 'var(--f1D1D1F)', bg: 'var(--bF2F2F4)' },
+  succeeded: { label: '내보냈어요', color: 'var(--accent)', bg: 'var(--accent-soft)' },
+  failed: { label: '실패했어요', color: 'var(--danger)', bg: 'var(--danger-bg)' },
+} as const;
+
+export function GoldExportPanel() {
+  const { goldExport: api } = useDataProvider();
+  const { session } = useSession();
+  const confirm = useConfirm();
+  const batchId = useSelectedBatch()?.id;
+  const viewer = session?.role === 'viewer';
+  const [targets, setTargets] = useState<ExportTargetInfo[]>();
+  const [rows, setRows] = useState<BatchExportInfo[]>([]);
+  const [picked, setPicked] = useState<string>();
+  const [table, setTable] = useState('');
+  const [error, setError] = useState('');
+  const [working, setWorking] = useState(false);
+
+  const reload = useCallback(async () => {
+    if (!api || !batchId) return;
+    try {
+      const [t, r] = await Promise.all([api.listTargets(), api.list(batchId)]);
+      setTargets(t);
+      setRows(r);
+    } catch (err) {
+      setError(exportErrorMessage(err));
+    }
+  }, [api, batchId]);
+
+  useEffect(() => { void reload(); }, [reload]);
+  const running = rows.some((r) => r.status === 'running');
+  useEffect(() => {
+    if (!running) return;
+    const id = window.setInterval(() => void reload(), 5000);
+    return () => window.clearInterval(id);
+  }, [running, reload]);
+
+  if (!api || !batchId) return null;
+  const engines = engineStates(targets ?? []);
+  const open = engines.flatMap((e) => e.targets);
+  const target = open.find((t) => t.id === picked) ?? open[0];
+  const tableOk = isValidExportTable(table);
+  const canStart = !viewer && !working && !!target && tableOk;
+
+  const start = async () => {
+    if (!target || !canStart) return;
+    if (!(await confirm({ title: `${target.name}로 내보낼까요?`, message: `Gold 테이블 ${table}을(를) ${target.service}의 ${target.databaseName}에 내보내요. 대상에 같은 이름의 테이블이 있으면 내용을 모두 덮어써요. 한 번 내보내면 다시 내보낼 수 없어요.`, confirmLabel: '내보내기' }))) return;
+    setWorking(true);
+    setError('');
+    try {
+      await api.start(batchId, target.id, table);
+    } catch (err) {
+      setError(exportErrorMessage(err));
+    } finally {
+      setWorking(false);
+      void reload();
+    }
+  };
+
+  return (
+    <section style={card} aria-label="대상 DB로 내보내기">
+      <h2 style={{ margin: '0 0 4px', fontSize: 17, fontWeight: 600 }}>대상 DB로 내보내기</h2>
+      <div style={{ fontSize: 13, color: 'var(--f6E6E73)', marginBottom: 12 }}>Gold 테이블을 대상 데이터베이스로 옮겨요. 준비되지 않은 DB는 선택할 수 없어요.</div>
+      {targets === undefined ? <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>대상 연결을 불러오고 있어요.</div> : engines.map((e) => e.open
+        ? e.targets.map((t) => {
+          const on = t.id === target?.id;
+          return (
+            <label key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, borderRadius: 12, border: on ? '1.5px solid var(--f1D1D1F)' : '1px solid var(--fE5E5EA)', cursor: 'pointer' }}>
+              <input type="radio" name="export-target" checked={on} onChange={() => setPicked(t.id)} />
+              <span style={{ flex: 1 }}>
+                <b style={{ display: 'block', fontSize: 14, fontWeight: 600 }}>{t.name}</b>
+                <span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)' }}>{t.service} · {t.databaseName}</span>
+              </span>
+              <span style={{ fontSize: 12, padding: '3px 8px', borderRadius: 6, background: 'var(--bF2F2F4)' }}>{e.label}</span>
+            </label>
+          );
+        })
+        : (
+          <div key={e.engine} role="alert" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, borderRadius: 12, border: '1px solid var(--danger)', background: 'var(--danger-bg)', color: 'var(--danger)' }}>
+            <span style={{ flex: 1 }}>
+              <b style={{ display: 'block', fontSize: 14, fontWeight: 600 }}>{e.label}</b>
+              <span style={{ display: 'block', fontSize: 12 }}>{e.engine === 'sqlserver' ? '대상 연결이 아직 등록되지 않아 내보낼 수 없어요.' : '아직 준비 중이라 내보낼 수 없어요.'}</span>
+            </span>
+            <span style={{ fontSize: 12, fontWeight: 600 }}>사용할 수 없어요</span>
+          </div>
+        ))}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
+        <label htmlFor="export-table" style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>Gold 테이블 이름</label>
+        <input id="export-table" value={table} onChange={(e) => setTable(e.target.value.trim())} placeholder="예: gold_sales" spellCheck={false} aria-invalid={table !== '' && !tableOk}
+          style={{ font: 'inherit', fontFamily: mono, fontSize: 13, minHeight: 36, padding: '0 10px', borderRadius: 10, border: `1px solid ${table !== '' && !tableOk ? 'var(--danger)' : 'var(--fE5E5EA)'}`, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' }} />
+        <button type="button" disabled={!canStart} onClick={() => void start()} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, marginLeft: 'auto', background: canStart ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: canStart ? 'pointer' : 'not-allowed', opacity: canStart ? 1 : 0.5 }}>내보내기</button>
+      </div>
+      {table !== '' && !tableOk && <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--danger)' }}>영문, 숫자, 밑줄만 쓸 수 있고 64자까지예요.</p>}
+      {error && <p role="alert" style={{ margin: '10px 0 0', fontSize: 13, color: 'var(--danger)' }}>{error}</p>}
+      {rows.length > 0 && (
+        <ul style={{ listStyle: 'none', margin: '14px 0 0', padding: 0, fontSize: 13 }}>
+          {rows.map((r) => (
+            <li key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 34, borderTop: '1px solid var(--fF0F0F2)' }}>
+              <code style={{ fontFamily: mono, fontSize: 12 }}>{r.tableName}</code>
+              <span style={{ color: 'var(--f6E6E73)' }}>{r.targetName}</span>
+              <span style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 600, padding: '2px 8px', borderRadius: 6, color: STATUS[r.status].color, background: STATUS[r.status].bg }}>{STATUS[r.status].label}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

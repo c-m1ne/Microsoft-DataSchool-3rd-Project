@@ -10,6 +10,8 @@ import { ViewerBanner } from '../../components/ViewerBanner';
 import { DataProviderRoot, useDataProvider } from '../../data/DataProviderContext';
 import { GoldLoadPanel } from './GoldLoadPanel';
 import { GoldResultPanel } from './GoldResultPanel';
+// 2026-11-29(일) [Gold 테이블을 대상 DB로 내보내려고] 내보내기 패널 연결 추가
+import { GoldExportPanel } from './GoldExportPanel';
 import { createGoldPreview, type GoldPreviewControl, type PreviewScenario } from '../../data/goldPreview';
 import type { ExportTarget, GoldResult } from '../../data/types';
 import { StageFrame } from '../../layout/StageFrame';
@@ -119,6 +121,8 @@ function GoldView({ preview, onPreview, onExit }: ViewProps) {
       <GoldLoadPanel />
       {/* 2026-11-29(일) [골드 적재 결과를 테이블별로 확인하려고] 적재 결과 패널을 적재 패널 아래에 추가 */}
       <GoldResultPanel key={previewScenario} />
+      {/* 2026-11-29(일) [서버의 대상 연결과 내보내기 API를 쓰려고] 실제 제공자일 때만 보이는 내보내기 패널 추가 */}
+      <GoldExportPanel />
       {!!previewNames.length && <aside style={{ ...card, marginBottom: 16 }} aria-label="예상 Gold 이름">
         <strong>예상 Gold 이름</strong>
         <p>Target 검토 세션의 출력 예시입니다. Gold 반영 상태는 아래 서버 결과를 따릅니다.</p>

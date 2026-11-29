@@ -7,6 +7,8 @@ import { createTargetConfirmApi } from './targetConfirm';
 import { createMappingWebPreviewApi } from './mappingWebPreview';
 import { createOperationalMappingReviewApi } from './operationalMappingReview';
 import { createMappingExecutionApi } from './mappingExecution';
+// 2026-11-29(일) [Gold 테이블을 대상 DB로 내보내려고] 내보내기 API 연결 추가
+import { createGoldExportApi } from './goldExport';
 import { createRagWebReviewApi } from './ragWebReview';
 import { entraEnabled } from '../session/entra';
 import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DataDeleteState, DqCheckResult, DqReviewResult, HistoryEntry, ImportRun, ImportStarted, IngestRun, MemberBatch, MyCompany, ProfilingResult, RejectResult, SelectableMember, UploadSummary } from './types';
@@ -153,6 +155,8 @@ export function createApiProvider(
     getMappingWebPreview: role === 'requester' ? undefined : createMappingWebPreviewApi(baseUrl, authHeaders),
     operationalMappingReview: role === 'admin' ? createOperationalMappingReviewApi(baseUrl, authHeaders) : undefined,
     mappingExecution: role === 'admin' ? createMappingExecutionApi(call) : undefined,
+    // 2026-11-29(일) [Gold 테이블을 대상 DB로 내보내려고] 관리자 · 조회자에게 내보내기 API 연결 추가
+    goldExport: role === 'requester' ? undefined : createGoldExportApi(call),
     getRagWebReview: role === 'requester' ? undefined : createRagWebReviewApi(baseUrl, authHeaders),
     getMappingReadiness: role === 'requester' ? undefined : async (batchId, signal, targetVersion) => {
       const result = await call<import('../pages/mapping/MappingReadinessPanel').MappingReadiness>(
