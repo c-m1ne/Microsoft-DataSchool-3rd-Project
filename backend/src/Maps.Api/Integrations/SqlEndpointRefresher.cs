@@ -20,14 +20,12 @@ public class NotConfiguredSqlEndpointRefresher : ISqlEndpointRefresher
 public class FabricSqlEndpointRefresher(HttpClient http, TokenCredential credential, string workspaceId, string sqlEndpointId, ILogger<FabricSqlEndpointRefresher> log) : ISqlEndpointRefresher
 {
     static readonly string[] Scope = ["https://api.fabric.microsoft.com/.default"];
-    static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(20);
 
     public async Task RefreshAsync(CancellationToken ct)
     {
         try
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(MaxWait);
             var token = await credential.GetTokenAsync(new TokenRequestContext(Scope), limit.Token);
 
             using var req = new HttpRequestMessage(HttpMethod.Post, $"v1/workspaces/{workspaceId}/sqlEndpoints/{sqlEndpointId}/refreshMetadata") { Content = JsonContent.Create(new { }) };

@@ -25,7 +25,7 @@ public sealed class TargetModelDelivery(IJsonObjectStore writer, IJsonObjectRead
         if (!settings.GetValue<bool>("Stage12TargetDelivery:AllowWrites")) return null;
         var location = Stage12PhysicalReviewStore.ResolveOneLakeLocation(settings);
         if (location is null) return null;
-        var container = new BlobServiceClient(location.ServiceUri, new DefaultAzureCredential())
+        var container = new BlobServiceClient(location.ServiceUri, OperationTimeouts.CreateCredential(), OperationTimeouts.CreateBlobOptions())
             .GetBlobContainerClient(location.Container);
         return new(new BlobJsonObjectStore(container, location.Prefix), new BlobJsonObjectReader(container, location.Prefix));
     }

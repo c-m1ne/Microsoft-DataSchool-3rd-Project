@@ -106,7 +106,6 @@ internal static class AzureOpenAiCandidateAssistant
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-            timeout.CancelAfter(TimeSpan.FromSeconds(20));
             var credential = context.RequestServices.GetService<TokenCredential>() ?? Credential;
             var token = await credential.GetTokenAsync(new TokenRequestContext(Scopes), timeout.Token);
             var client = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("maps-openai");

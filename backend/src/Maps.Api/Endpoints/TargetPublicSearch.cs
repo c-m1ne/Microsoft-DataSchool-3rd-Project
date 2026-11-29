@@ -121,7 +121,6 @@ internal static partial class TargetPublicSearch
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-            timeout.CancelAfter(TimeSpan.FromSeconds(8));
             TokenCredential credential = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID"))
                 ? context.RequestServices.GetService<TokenCredential>() ?? LocalCredential
                 : ManagedCredential;
@@ -181,7 +180,6 @@ internal static partial class TargetPublicSearch
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-            timeout.CancelAfter(TimeSpan.FromSeconds(8));
             TokenCredential credential = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID"))
                 ? context.RequestServices.GetService<TokenCredential>() ?? LocalCredential : ManagedCredential;
             var token = await credential.GetTokenAsync(Scope, timeout.Token);

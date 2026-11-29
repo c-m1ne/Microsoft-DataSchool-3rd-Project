@@ -40,7 +40,6 @@ internal static class ProjectDictionarySearch
         string action, object body)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-        timeout.CancelAfter(TimeSpan.FromSeconds(8));
         var credential = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID"))
             ? context.RequestServices.GetService<TokenCredential>() ?? Local : Managed;
         var token = await credential.GetTokenAsync(Scope, timeout.Token);
