@@ -31,20 +31,24 @@ public static class MappingStartEndpoints
             var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
             if (design?.Policy?.DesignColumnSources is not null)
                 return Blocked("MULTI_SOURCE_MAPPING_NOT_CONNECTED");
+            if (fileId is not null && (recommend == true || expectedTargetVersion is null))
+                return Blocked("MAPPING_START_FILE_REQUIRES_RULE_REVIEW");
+
+            // A verified current result already attests the selected source and DQ/Silver evidence.
+            // Reuse it without running the separate readiness scan or creating a new result.
+            var current = await authority.CheckAsync(batchId, fileId, ct);
+            if (current.Allowed && current.Binding is { } binding && current.Scope is not null &&
+                binding.TargetVersion == target.Version && binding.TargetFingerprint == target.DocumentFingerprint &&
+                (recommend != true || current.Scope.RecommendationKind == MappingResultRegistrar.AiKind))
+                return Results.NoContent();
+
+            // New candidate registration still requires the original readiness checks.
             if (fileId is null)
             {
                 var selectedFiles = design?.Policy?.Sources is { Length: 1 } single ? new[] { single[0].FileId } : null;
                 var dq = await MappingReadinessEndpoints.CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct, selectedFiles);
                 if (dq.State != MappingReadinessEndpoints.Complete) return Blocked("MAPPING_START_DQ_SILVER_REQUIRED");
             }
-            else if (recommend == true || expectedTargetVersion is null)
-                return Blocked("MAPPING_START_FILE_REQUIRES_RULE_REVIEW");
-
-            // Reuse the current authorized result without changing its revision or decisions.
-            var current = await authority.CheckAsync(batchId, fileId, ct);
-            if (current.Allowed && current.Binding is not null && current.Scope is not null &&
-                (recommend != true || current.Scope.RecommendationKind == MappingResultRegistrar.AiKind))
-                return Results.NoContent();
 
             if (design is not null && design.Tables.Any(t => t.PrimaryKeyColumnId is null || t.Columns is null))
                 return Blocked("MAPPING_START_PHYSICAL_TARGET_REQUIRED");
