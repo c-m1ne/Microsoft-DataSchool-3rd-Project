@@ -11,18 +11,8 @@ function load(): boolean {
   }
 }
 
-/** 이름은 첫 · 끝 글자만, 전화번호는 가운데를 가린다 (화면설계서 POP-006) */
-export function maskName(v: string): string {
-  if (v.length <= 1) return v;
-  if (v.length === 2) return `${v[0]}*`;
-  return `${v[0]}${'*'.repeat(v.length - 2)}${v[v.length - 1]}`;
-}
-
-export function maskPhone(v: string): string {
-  const parts = v.split('-');
-  if (parts.length === 3) return `${parts[0]}-****-${parts[2]}`;
-  return v.length > 4 ? `${v.slice(0, 3)}****${v.slice(-1)}` : v;
-}
+// 2026-11-29(일) [격리 상세에도 같은 가림 함수를 쓰려고] 이름 · 전화번호 가림 함수를 maskText.mjs로 옮기고 여기서는 다시 내보냄
+export { maskName, maskPhone } from './maskText.mjs';
 
 interface Value {
   maskPii: boolean;

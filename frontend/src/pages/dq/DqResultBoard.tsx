@@ -57,7 +57,7 @@ export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result
 
   return (
     <>
-      <ReviewMarkLegend />
+      {provider.kind !== 'api' && <ReviewMarkLegend />}
       <label style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16, fontSize: 13, color: 'var(--f6E6E73)' }}>
         파일
         <select value={cur.id} onChange={(e) => onFile(e.target.value)} style={{ font: 'inherit', fontSize: 14, minHeight: 38, minWidth: 260, padding: '0 12px', border: '1px solid var(--fD1D1D6)', borderRadius: 4, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' }}>
