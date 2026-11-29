@@ -83,6 +83,7 @@ function IconBtn({ label, on, onClick, children }: { label: string; on?: boolean
   );
 }
 
+// 2026-11-30(월) [블루홀 테마의 상단바 색을 입히려고] 회원사 칩 · 연결 상태 · 알림 배지에 app-hdr-* 클래스 추가
 export function AppHeader({ notifications, security, conn }: Props) {
   const { session, signOut } = useSession();
   const { theme, setTheme } = useTheme();
@@ -132,7 +133,7 @@ export function AppHeader({ notifications, security, conn }: Props) {
           </button>
           {/* 2026-11-28(토) [처리할 회원사 선택을 상단바 좌측으로 이동 요청]으로 하단바에서 옮김 */}
           {!isRequester && (
-            <button type="button" aria-label={selected ? `처리 중인 회원사 ${selected.company}, 눌러서 변경` : '처리할 회원사 선택'} onClick={picker.open} className="wa-btn" style={{ height: 32, padding: '0 12px', borderRadius: 4, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', gap: 8, fontSize: 13, whiteSpace: 'nowrap', minWidth: 0, flex: '0 1 auto' }}>
+            <button type="button" aria-label={selected ? `처리 중인 회원사 ${selected.company}, 눌러서 변경` : '처리할 회원사 선택'} onClick={picker.open} className="wa-btn app-hdr-chip" style={{ height: 32, padding: '0 12px', borderRadius: 4, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', gap: 8, fontSize: 13, whiteSpace: 'nowrap', minWidth: 0, flex: '0 1 auto' }}>
               <span aria-hidden="true" style={{ flex: 'none', width: 8, height: 8, borderRadius: 4, background: selected ? 'var(--success)' : 'var(--danger)' }} />
               {selected ? (
                 <>
@@ -176,7 +177,7 @@ export function AppHeader({ notifications, security, conn }: Props) {
             </button>
           )}
           {/* 2026-11-28(토) [서버 연결됨을 검색창 오른쪽으로 이동 요청]으로 하단바에서 옮김 */}
-          <span role="status" aria-label="연결 상태" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, whiteSpace: 'nowrap', flex: 'none', padding: '0 4px' }}>
+          <span role="status" aria-label="연결 상태" className="app-hdr-status" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, whiteSpace: 'nowrap', flex: 'none', padding: '0 4px' }}>
             <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: NET_COLOR[conn.net] }} />
             <b style={{ fontWeight: 600, color: conn.net === 'checking' ? 'var(--f6E6E73)' : NET_COLOR[conn.net] }}>{conn.title}</b>
             {conn.detail && <span className="maps-hdr-wide" style={{ color: 'var(--f6E6E73)' }}>{conn.detail}</span>}
@@ -189,7 +190,7 @@ export function AppHeader({ notifications, security, conn }: Props) {
               <IconBtn label="알림" on={open === 'bell'} onClick={() => toggle('bell')}>
                 <Ico d={I.bell} />
                 {notifications.length > 0 && (
-                  <span style={{ position: 'absolute', top: 3, right: 3, minWidth: 16, height: 16, borderRadius: '50%', background: 'var(--accent)', color: '#fff', fontSize: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{notifications.length}</span>
+                  <span className="app-hdr-badge" style={{ position: 'absolute', top: 3, right: 3, minWidth: 16, height: 16, borderRadius: '50%', background: 'var(--accent)', color: '#fff', fontSize: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{notifications.length}</span>
                 )}
               </IconBtn>
             )}
