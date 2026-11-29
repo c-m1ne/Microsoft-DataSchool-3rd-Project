@@ -21,8 +21,9 @@ export function OperationalWorkbookButton({ batchId, fileId, expected, disabled 
     setBusy(false);
     return () => { request.current?.abort(); request.current = null; };
   }, [batchId, fileId, api, bronze]);
+  const downloadIcon = <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5" /></svg>;
   if (!api || !bronze) return render ? <>{render(
-    <button type="button" className="maps-local-button dark" disabled>타겟모델 Excel 다운로드</button>,
+    <button type="button" className="maps-local-button am-excel-download" disabled>{downloadIcon}타겟모델 Excel 다운로드</button>,
     <p role="status">Excel 다운로드 연결 확인 필요</p>,
   )}</> : null;
 
@@ -56,8 +57,8 @@ export function OperationalWorkbookButton({ batchId, fileId, expected, disabled 
     }
   }
 
-  const button = <button type="button" className="maps-local-button dark" disabled={disabled || busy}
-    onClick={() => void download()}>타겟모델 Excel 다운로드</button>;
+  const button = <button type="button" className="maps-local-button am-excel-download" disabled={disabled || busy}
+    onClick={() => void download()}>{downloadIcon}타겟모델 Excel 다운로드</button>;
   const log = <div aria-live="polite">
     {busy ? <p role="status">Excel 다운로드 · 서버 판본 확인 중</p> : message ? <p role="status">{message}</p> : null}
     {error && <p role="alert">{error}</p>}
