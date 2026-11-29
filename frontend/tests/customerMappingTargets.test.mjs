@@ -119,8 +119,8 @@ test('mapping recommendation uses the shared spinner only while the recommendati
   assert.match(panel, /import \{ WaitingCard \} from '\.\.\/\.\.\/components\/WaitingCard';/);
   assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId, controller\.signal, initialTarget\?\.revision\);\s*\} finally \{\s*if \(!controller\.signal\.aborted\) setRecommending\(false\);/);
   assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId, undefined, initialTarget\?\.revision\);\s*\} finally \{\s*setRecommending\(false\);/);
-  assert.match(panel, /const waiting = busy && \(!snapshot \|\| recommending\)/);
-  assert.match(panel, /<AgentSplitLayout storageKey="mapping"[\s\S]*?agent=\{agent\}>[\s\S]*?\{waiting \? <section[\s\S]*?<WaitingCard ring minHeight=\{240\}/);
+  assert.doesNotMatch(panel, /const waiting = busy/);
+  assert.match(panel, /<AgentSplitLayout storageKey="mapping"[\s\S]*?agent=\{agent\}>[\s\S]*?\{recommending \? <section[\s\S]*?<WaitingCard ring minHeight=\{240\}/);
   assert.match(panel, /const agent = <aside className="maps-agent-panel maps-agent-mapping"/);
   assert.match(panel, /\{workspace\?\.agentContent\}/);
   assert.match(panel, /disabled=\{asking \|\| busy \|\| !workspace\}/);
