@@ -1,3 +1,4 @@
+// 2026-11-30(월) [랜딩 페이지에도 블루홀 모드를 만들어 달라는 요청]으로 흐르는 선 색을 CSS 변수(--lp-trail)에서 읽고 흰 하이라이트에 lp-glow 클래스 추가
 // 2026-11-24(화) [로그인 화면에도 같은 배경을 쓰려고] 가운데 하이라이트를 끄는 glow 옵션 추가
 // 2026-11-24(화) [움직임이 툭툭 끊겨서] 흐름선 움직임을 SVG 애니메이션에서 캔버스 시간 기준 그리기로 수정
 // 2026-11-24(화) [랜딩 리뉴얼 목업 확정]으로 회색 흐름선 배경 추가
@@ -124,6 +125,8 @@ export function HeroBackground({ w, h, seed, glow = true }: { w: number; h: numb
     let raf = 0;
     let last = performance.now();
     let clock = 0;
+    let frames = 0;
+    let trail = '#636366';
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       const dt = Math.min(now - last, 50);
@@ -134,7 +137,8 @@ export function HeroBackground({ w, h, seed, glow = true }: { w: number; h: numb
       ctx.setTransform(dpr * k, 0, 0, dpr * k, (dpr * (cw - w * k)) / 2, (dpr * (ch - h * k)) / 2);
       ctx.clearRect(-w, -h, w * 3, h * 3);
       ctx.lineCap = 'butt';
-      ctx.strokeStyle = '#636366';
+      if (frames++ % 30 === 0) trail = getComputedStyle(box.current ?? document.body).getPropertyValue('--lp-trail').trim() || '#636366';
+      ctx.strokeStyle = trail;
       lanes.forEach((l, i) => {
         const sm = samples[i];
         const ph = (((clock + l.begin) % l.dur) + l.dur) % l.dur / l.dur;
@@ -192,6 +196,7 @@ export function HeroBackground({ w, h, seed, glow = true }: { w: number; h: numb
       <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
       {glow && (
       <div
+        className="lp-glow"
         style={{
           position: 'absolute',
           inset: 0,

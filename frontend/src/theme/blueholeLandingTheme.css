@@ -1,0 +1,19 @@
+/* 2026-11-30(월) [랜딩 페이지에도 블루홀 모드를 만들어 달라는 요청]으로 로그인 전 화면(랜딩 · 로그인)의 블루홀 색 추가: 파란 메뉴 막대(흰색 MAPS), 하늘색 히어로, 파란 흐르는 선 */
+:root[data-theme="bluehole"]{--lp-trail:#185A9D}
+:root[data-theme="bluehole"] svg.lp-bg linearGradient:nth-of-type(1) stop:nth-child(1){stop-color:#9CC4EA}
+:root[data-theme="bluehole"] svg.lp-bg linearGradient:nth-of-type(1) stop:nth-child(2){stop-color:#D3E6F8}
+:root[data-theme="bluehole"] svg.lp-bg linearGradient:nth-of-type(1) stop:nth-child(3){stop-color:#F4F9FE}
+:root[data-theme="bluehole"] svg.lp-bg pattern path{stroke:#185A9D;stroke-opacity:.14}
+:root[data-theme="bluehole"] svg.lp-bg linearGradient:nth-of-type(2) stop{stop-color:#185A9D}
+:root[data-theme="bluehole"] .lp-glow{background:radial-gradient(ellipse 42% 42% at 50% 42%,rgba(234,243,251,.9) 0%,rgba(234,243,251,.5) 65%,rgba(234,243,251,0) 100%) !important}
+
+/* 메뉴 막대: 한 가지 파랑 위에 흰색 MAPS · 글자 */
+:root[data-theme="bluehole"] .lp-nav{background:#185A9D;box-shadow:0 2px 16px rgba(8,32,63,.28)}
+:root[data-theme="bluehole"] .lp-nav .lp-logo span{color:#FFFFFF}
+:root[data-theme="bluehole"] .lp-menu a{color:rgba(255,255,255,.82)}
+:root[data-theme="bluehole"] .lp-menu a:hover{color:#FFFFFF}
+:root[data-theme="bluehole"] .lp-menu a[aria-current="page"]{color:#FFFFFF;border-bottom-color:#FFFFFF}
+:root[data-theme="bluehole"] .lp-nav .lp-gearbtn,:root[data-theme="bluehole"] .lp-nav .lp-burger{color:#FFFFFF}
+:root[data-theme="bluehole"] .lp-nav .lp-gearbtn:hover,:root[data-theme="bluehole"] .lp-nav .lp-gearbtn[aria-expanded="true"]{background:rgba(255,255,255,.18)}
+:root[data-theme="bluehole"] .lp-navbtn{background:#FFFFFF;color:#08203F}
+:root[data-theme="bluehole"] .lp-footer .lp-logo span{color:#185A9D}

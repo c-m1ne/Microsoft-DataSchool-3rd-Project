@@ -96,8 +96,23 @@ test('서버 연결 칩은 둥글지 않고, 계정 창은 이메일을 줄 바�
 
 // 2026-11-30(월) [업로드 중 표시를 데이터 업로드 제목 오른쪽으로 옮겨 달라는 요청]으로 시험 추가
 test('요청사의 업로드 중 칩은 상단바가 아니라 단계 화면 제목 줄에 있다', () => {
-  assert.doesNotMatch(read('../src/layout/AppHeader.tsx'), /업로드 중/);
+  assert.doesNotMatch(read('../src/layout/AppHeader.tsx'), /uploadCompany/);
   const frame = read('../src/layout/StageFrame.tsx');
   assert.match(frame, /session\?\.role === 'requester' && uploadCompany/);
   assert.match(frame, /<span style=\{\{ color: 'var\(--f6E6E73\)' \}\}>업로드 중<\/span>/);
+});
+
+// 2026-11-30(월) [랜딩 페이지에도 블루홀 모드를 만들어 달라는 요청]으로 시험 추가
+test('랜딩은 로그인 옆 톱니로 기본 · 블루홀 · 블루홀(서큘러)를 고르고, 블루홀이면 파란 메뉴 막대를 쓴다', () => {
+  const ctx = read('../src/theme/ThemeContext.tsx');
+  assert.match(ctx, /LANDING_THEME_OPTIONS[\s\S]*\['base', '기본'\][\s\S]*\['bluehole', '블루홀'\][\s\S]*\['bluehole-circular', '블루홀\(서큘러\)'\]/);
+  assert.match(ctx, /const beforeLogin = theme === 'bluehole' \|\| theme === 'bluehole-circular' \? theme : 'base'/);
+  assert.match(ctx, /import '\.\/blueholeLandingTheme\.css'/);
+  const layout = read('../src/pages/landing/LandingLayout.tsx');
+  assert.match(layout, /<ModeGear \/>\s*<button type="button" className="lp-navbtn"/);
+  assert.match(layout, /LANDING_THEME_OPTIONS\.map/);
+  const land = read('../src/theme/blueholeLandingTheme.css');
+  assert.match(land, /\.lp-nav\{background:#185A9D/);
+  assert.match(land, /\.lp-nav \.lp-logo span\{color:#FFFFFF\}/);
+  assert.match(read('../src/pages/landing/HeroBackground.tsx'), /--lp-trail/);
 });
