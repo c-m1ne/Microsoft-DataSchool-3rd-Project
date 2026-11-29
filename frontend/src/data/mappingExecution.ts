@@ -44,6 +44,25 @@ export interface GoldLoadStatus {
   retryAllowed?: boolean;
 }
 
+// Only retry read operations; an interrupted write may already have reached the server.
+export function isMappingTransportFailure(error: unknown): boolean {
+  const status = (error as { status?: number } | null)?.status;
+  return status === 502 || status === 504 || (error instanceof TypeError &&
+    /failed to fetch|load failed|networkerror|network request failed|fetch failed/i.test(error.message));
+}
+
+export async function retryMappingRead<T>(read: () => Promise<T>, signal?: AbortSignal, delayMs = 750): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
+    try {
+      return await read();
+    } catch (error) {
+      if (signal?.aborted || attempt >= 2 || !isMappingTransportFailure(error)) throw error;
+      await new Promise<void>(resolve => setTimeout(resolve, delayMs));
+    }
+  }
+}
+
 export function createMappingExecutionApi(call: ApiCall) {
   const root = (batchId: string) => `/api/batches/${encodeURIComponent(batchId)}/mapping-execution/releases`;
   const release = (batchId: string, releaseId: string) => `${root(batchId)}/${encodeURIComponent(releaseId)}`;
@@ -55,9 +74,9 @@ export function createMappingExecutionApi(call: ApiCall) {
   }
   return {
     current: async (batchId: string, targetVersion: string, signal?: AbortSignal, fileId?: string) =>
-      verifyFile(await call<MappingExecutionRelease | undefined>(`${root(batchId)}/current${targetQuery(targetVersion, fileId)}`, { signal }), fileId),
+      verifyFile(await retryMappingRead(() => call<MappingExecutionRelease | undefined>(`${root(batchId)}/current${targetQuery(targetVersion, fileId)}`, { signal, cache: 'no-store' }), signal), fileId),
     read: async (batchId: string, releaseId: string, signal?: AbortSignal, fileId?: string) =>
-      verifyFile(await call<MappingExecutionRelease>(release(batchId, releaseId), { signal }), fileId),
+      verifyFile(await retryMappingRead(() => call<MappingExecutionRelease>(release(batchId, releaseId), { signal, cache: 'no-store' }), signal), fileId),
     prepare: (batchId: string, targetVersion: string, expectedReleaseId: string, fileId?: string) =>
       call<{ releaseId: string }>(`${root(batchId)}/prepare${targetQuery(targetVersion, fileId)}&expectedReleaseId=${encodeURIComponent(expectedReleaseId)}`, { method: 'POST' }),
     transition: (batchId: string, releaseId: string, action: 'approve' | 'activate' | 'start') =>
@@ -208,6 +227,7 @@ export function describeExecutionCode(code: string): string {
 
 export function executionError(error: unknown): string {
   const result = error as { status?: number; message?: string };
+  if (isMappingTransportFailure(error)) return '서버 연결 응답을 받지 못했어요. 저장·실행 결과를 단정할 수 없으니 실행 상태를 다시 조회해 주세요.';
   if (result?.status === 401) return '관리자로 다시 로그인해 주세요.';
   if (result?.status === 403) return '관리자 권한과 고객사 실행 허용 여부를 확인해 주세요.';
   if (result?.status === 404) return '현재 배치의 매핑 실행 정보를 찾을 수 없어요.';

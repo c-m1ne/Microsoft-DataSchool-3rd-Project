@@ -36,6 +36,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
     return () => onPreparingChange?.(false);
   }, [preparing, onPreparingChange]);
   const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
   const [reload, setReload] = useState(0);
   const requestKey = JSON.stringify([batchId, targetVersion, reviewKey, deliveryRefresh, reload, fileId]);
   const [verifiedKey, setVerifiedKey] = useState<string>();
@@ -58,11 +59,12 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
       if (controller.signal.aborted) return;
       setRelease(value);
       setVerifiedKey(requestKey);
+      setReadError('');
       setLoaded(true);
     }).catch(error => {
       if (controller.signal.aborted) return;
       setLoaded(false);
-      setError(executionError(error));
+      setReadError(executionError(error));
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
@@ -80,11 +82,12 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
         const latest = await readRelease(batchId, id, controller.signal, fileId);
         if (controller.signal.aborted) return;
         setRelease(latest);
+        setReadError('');
         if (executionDisplay(latest).polling) next = window.setTimeout(read, 5000);
       } catch (error) {
         if (controller.signal.aborted) return;
         setLoaded(false);
-        setError(executionError(error));
+        setReadError(executionError(error));
       }
     }
     next = window.setTimeout(read, 5000);
@@ -230,8 +233,8 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
   const statusText = working ? progress || '매핑 실행 요청을 처리하는 중…'
     : disabled ? '타겟·매핑 처리 완료 후 실행 상태를 확인해요.'
     : loading || (loaded && !currentVerified) ? '현재 실행 릴리스와 입력 판본을 확인하는 중…'
-    : currentVerified ? display.text : '실행 상태 조회가 필요해요.';
-  const statusTone: StatusTone = working || loading ? 'run' : disabled || !currentVerified ? 'next' : executionTone(release);
+    : currentVerified ? display.text : readError || '실행 상태 조회가 필요해요.';
+  const statusTone: StatusTone = working || loading ? 'run' : disabled ? 'next' : !currentVerified ? readError ? 'err' : 'next' : executionTone(release);
   const log = <div aria-label="매핑엔진 실행 상태" aria-live="polite" aria-busy={disabled || working || loading || (loaded && !currentVerified)}>
     {!render && <p className="am-finish-log-primary" role="status">{statusText}</p>}
     {showCurrentRelease && <>
@@ -246,7 +249,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
     </>}
     {!disabled && error && <p role="alert">{error}</p>}
     <button type="button" className="am-finish-text-action" disabled={disabled || working || loading}
-      onClick={() => { setError(''); setLoaded(false); setLoading(true); setReload(value => value + 1); }}>실행 상태 새로고침</button>
+      onClick={() => { setError(''); setReadError(''); setLoaded(false); setLoading(true); setReload(value => value + 1); }}>실행 상태 새로고침</button>
   </div>;
   return render ? <>{render(buttons, log, { text: statusText, tone: statusTone, candidateReady: currentVerified && !working && isCandidateReady(release), deliveryVerified, phase })}</> : <>{buttons}{log}</>;
 }
