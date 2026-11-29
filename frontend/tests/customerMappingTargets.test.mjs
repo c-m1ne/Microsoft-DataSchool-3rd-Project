@@ -123,7 +123,7 @@ test('mapping recommendation uses the shared spinner only while the recommendati
   assert.match(panel, /<AgentSplitLayout storageKey="mapping"[\s\S]*?agent=\{agent\}>[\s\S]*?\{recommending \? <section[\s\S]*?<WaitingCard ring minHeight=\{240\}/);
   assert.match(panel, /const agent = <aside className="maps-agent-panel maps-agent-mapping"/);
   assert.match(panel, /\{workspace\?\.agentContent\}/);
-  assert.match(panel, /disabled=\{asking \|\| busy \|\| !workspace\}/);
+  assert.match(panel, /disabled=\{asking \|\| !api\}/);
   assert.match(panel, /renderScopePicker\?\.\(busy \|\| asking \|\| executionBusy \|\| drafts.length > 0\)/);
   assert.match(panel, /\{workspace\?\.after\}/);
   const waiting = readFileSync(new URL('../src/components/WaitingCard.tsx', import.meta.url), 'utf8');

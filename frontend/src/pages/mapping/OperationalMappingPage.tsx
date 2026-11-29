@@ -263,26 +263,29 @@ export function OperationalMappingPage() {
         key={customerMappingTargetKey(enteredTarget)} batchId={batchId} initialTarget={enteredTarget}
         inventoryRows={enteredInventory} onExit={exitOperationalMapping} renderScopePicker={renderScopePicker} /> : <>
         {renderScopePicker(false)}
+        <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agent={<aside className="maps-agent-panel" aria-label="MAPSgent 매핑 근거">
+          <header className="maps-agent-header"><span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
+            <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>매핑 · 서버 근거</span></div>
+          </header>
+          <div className="maps-agent-body"><div className="maps-agent-greeting"><h2>어떤 매핑을 살펴볼까요?</h2>
+            <p>확정된 매핑 판본을 준비하면 연결 근거를 질문할 수 있어요.</p></div></div>
+          <div className="maps-agent-composer"><textarea aria-label="매핑 질문" rows={2} disabled placeholder="매핑 대상을 먼저 준비해 주세요." /></div>
+        </aside>}>
         {targetApi && selectedMulti && selectedTarget && selectedTarget.batchId === batchId &&
           <SourceJoinPanel key={customerMappingTargetKey(selectedTarget)}
             api={targetApi} batchId={selectedTarget.batchId} revision={selectedTarget.revision} onSaved={revision => {
               setSelectedKey(customerMappingTargetKey({ ...selectedTarget, revision }));
               setInventoryRefresh(value => value + 1);
             }} />}
-        {!selectedMulti && <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agent={<aside className="maps-agent-panel" aria-label="MAPSgent 매핑 근거">
-          <header className="maps-agent-header"><span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
-            <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>매핑 · 서버 근거</span></div>
-          </header>
-          <div className="maps-agent-body"><div className="maps-agent-greeting"><h2>어떤 매핑을 살펴볼까요?</h2>
-            <p>매핑을 준비하면 현재 연결 근거와 컬럼별 추천을 확인할 수 있어요.</p></div></div>
-        </aside>}>
+        {!selectedMulti && <>
           <section className="maps-local-card" aria-label="컬럼 연결 검토">
             <h3>컬럼 연결 검토</h3>
             {actions}
             <div className="maps-local-target-empty"><span className="maps-local-target-empty-icon"><AgentIcon name="table" size={26} /></span>
               <strong>아직 매핑 후보가 없어요</strong><p>확정된 타겟과 고객 원본을 선택해 매핑을 준비하세요.</p></div>
           </section>
-        </AgentSplitLayout>}
+        </>}
+        </AgentSplitLayout>
       </>}
     </main>} />;
   }

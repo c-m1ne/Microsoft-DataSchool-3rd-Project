@@ -29,3 +29,14 @@ test('successful DB writes retain the locked review until verification and disca
   assert.match(save, /setDrafts\(\[\]\);\s*setSnapshot\(latest\);/);
   assert.match(save, /finally \{ locked\.current = false; setBusy\(false\)/);
 });
+
+test('mapping progress stays in the editor and chat has an independent request lifecycle', () => {
+  const layout = source.slice(source.indexOf('return <section className="am-operational-review"'));
+  assert.ok(layout.indexOf('<AgentSplitLayout') < layout.indexOf('{workspace?.finish}'));
+  assert.match(layout, /<div aria-busy=\{busy\}>/);
+  assert.doesNotMatch(source, /agentOpen|setAgentOpen/);
+  assert.match(source, /if \(!chatSnapshot && busy\) return;/);
+  assert.match(source, /api\.ask\(binding, table, prompt, turns\.slice\(-6\), fileId, controller\.signal\)/);
+  assert.match(source, /disabled=\{asking \|\| !api\}/);
+  assert.match(source, /if \(busy \|\| locked\.current\) return;/);
+});
