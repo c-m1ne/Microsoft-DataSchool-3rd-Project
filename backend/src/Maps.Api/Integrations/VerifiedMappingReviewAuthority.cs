@@ -129,6 +129,16 @@ public sealed class VerifiedMappingReviewAuthority(MapsDbContext db, IBronzeRead
 {
     static MappingAuthorityResult Denied() => new(false, null);
 
+    // Scope candidate selection before checking the latest result and its evidence.
+    // Legacy unscoped records still require the stored source identity to be verified.
+    internal static IQueryable<MappingResultRecord> ConfirmedSourceResults(MapsDbContext db, Guid batchId,
+        string targetVersion, Guid sourceFileId, bool allowLegacy)
+    {
+        var records = db.MappingResultRecords.AsNoTracking().Where(r =>
+            r.BatchId == batchId && r.TargetVersion == targetVersion);
+        return records.Where(r => r.SourceFileId == sourceFileId || (allowLegacy && r.SourceFileId == null));
+    }
+
     public Task<MappingAuthorityResult> CheckAsync(Guid batchId, CancellationToken ct) => CheckAsync(batchId, null, ct);
 
     public async Task<MappingAuthorityResult> CheckAsync(Guid batchId, Guid? fileId, CancellationToken ct)
@@ -150,11 +160,8 @@ public sealed class VerifiedMappingReviewAuthority(MapsDbContext db, IBronzeRead
             var view = await BronzeSourceEndpoints.CurrentViewAsync(batchId, source.FileId, schemas, ct);
             if (view is null || view.State != SourceSchemaEvaluator.Ready || view.Revision != source.SchemaRevision)
                 return Denied();
-            var others = TargetEndpoints.OtherConfirmedRevisions(db, batchId, target.Version);
-            var records = db.MappingResultRecords.AsNoTracking().Where(r => r.BatchId == batchId);
-            records = fileId is null
-                ? records.Where(r => !others.Contains(r.TargetVersion))
-                : records.Where(r => r.SourceFileId == fileId && r.TargetVersion == target.Version);
+            if (!Guid.TryParseExact(source.FileId, "D", out var sourceFileId)) return Denied();
+            var records = ConfirmedSourceResults(db, batchId, target.Version, sourceFileId, fileId is null);
             var record = await records.OrderByDescending(r => r.Sequence).FirstOrDefaultAsync(ct);
             if (record is null || !record.ObjectKey.StartsWith(MappingResultRegistrar.KeyPrefix, StringComparison.Ordinal) ||
                 record.TargetVersion != target.Version || record.TargetFingerprint != target.DocumentFingerprint ||
