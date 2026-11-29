@@ -237,7 +237,8 @@ export interface DqFile {
   quarantined: number | null;
   excludedBlank?: number | null;
   rate?: number | null;
-  state?: 'completed' | 'counts_not_recorded';
+  // 2026-11-29(일) [Silver 격리 행 수 대조] 격리 행이 아직 Silver에 다 반영되지 않은 파일은 detail_not_ready
+  state?: 'completed' | 'counts_not_recorded' | 'detail_not_ready';
   // 2026-11-29(일) [DQ 결과 화면 2단계] 보여 주는 완료 결과보다 늦게 시작한 시도가 아직 끝나지 않았는지
   newerAttempt?: boolean;
 }
@@ -288,6 +289,7 @@ export interface DqCheckResult {
   warnings?: DqWarning[];
   semantic?: DqSemanticRow[];
   newerAttemptFiles?: number;
+  detailNotReadyFiles?: number;
   files: DqFile[];
   reasons: DqReason[];
   /** 파일 × 규칙 격리 분포. counts는 reasons 순서와 같다 */

@@ -41,9 +41,11 @@ export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result
   const all = { id: 'all', label: '전체', total: result.total, ok: result.ok, quarantined: result.quarantined, excludedBlank: result.excludedBlank ?? null, rate: result.rate ?? null };
   const cur = fileId === 'all' ? all : result.files.find((f) => f.id === fileId) ?? all;
   const rate = ratePercent(cur.rate);
-  const empty = 'state' in cur && cur.state === 'counts_not_recorded' ? '조회 불가' : '—';
+  // 2026-11-29(일) [Silver 격리 행 수 대조] 격리 행을 아직 반영하는 파일은 숫자 자리에 반영 중으로 보이도록 수정
+  const empty = 'state' in cur && cur.state === 'counts_not_recorded' ? '조회 불가' : 'state' in cur && cur.state === 'detail_not_ready' ? '반영 중' : '—';
   const pending = result.pendingFiles ?? 0;
   const missing = result.countsMissingFiles ?? 0;
+  const notReady = result.detailNotReadyFiles ?? 0;
   const warnings = useMemo(() => warningRows(result.warnings, cur.id), [result.warnings, cur.id]);
   const semantic = useMemo(() => semanticTable(result.semantic, cur.id, result.files), [result.semantic, result.files, cur.id]);
   const newer = cur.id === 'all' ? (result.newerAttemptFiles ?? 0) > 0 : 'newerAttempt' in cur && cur.newerAttempt === true;
@@ -66,13 +68,19 @@ export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result
         <Stat label="격리" value={cur.quarantined} tint="#FDECEA" empty={empty} />
         <Stat label="빈 행 제외" value={cur.excludedBlank ?? null} tint="var(--bF2F2F4)" empty={empty} />
       </div>
-      {cur.id === 'all' && (pending > 0 || missing > 0) && (
+      {cur.id === 'all' && (pending > 0 || missing > 0 || notReady > 0) && (
         <p role="status" style={{ margin: '-4px 0 16px', fontSize: 13, color: 'var(--f6E6E73)' }}>
           {pending > 0 && `검사가 끝나지 않은 파일이 ${n(pending)}개 있어 전체 합계는 끝난 뒤에 보여요. `}
-          {missing > 0 && `행 수를 저장하지 않은 실행이 ${n(missing)}개 파일에 있어 전체 합계를 보여줄 수 없어요.`}
+          {missing > 0 && `행 수를 저장하지 않은 실행이 ${n(missing)}개 파일에 있어 전체 합계를 보여줄 수 없어요. `}
+          {notReady > 0 && `결과를 반영하는 중인 파일이 ${n(notReady)}개 있어 전체 합계는 반영이 끝난 뒤에 보여요. 계속되면 데이터 팀에 확인해 주세요.`}
         </p>
       )}
 
+      {cur.id !== 'all' && notReady > 0 && 'state' in cur && cur.state === 'detail_not_ready' && (
+        <p role="status" style={{ margin: '-4px 0 16px', fontSize: 13, color: 'var(--f6E6E73)' }}>
+          결과를 반영하는 중이에요. 계속되면 데이터 팀에 확인해 주세요.
+        </p>
+      )}
       {newer && (
         <p role="status" style={{ margin: '-4px 0 16px', fontSize: 13, color: 'var(--f6E6E73)' }}>
           더 새로운 검사가 아직 끝나지 않았어요. 지금은 끝난 검사 결과를 보여줘요.

@@ -83,7 +83,7 @@ public record DqMatrixDto(string FileId, long[] Counts);
 public record DqWarningDto(string FileId, string RuleId, string Name, long? Affected, long? Evaluated, double? Rate);
 public record DqSemanticDto(string FileId, int Position, string Column, string? SemanticType, string State, string? RuleId, long? Evaluated, long? NullOrBlank, long? InitialPass, long? InitialFail, long? CleansedPass, long? FinalFail);
 public record DqCheckDto(long? Total, long? Ok, long? Quarantined, DqFileDto[] Files, DqReasonDto[] Reasons, DqMatrixDto[] Matrix, long? ExcludedBlank = null, double? Rate = null, int PendingFiles = 0, int CountsMissingFiles = 0,
-    DqWarningDto[]? Warnings = null, DqSemanticDto[]? Semantic = null, int NewerAttemptFiles = 0);
+    DqWarningDto[]? Warnings = null, DqSemanticDto[]? Semantic = null, int NewerAttemptFiles = 0, int DetailNotReadyFiles = 0);
 
 public record KeyValueDto(string Key, string Value);
 public record RuleBarDto(string Title, long Count);
@@ -252,6 +252,9 @@ public static partial class ResultsMapper
         if (done.Count == 0) return null;
         var pending = all.Count - done.Count;
         var missing = done.Count(f => !f.CountsRecorded);
+        // 2026-11-29(일) [보련님 문서 Q2: 격리 저장 행 수 ≠ 이력이면 결과 반영 중]으로 Silver 격리 행 수 대조 추가. Silver를 읽지 못해 값이 없으면(null) 대조하지 않는다
+        var notReady = done.Where(f => f.CountsRecorded && s.Meta.QuarantineStored is { } q
+            && q.Where(x => x.FileId == f.Id && x.DqRunId == f.Run!.DqRunId && x.AttemptNo == f.Run.AttemptNo).Sum(x => x.StoredRows) != f.Run.QuarantineRowCount).Select(f => f.Id).ToHashSet();
         var newer = done.Count(f => f.NewerAttempt);
         static double? RateOf(long ok, long input, long blank, bool exclude)
         {
@@ -262,14 +265,16 @@ public static partial class ResultsMapper
             .GroupBy(r => r.RuleId)
             .Select(g => new DqReasonDto(g.Key, g.Key, g.Select(x => x.RuleSetVersion).FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "", g.Sum(x => x.AffectedRowCount)))
             .OrderByDescending(r => r.Count).ThenBy(r => r.Id, StringComparer.Ordinal).ToArray();
-        var files = done.Select(f => f.CountsRecorded
+        var files = done.Select(f => notReady.Contains(f.Id)
+            ? new DqFileDto(f.Id, f.Label, null, null, null, State: "detail_not_ready", NewerAttempt: f.NewerAttempt)
+            : f.CountsRecorded
             ? new DqFileDto(f.Id, f.Label, f.Run!.InputRowCount, f.Run.CandidateRowCount, f.Run.QuarantineRowCount, f.Run.ExcludedBlankRowCount,
                 RateOf(f.Run.CandidateRowCount!.Value, f.Run.InputRowCount!.Value, f.Run.ExcludedBlankRowCount!.Value, excludeBlankFromRate), "completed", f.NewerAttempt)
             : new DqFileDto(f.Id, f.Label, null, null, null, NewerAttempt: f.NewerAttempt)).ToArray();
         var matrix = done.Select(f => new DqMatrixDto(f.Id, reasons.Select(r => f.Rules.Where(x => x.RuleId == r.Id).Sum(x => x.AffectedRowCount)).ToArray())).ToArray();
         var warnings = done.SelectMany(Warnings).ToArray();
         var semantic = done.SelectMany(Semantic).ToArray();
-        if (pending > 0 || missing > 0) return new DqCheckDto(null, null, null, files, reasons, matrix, null, null, pending, missing, warnings, semantic, newer);
+        if (pending > 0 || missing > 0 || notReady.Count > 0) return new DqCheckDto(null, null, null, files, reasons, matrix, null, null, pending, missing, warnings, semantic, newer, notReady.Count);
         long input = files.Sum(f => f.Total!.Value), candidate = files.Sum(f => f.Ok!.Value), quarantine = files.Sum(f => f.Quarantined!.Value), blank = files.Sum(f => f.ExcludedBlank!.Value);
         return new DqCheckDto(input, candidate, quarantine, files, reasons, matrix, blank, RateOf(candidate, input, blank, excludeBlankFromRate), 0, 0, warnings, semantic, newer);
     }

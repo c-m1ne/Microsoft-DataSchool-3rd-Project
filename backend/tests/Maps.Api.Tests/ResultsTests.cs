@@ -538,6 +538,39 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         Assert.Equal(991, a.GetProperty("ok").GetInt64());
     }
 
+    // 2026-11-29(일) [보련님 문서 Q2: 격리 저장 행 수 ≠ 이력이면 결과 반영 중] Silver 격리 행 수 대조 시험 추가
+    [Fact] public async Task Silver_격리_행_수가_이력과_다르면_그_파일은_반영_중이고_전체_합계를_비운다()
+    {
+        var meta = CountedMeta(Counted(A, "dqa", 1000, 991, 9, 0), Counted(B, "dqb", 1000, 1000, 0, 0)) with { QuarantineStored = [new(A, "dqa", 1, 4)] };
+        var batch = await Confirmed("결과사행수10", "succeeded", meta);
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        var a = r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == A);
+        Assert.Equal("detail_not_ready", a.GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null, a.GetProperty("quarantined").ValueKind);
+        var b = r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == B);
+        Assert.Equal("completed", b.GetProperty("state").GetString());
+        Assert.Equal(1, r.GetProperty("detailNotReadyFiles").GetInt32());
+        Assert.Equal(JsonValueKind.Null, r.GetProperty("total").ValueKind);
+    }
+
+    [Fact] public async Task Silver_격리_행_수가_같으면_완료이고_격리_0건은_행이_없어도_같다()
+    {
+        var meta = CountedMeta(Counted(A, "dqa", 1000, 991, 9, 0), Counted(B, "dqb", 1000, 1000, 0, 0)) with { QuarantineStored = [new(A, "dqa", 1, 9)] };
+        var batch = await Confirmed("결과사행수11", "succeeded", meta);
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        Assert.Equal(0, r.GetProperty("detailNotReadyFiles").GetInt32());
+        Assert.Equal(2000, r.GetProperty("total").GetInt64());
+        Assert.All(r.GetProperty("files").EnumerateArray(), x => Assert.Equal("completed", x.GetProperty("state").GetString()));
+    }
+
+    [Fact] public async Task Silver를_읽지_못했으면_대조하지_않고_이력_값을_그대로_보인다()
+    {
+        var batch = await Confirmed("결과사행수12", "succeeded", CountedMeta(Counted(A, "dqa", 1000, 991, 9, 0), Counted(B, "dqb", 1000, 1000, 0, 0)));
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        Assert.Equal(0, r.GetProperty("detailNotReadyFiles").GetInt32());
+        Assert.Equal(9, r.GetProperty("quarantined").GetInt64());
+    }
+
     [Fact] public async Task DQ가_끝난_파일이_없으면_404와_다시_확인_표시()
     {
         var batch = await Confirmed("결과사E", "running", new([Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100")], [Run(A, "dqa", 1, null)], []));
