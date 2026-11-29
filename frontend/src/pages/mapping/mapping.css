@@ -254,11 +254,14 @@
   min-height: 44px; padding: 0 10px; border-radius: 6px; background: var(--bFFFFFF);
   border: 1px solid var(--fC7C7CC); color: var(--f1D1D1F); font-weight: 500;
 }
-.am-operational-review .am-finish-workflow .am-finish-bar {
+.am-operational-review .am-finish-workflow > .am-finish-bar.run {
   background: #202020; color: #fff; border-radius: 7px;
 }
-.am-operational-review .am-finish-workflow .am-finish-bar-text strong { color: #fff; }
-.am-operational-review .am-finish-workflow .am-finish-bar-text span { color: #ccc; }
+.am-operational-review .am-finish-bar.run .am-finish-bar-text strong { color: #fff; }
+.am-operational-review .am-finish-bar.run .am-finish-bar-text span { color: #ccc; }
+.am-operational-review .am-finish-bar.run .am-finish-bar-icon {
+  border: 0; width: 24px; height: 24px;
+}
 .am-finish-spinner { transform-origin: center; animation: am-finish-spin 1s linear infinite; }
 @keyframes am-finish-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .am-finish-spinner { animation: none; } }
