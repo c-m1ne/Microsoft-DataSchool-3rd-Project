@@ -143,7 +143,8 @@ export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result
               <div key={r.key} style={{ display: 'grid', gridTemplateColumns: GRID, gap: 12, alignItems: 'center', minHeight: 52, padding: '0 12px', borderBottom: '1px solid var(--fF0F0F2)', fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
                 <span style={{ minWidth: 0 }}>
                   <span style={{ display: 'block', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.column}</span>
-                  {cur.id === 'all' && <span style={{ display: 'block', fontSize: 11, color: 'var(--f6E6E73)' }}>{r.file}</span>}
+                  {/* 2026-11-29(일) [전체 보기에서 긴 파일 이름이 옆 열을 덮어서] 파일 이름을 한 줄 말줄임으로 수정 */}
+                  {cur.id === 'all' && <span title={r.file} style={{ display: 'block', fontSize: 11, color: 'var(--f6E6E73)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.file}</span>}
                 </span>
                 <span>{r.type}<span style={{ marginLeft: 6, fontSize: 11, color: 'var(--f6E6E73)' }}>자동 판정 확정</span></span>
                 <span style={{ textAlign: 'right' }}>{cell(r.checked)}</span>
