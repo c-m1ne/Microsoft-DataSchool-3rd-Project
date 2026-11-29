@@ -74,10 +74,16 @@ public record ProcessingDto(int? Percent, string EtaText, string SummaryText, st
 public record ProfilingDto(ProcessingDto? Processing, ProfilingFileDto[] Files, object[] PiiByFile);
 
 // 2026-11-29(일) [DQ 결과 화면 요약 카드에 실제 행 수를 보여주려고] 파일별 · 전체 입력 행 · Silver 후보 · 격리 · 빈 행 제외 · 후보 비율과 행 수 저장 여부(State) 추가. 행 수를 저장하지 않은 실행은 0이 아니라 null이다
-public record DqFileDto(string Id, string Label, long? Total, long? Ok, long? Quarantined, long? ExcludedBlank = null, double? Rate = null, string State = "counts_not_recorded");
+public record DqFileDto(string Id, string Label, long? Total, long? Ok, long? Quarantined, long? ExcludedBlank = null, double? Rate = null, string State = "counts_not_recorded",
+    // 2026-11-29(일) [보련님 문서 Q1a: 완료 결과를 보여 주되 더 새로운 시도가 아직 끝나지 않았다는 배너를 띄우려고] 완료 실행보다 늦게 시작한 시도가 있는지 추가
+    bool NewerAttempt = false);
 public record DqReasonDto(string Id, string Title, string Code, long Count);
 public record DqMatrixDto(string FileId, long[] Counts);
-public record DqCheckDto(long? Total, long? Ok, long? Quarantined, DqFileDto[] Files, DqReasonDto[] Reasons, DqMatrixDto[] Matrix, long? ExcludedBlank = null, double? Rate = null, int PendingFiles = 0, int CountsMissingFiles = 0);
+// 2026-11-29(일) [DQ 결과 화면 2단계: 기술 경고 · 의미 타입 검사 탭을 dq_check_result 집계로 채우려고] 파일별 기술 경고(규칙 3개)와 의미 타입 검사 행, 더 새로운 시도가 있는 파일 수 추가. 건수가 null이면 값을 알 수 없다(0과 다름)
+public record DqWarningDto(string FileId, string RuleId, string Name, long? Affected, long? Evaluated, double? Rate);
+public record DqSemanticDto(string FileId, int Position, string Column, string? SemanticType, string State, string? RuleId, long? Evaluated, long? NullOrBlank, long? InitialPass, long? InitialFail, long? CleansedPass, long? FinalFail);
+public record DqCheckDto(long? Total, long? Ok, long? Quarantined, DqFileDto[] Files, DqReasonDto[] Reasons, DqMatrixDto[] Matrix, long? ExcludedBlank = null, double? Rate = null, int PendingFiles = 0, int CountsMissingFiles = 0,
+    DqWarningDto[]? Warnings = null, DqSemanticDto[]? Semantic = null, int NewerAttemptFiles = 0);
 
 public record KeyValueDto(string Key, string Value);
 public record RuleBarDto(string Title, long Count);
@@ -93,8 +99,9 @@ public static partial class ResultsMapper
     [GeneratedRegex("fail|error|abort|cancel|실패|오류", RegexOptions.IgnoreCase)]
     private static partial Regex FailedText();
 
-    record FileState(BronzeTableInfo Table, string Id, List<ProfileColumnRow> Columns, DqRunRow? Run, List<DqRuleRow> Rules)
+    record FileState(BronzeTableInfo Table, string Id, List<ProfileColumnRow> Columns, DqRunRow? Run, List<DqRuleRow> Rules, List<DqCheckRow>? CheckRows = null, bool NewerAttempt = false)
     {
+        public List<DqCheckRow> Checks => CheckRows ?? [];
         public bool Profiled => Columns.Count > 0;
         public bool DqFailed => Run is { } r && (r.FailedStage is { Length: > 0 } || r.ErrorCode is { Length: > 0 } || (r.RunStatus is { } s && FailedText().IsMatch(s)));
         public bool DqDone => Run is { CompletedAt: not null } && !DqFailed;
@@ -106,14 +113,70 @@ public static partial class ResultsMapper
             && string.Equals(r.RunStatus, "SUCCEEDED", StringComparison.OrdinalIgnoreCase) && string.Equals(r.PublishStatus, "CANDIDATE_PUBLISHED", StringComparison.OrdinalIgnoreCase);
     }
 
-    static List<FileState> States(ResultsSnapshot s) =>
+    static bool RunFailed(DqRunRow r) => r.FailedStage is { Length: > 0 } || r.ErrorCode is { Length: > 0 } || (r.RunStatus is { } s && FailedText().IsMatch(s));
+
+    // 2026-11-29(일) [보련님 문서 Q1a: 파일마다 가장 최근에 끝난 성공 실행을 보여 주려고] preferCompleted일 때 끝난 실행이 있으면 그것을 고르고, 그보다 늦게 시작한 시도가 있으면 NewerAttempt로 표시하도록 수정. 기본(false)은 가장 최근 시도 그대로
+    static List<FileState> States(ResultsSnapshot s, bool preferCompleted = false) =>
         s.Tables.Where(t => t.FileId is not null).Select(t =>
         {
             var id = t.FileId!;
-            var run = s.Meta.Runs.Where(r => r.FileId == id).OrderByDescending(r => r.StartedAt ?? DateTime.MinValue).ThenByDescending(r => r.AttemptNo).FirstOrDefault();
+            var runs = s.Meta.Runs.Where(r => r.FileId == id).OrderByDescending(r => r.StartedAt ?? DateTime.MinValue).ThenByDescending(r => r.AttemptNo).ToList();
+            var run = (preferCompleted ? runs.FirstOrDefault(r => r.CompletedAt is not null && !RunFailed(r)) : null) ?? runs.FirstOrDefault();
+            var newer = preferCompleted && run is not null && runs.IndexOf(run) > 0;
             var rules = run is null ? [] : s.Meta.Rules.Where(r => r.FileId == id && r.DqRunId == run.DqRunId && r.AttemptNo == run.AttemptNo).ToList();
-            return new FileState(t, id, s.Meta.Columns.Where(c => c.FileId == id).OrderBy(c => c.Position).ToList(), run, rules);
+            var checks = run is null ? [] : s.Meta.Checks.Where(c => c.FileId == id && c.DqRunId == run.DqRunId && c.AttemptNo == run.AttemptNo).ToList();
+            return new FileState(t, id, s.Meta.Columns.Where(c => c.FileId == id).OrderBy(c => c.Position).ToList(), run, rules, checks, newer);
         }).ToList();
+
+    // 2026-11-29(일) [보련님 문서 3-3: 규칙 이름은 테이블에 없어 규칙 CSV 값을 옮겨 둔다]
+    static readonly (string Id, string Name)[] TechnicalRules =
+    [
+        ("DQ_INFERRED_TYPE_FORMAT", "추론 타입 형식 불일치"),
+        ("DQ_REPLACEMENT_CHARACTER", "대체 문자(U+FFFD) 포함"),
+        ("DQ_UNEXPECTED_CONTROL_CHARACTER", "탭 · 줄바꿈 이외의 제어 문자"),
+    ];
+
+    /// <summary>파일별 기술 경고 3개. 결과 행이 없고 검사 행 수를 아는 완료 실행은 0건, 아무것도 모르면 null(조회 불가)</summary>
+    static IEnumerable<DqWarningDto> Warnings(FileState f)
+    {
+        long? runEvaluated = f.Run is { InputRowCount: { } i, ExcludedBlankRowCount: { } b } ? i - b : null;
+        // dq_check_result에 이 시도의 행이 하나도 없을 때만 옛 표(dq_rule_result)로 대신한다
+        var hasCheck = f.Checks.Count > 0;
+        foreach (var (id, name) in TechnicalRules)
+        {
+            long? affected, evaluated;
+            if (hasCheck && f.Checks.FirstOrDefault(c => c.ScopeType == "FILE" && c.RuleId == id) is { } c)
+            {
+                affected = c.AffectedRowCount;
+                evaluated = c.EvaluatedRowCount ?? runEvaluated;
+            }
+            else if (!hasCheck && f.Rules.FirstOrDefault(r => r.RuleId == id) is { } o)
+            {
+                affected = o.AffectedRowCount;
+                evaluated = o.EvaluatedRowCount;
+            }
+            else
+            {
+                affected = runEvaluated is null ? null : 0;
+                evaluated = runEvaluated;
+            }
+            yield return new DqWarningDto(f.Id, id, name, affected, evaluated, affected is { } a && evaluated is > 0 ? (double)a / evaluated.Value : null);
+        }
+    }
+
+    /// <summary>의미 타입 검사 행. 자동 판정 확정(CONFIRMED)인데 저장된 집계가 없는 컬럼은 숫자를 비운 not_stored로 낸다</summary>
+    static IEnumerable<DqSemanticDto> Semantic(FileState f)
+    {
+        var stored = f.Checks.Where(c => c.ScopeType == "COLUMN").ToList();
+        foreach (var c in stored.OrderBy(c => c.ColumnPosition ?? int.MaxValue).ThenBy(c => c.RuleId, StringComparer.Ordinal))
+        {
+            var profile = f.Columns.FirstOrDefault(p => p.Position == c.ColumnPosition);
+            yield return new DqSemanticDto(f.Id, c.ColumnPosition ?? 0, c.ColumnName ?? profile?.Name ?? "", c.SemanticType ?? profile?.SemanticType, "stored", c.RuleId,
+                c.EvaluatedCount, c.NullOrBlankCount, c.InitialPassCount, c.InitialFailCount, c.CleansedPassCount, c.FinalFailCount);
+        }
+        foreach (var p in f.Columns.Where(p => p.SemanticType is { Length: > 0 } && string.Equals(p.SemanticStatus, "CONFIRMED", StringComparison.OrdinalIgnoreCase) && !stored.Any(c => c.ColumnPosition == p.Position)))
+            yield return new DqSemanticDto(f.Id, p.Position, p.Name, p.SemanticType, "not_stored", null, null, null, null, null, null, null);
+    }
 
     static string Kind(FileState f) => $"{Path.GetExtension(f.Table.SourceFileName).TrimStart('.').ToUpperInvariant()} · {f.Rows.ToString("N0", CultureInfo.InvariantCulture)}건";
 
@@ -184,11 +247,12 @@ public static partial class ResultsMapper
     /// <param name="excludeBlankFromRate">후보 비율의 분모를 입력 행이 아니라 입력 행 - 빈 행 제외로 쓸지(보련님 문서의 B안). 기본은 A안(입력 행)</param>
     public static DqCheckDto? ToDqCheck(ResultsSnapshot s, bool excludeBlankFromRate = false)
     {
-        var all = States(s);
+        var all = States(s, preferCompleted: true);
         var done = all.Where(f => f.DqDone).ToList();
         if (done.Count == 0) return null;
         var pending = all.Count - done.Count;
         var missing = done.Count(f => !f.CountsRecorded);
+        var newer = done.Count(f => f.NewerAttempt);
         static double? RateOf(long ok, long input, long blank, bool exclude)
         {
             var denominator = exclude ? input - blank : input;
@@ -200,12 +264,14 @@ public static partial class ResultsMapper
             .OrderByDescending(r => r.Count).ThenBy(r => r.Id, StringComparer.Ordinal).ToArray();
         var files = done.Select(f => f.CountsRecorded
             ? new DqFileDto(f.Id, f.Label, f.Run!.InputRowCount, f.Run.CandidateRowCount, f.Run.QuarantineRowCount, f.Run.ExcludedBlankRowCount,
-                RateOf(f.Run.CandidateRowCount!.Value, f.Run.InputRowCount!.Value, f.Run.ExcludedBlankRowCount!.Value, excludeBlankFromRate), "completed")
-            : new DqFileDto(f.Id, f.Label, null, null, null)).ToArray();
+                RateOf(f.Run.CandidateRowCount!.Value, f.Run.InputRowCount!.Value, f.Run.ExcludedBlankRowCount!.Value, excludeBlankFromRate), "completed", f.NewerAttempt)
+            : new DqFileDto(f.Id, f.Label, null, null, null, NewerAttempt: f.NewerAttempt)).ToArray();
         var matrix = done.Select(f => new DqMatrixDto(f.Id, reasons.Select(r => f.Rules.Where(x => x.RuleId == r.Id).Sum(x => x.AffectedRowCount)).ToArray())).ToArray();
-        if (pending > 0 || missing > 0) return new DqCheckDto(null, null, null, files, reasons, matrix, null, null, pending, missing);
+        var warnings = done.SelectMany(Warnings).ToArray();
+        var semantic = done.SelectMany(Semantic).ToArray();
+        if (pending > 0 || missing > 0) return new DqCheckDto(null, null, null, files, reasons, matrix, null, null, pending, missing, warnings, semantic, newer);
         long input = files.Sum(f => f.Total!.Value), candidate = files.Sum(f => f.Ok!.Value), quarantine = files.Sum(f => f.Quarantined!.Value), blank = files.Sum(f => f.ExcludedBlank!.Value);
-        return new DqCheckDto(input, candidate, quarantine, files, reasons, matrix, blank, RateOf(candidate, input, blank, excludeBlankFromRate), 0, 0);
+        return new DqCheckDto(input, candidate, quarantine, files, reasons, matrix, blank, RateOf(candidate, input, blank, excludeBlankFromRate), 0, 0, warnings, semantic, newer);
     }
 
     // 2026-11-20(금) [승인과 반영을 나눠서] 승인됨 · Silver 반영 중 · Silver 반영 실패 상태를 추가하고, Silver 반영 완료는 META의 반영 상태(PUBLISHED)나 성공한 Silver 적재 실행으로 정하도록 수정

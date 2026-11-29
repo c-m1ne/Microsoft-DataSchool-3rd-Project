@@ -17,10 +17,15 @@ public record DqRunRow(string DqRunId, int AttemptNo, string FileId, string? Run
 
 public record DqRuleRow(string DqRunId, int AttemptNo, string FileId, string? RuleSetVersion, string RuleId, long AffectedRowCount, long EvaluatedRowCount, double? WarningRate);
 
-public record MetaResults(IReadOnlyList<ProfileColumnRow> Columns, IReadOnlyList<DqRunRow> Runs, IReadOnlyList<DqRuleRow> Rules)
+// 2026-11-29(일) [DQ 결과 화면 기술 경고 · 의미 타입 검사 탭을 실제 집계로 채우려고] dq_check_result 한 행(scope_type이 FILE이면 파일×규칙, COLUMN이면 컬럼×규칙)을 담는 레코드 추가. 컬럼 이름은 보련님 문서(dq-result-screen-sql.md) 기준이고 개발계 표에서 직접 확인한 것은 아님
+public record DqCheckRow(string ScopeType, string DqRunId, int AttemptNo, string FileId, string? RuleId, int? ColumnPosition, string? ColumnName, string? SemanticType,
+    long? AffectedRowCount, long? EvaluatedRowCount, long? EvaluatedCount, long? NullOrBlankCount, long? InitialPassCount, long? InitialFailCount, long? CleansedPassCount, long? FinalFailCount, string? FinalResult);
+
+public record MetaResults(IReadOnlyList<ProfileColumnRow> Columns, IReadOnlyList<DqRunRow> Runs, IReadOnlyList<DqRuleRow> Rules, IReadOnlyList<DqCheckRow>? CheckRows = null)
 {
     public static readonly MetaResults Empty = new([], [], []);
-    public bool IsEmpty => Columns.Count == 0 && Runs.Count == 0 && Rules.Count == 0;
+    public IReadOnlyList<DqCheckRow> Checks => CheckRows ?? [];
+    public bool IsEmpty => Columns.Count == 0 && Runs.Count == 0 && Rules.Count == 0 && Checks.Count == 0;
 }
 
 public interface IMetaReader
@@ -56,6 +61,13 @@ public class FabricMetaReader(string connectionString) : IMetaReader
         SELECT dq_run_id, attempt_no, file_id, rule_set_version, rule_id, affected_row_count, evaluated_row_count, warning_rate
         FROM dbo.dq_rule_result WHERE source_batch_id = @b
         """;
+
+    // 2026-11-29(일) [dq_check_result가 없는 환경에서도 조회 전체가 실패하지 않게] 컬럼을 이름으로 읽는다
+    const string ChecksSql = """
+        SELECT * FROM dbo.dq_check_result WHERE source_batch_id = @b
+        """;
+    // SQL Server 오류 208: 개체 이름이 잘못됨(표가 없음)
+    const int MissingObject = 208;
 
     public static string BuildConnectionString(string sqlEndpoint, string database) => FabricBronzeReader.BuildConnectionString(sqlEndpoint, database);
 
@@ -93,7 +105,32 @@ public class FabricMetaReader(string connectionString) : IMetaReader
         var runs = await ReadRunsAsync(conn, b, ct);
         var rules = await Read(conn, RulesSql, b, r =>
             new DqRuleRow(r.GetString(0), Int(r, 1), r.GetString(2), Str(r, 3), r.GetString(4), Long(r, 5), Long(r, 6), r.IsDBNull(7) ? null : Convert.ToDouble(r.GetValue(7))), ct);
-        return new MetaResults(columns, runs, rules);
+        var checks = await ReadChecksAsync(conn, b, ct);
+        return new MetaResults(columns, runs, rules, checks);
+    }
+
+    static async Task<List<DqCheckRow>> ReadChecksAsync(SqlConnection conn, string batchId, CancellationToken ct)
+    {
+        try
+        {
+            await using var cmd = new SqlCommand(ChecksSql, conn);
+            cmd.Parameters.AddWithValue("@b", batchId);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            var at = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < r.FieldCount; i++) at[r.GetName(i)] = i;
+            string? S(string n) => at.TryGetValue(n, out var i) ? Str(r, i) : null;
+            long? L(string n) => at.TryGetValue(n, out var i) ? LongOrNull(r, i) : null;
+            int? I(string n) => at.TryGetValue(n, out var i) ? IntOrNull(r, i) : null;
+            var list = new List<DqCheckRow>();
+            while (await r.ReadAsync(ct))
+                list.Add(new DqCheckRow(S("scope_type") ?? "", S("dq_run_id") ?? "", I("attempt_no") ?? 0, S("file_id") ?? "", S("rule_id"), I("column_position"), S("column_name"), S("semantic_type"),
+                    L("affected_row_count"), L("evaluated_row_count"), L("evaluated_count"), L("null_or_blank_count"), L("initial_pass_count"), L("initial_fail_count"), L("cleansed_pass_count"), L("final_fail_count"), S("final_result")));
+            return list;
+        }
+        catch (SqlException ex) when (ex.Number == MissingObject)
+        {
+            return [];
+        }
     }
 
     static async Task<List<ProfileColumnRow>> ReadColumns(SqlConnection conn, string batchId, CancellationToken ct)

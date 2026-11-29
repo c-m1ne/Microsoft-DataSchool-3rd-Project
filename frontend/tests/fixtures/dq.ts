@@ -16,6 +16,17 @@ const result: DqCheckResult = {
   excludedBlank: 0,
   rate: 6956 / 7667,
   reasons,
+  // 2026-11-29(일) [DQ 결과 화면 2단계] 기술 경고 · 의미 타입 검사 시험용 값 추가
+  warnings: [
+    { fileId: 'consult', ruleId: 'DQ_INFERRED_TYPE_FORMAT', name: '추론 타입 형식 불일치', affected: 12, evaluated: 900, rate: 12 / 900 },
+    { fileId: 'consult', ruleId: 'DQ_REPLACEMENT_CHARACTER', name: '대체 문자(U+FFFD) 포함', affected: 0, evaluated: 900, rate: 0 },
+    { fileId: 'consult', ruleId: 'DQ_UNEXPECTED_CONTROL_CHARACTER', name: '탭 · 줄바꿈 이외의 제어 문자', affected: 0, evaluated: 900, rate: 0 },
+  ],
+  semantic: [
+    { fileId: 'consult', position: 2, column: 'CONTACT_EMAIL', semanticType: 'EMAIL', state: 'stored', ruleId: 'SEM_EMAIL', evaluated: 891, nullOrBlank: 109, initialPass: 880, initialFail: 11, cleansedPass: 3, finalFail: 8 },
+    { fileId: 'consult', position: 3, column: 'CONTACT_TEL', semanticType: 'PHONE', state: 'not_stored', ruleId: null, evaluated: null, nullOrBlank: null, initialPass: null, initialFail: null, cleansedPass: null, finalFail: null },
+  ],
+  newerAttemptFiles: 0,
   files: [
     { id: 'consult', label: '상담 이력', total: 1000, ok: 984, quarantined: 16, excludedBlank: 0, rate: 984 / 1000, state: 'completed' },
     { id: 'complaint', label: '민원', total: 1000, ok: 984, quarantined: 16, excludedBlank: 0, rate: 984 / 1000, state: 'completed' },
