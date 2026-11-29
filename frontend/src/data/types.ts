@@ -237,7 +237,36 @@ export interface DqFile {
   quarantined: number | null;
   excludedBlank?: number | null;
   rate?: number | null;
-  state?: 'completed' | 'counts_not_recorded';
+  // 2026-11-29(일) [Silver 격리 행 수 대조] 격리 행이 아직 Silver에 다 반영되지 않은 파일은 detail_not_ready
+  state?: 'completed' | 'counts_not_recorded' | 'detail_not_ready';
+  // 2026-11-29(일) [DQ 결과 화면 2단계] 보여 주는 완료 결과보다 늦게 시작한 시도가 아직 끝나지 않았는지
+  newerAttempt?: boolean;
+}
+
+// 2026-11-29(일) [DQ 결과 화면 2단계: 기술 경고 · 의미 타입 검사 탭을 dq_check_result 집계로 채우려고] 파일별 기술 경고 · 의미 타입 검사 행 추가. 건수가 null이면 값을 알 수 없다(0과 다름)
+export interface DqWarning {
+  fileId: string;
+  ruleId: string;
+  name: string;
+  affected: number | null;
+  evaluated: number | null;
+  rate: number | null;
+}
+
+export interface DqSemanticRow {
+  fileId: string;
+  position: number;
+  column: string;
+  semanticType: string | null;
+  /** stored: 집계가 저장됨, not_stored: 자동 판정 확정이지만 집계가 저장되지 않음 */
+  state: 'stored' | 'not_stored';
+  ruleId: string | null;
+  evaluated: number | null;
+  nullOrBlank: number | null;
+  initialPass: number | null;
+  initialFail: number | null;
+  cleansedPass: number | null;
+  finalFail: number | null;
 }
 
 export interface DqReason {
@@ -257,6 +286,10 @@ export interface DqCheckResult {
   rate?: number | null;
   pendingFiles?: number;
   countsMissingFiles?: number;
+  warnings?: DqWarning[];
+  semantic?: DqSemanticRow[];
+  newerAttemptFiles?: number;
+  detailNotReadyFiles?: number;
   files: DqFile[];
   reasons: DqReason[];
   /** 파일 × 규칙 격리 분포. counts는 reasons 순서와 같다 */

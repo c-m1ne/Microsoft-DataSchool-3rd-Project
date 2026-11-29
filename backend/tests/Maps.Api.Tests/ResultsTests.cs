@@ -455,6 +455,122 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         Assert.Equal(JsonValueKind.Null, r.GetProperty("rate").ValueKind);
     }
 
+    // 2026-11-29(일) [DQ 결과 화면 2단계: 기술 경고 · 의미 타입 검사 탭을 dq_check_result 집계로 채우려고] 파일별 경고 · 컬럼별 의미 검사 · 더 새로운 시도 표시 시험 추가
+    static DqCheckRow FileCheck(string file, string run, string rule, long affected, long evaluated, int attempt = 1) =>
+        new("FILE", run, attempt, file, rule, null, null, null, affected, evaluated, null, null, null, null, null, null, null);
+    static DqCheckRow ColumnCheck(string file, string run, int pos, string name, string type, string rule, long evaluated, long blank, long initialFail, long cleansed, int attempt = 1) =>
+        new("COLUMN", run, attempt, file, rule, pos, name, type, null, null, evaluated, blank, evaluated - initialFail, initialFail, cleansed, initialFail - cleansed, "FAIL");
+
+    JsonElement[] ForFile(JsonElement r, string prop, string file) =>
+        r.GetProperty(prop).EnumerateArray().Where(x => x.GetProperty("fileId").GetString() == file).ToArray();
+
+    [Fact] public async Task DQ_기술_경고는_파일마다_규칙_3개를_주고_결과_행이_없으면_0건이다()
+    {
+        var meta = CountedMeta(Counted(A, "dqa", 1000, 991, 9, 100), Counted(B, "dqb", 1000, 1000, 0, 0)) with
+        {
+            CheckRows = [FileCheck(A, "dqa", "DQ_INFERRED_TYPE_FORMAT", 12, 900)],
+        };
+        var batch = await Confirmed("결과사행수6", "succeeded", meta);
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        var a = ForFile(r, "warnings", A);
+        Assert.Equal(["DQ_INFERRED_TYPE_FORMAT", "DQ_REPLACEMENT_CHARACTER", "DQ_UNEXPECTED_CONTROL_CHARACTER"], a.Select(x => x.GetProperty("ruleId").GetString()).ToArray());
+        Assert.Equal(12, a[0].GetProperty("affected").GetInt64());
+        Assert.Equal(900, a[0].GetProperty("evaluated").GetInt64());
+        Assert.Equal(12.0 / 900, a[0].GetProperty("rate").GetDouble(), 6);
+        Assert.Equal(0, a[1].GetProperty("affected").GetInt64());
+        Assert.Equal(900, a[1].GetProperty("evaluated").GetInt64());
+        Assert.Equal(0, ForFile(r, "warnings", B)[2].GetProperty("affected").GetInt64());
+    }
+
+    [Fact] public async Task DQ_기술_경고는_행_수도_결과도_없으면_조회_불가이고_옛_표로_대신한다()
+    {
+        var meta = new MetaResults(
+            [Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100"), Col(B, 1, "상담ID", "string", 50, 50, "A1", "Z9")],
+            [Run(A, "dqa", 1, T0.AddMinutes(5)), Run(B, "dqb", 1, T0.AddMinutes(9))],
+            [Rule(A, "dqa", "DQ_REPLACEMENT_CHARACTER", 4, 100)]);
+        var batch = await Confirmed("결과사행수7", "succeeded", meta);
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        var a = ForFile(r, "warnings", A);
+        Assert.Equal(JsonValueKind.Null, a[0].GetProperty("affected").ValueKind);
+        Assert.Equal(4, a[1].GetProperty("affected").GetInt64());
+        Assert.Equal(100, a[1].GetProperty("evaluated").GetInt64());
+        Assert.All(ForFile(r, "warnings", B), x => Assert.Equal(JsonValueKind.Null, x.GetProperty("affected").ValueKind));
+    }
+
+    [Fact] public async Task DQ_의미_타입_검사는_저장된_집계를_주고_결과가_없는_확정_컬럼은_조회_불가로_낸다()
+    {
+        var email = Col(A, 2, "CONTACT_EMAIL", "string", 1000, 900, null, null) with { SemanticType = "EMAIL", SemanticStatus = "CONFIRMED" };
+        var tel = Col(A, 3, "CONTACT_TEL", "string", 1000, 900, null, null) with { SemanticType = "PHONE", SemanticStatus = "CONFIRMED" };
+        var cand = Col(A, 4, "메모", "string", 1000, 900, null, null) with { SemanticType = "DATE_OF_BIRTH", SemanticStatus = "CANDIDATE" };
+        var meta = new MetaResults(
+            [Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100"), email, tel, cand, Col(B, 1, "상담ID", "string", 50, 50, "A1", "Z9")],
+            [Counted(A, "dqa", 1000, 991, 9, 0), Counted(B, "dqb", 1000, 1000, 0, 0)],
+            [],
+            [ColumnCheck(A, "dqa", 2, "CONTACT_EMAIL", "EMAIL", "SEM_EMAIL", 891, 109, 11, 3)]);
+        var batch = await Confirmed("결과사행수8", "succeeded", meta);
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        var rows = ForFile(r, "semantic", A);
+        Assert.Equal(["CONTACT_EMAIL", "CONTACT_TEL"], rows.Select(x => x.GetProperty("column").GetString()).ToArray());
+        Assert.Equal("stored", rows[0].GetProperty("state").GetString());
+        Assert.Equal(891, rows[0].GetProperty("evaluated").GetInt64());
+        Assert.Equal(109, rows[0].GetProperty("nullOrBlank").GetInt64());
+        Assert.Equal(11, rows[0].GetProperty("initialFail").GetInt64());
+        Assert.Equal(3, rows[0].GetProperty("cleansedPass").GetInt64());
+        Assert.Equal(8, rows[0].GetProperty("finalFail").GetInt64());
+        Assert.Equal("not_stored", rows[1].GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null, rows[1].GetProperty("evaluated").ValueKind);
+        Assert.Empty(ForFile(r, "semantic", B));
+    }
+
+    [Fact] public async Task 더_새로운_시도가_끝나지_않았으면_끝난_결과를_보여주고_표시한다()
+    {
+        var meta = new MetaResults(
+            [Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100"), Col(B, 1, "상담ID", "string", 50, 50, "A1", "Z9")],
+            [Counted(A, "dqa", 1000, 991, 9, 0), Run(A, "dqa2", 2, null, "running", start: T0.AddHours(1)), Counted(B, "dqb", 1000, 1000, 0, 0)],
+            []);
+        var batch = await Confirmed("결과사행수9", "running", meta);
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        Assert.Equal(1, r.GetProperty("newerAttemptFiles").GetInt32());
+        Assert.Equal(0, r.GetProperty("pendingFiles").GetInt32());
+        Assert.Equal(2000, r.GetProperty("total").GetInt64());
+        var a = r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == A);
+        Assert.True(a.GetProperty("newerAttempt").GetBoolean());
+        Assert.Equal(991, a.GetProperty("ok").GetInt64());
+    }
+
+    // 2026-11-29(일) [보련님 문서 Q2: 격리 저장 행 수 ≠ 이력이면 결과 반영 중] Silver 격리 행 수 대조 시험 추가
+    [Fact] public async Task Silver_격리_행_수가_이력과_다르면_그_파일은_반영_중이고_전체_합계를_비운다()
+    {
+        var meta = CountedMeta(Counted(A, "dqa", 1000, 991, 9, 0), Counted(B, "dqb", 1000, 1000, 0, 0)) with { QuarantineStored = [new(A, "dqa", 1, 4)] };
+        var batch = await Confirmed("결과사행수10", "succeeded", meta);
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        var a = r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == A);
+        Assert.Equal("detail_not_ready", a.GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null, a.GetProperty("quarantined").ValueKind);
+        var b = r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == B);
+        Assert.Equal("completed", b.GetProperty("state").GetString());
+        Assert.Equal(1, r.GetProperty("detailNotReadyFiles").GetInt32());
+        Assert.Equal(JsonValueKind.Null, r.GetProperty("total").ValueKind);
+    }
+
+    [Fact] public async Task Silver_격리_행_수가_같으면_완료이고_격리_0건은_행이_없어도_같다()
+    {
+        var meta = CountedMeta(Counted(A, "dqa", 1000, 991, 9, 0), Counted(B, "dqb", 1000, 1000, 0, 0)) with { QuarantineStored = [new(A, "dqa", 1, 9)] };
+        var batch = await Confirmed("결과사행수11", "succeeded", meta);
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        Assert.Equal(0, r.GetProperty("detailNotReadyFiles").GetInt32());
+        Assert.Equal(2000, r.GetProperty("total").GetInt64());
+        Assert.All(r.GetProperty("files").EnumerateArray(), x => Assert.Equal("completed", x.GetProperty("state").GetString()));
+    }
+
+    [Fact] public async Task Silver를_읽지_못했으면_대조하지_않고_이력_값을_그대로_보인다()
+    {
+        var batch = await Confirmed("결과사행수12", "succeeded", CountedMeta(Counted(A, "dqa", 1000, 991, 9, 0), Counted(B, "dqb", 1000, 1000, 0, 0)));
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        Assert.Equal(0, r.GetProperty("detailNotReadyFiles").GetInt32());
+        Assert.Equal(9, r.GetProperty("quarantined").GetInt64());
+    }
+
     [Fact] public async Task DQ가_끝난_파일이_없으면_404와_다시_확인_표시()
     {
         var batch = await Confirmed("결과사E", "running", new([Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100")], [Run(A, "dqa", 1, null)], []));

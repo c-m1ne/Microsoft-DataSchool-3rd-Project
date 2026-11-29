@@ -84,7 +84,8 @@ var fabricMetaEndpoint = builder.Configuration["Fabric:MetaSqlEndpoint"] ?? fabr
 if (string.IsNullOrWhiteSpace(fabricMetaEndpoint) || string.IsNullOrWhiteSpace(fabricMetaDb))
     builder.Services.AddSingleton<IMetaReader, NotConfiguredMetaReader>();
 else
-    builder.Services.AddSingleton<IMetaReader>(_ => new FabricMetaReader(FabricMetaReader.BuildConnectionString(fabricMetaEndpoint, fabricMetaDb)));
+    // 2026-11-29(일) [Silver 격리 행 수 대조] Silver 레이크하우스 이름 설정(Fabric:SilverDatabase, 기본 LH_MAPS_SILVER)과 로거를 넘기도록 수정
+    builder.Services.AddSingleton<IMetaReader>(sp => new FabricMetaReader(FabricMetaReader.BuildConnectionString(fabricMetaEndpoint, fabricMetaDb), builder.Configuration["Fabric:SilverDatabase"] ?? "LH_MAPS_SILVER", sp.GetRequiredService<ILogger<FabricMetaReader>>()));
 // 2026-11-23(월) [Silver 반영 근거를 읽으려고] META 설정이 있으면 silver_load_history 읽기를 쓰도록 등록 추가
 if (string.IsNullOrWhiteSpace(fabricMetaEndpoint) || string.IsNullOrWhiteSpace(fabricMetaDb))
     builder.Services.AddSingleton<ISilverLoadReader, NotConfiguredSilverLoadReader>();
