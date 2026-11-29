@@ -1,3 +1,6 @@
+// 2026-11-30(월) [업로드 중 표시를 데이터 업로드 제목 오른쪽으로 옮겨 달라는 요청]으로 상단바의 회원사 업로드 중 칩 제거(StageFrame 제목 줄로 이동)
+// 2026-11-30(월) [계정 창에서 이메일이 중간에 줄 바꿈되는 문제]로 계정 창 너비를 글자 길이에 맞추고 이메일은 줄을 바꾸지 않도록 수정
+// 2026-11-30(월) [블루홀(서큘러) 모드 이름이 길어서]로 설정 창 너비를 넓히고 화면 모드 버튼이 글자 길이에 맞게 늘어나도록 수정
 // 2026-11-28(토) [회원사 선택과 서버 연결됨을 상단바로 올리고 검색을 가운데로 요청]으로 처리할 회원사 선택(좌) · 검색(가운데) · 서버 연결됨(검색 오른쪽) 배치로 수정
 // 2026-11-27(금) [처리 중인 회원사를 하단 상태 줄로 옮겨 달라는 요청]으로 상단 막대의 회원사 선택 버튼 제거
 // 2026-11-27(금) [우리 브랜드 색이 화면 곳곳에 자연스럽게 녹아들게 하려고] MAPS 로고를 마이크로소프트 로고 색으로(관리자 화면도 Logo 사용), 브랜드 모드 상단 바를 오렌지로 하려고 className 추가
@@ -11,7 +14,6 @@ import { useMasking } from '../masking/MaskingContext';
 import { railFor, ROUTES } from '../routes';
 import { useSelectedBatch } from '../session/selectedBatch';
 import { useSelectedLinked } from '../session/selectedLinked';
-import { useUploadCompany } from '../session/uploadCompany';
 import { useSession } from '../session/SessionContext';
 import { ROLE_LABEL } from '../session/types';
 import { Logo } from '../pages/landing/LandingLayout';
@@ -88,7 +90,6 @@ export function AppHeader({ notifications, security, conn }: Props) {
   const { session, signOut } = useSession();
   const { theme, setTheme } = useTheme();
   const { maskPii, setMaskPii } = useMasking();
-  const uploadCompany = useUploadCompany();
   const picker = useBatchPicker();
   const selectedBatch = useSelectedBatch();
   const selectedLinked = useSelectedLinked();
@@ -160,14 +161,6 @@ export function AppHeader({ notifications, security, conn }: Props) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           {/* 2026-11-28(토) [서버 연결됨을 다시 우측으로 빼 달라는 요청]으로 관리자도 연결 상태를 아이콘 옆 오른쪽 끝에 두도록 수정 */}
           <div style={{ flex: '1 1 0' }} />
-          {/* 2026-11-26(목) [어떤 회원사로 업로드 중인지 우측에 보여 달라는 요청]으로 초록 점 · 회원사 이름 · 업로드 중 표시 추가 */}
-          {isRequester && uploadCompany && (
-            <div role="status" aria-label={`${uploadCompany} 업로드 중`} style={{ height: 32, padding: '0 12px', borderRadius: 4, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, whiteSpace: 'nowrap', flex: 'none' }}>
-              <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: 'var(--success)' }} />
-              <b style={{ fontWeight: 600 }}>{uploadCompany}</b>
-              <span style={{ color: 'var(--f6E6E73)' }}>업로드 중</span>
-            </div>
-          )}
           {/* 2026-11-28(토) [요청사는 하단바가 없어서] 개인정보 가림 해제 버튼을 요청사 상단바에 둠 */}
           {isRequester && maskPii && (
             <button type="button" onClick={() => setMaskPii(false)} aria-label="개인정보 가림 해제" className="wa-btn" style={{ flex: 'none', height: 32, padding: '0 10px', borderRadius: 2, background: 'var(--bE8E8ED)', gap: 7, fontSize: 13, whiteSpace: 'nowrap' }}>
@@ -268,14 +261,14 @@ export function AppHeader({ notifications, security, conn }: Props) {
         )}
 
         {open === 'gear' && (
-          <div role="dialog" aria-label="설정" style={{ ...popStyle, right: 52, width: 280 }}>
+          <div role="dialog" aria-label="설정" style={{ ...popStyle, right: 52, width: 360 }}>
             <div style={{ fontWeight: 600, fontSize: 15 }}>설정</div>
             <div style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>화면 모드</div>
             <div role="radiogroup" aria-label="화면 모드" style={{ display: 'flex', border: '1px solid var(--fE5E5EA)', borderRadius: 2, overflow: 'hidden' }}>
               {THEME_OPTIONS.map(([key, label]) => {
                 const on = theme === key;
                 return (
-                  <button key={key} type="button" role="radio" aria-checked={on} onClick={() => setTheme(key)} style={{ flex: 1, height: 36, border: 0, font: 'inherit', fontSize: 14, cursor: 'pointer', background: on ? 'var(--b1D1D1F)' : 'transparent', color: on ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }}>
+                  <button key={key} type="button" role="radio" aria-checked={on} onClick={() => setTheme(key)} style={{ flex: '1 1 auto', padding: '0 10px', whiteSpace: 'nowrap', height: 36, border: 0, font: 'inherit', fontSize: 14, cursor: 'pointer', background: on ? 'var(--b1D1D1F)' : 'transparent', color: on ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }}>
                     {label}
                   </button>
                 );
@@ -295,13 +288,13 @@ export function AppHeader({ notifications, security, conn }: Props) {
         )}
 
         {open === 'acc' && (
-          <section className="e-pop" aria-label="계정과 권한" style={{ ...popStyle, right: 12, width: 264 }}>
+          <section className="e-pop" aria-label="계정과 권한" style={{ ...popStyle, right: 12, width: 'max-content', minWidth: 264, maxWidth: 'min(420px, calc(100vw - 24px))', boxSizing: 'border-box' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <span style={{ width: 44, height: 44, borderRadius: '50%', background: 'var(--b8E8E93)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
                 <Ico d="M12 5.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z M5 20a7 7 0 0 1 14 0" size={24} sw={1.8} />
               </span>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 600, fontSize: 15, overflowWrap: 'anywhere' }}>{session.email ?? session.displayName}</div>
+                <div style={{ fontWeight: 600, fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={session.email ?? session.displayName}>{session.email ?? session.displayName}</div>
                 <div style={{ marginTop: 2, fontSize: 12, color: 'var(--f6E6E73)' }}>{ROLE_LABEL[role]} · {session.email ? 'Microsoft Entra ID' : '개발용 로그인'}</div>
               </div>
             </div>
