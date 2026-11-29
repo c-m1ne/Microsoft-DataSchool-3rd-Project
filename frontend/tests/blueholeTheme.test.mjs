@@ -30,3 +30,41 @@ test('상단바는 파랑 + 흰색 MAPS, 처리 상태 줄은 회색으로 고�
   const header = read('../src/layout/AppHeader.tsx');
   for (const c of ['app-hdr-chip', 'app-hdr-status', 'app-hdr-badge']) assert.ok(header.includes(c), c);
 });
+
+// 2026-11-30(월) [단계가 깊어질수록 블루홀 색이 진해지게 해 달라는 요청]으로 수심 단계 색 시험 추가
+test('작업 영역 7단계마다 색 블록이 있고 상단바만 바뀐다(처리 상태 줄은 그대로 회색)', () => {
+  for (let n = 1; n <= 7; n++) {
+    assert.match(theme, new RegExp(`\\[data-depth="${n}"\\]\\{`), `${n}단계 색 빠짐`);
+    assert.match(theme, new RegExp(`\\[data-depth="${n}"\\] \\.app-header\\{background:#[0-9A-F]{6} !important`), `${n}단계 상단바 빠짐`);
+  }
+  assert.doesNotMatch(theme, /data-depth[^{]*\{[^}]*58585D/);
+  assert.match(theme, /\[data-depth="1"\] \.app-header\{background:#3E92D6/);
+  assert.match(theme, /\[data-depth="7"\] \.app-header\{background:#061F42/);
+});
+
+test('5단계부터는 글자를 밝게 바꾸고 1~4단계는 어두운 글자를 그대로 쓴다', () => {
+  const block = (n) => theme.split('\n').find((l) => l.startsWith(`:root[data-theme="bluehole"] [data-depth="${n}"]{`));
+  assert.match(block(4), /^(?!.*--f1D1D1F)/);
+  for (const n of [5, 6, 7]) assert.match(block(n), /--f1D1D1F:#FFFFFF.*color-scheme:dark/);
+});
+
+test('단계 번호는 작업 영역 항목 순서이고 셸이 data-depth로 내려 준다', () => {
+  assert.match(read('../src/layout/workArea.ts'), /export function workDepth/);
+  assert.match(read('../src/layout/AppShell.tsx'), /data-depth=\{depth \|\| undefined\}/);
+  assert.match(read('../src/layout/WorkAreaPane.tsx'), /수심 \{depth\} \/ \{WORK_ITEMS\.length\}/);
+});
+
+// 2026-11-30(월) [어두운 단계에서 박스 구분과 글자 읽기가 어렵다는 피드백]으로 카드를 바탕보다 밝게 하고 에이전트 이름을 흰색으로 하는 시험 추가
+test('어두운 단계(5~7)는 카드가 바탕보다 밝고 테두리가 또렷하며, 에이전트 MAPS 글자는 흰색이다', () => {
+  const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).reduce((a, v) => a + v, 0);
+  for (const n of [5, 6, 7]) {
+    const b = theme.split('\n').find((l) => l.startsWith(`:root[data-theme="bluehole"] [data-depth="${n}"]{`));
+    const page = b.match(/--bF5F5F7:(#[0-9A-F]{6})/)[1];
+    const card = b.match(/--bFFFFFF:(#[0-9A-F]{6})/)[1];
+    const line = b.match(/--bE5E5EA:(#[0-9A-F]{6})/)[1];
+    assert.ok(lum(card) > lum(page), `${n}단계 카드가 바탕보다 밝아야 함`);
+    assert.ok(lum(line) > lum(card), `${n}단계 테두리가 카드보다 밝아야 함`);
+  }
+  assert.match(theme, /\.maps-agent-wordmark i\{color:#FFFFFF !important\}/);
+  assert.match(theme, /::placeholder\{color:#C4D9EF/);
+});
