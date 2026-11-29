@@ -9,7 +9,7 @@ import { allowsIdentity, buildRecommendedChoices, buildReviewDecision, canPublis
 import { AgentIcon } from '../aiLocal/AgentIcons';
 import { OperationalWorkbookButton } from './OperationalWorkbookButton';
 import { MappingExecutionPanel, RetryIconButton } from './MappingExecutionPanel';
-import type { StatusTone } from '../../data/mappingExecution';
+import { isMappingTransportFailure, retryMappingRead, type StatusTone } from '../../data/mappingExecution';
 import '../aiLocal/aiAgent.css';
 import './mapping.css';
 import './mappingWebPreview.css';
@@ -67,6 +67,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
   const [deliveryProgress, setDeliveryProgress] = useState('');
   const [saveError, setSaveError] = useState('');
   const [publishError, setPublishError] = useState('');
+  const [publishUncertain, setPublishUncertain] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const locked = useRef(false);
@@ -106,6 +107,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
     setDeliveryProgress('');
     setSaveError('');
     setPublishError('');
+    setPublishUncertain(false);
     setDeliveryKey(undefined);
     setReview(undefined);
     setAgentTopic('links');
@@ -286,6 +288,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
     setOperation('save');
     setSaveError('');
     setPublishError('');
+    setPublishUncertain(false);
     setDeliveryProgress('전체 검토 결정을 DB에 저장하는 중입니다.');
     setBusy(true);
     setError('');
@@ -334,23 +337,26 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
     locked.current = true;
     setOperation('publish');
     setPublishError('');
+    setPublishUncertain(false);
     setDeliveryProgress('현재 서버 승인 장부와 판본을 확인하는 중입니다.');
     setBusy(true);
     setError('');
     setMessage('');
     setDeliveryKey(undefined);
     const expected = reviewDeliveryKey(snapshot);
+    let deliveryRequested = false;
     try {
       // Recheck the exact decisions before and after the existing server delivery endpoint.
-      const before = await api.read(batchId, undefined, fileId);
+      const before = await retryMappingRead(() => api.read(batchId, undefined, fileId));
       assertSelectedTarget(before, initialTarget);
       setSnapshot(before);
       setAgentSnapshot(before);
       if (reviewDeliveryKey(before) !== expected) throw new Error('검토 판본이 변경됐어요. 현재 결정을 다시 확인해 주세요.');
       setDeliveryProgress('Fabric OneLake에 모델·매핑·Receipt를 저장하고 읽기 검증하는 중입니다.');
+      deliveryRequested = true;
       await api.publish(before, fileId);
       setDeliveryProgress('전달 후 서버 승인 판본을 다시 확인하는 중입니다.');
-      const after = await api.read(batchId, undefined, fileId);
+      const after = await retryMappingRead(() => api.read(batchId, undefined, fileId));
       assertSelectedTarget(after, initialTarget);
       setSnapshot(after);
       setAgentSnapshot(after);
@@ -358,9 +364,14 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
       setDeliveryKey(expected);
       setMessage('');
     } catch (e) {
-      const detail = e instanceof Error ? e.message : '전달 결과를 확인하지 못했어요.';
+      const transportFailure = isMappingTransportFailure(e);
+      setPublishUncertain(deliveryRequested && transportFailure);
+      const detail = transportFailure
+        ? deliveryRequested
+          ? '타겟모델 저장 응답을 받지 못했어요. 실행 상태를 다시 조회해 현재 저장 이력을 확인해 주세요.'
+          : '저장 전 서버 판본 조회에 실패했어요. 연결 복구 후 타겟모델저장을 다시 눌러 주세요.'
+        : e instanceof Error ? e.message : '전달 결과를 확인하지 못했어요.';
       setPublishError(detail);
-      setError(detail);
     } finally {
       locked.current = false;
       setBusy(false);
@@ -510,11 +521,12 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
             // Keep execution actions together and the export at the end.
             const renderFinish = (executionButtons: ReactNode, executionLog: ReactNode, executionStatus?: { text: string; tone: StatusTone; candidateReady: boolean; deliveryVerified: boolean; phase: 'prepare' | 'execute' }) => {
               const delivered = executionStatus?.deliveryVerified === true;
+              const publishIssue = delivered && publishUncertain ? '' : publishError;
               const steps: { key: string; label: string; text: string; tone: StatusTone }[] = [
                 { key: 'save', label: '매핑결과저장', tone: saveError ? 'err' : operation === 'save' ? 'run' : complete ? 'done' : allReviewed ? 'now' : 'next',
                   text: operation === 'save' ? deliveryProgress : complete ? '전체 컬럼 DB 저장 완료' : allReviewed ? '전체 검토 완료 · DB 저장 대기' : `미검토 원본 ${snapshot.scope.sources.length-decisions.length}개 · 미저장 검토 ${drafts.length}개` },
-                { key: 'publish', label: '타겟모델 저장', tone: publishError ? 'err' : operation === 'publish' ? 'run' : delivered ? 'done' : complete ? 'now' : 'next',
-                  text: operation === 'publish' ? deliveryProgress : delivered ? '타겟모델 저장 이력 및 현재 판본 확인 완료 · 데이터팀 수신 별도 확인 필요' : publishedInSession ? 'OneLake 저장 완료 · 실행용 저장 이력 확인 필요' : complete ? '타겟모델 저장 필요' : '타겟모델 저장 대기 · DB 저장 필요' },
+                { key: 'publish', label: '타겟모델 저장', tone: publishIssue ? 'err' : operation === 'publish' ? 'run' : delivered ? 'done' : complete ? 'now' : 'next',
+                  text: operation === 'publish' ? deliveryProgress : publishIssue || (delivered ? '타겟모델 저장 이력 및 현재 판본 확인 완료 · 데이터팀 수신 별도 확인 필요' : publishedInSession ? 'OneLake 저장 완료 · 실행용 저장 이력 확인 필요' : complete ? '타겟모델 저장 필요' : '타겟모델 저장 대기 · DB 저장 필요') },
                 { key: 'run', label: executionStatus?.phase === 'execute' ? '매핑엔진 실행' : '매핑엔진 실행 준비', tone: executionStatus?.tone ?? 'next', text: executionStatus?.text ?? '매핑엔진 실행 대기 · DB 저장 필요' },
               ];
               const current = busy && !operation && !recommending
@@ -549,7 +561,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
                 <div aria-live="polite">
                   {saveError && <p role="alert">{saveError}</p>}
                   {drafts.length > 0 && <button type="button" className="am-finish-text-action" disabled={busy || executionBusy} onClick={discardDrafts}>미저장 초안 취소</button>}
-                  {publishError && <p role="alert">{publishError}</p>}
+                  {publishIssue && current.label !== '타겟모델 저장' && <p role="alert">{publishIssue}</p>}
                 </div>
                 {executionLog}
               </div>

@@ -302,7 +302,7 @@ export function createOperationalMappingReviewApi(baseUrl: string, auth: () => P
         : response.status === 403 || response.status === 401 ? '매핑 검토 권한이 없어요.'
         : response.status === 504 || response.status === 502 ? '서버 전달 응답을 확인하지 못했어요. 저장 여부를 단정할 수 없으므로 다시 확인해 주세요.'
         : '서버 매핑 검토 요청에 실패했어요.';
-      throw new Error(`${message} (${known ? code : 'HTTP ' + response.status})`);
+      throw Object.assign(new Error(`${message} (${known ? code : 'HTTP ' + response.status})`), { status: response.status });
     }
     return response;
   }
