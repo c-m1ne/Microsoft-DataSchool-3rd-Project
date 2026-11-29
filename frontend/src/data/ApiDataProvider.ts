@@ -356,16 +356,11 @@ export function createApiProvider(
       }
     },
     getDataDeleteState: async (batchId) => call<DataDeleteState>(`/api/batches/${batchId}/data-delete`),
-    // 2026-11-18(수) [상태 줄이 서버 연결을 실제로 보여주도록] 인증 없이 열리는 /api/health를 5초 안에 부르는 확인 추가 (호출 기록에는 남기지 않는다)
     checkConnection: async () => {
-      const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), 5000);
       try {
-        return (await fetch(baseUrl + '/api/health', { cache: 'no-store', signal: ctl.signal })).ok;
+        return (await fetch(baseUrl + '/api/health', { cache: 'no-store' })).ok;
       } catch {
         return false;
-      } finally {
-        clearTimeout(timer);
       }
     },
     // 2026-11-26(목) [회원사가 올린 업로드가 어디까지 진행됐는지 보게 하려고] 고른 회원사의 제출 목록을 서버에서 읽도록 추가
@@ -384,16 +379,13 @@ export function createApiProvider(
       }
     },
     // 2026-11-16(월) [적재 직후 SQL 엔드포인트 동기화가 늦어 결과가 잠시 안 보이는 경우]를 기다리려고 서버가 retry를 알리면 4초 간격으로 다시 조회하도록 수정
-    // 2026-11-17(화) [DB가 깨어나는 동안 결과 조회가 실패하는 경우]를 넘기려고 502 · 503 · 연결 실패도 다시 조회하고, 기다리는 시간을 2분에서 5분으로 늘리도록 수정
-    // 2026-11-17(화) [시간이 지나도 못 읽었을 때 "등록된 데이터 없음"으로 보이지 않도록] 끝내 못 읽으면 null이 아니라 오류를 던지도록 수정
     getBronzeResult: async (signal) => {
-      const deadline = Date.now() + 300_000;
       for (;;) {
         let retry = false;
         try {
           const id = await activeBatchId();
           if (!id) return null;
-          return await call<BronzeResult>(`/api/batches/${id}/bronze`);
+          return await call<BronzeResult>(`/api/batches/${id}/bronze`, { signal });
         } catch (err) {
           const status = (err as { status?: number }).status;
           if (status === 404) {
@@ -409,7 +401,6 @@ export function createApiProvider(
             throw err;
           }
           if (signal?.aborted) return null;
-          if (Date.now() >= deadline) throw err;
         }
         await new Promise((r) => setTimeout(r, 4000));
         if (signal?.aborted) return null;

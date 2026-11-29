@@ -12,7 +12,7 @@ internal sealed record BulkSourceColumn(string Id, string Name, string? Type,
 /// <summary>Generates independent, review-only suggestions for the current Source preview.</summary>
 internal static class AzureOpenAiBulkCandidateAssistant
 {
-    private static readonly DefaultAzureCredential Credential = new();
+    private static readonly DefaultAzureCredential Credential = Maps.Api.Integrations.OperationTimeouts.CreateCredential();
     private static readonly string[] Scopes = ["https://cognitiveservices.azure.com/.default"];
 
     internal static async Task<IReadOnlyDictionary<string, AiDraftCandidate>> GenerateAsync(
@@ -70,7 +70,6 @@ internal static class AzureOpenAiBulkCandidateAssistant
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-            timeout.CancelAfter(TimeSpan.FromSeconds(60));
             var credential = context.RequestServices.GetService<TokenCredential>() ?? Credential;
             var token = await credential.GetTokenAsync(new TokenRequestContext(Scopes), timeout.Token);
             var client = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("maps-openai");

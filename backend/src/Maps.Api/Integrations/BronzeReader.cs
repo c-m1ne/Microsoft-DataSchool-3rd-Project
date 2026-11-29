@@ -32,7 +32,7 @@ public partial class FabricBronzeReader(string connectionString, ILogger<FabricB
     private static partial Regex TableName();
 
     public static string BuildConnectionString(string sqlEndpoint, string database) =>
-        $"Server=tcp:{sqlEndpoint},1433;Database={database};Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False;Connect Timeout=30";
+        $"Server=tcp:{sqlEndpoint},1433;Database={database};Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=False;Connect Timeout=0;Command Timeout=0";
 
     public async Task<IReadOnlyList<BronzeTableInfo>?> GetTablesAsync(Guid batchId, CancellationToken ct)
     {

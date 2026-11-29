@@ -16,8 +16,8 @@ internal static partial class TargetPublicSearch
 {
     internal const string Prefix = "search-public-";
     internal static string CanonicalId(string candidateId) => "public-" + candidateId[Prefix.Length..];
-    static readonly ManagedIdentityCredential ManagedCredential = new(ManagedIdentityId.SystemAssigned);
-    static readonly DefaultAzureCredential LocalCredential = new();
+    static readonly ManagedIdentityCredential ManagedCredential = Maps.Api.Integrations.OperationTimeouts.CreateManagedCredential();
+    static readonly DefaultAzureCredential LocalCredential = Maps.Api.Integrations.OperationTimeouts.CreateCredential();
     static readonly TokenRequestContext Scope = new(["https://search.azure.com/.default"]);
     const string PublicFilter = "active eq true and license_verified eq true and origin eq 'public_standard' " +
         "and customer_id eq null and project_id eq null and reference_type eq 'standard_term' " +
@@ -121,7 +121,6 @@ internal static partial class TargetPublicSearch
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-            timeout.CancelAfter(TimeSpan.FromSeconds(8));
             TokenCredential credential = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID"))
                 ? context.RequestServices.GetService<TokenCredential>() ?? LocalCredential
                 : ManagedCredential;
@@ -181,7 +180,6 @@ internal static partial class TargetPublicSearch
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-            timeout.CancelAfter(TimeSpan.FromSeconds(8));
             TokenCredential credential = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID"))
                 ? context.RequestServices.GetService<TokenCredential>() ?? LocalCredential : ManagedCredential;
             var token = await credential.GetTokenAsync(Scope, timeout.Token);

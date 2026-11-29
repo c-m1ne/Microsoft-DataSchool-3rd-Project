@@ -15,7 +15,7 @@ internal sealed record SingleQueryResult(string Status, string? SourceId, string
 /// <summary>Resolves one user-requested concept to at most one verified Source identifier.</summary>
 internal static class AzureOpenAiSingleQueryAssistant
 {
-    private static readonly DefaultAzureCredential Credential = new();
+    private static readonly DefaultAzureCredential Credential = Maps.Api.Integrations.OperationTimeouts.CreateCredential();
     private static readonly string[] Scopes = ["https://cognitiveservices.azure.com/.default"];
 
     internal static async Task<SingleQueryResult> GenerateAsync(
@@ -89,7 +89,6 @@ internal static class AzureOpenAiSingleQueryAssistant
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-            timeout.CancelAfter(TimeSpan.FromSeconds(30));
             var credential = context.RequestServices.GetService<TokenCredential>() ?? Credential;
             var token = await credential.GetTokenAsync(new TokenRequestContext(Scopes), timeout.Token);
             var client = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("maps-openai");
