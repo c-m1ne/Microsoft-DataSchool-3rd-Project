@@ -9,3 +9,5 @@ export interface LaterInput {
   gold?: { phase: 'ready' | 'run' | 'err' | 'done'; text: string };
 }
 export declare function applyLaterStages(stages: StageInfo[], input: LaterInput | undefined, targetRoute: string): TodoInfo | undefined;
+export declare function mergeMapping(list: Array<NonNullable<LaterInput['mapping']>>): LaterInput['mapping'];
+export declare function mergeGold(list: Array<LaterInput['gold']>): LaterInput['gold'];

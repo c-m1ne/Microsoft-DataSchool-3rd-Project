@@ -1,7 +1,7 @@
 // 2026-11-29(일) [하단바가 타겟 모델 설계 · AI 매핑 · 골드 적재 단계의 할 일을 보이게 해 달라는 요청]으로 실버 적재 이후 단계 문구가 순서대로 나오는지 확인하려고 시험 추가
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyLaterStages } from '../src/data/laterStages.mjs';
+import { applyLaterStages, mergeGold, mergeMapping } from '../src/data/laterStages.mjs';
 import { processBarState } from '../src/layout/processBarState.mjs';
 
 const TITLES = ['데이터 등록', '브론즈 테이블 적재', '프로파일링', '프로파일링 리뷰', '실버 테이블 적재', 'AI 매핑', '골드 테이블 적재'];
@@ -83,4 +83,22 @@ test('프로파일링이나 실버 적재가 진행 중이면 하단바는 그 �
   const silver = ['done', 'done', 'done', 'done', { state: 'now', caption: '승인을 기다려요' }, 'next', 'next'].map((s) => (typeof s === 'string' ? { state: s, caption: '' } : s));
   const bar2 = processBarState({ company: 'A사', snapshot: { stages: silver, kpi: [], activity: [], todo: { title: '실버 테이블 적재에서 파일을 승인해 주세요', description: '' } } }, TITLES);
   assert.equal(bar2.title, '실버 테이블 적재에서 파일을 승인해 주세요');
+});
+
+test('원본 파일별 매핑 상태는 오류 → 실행 중 → 남은 일 → 모두 끝남 순으로 하나로 합친다', () => {
+  const done = { tone: 'done', text: '' };
+  assert.equal(mergeMapping([]), undefined);
+  assert.equal(mergeMapping([done, { tone: 'err', text: '실패' }]).tone, 'err');
+  assert.equal(mergeMapping([done, { tone: 'run', text: '실행 중' }]).tone, 'run');
+  assert.equal(mergeMapping([done, { tone: 'next', text: '' }]).tone, 'next');
+  assert.equal(mergeMapping([done, done]).tone, 'done');
+});
+
+test('원본 파일별 골드 적재 상태는 읽지 못한 파일이 있으면 합치지 않고 하나라도 남으면 시작 전으로 본다', () => {
+  const done = { phase: 'done', text: '끝' };
+  assert.equal(mergeGold([done, undefined]), undefined);
+  assert.equal(mergeGold([done, { phase: 'ready', text: '' }]).phase, 'ready');
+  assert.equal(mergeGold([done, { phase: 'run', text: '' }]).phase, 'run');
+  assert.equal(mergeGold([done, { phase: 'err', text: '' }]).phase, 'err');
+  assert.equal(mergeGold([done, done]).phase, 'done');
 });

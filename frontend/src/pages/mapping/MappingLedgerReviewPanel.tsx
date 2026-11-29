@@ -469,7 +469,8 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
               {/* 2026-11-27(금) [매핑엔진 실행이 성공하면 골드 적재로 가는 버튼이 나와야 한다는 요청]으로 골드 테이블 적재하러 가기 버튼 추가 */}
               {executionStatus?.candidateReady && <div className="am-finish-next" role="group" aria-label="다음 단계">
                 <span>매핑엔진 실행이 끝나고 Gold 후보가 준비됐어요.</span>
-                {!fileId && <Link className="maps-local-button dark" to={ROUTES.gold}>골드 테이블 적재하러 가기</Link>}
+                {/* 2026-11-29(일) [원본 파일을 고른 매핑에서는 골드 적재 버튼이 안 보인다는 제보]로 고른 원본 파일을 골드 화면에 넘겨 버튼을 보이도록 수정 */}
+                <Link className="maps-local-button dark" to={fileId ? `${ROUTES.gold}?file=${encodeURIComponent(fileId)}` : ROUTES.gold}>골드 테이블 적재하러 가기</Link>
               </div>}
               <div className="am-finish-details">
                 {workbookLog}
