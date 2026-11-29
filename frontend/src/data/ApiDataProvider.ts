@@ -15,6 +15,7 @@ import { BatchCancelledError, BatchInProgressError, NoUploadedFilesError } from 
 import { buildProgress } from './progressFromBatch';
 import { applyLaterStages } from './laterStages.mjs';
 import { readLaterInput } from './laterProgress';
+import { createLaterReader } from './laterReader.mjs';
 import { ROUTES } from '../routes';
 // 2026-11-18(수) [회원사 계정 연결]로 회원사 접근 · 저장 오류 연결 추가
 import { CompanySaveError, MemberAccessError } from './memberErrors';
@@ -69,6 +70,8 @@ function parseBody(err: unknown): { code?: string; message?: string; errors?: Re
 }
 
 // 2026-11-11(수) [개발계에서 Entra ID 로그인 사용]으로 인증 헤더를 바깥에서 받도록 수정 (없으면 개발용 역할 헤더)
+const readLater = createLaterReader();
+
 export function createApiProvider(
   baseUrl: string,
   role: Role,
@@ -306,7 +309,8 @@ export function createApiProvider(
       const snapshot = buildProgress(summary, profiling, review, run);
       // 2026-11-29(일) [하단바가 타겟 모델 설계 · AI 매핑 · 골드 적재 단계의 할 일을 보이게 해 달라는 요청]으로 실버 적재가 끝난 건은 뒤 단계 상태도 읽어 채우도록 추가
       if (snapshot.stages[4].state === 'done' && !summary.finishedAt && !summary.rejectedAt) {
-        const later = await readLaterInput(call, batchId, role, getSelectedBatch()?.companyId).catch(() => undefined);
+        // 2026-11-29(일) [뒤 단계 읽기가 느려 하단바와 AI 매핑 잠금이 계속 확인 중으로 남던 문제]로 기다리는 시간을 제한하고 늦게 끝난 값은 다음 읽기에 쓰도록 수정
+        const later = await readLater(batchId, () => readLaterInput(call, batchId, role, getSelectedBatch()?.companyId));
         snapshot.todo = applyLaterStages(snapshot.stages, later, ROUTES.aiTargetPreview) ?? snapshot.todo;
       }
       return snapshot;
