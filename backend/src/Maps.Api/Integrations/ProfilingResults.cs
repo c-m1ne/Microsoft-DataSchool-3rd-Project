@@ -73,10 +73,11 @@ public record ProcessingFileDto(string Id, string Name, string KindText, int Pro
 public record ProcessingDto(int? Percent, string EtaText, string SummaryText, string AiText, ProcessingFileDto[] Files, string? FailedText, DateTime? StartedAt = null, string? StepText = null);
 public record ProfilingDto(ProcessingDto? Processing, ProfilingFileDto[] Files, object[] PiiByFile);
 
-public record DqFileDto(string Id, string Label, long Total, long? Ok, long? Quarantined);
+// 2026-11-29(일) [DQ 결과 화면 요약 카드에 실제 행 수를 보여주려고] 파일별 · 전체 입력 행 · Silver 후보 · 격리 · 빈 행 제외 · 후보 비율과 행 수 저장 여부(State) 추가. 행 수를 저장하지 않은 실행은 0이 아니라 null이다
+public record DqFileDto(string Id, string Label, long? Total, long? Ok, long? Quarantined, long? ExcludedBlank = null, double? Rate = null, string State = "counts_not_recorded");
 public record DqReasonDto(string Id, string Title, string Code, long Count);
 public record DqMatrixDto(string FileId, long[] Counts);
-public record DqCheckDto(long Total, long? Ok, long? Quarantined, DqFileDto[] Files, DqReasonDto[] Reasons, DqMatrixDto[] Matrix);
+public record DqCheckDto(long? Total, long? Ok, long? Quarantined, DqFileDto[] Files, DqReasonDto[] Reasons, DqMatrixDto[] Matrix, long? ExcludedBlank = null, double? Rate = null, int PendingFiles = 0, int CountsMissingFiles = 0);
 
 public record KeyValueDto(string Key, string Value);
 public record RuleBarDto(string Title, long Count);
@@ -100,6 +101,9 @@ public static partial class ResultsMapper
         public string Label => Path.GetFileNameWithoutExtension(Table.SourceFileName);
         public long Rows => Columns.Count > 0 ? Columns.Max(c => c.TotalCount) : Table.RowCount;
         public long Evaluated => Rules.Count > 0 ? Rules.Max(r => r.EvaluatedRowCount) : Table.RowCount;
+        // 2026-11-29(일) [보련님 문서: 성공하고 게시까지 끝났고 행 수 4개가 모두 있을 때만 숫자를 보여 준다]로 행 수 저장 여부 판단 추가
+        public bool CountsRecorded => Run is { InputRowCount: not null, CandidateRowCount: not null, QuarantineRowCount: not null, ExcludedBlankRowCount: not null } r
+            && string.Equals(r.RunStatus, "SUCCEEDED", StringComparison.OrdinalIgnoreCase) && string.Equals(r.PublishStatus, "CANDIDATE_PUBLISHED", StringComparison.OrdinalIgnoreCase);
     }
 
     static List<FileState> States(ResultsSnapshot s) =>
@@ -176,17 +180,32 @@ public static partial class ResultsMapper
     }
 
     /// <summary>DQ 검사가 끝난 파일이 하나도 없으면 null</summary>
-    public static DqCheckDto? ToDqCheck(ResultsSnapshot s)
+    // 2026-11-29(일) [DQ 결과 화면 요약 카드에 실제 행 수를 보여주려고] 파일별 · 전체 행 수와 후보 비율을 dq_run_history 값으로 채우도록 수정. 전체는 모든 파일이 끝나고 행 수가 있을 때만 합계를 낸다
+    /// <param name="excludeBlankFromRate">후보 비율의 분모를 입력 행이 아니라 입력 행 - 빈 행 제외로 쓸지(보련님 문서의 B안). 기본은 A안(입력 행)</param>
+    public static DqCheckDto? ToDqCheck(ResultsSnapshot s, bool excludeBlankFromRate = false)
     {
-        var done = States(s).Where(f => f.DqDone).ToList();
+        var all = States(s);
+        var done = all.Where(f => f.DqDone).ToList();
         if (done.Count == 0) return null;
+        var pending = all.Count - done.Count;
+        var missing = done.Count(f => !f.CountsRecorded);
+        static double? RateOf(long ok, long input, long blank, bool exclude)
+        {
+            var denominator = exclude ? input - blank : input;
+            return denominator <= 0 ? null : (double)ok / denominator;
+        }
         var reasons = done.SelectMany(f => f.Rules)
             .GroupBy(r => r.RuleId)
             .Select(g => new DqReasonDto(g.Key, g.Key, g.Select(x => x.RuleSetVersion).FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "", g.Sum(x => x.AffectedRowCount)))
             .OrderByDescending(r => r.Count).ThenBy(r => r.Id, StringComparer.Ordinal).ToArray();
-        var files = done.Select(f => new DqFileDto(f.Id, f.Label, f.Evaluated, null, null)).ToArray();
+        var files = done.Select(f => f.CountsRecorded
+            ? new DqFileDto(f.Id, f.Label, f.Run!.InputRowCount, f.Run.CandidateRowCount, f.Run.QuarantineRowCount, f.Run.ExcludedBlankRowCount,
+                RateOf(f.Run.CandidateRowCount!.Value, f.Run.InputRowCount!.Value, f.Run.ExcludedBlankRowCount!.Value, excludeBlankFromRate), "completed")
+            : new DqFileDto(f.Id, f.Label, null, null, null)).ToArray();
         var matrix = done.Select(f => new DqMatrixDto(f.Id, reasons.Select(r => f.Rules.Where(x => x.RuleId == r.Id).Sum(x => x.AffectedRowCount)).ToArray())).ToArray();
-        return new DqCheckDto(files.Sum(f => f.Total), null, null, files, reasons, matrix);
+        if (pending > 0 || missing > 0) return new DqCheckDto(null, null, null, files, reasons, matrix, null, null, pending, missing);
+        long input = files.Sum(f => f.Total!.Value), candidate = files.Sum(f => f.Ok!.Value), quarantine = files.Sum(f => f.Quarantined!.Value), blank = files.Sum(f => f.ExcludedBlank!.Value);
+        return new DqCheckDto(input, candidate, quarantine, files, reasons, matrix, blank, RateOf(candidate, input, blank, excludeBlankFromRate), 0, 0);
     }
 
     // 2026-11-20(금) [승인과 반영을 나눠서] 승인됨 · Silver 반영 중 · Silver 반영 실패 상태를 추가하고, Silver 반영 완료는 META의 반영 상태(PUBLISHED)나 성공한 Silver 적재 실행으로 정하도록 수정

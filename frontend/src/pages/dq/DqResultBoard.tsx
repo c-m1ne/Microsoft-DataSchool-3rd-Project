@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { DqCheckResult, ProfilingFile } from '../../data/types';
 import { ReviewMark, ReviewMarkLegend } from '../profiling/ReviewMark';
-import { semanticRows, silverRate } from './dqSemantic.mjs';
+import { ratePercent, semanticRows } from './dqSemantic.mjs';
 
 const n = (v: number) => v.toLocaleString('ko-KR');
 const NONE = '데이터 없음';
@@ -12,14 +12,15 @@ const GRID = 'minmax(0, 1.3fr) minmax(0, 1fr) repeat(5, 92px)';
 type Tab = 'tech' | 'semantic' | 'quarantine';
 const TABS: Array<[Tab, string]> = [['tech', '기술 경고'], ['semantic', '의미 타입 검사'], ['quarantine', '격리 상세']];
 
-function Stat({ label, value, tint }: { label: string; value: number | null; tint: string }) {
+// 2026-11-29(일) [DQ 요약 카드에 실제 행 수를 보여주려고] 값이 없을 때 문구를 고르게 수정 (행 수를 저장하지 않은 실행은 조회 불가, 전체 합계를 못 낼 때는 —)
+function Stat({ label, value, tint, empty }: { label: string; value: number | null; tint: string; empty: string }) {
   return (
     <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 16, padding: 20, width: '100%', boxSizing: 'border-box' }}>
       <span aria-hidden="true" style={{ width: 44, height: 44, flex: 'none', borderRadius: 4, background: tint }} />
       <span>
         <span style={{ display: 'block', fontSize: 13, color: 'var(--f6E6E73)' }}>{label}</span>
         {value === null
-          ? <span style={{ display: 'block', fontSize: 16, fontWeight: 500, lineHeight: '33px', color: 'var(--f6E6E73)' }}>{NONE}</span>
+          ? <span style={{ display: 'block', fontSize: 16, fontWeight: 500, lineHeight: '33px', color: 'var(--f6E6E73)' }}>{empty}</span>
           : <span style={{ display: 'block', fontSize: 28, fontWeight: 800, lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' }}>{n(value)}</span>}
       </span>
     </div>
@@ -40,9 +41,12 @@ export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result
     };
   }, [provider]);
 
-  const all = { id: 'all', label: '전체', total: result.total, ok: result.ok, quarantined: result.quarantined };
+  const all = { id: 'all', label: '전체', total: result.total, ok: result.ok, quarantined: result.quarantined, excludedBlank: result.excludedBlank ?? null, rate: result.rate ?? null };
   const cur = fileId === 'all' ? all : result.files.find((f) => f.id === fileId) ?? all;
-  const rate = silverRate(cur.ok, cur.total);
+  const rate = ratePercent(cur.rate);
+  const empty = 'state' in cur && cur.state === 'counts_not_recorded' ? '조회 불가' : '—';
+  const pending = result.pendingFiles ?? 0;
+  const missing = result.countsMissingFiles ?? 0;
   const semantic = useMemo(() => {
     const pick = cur.id === 'all' ? prof : prof.filter((f) => f.id === cur.id || f.label === cur.label);
     return pick.flatMap((f) => semanticRows(f.columns).map((r) => ({ ...r, file: f.label })));
@@ -61,22 +65,22 @@ export function DqResultBoard({ result, fileId, onFile, onQuarantine }: { result
       </label>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 16, marginBottom: 16 }}>
-        <Stat label="입력 행" value={cur.total} tint="var(--bF2F2F4)" />
-        <ReviewMark kind="red" note="정상 · 격리 건수는 격리 방식이 정해지기 전이라 META에서 읽지 못함 (2026-11-20 회의 이후 연결 예정)">
-          <Stat label="Silver 후보" value={cur.ok} tint="#E3F4EC" />
-        </ReviewMark>
-        <ReviewMark kind="red" note="격리 건수를 담은 값이 아직 없음 (격리 방식 결정 후)">
-          <Stat label="격리" value={cur.quarantined} tint="#FDECEA" />
-        </ReviewMark>
-        <ReviewMark kind="red" note="빈 행 제외 건수를 담은 컬럼이 META에 없음 (데이터 팀 확인 전)">
-          <Stat label="빈 행 제외" value={null} tint="var(--bF2F2F4)" />
-        </ReviewMark>
+        <Stat label="입력 행" value={cur.total} tint="var(--bF2F2F4)" empty={empty} />
+        <Stat label="Silver 후보" value={cur.ok} tint="#E3F4EC" empty={empty} />
+        <Stat label="격리" value={cur.quarantined} tint="#FDECEA" empty={empty} />
+        <Stat label="빈 행 제외" value={cur.excludedBlank ?? null} tint="var(--bF2F2F4)" empty={empty} />
       </div>
+      {cur.id === 'all' && (pending > 0 || missing > 0) && (
+        <p role="status" style={{ margin: '-4px 0 16px', fontSize: 13, color: 'var(--f6E6E73)' }}>
+          {pending > 0 && `검사가 끝나지 않은 파일이 ${n(pending)}개 있어 전체 합계는 끝난 뒤에 보여요. `}
+          {missing > 0 && `행 수를 저장하지 않은 실행이 ${n(missing)}개 파일에 있어 전체 합계를 보여줄 수 없어요.`}
+        </p>
+      )}
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 20 }}>
         <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 10, padding: '8px 16px', borderRadius: 4, background: 'var(--bF2F2F4)', fontSize: 14 }}>
           Silver 후보 비율
-          <b style={{ fontSize: 22, fontVariantNumeric: 'tabular-nums' }}>{rate === null ? NONE : `${rate}%`}</b>
+          <b style={{ fontSize: 22, fontVariantNumeric: 'tabular-nums' }}>{rate === null ? empty : `${rate}%`}</b>
         </span>
         <button type="button" onClick={onQuarantine} style={{ font: 'inherit', fontSize: 14, fontWeight: 600, minHeight: 40, padding: '0 18px', borderRadius: 4, border: '1px solid var(--f1D1D1F)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
           {cur.quarantined === null ? '격리 데이터 보기' : `격리 ${n(cur.quarantined)}행 보기`}

@@ -13,4 +13,4 @@ export interface SemanticRow {
 }
 export function semanticRow(c: ProfilingColumn): SemanticRow;
 export function semanticRows(columns: ProfilingColumn[]): SemanticRow[];
-export function silverRate(ok: number | null, total: number | null): number | null;
+export function ratePercent(rate: number | null | undefined): number | null;

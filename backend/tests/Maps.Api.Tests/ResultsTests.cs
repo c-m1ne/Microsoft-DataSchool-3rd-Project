@@ -376,15 +376,83 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
     {
         var batch = await Confirmed("결과사D", "succeeded", Done());
         var r = await Get("admin", $"/api/batches/{batch}/dq");
-        Assert.Equal(150, r.GetProperty("total").GetInt64());
+        // 2026-11-29(일) [행 수를 저장하지 않은 실행은 0이 아니라 조회 불가라서] 행 수가 없으면 전체 · 파일별 숫자가 null이고 행 수 없는 파일 수를 알리도록 시험 수정
+        Assert.Equal(JsonValueKind.Null, r.GetProperty("total").ValueKind);
         Assert.Equal(JsonValueKind.Null, r.GetProperty("ok").ValueKind);
         Assert.Equal(JsonValueKind.Null, r.GetProperty("quarantined").ValueKind);
+        Assert.Equal(2, r.GetProperty("countsMissingFiles").GetInt32());
+        Assert.All(r.GetProperty("files").EnumerateArray(), x => Assert.Equal("counts_not_recorded", x.GetProperty("state").GetString()));
         var reasons = r.GetProperty("reasons").EnumerateArray().ToList();
         Assert.Equal(["FORMAT", "REQUIRED"], reasons.Select(x => x.GetProperty("id").GetString()).ToArray());
         Assert.Equal(35, reasons[0].GetProperty("count").GetInt64());
         Assert.Equal("v1", reasons[0].GetProperty("code").GetString());
         var a = r.GetProperty("matrix").EnumerateArray().First(x => x.GetProperty("fileId").GetString() == A);
         Assert.Equal([30, 7], a.GetProperty("counts").EnumerateArray().Select(x => x.GetInt64()).ToArray());
+    }
+
+    // 2026-11-29(일) [DQ 결과 화면 요약 카드에 실제 행 수를 보여주려고] dq_run_history 행 수로 파일별 · 전체 카드와 후보 비율을 채우는 시험 추가
+    static DqRunRow Counted(string file, string id, long input, long candidate, long quarantine, long blank, DateTime? done = null, string publish = "CANDIDATE_PUBLISHED") =>
+        new(id, 1, file, "technical", "SUCCEEDED", T0, done ?? T0.AddMinutes(5), null, null, publish, InputRowCount: input, CandidateRowCount: candidate, QuarantineRowCount: quarantine, ExcludedBlankRowCount: blank);
+
+    MetaResults CountedMeta(params DqRunRow[] runs) => new(
+        [Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100"), Col(B, 1, "상담ID", "string", 50, 50, "A1", "Z9", 2, 2)], runs,
+        [Rule(A, "dqa", "FORMAT", 9), Rule(B, "dqb", "FORMAT", 0)]);
+
+    [Fact] public async Task DQ_요약은_행_수가_있으면_파일별과_전체_합계와_후보_비율을_준다()
+    {
+        var batch = await Confirmed("결과사행수1", "succeeded", CountedMeta(Counted(A, "dqa", 1000, 991, 9, 0), Counted(B, "dqb", 1000, 1000, 0, 0)));
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        Assert.Equal(2000, r.GetProperty("total").GetInt64());
+        Assert.Equal(1991, r.GetProperty("ok").GetInt64());
+        Assert.Equal(9, r.GetProperty("quarantined").GetInt64());
+        Assert.Equal(0, r.GetProperty("excludedBlank").GetInt64());
+        Assert.Equal(1991.0 / 2000, r.GetProperty("rate").GetDouble(), 6);
+        Assert.Equal(0, r.GetProperty("pendingFiles").GetInt32());
+        var a = r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == A);
+        Assert.Equal("completed", a.GetProperty("state").GetString());
+        Assert.Equal(1000, a.GetProperty("total").GetInt64());
+        Assert.Equal(9, a.GetProperty("quarantined").GetInt64());
+        Assert.Equal(0, a.GetProperty("excludedBlank").GetInt64());
+    }
+
+    [Fact] public async Task DQ_요약의_0은_0으로_남고_행_수가_없는_파일이_있으면_전체는_비운다()
+    {
+        var batch = await Confirmed("결과사행수2", "succeeded", CountedMeta(Counted(A, "dqa", 1000, 1000, 0, 0), Run(B, "dqb", 1, T0.AddMinutes(9))));
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        var a = r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == A);
+        Assert.Equal(0, a.GetProperty("quarantined").GetInt64());
+        var b = r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == B);
+        Assert.Equal(JsonValueKind.Null, b.GetProperty("total").ValueKind);
+        Assert.Equal(JsonValueKind.Null, r.GetProperty("total").ValueKind);
+        Assert.Equal(JsonValueKind.Null, r.GetProperty("rate").ValueKind);
+        Assert.Equal(1, r.GetProperty("countsMissingFiles").GetInt32());
+    }
+
+    [Fact] public async Task DQ가_끝나지_않은_파일이_있으면_전체_합계를_보이지_않고_개수를_알린다()
+    {
+        var batch = await Confirmed("결과사행수3", "running", CountedMeta(Counted(A, "dqa", 1000, 991, 9, 0), Run(B, "dqb", 1, null)));
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        Assert.Equal(1, r.GetProperty("pendingFiles").GetInt32());
+        Assert.Equal(JsonValueKind.Null, r.GetProperty("total").ValueKind);
+        Assert.Equal(JsonValueKind.Null, r.GetProperty("excludedBlank").ValueKind);
+        Assert.Equal(991, r.GetProperty("files")[0].GetProperty("ok").GetInt64());
+    }
+
+    [Fact] public async Task DQ_행_수가_있어도_게시가_끝나지_않았으면_조회_불가다()
+    {
+        var batch = await Confirmed("결과사행수4", "succeeded", CountedMeta(Counted(A, "dqa", 1000, 991, 9, 0, publish: "PUBLISHING"), Counted(B, "dqb", 1000, 1000, 0, 0)));
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        var a = r.GetProperty("files").EnumerateArray().First(x => x.GetProperty("id").GetString() == A);
+        Assert.Equal("counts_not_recorded", a.GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null, a.GetProperty("ok").ValueKind);
+    }
+
+    [Fact] public async Task 후보_비율의_분모가_0이면_비율은_비운다()
+    {
+        var batch = await Confirmed("결과사행수5", "succeeded", CountedMeta(Counted(A, "dqa", 0, 0, 0, 0), Counted(B, "dqb", 0, 0, 0, 0)));
+        var r = await Get("admin", $"/api/batches/{batch}/dq");
+        Assert.Equal(0, r.GetProperty("total").GetInt64());
+        Assert.Equal(JsonValueKind.Null, r.GetProperty("rate").ValueKind);
     }
 
     [Fact] public async Task DQ가_끝난_파일이_없으면_404와_다시_확인_표시()

@@ -33,8 +33,8 @@ export function semanticRows(columns) {
   return columns.filter((c) => c.semanticType).map(semanticRow);
 }
 
-/** Silver 후보 비율(%) 소수 첫째 자리까지. 값이 없으면 null */
-export function silverRate(ok, total) {
-  if (num(ok) === null || num(total) === null) return null;
-  return total === 0 ? 0 : Math.round((ok / total) * 1000) / 10;
+// 2026-11-29(일) [후보 비율을 서버가 분모 설정대로 계산해서] 0~1 비율을 %(소수 둘째 자리까지)로 바꾸는 함수로 교체. 분모가 0이라 비율이 없으면 null
+/** 서버가 준 Silver 후보 비율(0~1)을 %로. 값이 없으면 null */
+export function ratePercent(rate) {
+  return num(rate) === null ? null : Math.round(rate * 10000) / 100;
 }
