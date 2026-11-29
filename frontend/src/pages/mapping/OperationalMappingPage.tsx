@@ -1,5 +1,5 @@
 // 2026-11-04(수) [화면설계서 SCR-009 구현]으로 AI 매핑 화면(브리핑 · 연결선 · 승인 반려 · 근거 팝업 · 매핑 도우미) 추가
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
 import { Modal } from '../../components/Modal';
@@ -209,9 +209,12 @@ export function OperationalMappingPage() {
   if (useInventory) {
     const reviewing = !!batchId && enteredBatch === batchId && !!enteredTarget &&
       !!selectedTarget && customerMappingTargetKey(enteredTarget) === customerMappingTargetKey(selectedTarget);
-    const renderScopePicker = (reviewBlocked: boolean) => {
+    const renderScopePicker = (reviewBlocked: boolean, sourcePicker?: ReactNode) => {
       const blocked = inventoryBusy || selectionBusy || reviewBlocked;
       const targets = sourceFilterKey ? rows.filter(row => sourceBindingKey(row) === sourceFilterKey) : rows;
+      const independentFiles = selectedTarget?.mappingMode === 'independent' &&
+        selectedTarget.sourceScope === 'table' && selectedTarget.sourceFiles.length === 2
+        ? selectedTarget.sourceFiles : undefined;
       return <section className="maps-local-card am-unified-scope" aria-label="매핑 대상 선택">
         <div className="am-unified-fields">
           <label>회원사<strong className="am-unified-company">{batch?.company ?? '회원사 선택 필요'}</strong></label>
@@ -225,13 +228,15 @@ export function OperationalMappingPage() {
             </select>
           </label>
           <label>매핑할 고객 원본
-            <select aria-label="매핑할 고객 원본" value={(selectedTarget && sourceBindingKey(selectedTarget)) || sourceFilterKey || ''}
+            {sourcePicker ?? (independentFiles ? <select aria-label="매핑할 고객 원본" value={independentFiles[0].fileId} disabled>
+              {independentFiles.map(file => <option key={file.fileId} value={file.fileId}>{file.name}</option>)}
+            </select> : <select aria-label="매핑할 고객 원본" value={(selectedTarget && sourceBindingKey(selectedTarget)) || sourceFilterKey || ''}
               disabled={blocked || !sourceGroups.size} onChange={event => selectCustomerSource(event.target.value)}>
               <option value="" disabled>{selectedTarget ? 'Source 연결 확인 필요' : '고객 원본 선택'}</option>
               {[...sourceGroups].map(([key, matches]) => <option key={key} value={key}>
                 {mappingSourceLabel(matches[0])} · {matches[0].runId}
               </option>)}
-            </select>
+            </select>)}
           </label>
         </div>
         <div className="am-unified-scope-footer">
