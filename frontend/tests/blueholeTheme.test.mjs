@@ -52,19 +52,19 @@ test('5단계부터는 글자를 밝게 바꾸고 1~4단계는 어두운 글자�
 test('단계 번호는 작업 영역 항목 순서이고 셸이 data-depth로 내려 준다', () => {
   assert.match(read('../src/layout/workArea.ts'), /export function workDepth/);
   assert.match(read('../src/layout/AppShell.tsx'), /data-depth=\{depth \|\| undefined\}/);
-  assert.match(read('../src/layout/WorkAreaPane.tsx'), /수심 \{depth\} \/ \{WORK_ITEMS\.length\}/);
+  assert.doesNotMatch(read('../src/layout/WorkAreaPane.tsx'), /수심 \{/);
 });
 
 // 2026-11-30(월) [어두운 단계에서 박스 구분과 글자 읽기가 어렵다는 피드백]으로 카드를 바탕보다 밝게 하고 에이전트 이름을 흰색으로 하는 시험 추가
-test('어두운 단계(5~7)는 카드가 바탕보다 밝고 테두리가 또렷하며, 에이전트 MAPS 글자는 흰색이다', () => {
+test('어두운 단계(5~7)는 카드가 바탕보다 어둡고 테두리가 카드보다 훨씬 밝으며, 에이전트 MAPS 글자는 흰색이다', () => {
   const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).reduce((a, v) => a + v, 0);
   for (const n of [5, 6, 7]) {
     const b = circ.split('\n').find((l) => l.startsWith(`:root[data-theme="bluehole"][data-depth-theme] [data-depth="${n}"]{`));
     const page = b.match(/--bF5F5F7:(#[0-9A-F]{6})/)[1];
     const card = b.match(/--bFFFFFF:(#[0-9A-F]{6})/)[1];
     const line = b.match(/--bE5E5EA:(#[0-9A-F]{6})/)[1];
-    assert.ok(lum(card) > lum(page), `${n}단계 카드가 바탕보다 밝아야 함`);
-    assert.ok(lum(line) > lum(card), `${n}단계 테두리가 카드보다 밝아야 함`);
+    assert.ok(lum(card) < lum(page), `${n}단계 카드가 바탕보다 어두워야 함`);
+    assert.ok(lum(line) > lum(card) + 120, `${n}단계 테두리가 카드보다 또렷하게 밝아야 함`);
   }
   assert.match(theme, /\.maps-agent-wordmark i\{color:#FFFFFF !important\}/);
   assert.match(circ, /::placeholder\{color:#C4D9EF/);
