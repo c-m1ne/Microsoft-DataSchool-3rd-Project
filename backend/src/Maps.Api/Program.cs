@@ -141,6 +141,8 @@ if (!string.IsNullOrWhiteSpace(entraTenant) && !string.IsNullOrWhiteSpace(entraC
 }
 else
     builder.Services.AddSingleton<IEntraDirectory, NotConfiguredEntraDirectory>();
+// 2026-11-29(일) [Gold 테이블을 대상 DB로 내보내려고] Fabric:ExportWorkspaceId(없으면 Fabric:WorkspaceId) 설정이 있으면 실제 내보내기 실행기를 쓰도록 추가
+builder.Services.AddSingleton<IExportRunner>(sp => FabricExportRunner.Create(sp.GetRequiredService<IHttpClientFactory>(), builder.Configuration));
 builder.Services.AddScoped<IAiMappingService, NotConfiguredAiMappingService>();
 // 2026-11-22(일) [매핑 승인 장부와 권한 검사를 연결하려고] IMappingAuthority(기본: 항상 막음)와 MappingLedger 등록
 builder.Services.AddScoped<MappingReviewEvidenceReader>();
@@ -224,6 +226,8 @@ app.MapMappingWebPreview();
 // 2026-11-24(Tue) [the AI mapping screen needs stored recommendation results] connected the result API
 app.MapMappingResults();
 app.MapMappingExecution();
+// 2026-11-29(일) [Gold 테이블을 대상 DB로 내보내려고] 내보내기 엔드포인트 연결
+app.MapExports();
 app.MapStage12PhysicalPreparation();
 app.MapRagWebReview();
 // 2026-11-16(월) [제출 완료 화면의 Teams 알림(SCR-012)]을 보내려고 알림 엔드포인트 연결

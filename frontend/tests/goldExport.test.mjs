@@ -1,0 +1,38 @@
+// 2026-11-29(일) [PostgreSQL · MySQL을 막고 Azure SQL만 여는 규칙이 맞는지 확인하려고] 내보내기 엔진 판단 테스트 추가
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import ts from 'typescript';
+
+const code = ts.transpileModule(readFileSync(new URL('../src/data/goldExport.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText;
+const mod = { exports: {} };
+new Function('exports', 'require', 'module', code)(mod.exports, () => null, mod);
+const { engineStates, isValidExportTable, exportErrorMessage } = mod.exports;
+
+const azure = { id: 'a', name: '개발 Azure SQL', service: 'Azure SQL', engine: 'sqlserver', databaseName: 'SQLDB-Maps-Targets' };
+
+test('등록된 연결이 있는 엔진만 열린다', () => {
+  const open = Object.fromEntries(engineStates([azure]).map((e) => [e.engine, e.open]));
+  assert.deepEqual(open, { sqlserver: true, postgresql: false, mysql: false });
+});
+
+test('연결이 하나도 없으면 셋 다 막힌다', () => {
+  assert.ok(engineStates([]).every((e) => !e.open));
+});
+
+test('PostgreSQL 연결이 등록되면 그 엔진이 열린다', () => {
+  const pg = { ...azure, id: 'p', engine: 'postgresql' };
+  assert.equal(engineStates([azure, pg]).find((e) => e.engine === 'postgresql').open, true);
+});
+
+test('테이블 이름은 식별자 문자만 허용한다', () => {
+  assert.ok(isValidExportTable('gold_sales'));
+  for (const bad of ['', '1abc', 'a.b', 'a]; DROP', 'a'.repeat(65)]) assert.ok(!isValidExportTable(bad));
+});
+
+test('서버 오류 문구를 그대로 보여 주고 본문이 없으면 기본 문구를 쓴다', () => {
+  assert.equal(exportErrorMessage(new Error(JSON.stringify({ message: '이미 내보낸 배치예요. 다시 내보낼 수 없어요.' }))), '이미 내보낸 배치예요. 다시 내보낼 수 없어요.');
+  assert.match(exportErrorMessage(new Error('boom')), /다시 시도/);
+});

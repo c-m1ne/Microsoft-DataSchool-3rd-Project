@@ -13,6 +13,8 @@ export interface DataProvider {
   getMappingWebPreview?: ReturnType<typeof import('./mappingWebPreview').createMappingWebPreviewApi>;
   operationalMappingReview?: ReturnType<typeof import('./operationalMappingReview').createOperationalMappingReviewApi>;
   mappingExecution?: ReturnType<typeof import('./mappingExecution').createMappingExecutionApi>;
+  // 2026-11-29(일) [Gold 테이블을 대상 DB로 내보내려고] 대상 연결 · 내보내기 API 추가 (요청사는 없음)
+  goldExport?: ReturnType<typeof import('./goldExport').createGoldExportApi>;
   getRagWebReview?: ReturnType<typeof import('./ragWebReview').createRagWebReviewApi>;
   getMappingReadiness?: (batchId: string, signal: AbortSignal, targetVersion?: string) => Promise<import('../pages/mapping/MappingReadinessPanel').MappingReadiness>;
   publicTargetSearch?: ReturnType<typeof import('./directSourceCsv').createPublicTargetSearchApi>;
