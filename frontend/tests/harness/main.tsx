@@ -7,6 +7,8 @@ import type { DataProvider } from '../../src/data/DataProvider';
 import { DataProviderRoot } from '../../src/data/DataProviderContext';
 import { AppShell } from '../../src/layout/AppShell';
 import { ToastProvider } from '../../src/components/Toast';
+// 2026-11-29(일) [골드 적재 패널이 확인 창을 써서 화면 비교가 멈추는 문제]로 확인 창 제공자 연결 추가
+import { ConfirmProvider } from '../../src/components/Confirm';
 import { RegistrationPage } from '../../src/pages/registration/RegistrationPage';
 import { BronzePage } from '../../src/pages/bronze/BronzePage';
 import { SubmittedPage } from '../../src/pages/submitted/SubmittedPage';
@@ -83,7 +85,6 @@ const provider: DataProvider = {
   decideMapping: async () => undefined,
   getMappingEvidence: async () => mappingEvidenceFixture,
   getGold: async () => (q.get('gold') ? goldFixture(q.get('gold') === 'after') : null),
-  reflectGold: async () => undefined,
   exportGold: async () => undefined,
   downloadGold: async () => ({ ok: true }),
   getFinishedSummary: async () => (q.get('fin') ? finishedFixture : null),
@@ -191,7 +192,7 @@ createRoot(document.getElementById('root')!).render(
     <ThemeProvider>
       <DataProviderRoot provider={provider}>
         <SessionProvider initial={{ role, displayName: '개발용 계정' }}>
-          <ToastProvider>
+          <ToastProvider><ConfirmProvider>
           <MaskingProvider>
           <MemoryRouter initialEntries={[{ reg: ROUTES.dataRegistration, bronze: ROUTES.bronze, submitted: ROUTES.submitted, prof: ROUTES.profiling, dq: ROUTES.dqCheck, dqr: ROUTES.profiling, silver: ROUTES.silverLoad, ai: ROUTES.aiMapping, gold: ROUTES.gold, fin: ROUTES.finished, hist: ROUTES.history, co: ROUTES.members }[q.get('page') ?? ''] ?? ROUTES.progress]}>
             <Routes>
@@ -212,7 +213,7 @@ createRoot(document.getElementById('root')!).render(
             </Routes>
           </MemoryRouter>
           </MaskingProvider>
-          </ToastProvider>
+          </ConfirmProvider></ToastProvider>
         </SessionProvider>
       </DataProviderRoot>
     </ThemeProvider>
