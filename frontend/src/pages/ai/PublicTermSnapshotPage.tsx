@@ -11,7 +11,7 @@ import './publicStandards.css';
 
 const categories = ['표준용어', '표준단어', '표준도메인', '표준코드', '프로젝트표준'];
 const CATEGORY_KEY: Record<string, DictionaryCategory | undefined> = {
-  표준용어: 'standard_term', 표준단어: 'standard_word', 프로젝트표준: 'project',
+  표준용어: 'standard_term', 표준단어: 'standard_word', 표준도메인: 'standard_domain', 표준코드: 'standard_code', 프로젝트표준: 'project',
 };
 const PUBLIC_STATUS: Record<string, string> = {
   disabled: 'Azure AI Search 설정이 필요해요.',
@@ -31,6 +31,7 @@ export function PublicTermSnapshotPage() {
   const { session } = useSession();
   const api = useDataProvider().publicTermSnapshot;
   const [category, setCategory] = useState(categories[0]);
+  const referenceCategory = category === '표준도메인' || category === '표준코드';
   const [query, setQuery] = useState('');
   const [submitted, setSubmitted] = useState('');
   const [page, setPage] = useState<DictionaryPage>();
@@ -72,10 +73,10 @@ export function PublicTermSnapshotPage() {
     setPage(undefined);
     setSubmitted(text);
     await execute(async signal => {
-      const data = await api.browse(kind, text, number, companyId, signal);
+      const data = await api.browse(kind, text, number, referenceCategory ? '' : companyId, signal);
       if (!signal.aborted && data.source === 'maps_dictionary') {
         setPage(data);
-        setCompanies(data.companies);
+        if (!referenceCategory) setCompanies(data.companies);
       }
     });
   }
@@ -86,7 +87,7 @@ export function PublicTermSnapshotPage() {
     const text = kind === 'scope'
       ? project
         ? '등록 고객사: ' + (selected.companyName ?? '미확인') + ' · 확정 타겟 판본: ' + (selected.revision ?? '미확인') + ' · 다른 프로젝트에 적용하기 전 업무 의미와 자료형을 검토하세요.'
-        : '공공표준 판본: ' + page.version + ' · 실제 업무 적합성은 별도 검토가 필요해요.'
+        : (selected.source === 'reference_standard' ? '확정 기준표준 판본: ' : '공공표준 판본: ') + (selected.revision ?? page.version) + ' · 실제 업무 적합성은 별도 검토가 필요해요.'
       : [selected.label, selected.physicalName, selected.dataType, selected.definition,
           selected.aliases.length ? '별칭: ' + selected.aliases.join(', ') : null].filter(Boolean).join(' · ');
     const reply: SnapshotAnswer = { text, term: selected, version: page.version, modelUsed: false };
@@ -130,13 +131,13 @@ export function PublicTermSnapshotPage() {
       <section className="dict-panel" aria-label="공개 표준 검색">
         <h2>{category} 조회</h2>
         {!CATEGORY_KEY[category] ? <p className="dict-note" role="status">{category} 조회는 준비 중이에요.</p> : <>
-          <div className="dict-actions">
+          {!referenceCategory && <div className="dict-actions">
             <label htmlFor="dictionary-company">고객사</label>
             <select id="dictionary-company" className="dict-input" value={companyId} onChange={event => setCompanyId(event.target.value)}>
               <option value="">전체 고객사</option>
               {companies.map(company => <option key={company.id} value={company.id}>{company.name}</option>)}
             </select>
-          </div>
+          </div>}
           <form className="dict-form" onSubmit={event => { event.preventDefault(); void search(query.trim(), 1); }}>
             <label className="dict-sr" htmlFor="snapshot-term-query">용어 검색</label>
             <div className="dict-field">
@@ -149,15 +150,15 @@ export function PublicTermSnapshotPage() {
           {!api && <p className="dict-note" role="status">맵스사전 API 연결을 확인해 주세요.</p>}
           {pending && <p className="dict-note" role="status">서버 근거를 확인하고 있어요.</p>}
           {error && <p className="dict-note err" role="alert">{error}</p>}
-          {page && <><p className="dict-meta" role="status">프로젝트표준 {page.projectTotal.toLocaleString()}건
+          {page && <><p className="dict-meta" role="status">{referenceCategory ? '확정 기준표준' : '프로젝트표준'} {page.projectTotal.toLocaleString()}건
               {page.publicStatus === 'ok' ? ' · 공공표준 ' + page.publicTotal.toLocaleString() + '건' : ''}</p>
             {PUBLIC_STATUS[page.publicStatus] && <p className="dict-note err" role="alert">{PUBLIC_STATUS[page.publicStatus]} 등록 프로젝트표준은 별도로 조회됩니다.</p>}
             {!page.terms.length ? <p className="dict-empty">조회 가능한 일치 항목이 없어요.</p> : <div className="dict-table-wrap"><table className="dict-table">
-              <thead><tr><th>표준명</th><th>영문명 / 별칭</th><th>자료형</th><th>고객사 / 출처</th><th>정의</th></tr></thead>
+              <thead><tr><th>표준명</th><th>{category === '표준코드' ? '코드값' : '영문명 / 별칭'}</th><th>자료형</th><th>고객사 / 출처</th><th>정의</th></tr></thead>
               <tbody>{page.terms.map(term => <tr key={term.id} className={selected?.id === term.id ? 'on' : undefined}><td><button type="button" className="dict-term" aria-pressed={selected?.id === term.id}
                 onClick={() => { setSelected(term); setAnswers([]); }}>{term.label}</button></td>
                 <td>{term.physicalName || term.aliases.join(', ') || '—'}</td><td>{term.dataType || '—'}</td>
-                <td>{term.source === 'public_standard' ? '공공표준 · Azure AI Search' : term.companyName + ' · ' + (term.kind === 'standard_word' ? '표준단어' : '표준용어')}</td>
+                <td>{term.source === 'reference_standard' ? '확정 기준표준' : term.source === 'public_standard' ? (referenceCategory ? '공공표준 · 기준 사전' : '공공표준 · Azure AI Search') : term.companyName + ' · ' + (term.kind === 'standard_word' ? '표준단어' : '표준용어')}</td>
                 <td>{term.definition || '—'}</td></tr>)}</tbody>
             </table></div>}
             <div className="dict-pager" aria-label="검색 페이지">
