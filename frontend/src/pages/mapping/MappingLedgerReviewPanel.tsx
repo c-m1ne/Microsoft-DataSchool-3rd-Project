@@ -235,20 +235,32 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
     setBusy(true);
     setError('');
     setMessage('');
+    let acknowledged = false;
+    let reconciled = false;
     try {
       await api.completeReview(serverSnapshot, drafts, fileId);
-      // A successful 204 acknowledges the complete DB write. Never retry those drafts.
-      setDrafts([]);
-      setSnapshot(undefined);
+      acknowledged = true;
+      // Keep the locked review visible until the authoritative read finishes.
+      // Acknowledged drafts must never become retryable, even if that read fails.
       setDeliveryKey(undefined);
       setDeliveryProgress('저장된 DB 결정과 판본을 다시 확인하는 중입니다.');
       const latest = await api.read(batchId, undefined, fileId);
       assertSelectedTarget(latest, initialTarget);
+      setDrafts([]);
       setSnapshot(latest);
+      reconciled = true;
       if (!canPublishMapping(latest)) throw new Error('저장은 응답했지만 현재 판본을 다시 확인해 주세요.');
       setMessage('전체 컬럼의 검토 결정을 DB에 저장했어요. 데이터팀 전달은 타겟모델저장 버튼으로 진행하세요.');
     } catch (e) {
-      const detail = e instanceof Error ? e.message : '전체 검토 저장 결과를 확인하지 못했어요.';
+      if (acknowledged && !reconciled) {
+        setDrafts([]);
+        setSnapshot(undefined);
+        setReview(undefined);
+        setExcludeReview(undefined);
+      }
+      const detail = acknowledged && !reconciled
+        ? 'DB 저장 응답은 성공했지만 현재 판본을 확인하지 못했어요. 새로고침해 주세요.'
+        : e instanceof Error ? e.message : '전체 검토 저장 결과를 확인하지 못했어요.';
       setSaveError(detail);
       setError(detail);
     } finally { locked.current = false; setBusy(false); setOperation(undefined); setDeliveryProgress(''); }
@@ -456,7 +468,11 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
                   text: operation === 'publish' ? deliveryProgress : delivered ? '타겟모델 저장 이력 및 현재 판본 확인 완료 · 데이터팀 수신 별도 확인 필요' : publishedInSession ? 'OneLake 저장 완료 · 실행용 저장 이력 확인 필요' : complete ? '타겟모델 저장 필요' : '타겟모델 저장 대기 · DB 저장 필요' },
                 { key: 'run', label: '매핑엔진 실행', tone: executionStatus?.tone ?? 'next', text: executionStatus?.text ?? '매핑엔진 실행 대기 · DB 저장 필요' },
               ];
-              const current = steps.find(x => x.tone === 'err') ?? steps.find(x => x.tone === 'run') ?? steps.find(x => x.tone !== 'done') ?? steps[steps.length - 1];
+              const current = busy && !operation && !recommending
+                ? { key: 'read', label: '매핑 정보 조회', text: '현재 서버 판본을 확인하는 중입니다.', tone: 'run' as const }
+                : steps.find(x => x.key === operation && x.tone === 'run') ??
+                  steps.find(x => x.tone === 'run') ?? steps.find(x => x.tone === 'err') ??
+                  steps.find(x => x.tone !== 'done') ?? steps[steps.length - 1];
               return <section className="am-mapping-finish am-finish-workflow am-finish-grid" aria-label="매핑 결과 저장 및 실행">
               <div className="am-finish-toolbar" role="group" aria-label="매핑결과저장, 타겟모델저장, 매핑엔진 실행 버튼">
                 <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !allReviewed || !drafts.length}
@@ -542,7 +558,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
       };
     })() : null;
 
-  const waiting = busy && (!snapshot || recommending);
+  const waiting = busy && recommending;
   const agent = <MappingAgentFrame running={asking} onClose={() => setAgentOpen(false)}
     reference={<>
       <span className="maps-agent-badge"><AgentIcon name="database" size={13} />매핑 · 현재 서버 판본 근거</span>
@@ -578,6 +594,11 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
     {workspace
       ? workspace.workbook((workbookButton, workbookLog) => workspace.finish(<>{backButton}{refreshButton}{workbookButton}</>, workbookLog))
       : <div className="am-operational-actions" aria-label="매핑 화면 이동 및 조회">{backButton}{refreshButton}</div>}
+    {!workspace && busy && !recommending && <section className="am-mapping-finish am-finish-workflow" aria-label="매핑 정보 조회">
+      <div className="am-finish-bar run" role="status" aria-live="polite">
+        <div className="am-finish-bar-text"><strong>매핑 정보 조회</strong><span>현재 서버 판본을 확인하는 중입니다.</span></div>
+      </div>
+    </section>}
     {error && <div role="alert"><p>{error}</p>
       {!snapshot && <button type="button" className="maps-local-button dark" disabled={busy}
         onClick={() => void perform(undefined, true)}>매핑 후보 다시 준비</button>}
@@ -587,10 +608,10 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
     <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agentOpen={agentOpen} agent={agent}>
       {waiting ? <section className="am-operational-graph" aria-label="컬럼 연결 검토" aria-busy="true">
         <div className="am-unified-graph-heading"><h3>컬럼 연결 검토</h3></div>
-        <WaitingCard ring minHeight={240} title={recommending ? 'AI가 매핑을 추천중입니다....' : 'AI가 추천 중입니다...'} />
+        <WaitingCard ring minHeight={240} title="AI가 추천 중입니다..." />
       </section> : workspace?.editor ?? <section className="am-operational-graph" aria-label="컬럼 연결 검토">
         <div className="am-unified-graph-heading"><h3>컬럼 연결 검토</h3></div>
-        <p role="status">{error ? '매핑 후보를 다시 준비해 주세요.' : '매핑 후보를 확인할 수 없어요.'}</p>
+        {!busy && <p role="status">{error ? '매핑 후보를 다시 준비해 주세요.' : '매핑 후보를 확인할 수 없어요.'}</p>}
       </section>}
     </AgentSplitLayout>
     {workspace?.after}

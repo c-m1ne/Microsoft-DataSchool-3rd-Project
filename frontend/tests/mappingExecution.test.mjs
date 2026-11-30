@@ -269,3 +269,22 @@ test('a completed pre-package failure can retry only when the server permits it'
   assert.equal(executionDisplay({ ...failed, preparationFailureAwaitingFabric: true }).polling, true);
   assert.equal(isCandidateReady(failed), false);
 });
+
+
+test('only an actual recommendation request shows the central AI waiting card', () => {
+  const ledger = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
+  assert.match(ledger, /const waiting = busy && recommending;/);
+  assert.match(ledger, /waiting \? <section[\s\S]*?<WaitingCard ring minHeight=\{240\} title="AI가 추천 중입니다\.\.\."/);
+  assert.match(ledger, /!workspace && busy && !recommending && <section[\s\S]*?className="am-finish-bar run"/);
+  assert.doesNotMatch(ledger, /busy && \(!snapshot \|\| recommending\)/);
+});
+
+test('saving keeps the locked review visible until the authoritative read completes', () => {
+  const ledger = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
+  const save = ledger.slice(ledger.indexOf('async function completeReview()'), ledger.indexOf('async function discardDrafts()'));
+  const success = save.slice(save.indexOf('await api.completeReview'), save.indexOf('} catch (e)'));
+  assert.match(success, /acknowledged = true;[\s\S]*?await api\.read\(batchId, undefined, fileId\);[\s\S]*?assertSelectedTarget\(latest, initialTarget\);[\s\S]*?setDrafts\(\[\]\);[\s\S]*?setSnapshot\(latest\);/);
+  assert.doesNotMatch(success, /setSnapshot\(undefined\)/);
+  assert.match(save, /if \(acknowledged && !reconciled\) \{\s*setDrafts\(\[\]\);\s*setSnapshot\(undefined\);/);
+  assert.match(ledger, /steps\.find\(x => x\.key === operation && x\.tone === 'run'\)[\s\S]*?steps\.find\(x => x\.tone === 'err'\)/);
+});
