@@ -19,6 +19,7 @@ const descriptions: Record<string, string> = {
   target_not_confirmed: 'Target 설계를 아직 확정하지 않았어요.',
   target_document_unverified: '서버에 저장된 Target 확정 문서와 현재 판본을 확인하지 못했어요.',
   silver_evidence_verified: '현재 DQ 결과의 Silver 적재 이력을 확인했어요.',
+  silver_progress_completed: '현재 Silver 적재 실행이 성공했어요. 매핑 결과 등록 시 서버 증거를 다시 확인해요.',
   silver_history_unavailable: 'Silver 적재 이력을 확인하지 못했어요.',
   silver_history_batch_mismatch: 'Silver 적재 이력이 현재 배치와 일치하지 않아요.',
   silver_not_completed: 'Silver 적재가 아직 완료되지 않았어요.',

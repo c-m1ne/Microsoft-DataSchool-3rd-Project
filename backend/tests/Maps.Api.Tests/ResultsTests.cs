@@ -297,6 +297,42 @@ public class ResultsTests : IClassFixture<ResultsTests.Factory>
         Assert.Equal("dq_source_revision_unverified", dq.GetProperty("reason").GetString());
     }
 
+    [Theory]
+    [InlineData("succeeded", "none", true, "complete", "silver_progress_completed")]
+    [InlineData("failed", "none", true, "unknown", "silver_history_unavailable")]
+    [InlineData("running", "none", true, "unknown", "silver_history_unavailable")]
+    [InlineData("succeeded", "none", false, "unknown", "silver_history_unavailable")]
+    [InlineData("succeeded", "otherDq", true, "unknown", "silver_dq_run_mismatch")]
+    public async Task Mapping_entry_can_use_current_silver_job_but_strict_evidence_is_unchanged(
+        string status, string history, bool bothFiles, string expectedState, string expectedReason)
+    {
+        var batch = await Confirmed("SyntheticSilverEntry" + status + history + bothFiles, "succeeded", Done());
+        f.Fabric.ProfilingRun = new("succeeded", T0.AddMinutes(-1), T0.AddMinutes(10), null, []);
+        var admin = As("admin");
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync($"/api/batches/{batch}/dq-review/decisions",
+            new { fileIds = new[] { A, B }, decision = "silver" })).StatusCode);
+        var originalRows = f.Silver.Rows;
+        try
+        {
+            f.Silver.Rows = SilverRows(batch, history);
+            f.Fabric.SilverStatus[f.Fabric.SilverStarts + 1] = status;
+            Assert.Equal(HttpStatusCode.Accepted, (await admin.PostAsJsonAsync($"/api/batches/{batch}/dq-review/silver-load",
+                new { fileIds = bothFiles ? new[] { A, B } : new[] { A } })).StatusCode);
+            var result = await Get("viewer", $"/api/batches/{batch}/ai-mapping-readiness");
+            Assert.Equal(expectedState, result.GetProperty("dq").GetProperty("state").GetString());
+            Assert.Equal(expectedReason, result.GetProperty("dq").GetProperty("reason").GetString());
+            Assert.False(result.GetProperty("canEnter").GetBoolean()); // No confirmed target in this test.
+            using var scope = f.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<MapsDbContext>();
+            var current = await db.Batches.SingleAsync(row => row.Id == Guid.Parse(batch));
+            var strict = await Maps.Api.Endpoints.MappingReadinessEndpoints.CheckDqAsync(current, db, f.Fabric,
+                f.Bronze, f.Meta, f.Silver, default);
+            Assert.Equal("unknown", strict.State);
+            Assert.Equal(history == "none" ? "silver_history_unavailable" : "silver_dq_run_mismatch", strict.Reason);
+        }
+        finally { f.Silver.Rows = originalRows; }
+    }
+
     static MetaResults Done() => new(
         [Col(A, 1, "고객ID", "bigint", 100, 100, "1", "100"), Col(A, 2, "고객명", "string", 100, 90, "가나다", "힣힣힣", 2, 4), Col(B, 1, "상담ID", "string", 50, 50, "A1", "Z9", 2, 2)],
         [Run(A, "dqa", 1, T0.AddMinutes(5)), Run(B, "dqb", 1, T0.AddMinutes(9))],
