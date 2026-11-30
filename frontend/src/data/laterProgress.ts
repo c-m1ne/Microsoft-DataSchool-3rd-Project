@@ -13,21 +13,22 @@ function mappingInput(release?: MappingExecutionRelease): NonNullable<LaterInput
  * 타겟 확정은 조회자도 읽지만 실행 · 골드 상태는 관리자 전용이라 조회자는 확정 여부까지만 읽는다.
  * 읽지 못한 값은 비워 둔다.
  */
-export async function readLaterInput(call: ApiCall, batchId: string, role: string, companyId?: string): Promise<LaterInput | undefined> {
+export async function readLaterInput(call: ApiCall, batchId: string, role: string, companyId?: string,
+  sharedApi?: ReturnType<typeof createMappingExecutionApi>): Promise<LaterInput | undefined> {
   const target = await call<{ state: string; revision?: string }>(`/api/batches/${encodeURIComponent(batchId)}/target`, { cache: 'no-store' }).catch(() => null);
   if (!target) return undefined;
   if (target.state !== 'confirmed' || !target.revision) return { target: 'none' };
   if (role !== 'admin') return { target: 'confirmed' };
   const revision = target.revision;
 
-  const api = createMappingExecutionApi(call);
+  const api = sharedApi ?? createMappingExecutionApi(call);
   // 원본 파일별로 따로 매핑한 타겟은 파일마다 실행 기록이 따로 있어서 파일 목록을 먼저 확인한다
   const fileIds = await independentFiles(call, batchId, revision, companyId);
   const scopes: Array<string | undefined> = fileIds.length === 2 ? fileIds : [undefined];
 
   const releases: Array<MappingExecutionRelease | undefined> = [];
   try {
-    for (const fileId of scopes) releases.push(await api.current(batchId, revision, undefined, fileId));
+    for (const fileId of scopes) releases.push(await api.currentForDisplay(batchId, revision, fileId));
   } catch {
     return { target: 'confirmed' };
   }

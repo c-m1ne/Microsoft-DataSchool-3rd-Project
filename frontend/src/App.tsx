@@ -68,7 +68,7 @@ function ProviderBridge({ children }: { children: ReactNode }) {
   // 2026-11-11(수) [개발계에서 Entra ID 로그인 사용]으로 Entra 사용 시 토큰 헤더로 API 호출하도록 수정
   const provider = useMemo(
     () => (base && role ? createApiProvider(base, role, entraEnabled ? getApiAuthHeaders : undefined) : emptyProvider),
-    [base, role, selectedId],
+    [base, role, selectedId, session],
   );
   return <DataProviderRoot provider={provider}><DirectCsvSessionProvider><DevAiFlowProvider>{children}</DevAiFlowProvider></DirectCsvSessionProvider></DataProviderRoot>;
 }

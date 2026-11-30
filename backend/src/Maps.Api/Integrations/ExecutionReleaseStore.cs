@@ -111,6 +111,7 @@ public sealed class ExecutionReleaseStore(MapsDbContext db, MappingExecutionEvid
 public sealed class ExecutionPackageStore(IJsonObjectStore writer, IJsonObjectReader reader, string rootUri)
 {
     const int MaxBytes = 4 * 1024 * 1024;
+    static readonly Lazy<DefaultAzureCredential> SharedCredential = new(() => new DefaultAzureCredential());
     static readonly UTF8Encoding Utf8 = new(false, true);
     static readonly Regex Digest = new(@"\A[0-9a-f]{64}\z", RegexOptions.CultureInvariant);
 
@@ -120,17 +121,25 @@ public sealed class ExecutionPackageStore(IJsonObjectStore writer, IJsonObjectRe
         var location = Stage12PhysicalReviewStore.ResolveOneLakeLocation(settings);
         if (location is null || !location.Prefix.EndsWith("/Files/pipeline", StringComparison.Ordinal) ||
             location.Prefix.Split('/').Any(p => p is "." or "..")) return null;
-        var container = new BlobServiceClient(location.ServiceUri, new DefaultAzureCredential())
+        var container = new BlobServiceClient(location.ServiceUri, SharedCredential.Value)
             .GetBlobContainerClient(location.Container);
         var root = $"abfss://{location.Container}@onelake.dfs.fabric.microsoft.com/{location.Prefix}";
         return new(new BlobJsonObjectStore(container, location.Prefix), new BlobJsonObjectReader(container, location.Prefix), root);
     }
 
     // Read-only verification of the immutable delivery before reserving a Fabric preparation job.
-    public async Task<bool> VerifyDeliveryAsync(MappingDeliveryReference delivery, CancellationToken ct) =>
-        await ReadPinnedAsync(delivery.TargetModelObjectKey, delivery.TargetModelSha256, ct) is not null &&
-        await ReadPinnedAsync(delivery.ColumnMappingObjectKey, delivery.ColumnMappingSha256, ct) is not null &&
-        await ReadPinnedAsync(delivery.ColumnMappingReceiptObjectKey, delivery.ColumnMappingReceiptSha256, ct) is not null;
+    public async Task<bool> VerifyDeliveryAsync(MappingDeliveryReference delivery, CancellationToken ct)
+    {
+        var objects = await ReadDeliveryObjectsAsync(delivery, ct);
+        return objects.All(bytes => bytes is not null);
+    }
+
+    // These independent reads use BlobJsonObjectReader, not the scoped EF Core DbContext.
+    Task<byte[]?[]> ReadDeliveryObjectsAsync(MappingDeliveryReference delivery, CancellationToken ct) =>
+        Task.WhenAll(
+            ReadPinnedAsync(delivery.TargetModelObjectKey, delivery.TargetModelSha256, ct),
+            ReadPinnedAsync(delivery.ColumnMappingObjectKey, delivery.ColumnMappingSha256, ct),
+            ReadPinnedAsync(delivery.ColumnMappingReceiptObjectKey, delivery.ColumnMappingReceiptSha256, ct));
 
     public async Task<bool> VerifyPreparedPackageAsync(MappingExecutionRelease release, CancellationToken ct)
     {
@@ -193,9 +202,10 @@ public sealed class ExecutionPackageStore(IJsonObjectStore writer, IJsonObjectRe
 
         using var doc = JsonDocument.Parse(bytes);
         var delivery = input.Delivery;
-        var targetBytes = await ReadPinnedAsync(delivery.TargetModelObjectKey, delivery.TargetModelSha256, ct);
-        var mappingBytes = await ReadPinnedAsync(delivery.ColumnMappingObjectKey, delivery.ColumnMappingSha256, ct);
-        var receiptBytes = await ReadPinnedAsync(delivery.ColumnMappingReceiptObjectKey, delivery.ColumnMappingReceiptSha256, ct);
+        var objects = await ReadDeliveryObjectsAsync(delivery, ct);
+        var targetBytes = objects[0];
+        var mappingBytes = objects[1];
+        var receiptBytes = objects[2];
         if (targetBytes is null || mappingBytes is null || receiptBytes is null) return null;
         using var target = JsonDocument.Parse(targetBytes);
         using var mapping = JsonDocument.Parse(mappingBytes);
