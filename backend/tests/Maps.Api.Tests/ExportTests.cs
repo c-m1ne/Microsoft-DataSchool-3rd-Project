@@ -26,11 +26,13 @@ public class ExportTests : IClassFixture<ExportTests.Factory>
         public string? Status { get; set; } = "InProgress";
         public List<(Guid Pipeline, string Table)> Started { get; } = [];
         public List<string?> Schemas { get; } = [];
-        public Task<string> StartAsync(Guid pipelineId, string tableName, string? schemaDdl, CancellationToken ct)
+        public List<string> ExportedAts { get; } = [];
+        public Task<string> StartAsync(Guid pipelineId, string tableName, string? schemaDdl, string exportedAt, CancellationToken ct)
         {
             if (FailStart) throw new HttpRequestException("down");
             Started.Add((pipelineId, tableName));
             Schemas.Add(schemaDdl);
+            ExportedAts.Add(exportedAt);
             return Task.FromResult(Guid.NewGuid().ToString("D"));
         }
         public Task<string?> ReadStatusAsync(Guid pipelineId, string jobId, CancellationToken ct) => Task.FromResult(Status);
@@ -116,7 +118,33 @@ public class ExportTests : IClassFixture<ExportTests.Factory>
         var ddl = "CREATE TABLE gold_ddl_ok (A VARCHAR(64) NOT NULL PRIMARY KEY, B DATETIME);";
         var r = await As("admin").PostAsJsonAsync($"/api/batches/{batch}/export", new { targetId = target, tableName = "gold_ddl_ok", schemaDdl = ddl });
         Assert.Equal(HttpStatusCode.Accepted, r.StatusCode);
-        Assert.Equal("CREATE TABLE gold_ddl_ok (A VARCHAR(64) NOT NULL PRIMARY KEY, B DATETIME)", Assert.Single(f.Runner.Schemas));
+        Assert.Equal("CREATE TABLE gold_ddl_ok (A VARCHAR(64) NOT NULL PRIMARY KEY, B DATETIME, EXPORTED_AT datetime2(0) NULL)", Assert.Single(f.Runner.Schemas));
+    }
+
+    // 2026-11-30(월) [내보낸 시각을 대상 테이블에 남기려고] EXPORTED_AT 컬럼과 한국 시간 전달 시험 추가
+    [Theory]
+    [InlineData(ExportEngines.SqlServer, "datetime2(0)")]
+    [InlineData(ExportEngines.PostgreSql, "timestamp(0)")]
+    [InlineData(ExportEngines.MySql, "datetime")]
+    public void Appends_exported_at_with_the_engine_time_type(string engine, string type)
+    {
+        Assert.Equal($"CREATE TABLE t (A INT, EXPORTED_AT {type} NULL)", ExportEndpoints.WithExportedAt("CREATE TABLE t (A INT)", engine));
+    }
+
+    [Fact]
+    public void Exported_at_text_is_korea_time()
+    {
+        Assert.Equal("2026-11-30 15:20:05", ExportEndpoints.KstText(new DateTime(2026, 11, 30, 6, 20, 5, DateTimeKind.Utc)));
+        Assert.Equal("2026-12-01 00:00:00", ExportEndpoints.KstText(new DateTime(2026, 11, 30, 15, 0, 0, DateTimeKind.Utc)));
+    }
+
+    [Fact]
+    public async Task Sends_the_exported_at_time_even_without_a_schema()
+    {
+        var (batch, target) = await Seed();
+        f.Runner.ExportedAts.Clear();
+        Assert.Equal(HttpStatusCode.Accepted, (await Start(batch, target, "gold_time")).StatusCode);
+        Assert.Matches(@"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$", Assert.Single(f.Runner.ExportedAts));
     }
 
     [Theory]
@@ -124,6 +152,7 @@ public class ExportTests : IClassFixture<ExportTests.Factory>
     [InlineData("CREATE TABLE gold_ddl_bad (A INT); DROP TABLE x")]
     [InlineData("CREATE TABLE gold_ddl_bad (A INT) -- x")]
     [InlineData("CREATE TABLE other_table (A INT)")]
+    [InlineData("CREATE TABLE gold_ddl_bad (A INT, exported_at DATETIME)")]
     public async Task Rejects_schema_that_is_not_one_create_table_for_the_same_table(string ddl)
     {
         var (batch, target) = await Seed();

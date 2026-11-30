@@ -158,7 +158,13 @@ export function createApiProvider(
     operationalMappingReview: role === 'admin' ? createOperationalMappingReviewApi(baseUrl, authHeaders) : undefined,
     mappingExecution: role === 'admin' ? createMappingExecutionApi(call) : undefined,
     // 2026-11-29(일) [Gold 테이블을 대상 DB로 내보내려고] 관리자 · 조회자에게 내보내기 API 연결 추가
-    goldExport: role === 'requester' ? undefined : createGoldExportApi(call),
+    // 2026-11-30(월) [Gold 테이블을 CSV로 내려받으려고] 파일 응답을 받는 호출 전달
+    goldExport: role === 'requester' ? undefined : createGoldExportApi(call, async (path) => {
+      const res = await fetch(baseUrl + path, { cache: 'no-store', headers: await authHeaders() });
+      if (!res.ok) throw Object.assign(new Error(await res.text()), { status: res.status });
+      const name = /filename="?([^";]+)"?/i.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? null;
+      return { blob: await res.blob(), filename: name };
+    }),
     // 2026-11-29(일) [Gold 적재가 끝났는데 결과 화면이 안 뜬다는 제보] 실제 환경에서도 Gold 적재 결과를 읽도록 연결 추가 (적재를 시작하기 전이면 404라 null)
     getGoldLoadResult: role === 'requester' ? undefined : async () => {
       const batch = getSelectedBatch();
