@@ -8,6 +8,7 @@
 // 2026-11-04(수) [화면설계서 CMN-001~005 구현]로 상단 헤더(주 메뉴 · 알림 · 모드 · 계정) 추가
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AiPrivacyPolicyModal } from '../components/AiPrivacyPolicyModal';
 import { useBatchPicker } from '../components/BatchPicker';
 import { env } from '../config/env';
 import { useMasking } from '../masking/MaskingContext';
@@ -17,6 +18,7 @@ import { useSelectedLinked } from '../session/selectedLinked';
 import { useSession } from '../session/SessionContext';
 import { ROLE_LABEL } from '../session/types';
 import { Logo } from '../pages/landing/LandingLayout';
+import { AI_POLICY_VERSION } from '../policy/aiPrivacyPolicy';
 import { THEME_OPTIONS, useTheme } from '../theme/ThemeContext';
 import { HEADER_H } from './chrome';
 import { RAIL_ICON } from './AppRail';
@@ -97,6 +99,8 @@ export function AppHeader({ notifications, security, conn }: Props) {
   const live = useLiveStages(true);
   const navigate = useNavigate();
   const [open, setOpen] = useState<Open>('');
+  // 2026-11-30(월) [AI 개인정보 처리 정책 옆 정책 보기 요청]으로 처리 방침 팝업 상태 추가
+  const [policyOpen, setPolicyOpen] = useState(false);
 
   if (!session) return null;
   const role = session.role;
@@ -256,9 +260,21 @@ export function AppHeader({ notifications, security, conn }: Props) {
                   <span style={{ fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 2, background: x.confirmed ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)', color: x.confirmed ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', border: x.confirmed ? '0' : '1px dashed var(--f6E6E73)' }}>{x.confirmed ? '확인됨' : '확인 필요'}</span>
                 </div>
               ))}
+              {/* 2026-11-30(월) [AI 개인정보 처리 정책이 미정이라 정책을 정하고 정책 보기를 두라는 요청]으로 AI 개인정보 처리 정책 행 추가. 확인은 정책 문서가 정해졌다는 뜻이고 서버가 설정을 읽은 것은 아니다 */}
+              <div style={{ display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr) auto', gap: 12, alignItems: 'center', minHeight: 38, borderTop: '1px solid var(--fF0F0F2)', fontSize: 13 }}>
+                <span style={{ color: 'var(--f6E6E73)' }}>AI 개인정보 처리 정책</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  개발계 초안 {AI_POLICY_VERSION}
+                  <button type="button" onClick={() => { setOpen(''); setPolicyOpen(true); }} style={{ font: 'inherit', fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 2, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
+                    정책 보기
+                  </button>
+                </span>
+                <span style={{ fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 2, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>확인</span>
+              </div>
             </div>
           </section>
         )}
+        {policyOpen && <AiPrivacyPolicyModal onClose={() => setPolicyOpen(false)} />}
 
         {open === 'gear' && (
           <div role="dialog" aria-label="설정" style={{ ...popStyle, right: 52, width: 360 }}>
