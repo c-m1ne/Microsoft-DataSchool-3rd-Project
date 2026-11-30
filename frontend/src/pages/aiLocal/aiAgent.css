@@ -91,6 +91,8 @@
 .maps-agent-composer-footer span{font-size:10.5px;color:#8e8e93;margin-left:4px;}
 .maps-agent-composer-footer .maps-agent-send{width:30px;height:30px;border-radius:8px;background:#1d1d1f;color:#fff;border-color:#1d1d1f;flex:none;}
 .maps-agent-composer-footer .maps-agent-send:disabled{opacity:.35;cursor:not-allowed;}
+.maps-agent-privacy-notice{margin:7px 0 0;display:flex;align-items:baseline;gap:5px;font-size:11px;line-height:1.5;color:#92400e;}
+.maps-agent-privacy-notice>span{flex:none;}
 .maps-agent-palette{position:absolute;left:13px;right:13px;bottom:100%;background:#fff;border:1px solid var(--claude-line);box-shadow:0 -8px 25px rgba(0,0,0,.09);border-radius:12px;padding:7px;display:flex;flex-direction:column;gap:2px;max-height:280px;overflow:auto;z-index:5;}
 .maps-agent-palette button{border:0;border-radius:7px;background:#fff;padding:9px 10px;text-align:left;display:flex;flex-direction:column;gap:2px;cursor:pointer;}
 .maps-agent-palette button.active,.maps-agent-palette button:hover{background:#f2f2f4;}
