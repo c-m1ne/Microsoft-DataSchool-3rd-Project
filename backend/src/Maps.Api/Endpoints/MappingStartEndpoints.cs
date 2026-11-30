@@ -37,7 +37,7 @@ public static class MappingStartEndpoints
                 var dq = await MappingReadinessEndpoints.CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct, selectedFiles);
                 if (dq.State != MappingReadinessEndpoints.Complete) return Blocked("MAPPING_START_DQ_SILVER_REQUIRED");
             }
-            else if (recommend == true || expectedTargetVersion is null)
+            else if (expectedTargetVersion is null)
                 return Blocked("MAPPING_START_FILE_REQUIRES_RULE_REVIEW");
 
             // Reuse the current authorized result without changing its revision or decisions.
@@ -61,7 +61,9 @@ public static class MappingStartEndpoints
             if (pin is null) return Blocked("MAPPING_START_DQ_SILVER_UNVERIFIED");
 
             // Do not replace the active review result while a prior decision remains in the ledger.
-            if (fileId is null && await TargetEndpoints.HasCurrentMappingDecisionsAsync(db, batchId, target.Version, ct))
+            var siblingFileId = fileId is null ? null : design?.Policy?.Sources?.SingleOrDefault(s => s.FileId != source.FileId)?.FileId;
+            if ((fileId is null || recommend == true) &&
+                await TargetEndpoints.HasCurrentMappingDecisionsAsync(db, batchId, target.Version, ct, siblingFileId))
                 return Blocked("MAPPING_START_EXISTING_DECISIONS");
             var confirmation = await TargetEndpoints.ActiveAsync(db, batchId, ct);
             if (confirmation is null || confirmation.Id != active.Id ||
@@ -70,7 +72,7 @@ public static class MappingStartEndpoints
 
             var result = await MappingResultRegistrar.RegisterConfirmedAsync(context.RequestServices,
                 batch, target, source, view, pin, context.User.Identity?.Name ?? "", ct,
-                recommend == true ? context : null);
+                recommend == true ? context : null, fileId, siblingFileId);
             if (result.State != "registered" || result.Record is null)
             {
                 if (result.Reason == "AZURE_OPENAI_UNAVAILABLE")

@@ -1,7 +1,7 @@
 // 2026-11-28(Sat) [mapping approval pins the selected Silver files] review each target column with its file and ordinal.
 import { useEffect, useRef, useState } from 'react';
 import { useConfirm } from '../../components/Confirm';
-import type { createTargetConfirmApi, MultiSourceMappingRule, SourceJoinDesign } from '../../data/targetConfirm';
+import type { createTargetConfirmApi, JoinAiSuggestion, MultiSourceMappingRule, SourceJoinDesign } from '../../data/targetConfirm';
 import { MappingExecutionPanel } from './MappingExecutionPanel';
 
 type Column = SourceJoinDesign['targetColumns'][number];
@@ -37,11 +37,44 @@ export function SourceMappingPanel({ api, design, onSaved }: {
       operation: rule.operation, argument: argumentText(rule) }])));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [aiSuggestions, setAiSuggestions] = useState<JoinAiSuggestion[] | null>(null);
+  const [aiRetry, setAiRetry] = useState(0);
   const [deliveryRefresh, setDeliveryRefresh] = useState(0);
   const [executing, setExecuting] = useState(false);
   const request = useRef<AbortController>();
   const receipt = useRef<{ key: string; id: string }>();
   useEffect(() => () => request.current?.abort(), []);
+
+  useEffect(() => {
+    setAiSuggestions(null);
+    setAiError('');
+    if (!join || !design.silverReady || !design.isActive || design.mappings !== null) {
+      setAiBusy(false);
+      return;
+    }
+    const controller = new AbortController();
+    setAiBusy(true);
+    void api.recommendSourceJoin(batchId, revision, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      if (result.batchId !== batchId || result.revision !== revision || result.modelUsed !== true ||
+          result.executionAllowed !== false || !Array.isArray(result.suggestions) ||
+          result.suggestions.length !== design.targetColumns.length ||
+          new Set(result.suggestions.map(s => s.targetColumnId)).size !== result.suggestions.length ||
+          !result.suggestions.every(s => design.targetColumns.some(t => t.id === s.targetColumnId) &&
+            typeof s.reason === 'string' && s.reason.length <= 160 &&
+            (s.fileId === null ? s.position === null : design.sources.some(f => f.fileId === s.fileId &&
+              f.columns.some(c => c.position === s.position)))))
+        throw new Error('AI 추천의 원본과 타겟 판본을 검증하지 못했어요.');
+      setAiSuggestions(result.suggestions);
+    }).catch(reason => {
+      if (!controller.signal.aborted) setAiError(reason instanceof Error ? reason.message : 'AI 추천에 실패했어요.');
+    }).finally(() => {
+      if (!controller.signal.aborted) setAiBusy(false);
+    });
+    return () => controller.abort();
+  }, [api, batchId, revision, join, design, aiRetry]);
 
   function update(id: string, value: Partial<Draft>) {
     setDrafts(current => ({ ...current, [id]: { ...(current[id] ?? blank), ...value } }));
@@ -137,12 +170,21 @@ export function SourceMappingPanel({ api, design, onSaved }: {
     <h3>통합 컬럼 매핑</h3>
     <p>{!design.silverReady ? '선택한 모든 원본의 최신 DQ와 Silver 적재가 확인돼야 매핑을 승인할 수 있어요.'
       : design.mappingCurrent ? '현재 Silver 판본으로 승인한 매핑이 있어요.' : '추천 또는 직접 선택한 컬럼과 변환을 검토해 주세요.'}</p>
-    <fieldset disabled={busy || executing}>
+    {aiBusy && <p role="status">AI가 매핑을 추천 중입니다...</p>}
+    {aiError && <p role="alert">{aiError}</p>}
+    {aiSuggestions && <p role="status">Azure OpenAI 추천 · 검토 전 후보</p>}
+    {join && design.silverReady && design.isActive && design.mappings === null &&
+      <button type="button" className="maps-local-button" disabled={aiBusy || busy || executing}
+        onClick={() => setAiRetry(value => value + 1)}>AI 추천 다시 시도</button>}
+    <fieldset disabled={busy || executing || aiBusy}>
       <legend>타겟 컬럼별 원본과 변환</legend>
       <div className="mt-tablewrap"><table className="mt-table">
         <thead><tr><th>타겟 컬럼</th><th>원본 파일</th><th>원본 컬럼</th><th>변환</th><th>검토</th></tr></thead>
         <tbody>{design.targetColumns.map((target, index) => {
           const draft = drafts[target.id] ?? blank;
+          const ai = aiSuggestions?.find(item => item.targetColumnId === target.id);
+          const aiFile = design.sources.find(item => item.fileId === ai?.fileId);
+          const aiColumn = aiFile?.columns.find(item => item.position === ai?.position);
           const operation = defaultOperation(target.dataType);
           const source = design.sources.find(item => item.fileId === draft.fileId);
           const suggested = design.provenance.find(row => row.targetColumnId === target.id);
@@ -171,6 +213,10 @@ export function SourceMappingPanel({ api, design, onSaved }: {
                 onChange={event => update(target.id, { argument: event.target.value })}
                 placeholder={draft.operation === 'parse_boolean' ? '{"Y":true,"N":false}' : 'yyyy-MM-dd'}/>}</td>
             <td>{rules[index] ? '검토 가능' : '설정 필요'}
+              {ai && <p>{aiColumn ? `AI 후보 · ${aiFile?.displayName} · ${aiColumn.name}` : 'AI 판단 보류'} · {ai.reason}</p>}
+              {aiFile && aiColumn && operation && <button type="button" className="maps-local-button"
+                onClick={() => update(target.id, { fileId: aiFile.fileId, position: aiColumn.position,
+                  operation, argument: '' })}>AI 후보 적용</button>}
               {field && <button type="button" className="maps-local-button" onClick={() => applyProvenance(target)}
                 title={`설계 출처 · ${basis!.displayName} · ${field.name}`}>설계 출처 적용</button>}</td>
           </tr>;

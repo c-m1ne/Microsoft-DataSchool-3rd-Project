@@ -1127,8 +1127,10 @@ public class WebMappingResultTests
         Assert.Single(delivery.RootElement.GetProperty("mappings").EnumerateArray());
     }
 
-    [Fact]
-    public async Task Common_target_pins_and_delivers_two_independent_rule_reviews()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Common_target_pins_and_delivers_two_independent_rule_reviews(bool recommend)
     {
         using var app = new App(stage12Enabled: true, realReviewAuthority: true);
         await app.SeedBatchAsync();
@@ -1205,7 +1207,10 @@ public class WebMappingResultTests
         string Start(string file) => routes + $"/mapping/start?fileId={file}&expectedTargetVersion={revision}";
         string Review(string file) => routes + $"/mapping/review?fileId={file}";
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(Start(Guid.NewGuid().ToString("D")), null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(Start(first) + "&recommend=true", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(
+            routes + $"/mapping/start?fileId={first}&recommend=true", null)).StatusCode);
+
+        app.Model.Answer = """{"recommendations":[]}""";
         var bindings = new List<string>();
         foreach (var input in inputs)
         {
@@ -1214,11 +1219,26 @@ public class WebMappingResultTests
             app.Meta.FailAggregateRead = true;
             try
             {
-                Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(Start(file), null)).StatusCode);
+                var startRoute = Start(file) + (recommend ? "&recommend=true" : "");
+                Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(startRoute, null)).StatusCode);
                 Assert.True(app.Meta.HistoryReads > historyReads);
             }
             finally { app.Meta.FailAggregateRead = false; }
             var review = await Json(await admin.GetAsync(Review(file)));
+            Assert.False(review.GetProperty("executionAllowed").GetBoolean());
+
+            if (recommend)
+            {
+                var aiScope = review.GetProperty("scope");
+                Assert.Equal("ai_mapping_suggestions",
+                    aiScope.GetProperty("recommendationKind").GetString());
+                Assert.True(aiScope.GetProperty("modelUsed").GetBoolean());
+
+                var modelCalls = app.Model.Count;
+                Assert.Equal(HttpStatusCode.NoContent,
+                    (await admin.PostAsync(Start(file) + "&recommend=true", null)).StatusCode);
+                Assert.Equal(modelCalls, app.Model.Count);
+            }
             var binding = review.GetProperty("binding");
             var resultVersion = binding.GetProperty("resultVersion").GetString();
             bindings.Add(resultVersion!);
@@ -1306,7 +1326,7 @@ public class WebMappingResultTests
         }
         Assert.Equal(2, await app.RecordCountAsync());
         Assert.Equal(8, app.ModelDelivery.Objects.Count);
-        Assert.Equal(0, app.Model.Count);
+        Assert.Equal(recommend ? 2 : 0, app.Model.Count);
         var published = app.ModelDelivery.Objects.Where(item => item.Key.Contains("/column_mapping/"))
             .Select(item => JsonDocument.Parse(item.Value)).ToList();
         try

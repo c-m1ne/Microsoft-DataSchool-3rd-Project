@@ -310,11 +310,11 @@ export function createOperationalMappingReviewApi(baseUrl: string, auth: () => P
     start: async (batchId: string, signal?: AbortSignal, expectedTargetVersion?: string, fileId?: string) => {
       await request(scoped(root(batchId) + '/mapping/start' + (expectedTargetVersion ? '?expectedTargetVersion=' + encodeURIComponent(expectedTargetVersion) : ''), fileId), { method: 'POST', signal });
     },
-    recommend: async (batchId: string, signal?: AbortSignal, expectedTargetVersion?: string) => {
-      await request(root(batchId) + '/mapping/start?recommend=true' + (expectedTargetVersion ? '&expectedTargetVersion=' + encodeURIComponent(expectedTargetVersion) : ''), { method: 'POST', signal });
+    recommend: async (batchId: string, signal?: AbortSignal, expectedTargetVersion?: string, fileId?: string) => {
+      await request(scoped(root(batchId) + '/mapping/start?recommend=true' + (expectedTargetVersion ? '&expectedTargetVersion=' + encodeURIComponent(expectedTargetVersion) : ''), fileId), { method: 'POST', signal });
     },
-    ask: async (snapshot: OperationalReview, tableId: string, question: string, recentTurns: {role: 'user' | 'assistant'; text: string}[]) => {
-      const response = await request(root(snapshot.batchId) + '/mapping/ask', { method: 'POST',
+    ask: async (snapshot: OperationalReview, tableId: string, question: string, recentTurns: {role: 'user' | 'assistant'; text: string}[], fileId?: string) => {
+      const response = await request(scoped(root(snapshot.batchId) + '/mapping/ask', fileId), { method: 'POST',
         body: JSON.stringify({ ...snapshot.binding, tableId, question, recentTurns }) });
       const answer = await response.json() as { answer?: unknown };
       if (!text(answer.answer) || answer.answer.length > 2400) throw new Error('AI 답변을 확인하지 못했어요.');

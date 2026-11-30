@@ -76,7 +76,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
   // 2026-11-27(금) [원본 컬럼을 끌어 타겟에 놓아 직접 매핑하는 요청]으로 끌기 상태 추가
   const [dragSource, setDragSource] = useState<string>();
   const [dropTarget, setDropTarget] = useState<string>();
-  const [agentOpen, setAgentOpen] = useState(!fileId);
+  const [agentOpen, setAgentOpen] = useState(true);
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState<{role: 'user' | 'assistant'; text: string}[]>([]);
   const [asking, setAsking] = useState(false);
@@ -109,20 +109,20 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
       .then(() => api.read(batchId, controller.signal, fileId)).then(async value => {
       if (controller.signal.aborted) return;
       assertSelectedTarget(value, initialTarget);
-      if (!fileId && !value.decisions.length && value.scope.recommendationKind !== 'ai_mapping_suggestions') {
+      if (!value.decisions.length && value.scope.recommendationKind !== 'ai_mapping_suggestions') {
         try {
           setRecommending(true);
           try {
-            await api.recommend(batchId, controller.signal, initialTarget?.revision);
+            await api.recommend(batchId, controller.signal, initialTarget?.revision, fileId);
           } finally {
             if (!controller.signal.aborted) setRecommending(false);
           }
-          value = await api.read(batchId, controller.signal);
+          value = await api.read(batchId, controller.signal, fileId);
         } catch (e) {
           if (!controller.signal.aborted) {
             setError(e instanceof Error ? e.message : 'AI 추천에 실패했어요.');
             // A failed response may follow a successful registration; never display a stale draft.
-            value = await api.read(batchId, controller.signal);
+            value = await api.read(batchId, controller.signal, fileId);
           }
         }
       }
@@ -152,10 +152,10 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
         await api.start(batchId, undefined, initialTarget?.revision, fileId);
         const prepared = await api.read(batchId, undefined, fileId);
         assertSelectedTarget(prepared, initialTarget);
-        if (!fileId && !prepared.decisions.length && prepared.scope.recommendationKind !== 'ai_mapping_suggestions') {
+        if (!prepared.decisions.length && prepared.scope.recommendationKind !== 'ai_mapping_suggestions') {
           setRecommending(true);
           try {
-            await api.recommend(batchId, undefined, initialTarget?.revision);
+            await api.recommend(batchId, undefined, initialTarget?.revision, fileId);
           } finally {
             setRecommending(false);
           }
@@ -198,7 +198,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
     const prompt = question.trim();
     setAsking(true); setAskError('');
     try {
-      const answer = await api.ask(serverSnapshot, table, prompt, turns.slice(-6));
+      const answer = await api.ask(serverSnapshot, table, prompt, turns.slice(-6), fileId);
       setTurns(previous => [...previous, {role:'user', text:prompt}, {role:'assistant', text:answer}]);
       setQuestion('');
     } catch (e) { setAskError(e instanceof Error ? e.message : 'AI 답변을 확인하지 못했어요.'); }
@@ -379,7 +379,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
               <div className="am-unified-graph-heading">
                 <h3>컬럼 연결 검토</h3>
                 <div className="am-unified-graph-actions">
-                  {!fileId && <button type="button" className="maps-local-button" onClick={() => setAgentOpen(v => !v)}>{agentOpen ? 'MAPSgent 닫기' : 'MAPSgent 열기'}</button>}
+                  <button type="button" className="maps-local-button" onClick={() => setAgentOpen(v => !v)}>{agentOpen ? 'MAPSgent 닫기' : 'MAPSgent 열기'}</button>
                   <button type="button" className="maps-local-button dark" disabled={busy || asking || !confirmable.length}
                     onClick={() => confirmRecommendations()}>일괄 확정 · {confirmable.length}개</button>
                 </div>
@@ -575,7 +575,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
         onClick={() => void perform(undefined, true)}>매핑 후보 다시 준비</button>}
     </div>}
     {workspace?.before}
-    {!fileId && !workspace && !agentOpen && <div className="am-operational-actions"><button type="button" className="maps-local-button" onClick={() => setAgentOpen(true)}>MAPSgent</button></div>}
+    {!workspace && !agentOpen && <div className="am-operational-actions"><button type="button" className="maps-local-button" onClick={() => setAgentOpen(true)}>MAPSgent</button></div>}
     <AgentSplitLayout storageKey="mapping" defaultAgentWidth={400} agentOpen={agentOpen} agent={agent}>
       {waiting ? <section className="am-operational-graph" aria-label="컬럼 연결 검토" aria-busy="true">
         <div className="am-unified-graph-heading"><h3>컬럼 연결 검토</h3></div>

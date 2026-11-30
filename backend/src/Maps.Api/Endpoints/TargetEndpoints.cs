@@ -47,6 +47,8 @@ public static partial class TargetEndpoints
         g.MapPost("revoke-with-mapping", RevokeWithMappingAsync).RequireAuthorization(Policies.AdminOnly);
         g.MapGet("source-join/{revision}", ReadSourceJoinAsync).RequireAuthorization(Policies.AdminOrViewer);
         g.MapPost("source-join", SaveSourceJoinAsync).RequireAuthorization(Policies.AdminOnly);
+        g.MapPost("source-join/{revision}/recommend", RecommendSourceJoinAsync)
+            .RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
         g.MapPost("publish-model", PublishModelAsync).RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
         g.MapPost("publish-model-with-mapping", PublishMappedModelAsync).RequireAuthorization(Policies.AdminOnly).ExcludeFromDescription();
         MapCustomerTargetInventory(app);
@@ -74,10 +76,12 @@ public static partial class TargetEndpoints
         db.Decisions.AsNoTracking().Where(d => d.BatchId == batchId && d.Stage == StageTarget &&
             d.Action == Confirm && d.RevertedByDecisionId == null && d.Target != revision).Select(d => d.Target);
 
-    internal static Task<bool> HasCurrentMappingDecisionsAsync(MapsDbContext db, Guid batchId, string revision, CancellationToken ct)
+    internal static Task<bool> HasCurrentMappingDecisionsAsync(MapsDbContext db, Guid batchId, string revision, CancellationToken ct, string? siblingFileId = null)
     {
         var others = OtherConfirmedRevisions(db, batchId, revision);
-        var otherApprovals = db.MappingApprovals.AsNoTracking().Where(a => a.BatchId == batchId && others.Contains(a.TargetVersion));
+        var otherApprovals = db.MappingApprovals.AsNoTracking().Where(a => a.BatchId == batchId &&
+            (others.Contains(a.TargetVersion) || (siblingFileId != null && a.TargetVersion == revision &&
+                a.SourceSystemId == TargetSourceBinding.SystemId && a.SourceTableId == siblingFileId)));
         var otherIds = otherApprovals.Select(a => a.DecisionId);
         var otherBulkIds = otherApprovals.Where(a => a.BulkDecisionId != null).Select(a => a.BulkDecisionId);
         return db.Decisions.AsNoTracking().AnyAsync(d => d.BatchId == batchId &&

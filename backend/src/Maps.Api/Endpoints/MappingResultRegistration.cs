@@ -207,7 +207,8 @@ public static class MappingResultRegistrar
     // Only the server start endpoint supplies these verified inputs, not a client draft.
     internal static async Task<RegistrationOutcome> RegisterConfirmedAsync(IServiceProvider services,
         Batch batch, ConfirmedTarget target, Stage12SourceBinding source, SourceSchemaView view,
-        MappingReviewEvidence evidence, string actor, CancellationToken ct, HttpContext? recommendation = null)
+        MappingReviewEvidence evidence, string actor, CancellationToken ct, HttpContext? recommendation = null,
+        Guid? fileId = null, string? siblingFileId = null)
     {
         var writer = services.GetRequiredService<IMappingResultWriter>();
         if (!writer.Writable) return RegistrationOutcome.Skipped("store_not_configured");
@@ -219,8 +220,12 @@ public static class MappingResultRegistrar
         {
             var otherRevisions = TargetEndpoints.OtherConfirmedRevisions(db, batch.Id, target.Version);
             var initial = await TargetEndpoints.ActiveAsync(db, batch.Id, ct);
-            var initialResult = await db.MappingResultRecords.AsNoTracking().Where(r => r.BatchId == batch.Id && !otherRevisions.Contains(r.TargetVersion))
-                .OrderByDescending(r => r.Sequence).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct);
+            var scopedResults = db.MappingResultRecords.AsNoTracking().Where(r => r.BatchId == batch.Id);
+            scopedResults = fileId is null
+                ? scopedResults.Where(r => !otherRevisions.Contains(r.TargetVersion))
+                : scopedResults.Where(r => r.SourceFileId == fileId && r.TargetVersion == target.Version);
+            var initialResult = await scopedResults.OrderByDescending(r => r.Sequence)
+                .Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct);
             if (initial is null || initial.Target != target.Version || initial.Note != target.StructureFingerprint)
                 return RegistrationOutcome.Skipped("MAPPING_AI_SCOPE_CHANGED");
 
@@ -283,8 +288,8 @@ public static class MappingResultRegistrar
             }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             // A recommendation cannot replace a result after a user has made a server decision.
             var latest = await TargetEndpoints.ActiveAsync(db, batch.Id, ct);
-            var latestResult = await db.MappingResultRecords.AsNoTracking().Where(r => r.BatchId == batch.Id && !otherRevisions.Contains(r.TargetVersion))
-                .OrderByDescending(r => r.Sequence).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct);
+            var latestResult = await scopedResults.OrderByDescending(r => r.Sequence)
+                .Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct);
             var latestView = await BronzeSourceEndpoints.CurrentViewAsync(batch.Id, source.FileId,
                 services.GetRequiredService<ISourceSchemaReader>(), ct);
             var latestEvidence = latestView is null || latestView.Revision != view.Revision ||
@@ -292,7 +297,7 @@ public static class MappingResultRegistrar
                 ? null : await services.GetRequiredService<MappingReviewEvidenceReader>().ReadAsync(batch, source.FileId, latestView, ct);
             if (latest is null || latest.Id != initial.Id || latest.Target != initial.Target ||
                 latest.Note != initial.Note || latestResult != initialResult || latestEvidence != evidence ||
-                await TargetEndpoints.HasCurrentMappingDecisionsAsync(db, batch.Id, target.Version, ct))
+                await TargetEndpoints.HasCurrentMappingDecisionsAsync(db, batch.Id, target.Version, ct, siblingFileId))
                 return RegistrationOutcome.Skipped("MAPPING_AI_SCOPE_CHANGED");
             input = input with { Kind = AiKind, Response = final, RuleMapping = mapping };
         }

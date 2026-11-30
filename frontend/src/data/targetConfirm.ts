@@ -50,6 +50,8 @@ export type SourceJoinPlan = { schemaVersion: 'maps.source-join.v1'; baseFileId:
   comparison: 'exact'; edges: SourceJoinEdge[] };
 export type MultiSourceMappingRule = { targetColumnId: string; fileId: string | null; source: SourceJoinKey | null;
   operation: string; args: Record<string, unknown> };
+export type JoinAiSuggestion = { targetColumnId: string; fileId: string | null; position: number | null; reason: string };
+export type JoinAiResult = { batchId: string; revision: string; modelUsed: true; executionAllowed: false; suggestions: JoinAiSuggestion[] };
 export type SourceJoinDesign = { batchId: string; revision: string; join: SourceJoinPlan | null;
   targetColumns: Array<{ id: string; name: string; dataType: string | null; primaryKey: boolean }>;
   provenance: Array<{ targetColumnId: string; fileId: string; sourceColumnPosition: number }>;
@@ -62,6 +64,9 @@ const messages: Record<string, string> = {
   TARGET_JOIN_KEY_MISMATCH: 'JOIN 키의 이름, 위치 또는 자료형이 달라요. 원본 스키마를 다시 확인해 주세요.',
   TARGET_MULTI_MAPPING_INVALID: '매핑엔진에서 지원하는 타겟 자료형, 원본 컬럼과 변환 규칙을 확인해 주세요.',
   TARGET_MULTI_SILVER_REQUIRED: '선택한 모든 원본의 DQ와 Silver 적재를 확인해 주세요.',
+  AZURE_OPENAI_UNAVAILABLE: 'Azure AI 추천에 연결하지 못했어요.',
+  MAPPING_AI_SCOPE_LIMIT: 'AI 추천은 원본 및 타겟 컬럼 각각 최대 64개를 지원해요.',
+  MAPPING_AI_SCOPE_CHANGED: '현재 타겟 판본 또는 검토 상태를 다시 확인해 주세요.',
   TARGET_SELECTION_EXECUTION_LOCKED: '이 배치에 진행 중이거나 승인된 실행이 있어 타겟을 변경할 수 없어요. 먼저 실행 상태를 확인해 주세요.',
   TARGET_SCOPE_CHANGED: '타겟 판본이 변경됐어요. 목록을 다시 확인해 주세요.',
   TARGET_BATCH_CLOSED: '종료된 배치의 타겟은 삭제할 수 없어요.',
@@ -196,6 +201,8 @@ export function createTargetConfirmApi(base: string, auth: () => Promise<Record<
   return {
     getSourceJoin: (batchId: string, revision: string, signal: AbortSignal) =>
       send(`${path(batchId)}/source-join/${encodeURIComponent(revision)}`, { signal }) as Promise<SourceJoinDesign>,
+    recommendSourceJoin: (batchId: string, revision: string, signal: AbortSignal) =>
+      send(`${path(batchId)}/source-join/${encodeURIComponent(revision)}/recommend`, { method: 'POST', signal }) as Promise<JoinAiResult>,
     saveSourceJoin: (batchId: string, revision: string, requestId: string, join: SourceJoinPlan, signal: AbortSignal,
       mappings?: MultiSourceMappingRule[]) =>
       send(`${path(batchId)}/source-join`, { method: 'POST', signal,
