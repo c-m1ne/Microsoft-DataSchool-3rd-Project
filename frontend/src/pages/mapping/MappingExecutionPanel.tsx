@@ -69,26 +69,38 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
   }, [api, batchId, targetVersion, requestKey, fileId]);
 
   useEffect(() => {
-    if (!api || !releaseId || !polling || disabled || working || !currentVerified) return;
-    const readRelease = api.read;
+    if (!api || !releaseId || !polling || disabled || working || verifiedKey !== requestKey) return;
+    const readRelease = api.readForDisplay;
     const id = releaseId;
     const controller = new AbortController();
     let next: number;
+    let failures = 0;
     async function read() {
       try {
-        const latest = await readRelease(batchId, id, controller.signal, fileId);
+        const latest = await readRelease(batchId, id, fileId);
         if (controller.signal.aborted) return;
         setRelease(latest);
+        if (failures > 0) {
+          setLoaded(true);
+          setError('');
+          failures = 0;
+        }
         if (executionDisplay(latest).polling) next = window.setTimeout(read, 5000);
       } catch (error) {
         if (controller.signal.aborted) return;
         setLoaded(false);
         setError(executionError(error));
+        const status = (error as { status?: number })?.status;
+        const transient = status === undefined || status === 408 || status === 429 || status >= 500;
+        if (transient && failures < 5) {
+          failures += 1;
+          next = window.setTimeout(read, Math.min(30000, 5000 * 2 ** (failures - 1)));
+        }
       }
     }
     next = window.setTimeout(read, 5000);
     return () => { controller.abort(); window.clearTimeout(next); };
-  }, [api, batchId, releaseId, polling, disabled, working, currentVerified, requestKey, fileId]);
+  }, [api, batchId, releaseId, polling, disabled, working, verifiedKey, requestKey, fileId]);
 
   if (!api) return render ? <>{render(
     <div className="am-finish-buttons"><button type="button" className="maps-local-button dark" disabled>매핑엔진실행</button>

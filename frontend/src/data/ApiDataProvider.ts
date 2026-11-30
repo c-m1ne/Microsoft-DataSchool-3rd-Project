@@ -73,7 +73,6 @@ function parseBody(err: unknown): { code?: string; message?: string; errors?: Re
 }
 
 // 2026-11-11(수) [개발계에서 Entra ID 로그인 사용]으로 인증 헤더를 바깥에서 받도록 수정 (없으면 개발용 역할 헤더)
-const readLater = createLaterReader();
 
 export function createApiProvider(
   baseUrl: string,
@@ -132,6 +131,15 @@ export function createApiProvider(
     }
   };
 
+  const readLater = createLaterReader();
+  // Only progress-display GETs use this bounded read. Approval and dispatch retain their existing contracts.
+  const displayCall = async <T>(path: string, init?: RequestInit): Promise<T> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60000);
+    try { return await call<T>(path, { ...init, signal: controller.signal }); }
+    finally { clearTimeout(timer); }
+  };
+  const mappingApi = role === 'admin' ? createMappingExecutionApi(call, displayCall) : undefined;
   const post = (path: string, body?: unknown) => call<void>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
 
   const allowDirectCsv = role === 'admin' && (entraEnabled || (import.meta.env.MODE === 'development' &&
@@ -141,7 +149,7 @@ export function createApiProvider(
     kind: 'api',
     getMappingWebPreview: role === 'requester' ? undefined : createMappingWebPreviewApi(baseUrl, authHeaders),
     operationalMappingReview: role === 'admin' ? createOperationalMappingReviewApi(baseUrl, authHeaders) : undefined,
-    mappingExecution: role === 'admin' ? createMappingExecutionApi(call) : undefined,
+    mappingExecution: mappingApi,
     // 2026-11-29(일) [Gold 테이블을 대상 DB로 내보내려고] 관리자 · 조회자에게 내보내기 API 연결 추가
     // 2026-11-30(월) [Gold 테이블을 CSV로 내려받으려고] 파일 응답을 받는 호출 전달
     goldExport: role === 'requester' ? undefined : createGoldExportApi(call, async (path) => {
@@ -306,20 +314,21 @@ export function createApiProvider(
     getImportRun: (batchId) => call<ImportRun>(`/api/batches/${batchId}/import/run`),
     // 2026-11-19(목) [진행 현황이 선택한 회원사의 현재 단계를 색으로 보여주려고] 제출 요약 · 프로파일링 · DQ 리뷰 결과로 단계 상태 계산을 연결 (회원사 계정에는 진행 현황이 없어 null)
     getProgress: async () => {
-      const batchId = role === 'requester' ? null : getSelectedBatch()?.id;
+      const selected = role === 'requester' ? null : getSelectedBatch();
+      const batchId = selected?.id;
       if (!batchId) return null;
-      const summary = await call<BatchSummary>(`/api/batches/${batchId}/summary`).catch(() => null);
+      const summary = await displayCall<BatchSummary>(`/api/batches/${batchId}/summary`).catch(() => null);
       if (!summary) return null;
       const [profiling, review] = summary.reviewedAt
-        ? await Promise.all([readResult<ProfilingResult>('/profiling').catch(() => null), readResult<DqReviewResult>('/dq-review').catch(() => null)])
+        ? await Promise.all([displayCall<ProfilingResult>(`/api/batches/${batchId}/profiling`).catch(() => null), displayCall<DqReviewResult>(`/api/batches/${batchId}/dq-review`).catch(() => null)])
         : [null, null];
       // 2026-11-23(월) [적재를 관리자가 시작하게 바뀌어서] 적재 중 · 실패 · 끝남을 단계에 보여주려고 확인 전에는 적재 실행 상태도 함께 읽도록 추가
-      const run = summary.startedAt && !summary.reviewedAt ? await call<IngestRun>(`/api/batches/${batchId}/run`).catch(() => null) : null;
+      const run = summary.startedAt && !summary.reviewedAt ? await displayCall<IngestRun>(`/api/batches/${batchId}/run`).catch(() => null) : null;
       const snapshot = buildProgress(summary, profiling, review, run);
       // 2026-11-29(일) [하단바가 타겟 모델 설계 · AI 매핑 · 골드 적재 단계의 할 일을 보이게 해 달라는 요청]으로 실버 적재가 끝난 건은 뒤 단계 상태도 읽어 채우도록 추가
       if (snapshot.stages[4].state === 'done' && !summary.finishedAt && !summary.rejectedAt) {
         // 2026-11-29(일) [뒤 단계 읽기가 느려 하단바와 AI 매핑 잠금이 계속 확인 중으로 남던 문제]로 기다리는 시간을 제한하고 늦게 끝난 값은 다음 읽기에 쓰도록 수정
-        const later = await readLater(batchId, () => readLaterInput(call, batchId, role, getSelectedBatch()?.companyId));
+        const later = await readLater(batchId, () => readLaterInput(displayCall, batchId, role, selected?.companyId, mappingApi));
         snapshot.todo = applyLaterStages(snapshot.stages, later, ROUTES.aiTargetPreview) ?? snapshot.todo;
       }
       return snapshot;

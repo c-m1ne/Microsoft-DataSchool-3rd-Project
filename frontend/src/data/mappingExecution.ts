@@ -1,4 +1,6 @@
 // 2026-11-26(목) [골드 테이블 적재 화면에서 적재를 시작하려고] 골드 적재 시작 · 상태 조회와 안내 문구 추가
+import { createMappingDisplayReader } from './mappingDisplayReader.mjs';
+
 type ApiCall = <T>(path: string, init?: RequestInit) => Promise<T>;
 
 export interface MappingExecutionRelease {
@@ -45,7 +47,7 @@ export interface GoldLoadStatus {
   retryAllowed?: boolean;
 }
 
-export function createMappingExecutionApi(call: ApiCall) {
+export function createMappingExecutionApi(call: ApiCall, displayCall: ApiCall = call) {
   const root = (batchId: string) => `/api/batches/${encodeURIComponent(batchId)}/mapping-execution/releases`;
   const release = (batchId: string, releaseId: string) => `${root(batchId)}/${encodeURIComponent(releaseId)}`;
   const targetQuery = (targetVersion: string, fileId?: string) =>
@@ -54,7 +56,16 @@ export function createMappingExecutionApi(call: ApiCall) {
     if (fileId && value && value.fileId !== fileId) throw new Error('Execution release file scope mismatch.');
     return value;
   }
+  const display = createMappingDisplayReader({
+    readCurrent: async (batchId, targetVersion, fileId) =>
+      verifyFile(await displayCall<MappingExecutionRelease | undefined>(`${root(batchId)}/current${targetQuery(targetVersion, fileId)}`), fileId),
+    readRelease: async (batchId, releaseId, fileId) =>
+      verifyFile(await displayCall<MappingExecutionRelease>(release(batchId, releaseId)), fileId),
+    isActive: value => executionDisplay(value).polling === true,
+  });
   return {
+    currentForDisplay: display.current,
+    readForDisplay: display.read,
     current: async (batchId: string, targetVersion: string, signal?: AbortSignal, fileId?: string) =>
       verifyFile(await call<MappingExecutionRelease | undefined>(`${root(batchId)}/current${targetQuery(targetVersion, fileId)}`, { signal }), fileId),
     read: async (batchId: string, releaseId: string, signal?: AbortSignal, fileId?: string) =>
