@@ -206,6 +206,21 @@ test('recommendation and evidence chat use the current batch API', async t => {
   assert.equal(JSON.parse(mock.mock.calls[1].arguments[1].body).resultFingerprint,snapshot.binding.resultFingerprint);
 });
 
+test('independent recommendation and evidence chat retain the selected file scope', async t => {
+  const mock = t.mock.method(globalThis, 'fetch', async url => url.includes('/mapping/ask?')
+    ? new Response(JSON.stringify({answer:'Synthetic explanation'}), {status:200})
+    : new Response(null, {status:204}));
+  const api = createOperationalMappingReviewApi('https://api.example.test', async () => ({}));
+  const fileId = '11111111-1111-4111-8111-111111111111';
+  await api.recommend(batchId, undefined, snapshot.binding.targetVersion, fileId);
+  await api.ask(snapshot, target.tableId, 'Explain mapping', [], fileId);
+  const urls = mock.mock.calls.map(call => new URL(call.arguments[0]));
+  assert.equal(urls[0].searchParams.get('recommend'), 'true');
+  assert.equal(urls[0].searchParams.get('fileId'), fileId);
+  assert.equal(urls[0].searchParams.get('expectedTargetVersion'), snapshot.binding.targetVersion);
+  assert.equal(urls[1].searchParams.get('fileId'), fileId);
+});
+
 test('explicit recommendation confirmation stages unique registered links without guessing transformations', () => {
   const { buildRecommendedChoices, confirmableRecommendationLinks, overlayReviewDrafts } = module.exports;
   const extra = { ...source, columnId: 'column-2', name: 'TEXT_SOURCE' };

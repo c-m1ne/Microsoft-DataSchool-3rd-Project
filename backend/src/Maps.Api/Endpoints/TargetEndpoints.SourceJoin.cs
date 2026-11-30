@@ -92,6 +92,76 @@ public static partial class TargetEndpoints
         }
     }
 
+    // Read-only model candidates; this route never saves JOIN, review, or execution decisions.
+    static async Task<IResult> RecommendSourceJoinAsync(Guid batchId, string revision, MapsDbContext db,
+        ITargetDocumentReader targets, ISourceSchemaReader schemas, MappingReviewEvidenceReader evidence,
+        HttpContext context, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!Id(revision)) return Bad("Invalid target revision.");
+        var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.Id == batchId &&
+            b.FinishedAt == null && b.RejectedAt == null, ct);
+        if (batch is null) return Results.NotFound();
+        try
+        {
+            var design = await LoadJoinDesignAsync(db, batch, revision, targets, ct);
+            if (design is null || design.Policy.Join is null)
+                return Conflict("TARGET_JOIN_UNAVAILABLE", "A confirmed JOIN is required.");
+            if (design.Policy.Mapping is not null)
+                return Conflict("MAPPING_AI_SCOPE_CHANGED", "Existing mapping decisions are preserved.");
+            var active = await ActiveAsync(db, batchId, ct);
+            if (active?.Id != design.Decision.Id)
+                return Conflict("MAPPING_AI_SCOPE_CHANGED", "Select the current target revision first.");
+            var sources = await LoadJoinSourcesAsync(db, batchId, design.Policy.Sources!, schemas, ct);
+            var pins = await MultiSourceMapping.ReadPinsAsync(batch, design.Policy, schemas, evidence, ct);
+            if (sources is null || pins is null)
+                return Conflict("TARGET_MULTI_SILVER_REQUIRED", "Current Source and Silver evidence is required.");
+            var fields = sources.Values.OrderBy(s => s.FileId, StringComparer.Ordinal)
+                .SelectMany((s, index) => s.Columns.Select(c => new
+                {
+                    FileId = s.FileId, c.Position,
+                    Candidate = new MappingAiSource($"source-{index + 1}-{c.Position}",
+                        $"source_{index + 1}.{c.Name}", c.SourceDataType ?? "unknown")
+                })).ToArray();
+            var selection = design.Design.Tables.Single();
+            var targetColumns = design.Structure.Tables.Single().Columns.Select(c => new MappingAiTarget(
+                c.ColumnId, c.Name, selection.Columns?.SingleOrDefault(x => x.ColumnId == c.ColumnId)?.DataType ?? "unknown")).ToArray();
+            if (fields.Length is < 1 or > 64 || targetColumns.Length is < 1 or > 64)
+                return Conflict("MAPPING_AI_SCOPE_LIMIT", "Up to 64 Source and Target columns are supported.");
+            if (!AzureOpenAiEvidenceAssistant.IsEnabled(context.RequestServices.GetRequiredService<IConfiguration>()))
+                return Results.Json(new { code = "AZURE_OPENAI_UNAVAILABLE" }, statusCode: 503);
+            var answers = await AzureOpenAiMappingSuggestionAssistant.GenerateAsync(context,
+                fields.Select(f => f.Candidate).ToArray(), targetColumns);
+            var latest = await LoadJoinDesignAsync(db, batch, revision, targets, ct);
+            var latestActive = await ActiveAsync(db, batchId, ct);
+            var latestPins = latest is null ? null : await MultiSourceMapping.ReadPinsAsync(batch, latest.Policy, schemas, evidence, ct);
+            if (latest is null || latestActive?.Id != design.Decision.Id || latest.Decision.Id != design.Decision.Id ||
+                latest.Policy.Mapping is not null || latestPins is null ||
+                MultiSourceMapping.Digest(latestPins) != MultiSourceMapping.Digest(pins) ||
+                MultiSourceMapping.Digest(latest.Policy) != MultiSourceMapping.Digest(design.Policy))
+                return Conflict("MAPPING_AI_SCOPE_CHANGED", "Current Source or Target revision changed.");
+            var suggestions = targetColumns.Select(t =>
+            {
+                var answer = answers[t.Id];
+                var field = fields.SingleOrDefault(f => f.Candidate.Id == answer.SourceId);
+                if (field is not null && t.Id == selection.PrimaryKeyColumnId &&
+                    design.Policy.Join.Edges.Any(e => e.ReferenceFileId == field.FileId && e.Kind == "LEFT"))
+                    return new { targetColumnId = t.Id, fileId = (string?)null, position = (int?)null,
+                        reason = "A nullable LEFT JOIN reference cannot populate the target primary key." };
+                return new { targetColumnId = t.Id, fileId = field?.FileId, position = (int?)field?.Position, reason = answer.Reason };
+            }).ToArray();
+            return Results.Ok(new { batchId, revision, modelUsed = true, executionAllowed = false, suggestions });
+        }
+        catch (AzureEvidenceUnavailableException)
+        {
+            return Results.Json(new { code = "AZURE_OPENAI_UNAVAILABLE" }, statusCode: 503);
+        }
+        catch (TargetStoreException)
+        {
+            return Conflict("TARGET_DOCUMENT_UNVERIFIED", "The target revision could not be verified.");
+        }
+    }
+
     static async Task<IResult> SaveSourceJoinAsync(Guid batchId, SaveSourceJoinBody body, MapsDbContext db,
         ITargetStore store, ITargetDocumentReader targets, ISourceSchemaReader schemas, ClaimsPrincipal user,
         MappingReviewEvidenceReader evidence, HttpResponse response, CancellationToken ct)

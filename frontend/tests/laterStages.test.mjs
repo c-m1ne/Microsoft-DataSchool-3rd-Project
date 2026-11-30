@@ -106,16 +106,43 @@ test('원본 파일별 골드 적재 상태는 읽지 못한 파일이 있으면
 // 2026-11-29(일) [뒤 단계 읽기가 느려도 진행 현황이 막히지 않게 했는지 확인하려고] 읽기 대기 제한 시험 추가
 import { createLaterReader } from '../src/data/laterReader.mjs';
 
-test('느린 읽기는 정해진 시간만 기다리고 지난번 값을 쓰며 끝나면 다음 호출에서 새 값을 쓴다', async () => {
+test('returns the cached value while a refresh is pending and uses the completed value', { timeout: 2000 }, async (t) => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+
   const read = createLaterReader({ ttlMs: 100, waitMs: 20 });
-  const slow = () => new Promise((resolve) => setTimeout(() => resolve('new'), 60));
+
   assert.equal(await read('a', () => Promise.resolve('first')), 'first');
-  await new Promise((resolve) => setTimeout(resolve, 110));
-  const started = Date.now();
+
+  now += 101;
+
+  let complete;
+  const pending = new Promise((resolve) => {
+    complete = resolve;
+  });
+
+  let refreshCalls = 0;
+  const slow = () => {
+    refreshCalls += 1;
+    return pending;
+  };
+
   assert.equal(await read('a', slow), 'first');
-  assert.ok(Date.now() - started < 55);
-  await new Promise((resolve) => setTimeout(resolve, 70));
-  assert.equal(await read('a', () => Promise.resolve('unused')), 'new');
+  assert.equal(refreshCalls, 1);
+
+  complete('new');
+  await pending;
+
+  assert.equal(await read('a', () => {
+    assert.fail('Refresh must not run before TTL expires');
+  }), 'new');
+
+  now += 100;
+
+  assert.equal(
+    await read('a', () => Promise.resolve('refreshed')),
+    'refreshed'
+  );
 });
 
 test('처음부터 느리면 값 없이 돌려주고 읽기가 실패해도 오류를 던지지 않는다', async () => {

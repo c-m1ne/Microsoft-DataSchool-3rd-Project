@@ -117,8 +117,8 @@ test('mapping scope selectors are blocked during unsaved review and active opera
 test('mapping recommendation uses the shared spinner only while the recommendation request is active', () => {
   const panel = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /import \{ WaitingCard \} from '\.\.\/\.\.\/components\/WaitingCard';/);
-  assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId, controller\.signal, initialTarget\?\.revision\);\s*\} finally \{\s*if \(!controller\.signal\.aborted\) setRecommending\(false\);/);
-  assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId, undefined, initialTarget\?\.revision\);\s*\} finally \{\s*setRecommending\(false\);/);
+  assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId, controller\.signal, initialTarget\?\.revision, fileId\);\s*\} finally \{\s*if \(!controller\.signal\.aborted\) setRecommending\(false\);/);
+  assert.match(panel, /setRecommending\(true\);\s*try\s*\{\s*await api\.recommend\(batchId, undefined, initialTarget\?\.revision, fileId\);\s*\} finally \{\s*setRecommending\(false\);/);
   assert.match(panel, /const waiting = busy && \(!snapshot \|\| recommending\)/);
   assert.match(panel, /<AgentSplitLayout storageKey="mapping"[\s\S]*?agent=\{agent\}>[\s\S]*?\{waiting \? <section[\s\S]*?<WaitingCard ring minHeight=\{240\}/);
   // 2026-11-30(월) [AI 매핑 에이전트를 타겟 설계 에이전트와 같은 모양으로 바꾸는 요청]으로 에이전트 틀 사용 시험으로 수정
