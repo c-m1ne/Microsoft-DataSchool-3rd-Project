@@ -1,4 +1,3 @@
-// 2026-11-27(금) [표준사전 화면을 우리 UI 규칙에 맞춰 바꾸면서 동작은 그대로 두려고] 화면 틀과 기능 연결이 유지되는지 확인하는 테스트 추가
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -12,8 +11,15 @@ test('표준사전은 결정 이력과 같은 PaneFrame 틀을 쓰고 사전 종
   assert.match(page, /onClick: \(\) => \{ clear\(\); setCategory\(label\); \}/);
 });
 
-test('조회 · 설명 · 페이지 이동 기능 연결은 그대로다', () => {
-  for (const s of ["api.browse(kind, text, number, referenceCategory ? '' : companyId, signal)", "modelUsed: false", "void ask('overview')", "void ask('scope')", 'id="snapshot-term-query"', 'aria-label="공개 표준 검색"', 'aria-label="AI Agent"', 'storageKey="dictionary"', 'void search(submitted, page.page - 1)', 'void search(submitted, page.page + 1)']) assert.ok(page.includes(s), s);
+test('Dictionary browsing, search and pagination remain available', () => {
+  for (const s of ["api.browse(kind, text, number, referenceCategory ? '' : companyId, signal)", 'id="snapshot-term-query"', 'aria-label="공개 표준 검색"', 'void search(submitted, page.page - 1)', 'void search(submitted, page.page + 1)']) assert.ok(page.includes(s), s);
+});
+
+test('Dictionary has no agent panel, splitter or agent-only row controls', () => {
+  for (const marker of ['AgentSplitLayout', 'dict-agent', 'dict-turns', 'AI Agent', 'setSelected', 'setAnswers', 'function ask(', 'aria-pressed']) assert.ok(!page.includes(marker), marker);
+  assert.match(page, /<section className="dict-panel"/);
+  assert.match(page, /<td className="dict-term">\{term\.label\}<\/td>/);
+  assert.doesNotMatch(css, /\.dict-agent|\.dict-turns/);
 });
 
 test('스타일은 모드별 색 토큰만 쓰고 직접 쓴 색이 없다', () => {
