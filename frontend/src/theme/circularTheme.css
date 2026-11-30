@@ -4,3 +4,10 @@
 :root[data-circular] .lp-hero canvas,:root[data-circular] .l6-bgwrap canvas{display:none}
 :root[data-circular] .lp-hero,:root[data-circular] .l6-bgwrap{background:url('./circular/hero.jpg') center/cover no-repeat}
 :root[data-circular] .maps-app-root{background:url('./circular/app.jpg') center top/cover fixed no-repeat !important}
+/* 2026-11-30(월) [서큘러 랜딩에 붓으로 그리는 이펙트 요청]으로 메인 히어로는 다발이 없는 바탕 그림으로 바꾸고, 붓질로 다발을 드러내는 애니메이션 추가 */
+:root[data-circular] .lp-hero.main.lp-brush{background-image:url('./circular/hero-base.jpg')}
+.maps-brush{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.maps-brush path{stroke-dasharray:1 2;stroke-dashoffset:1}
+.maps-brush.go path{animation:maps-brush var(--dur) var(--ease) var(--delay) both}
+@keyframes maps-brush{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){.maps-brush path{animation:none!important;stroke-dashoffset:0!important}}

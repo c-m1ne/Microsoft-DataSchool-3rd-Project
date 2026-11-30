@@ -117,3 +117,25 @@ test('서버 연결됨은 관리자는 하단 상태 바(개인정보 가림 옆
   const header = read('../src/layout/AppHeader.tsx');
   assert.match(header, /\{isRequester && \(\s*<span role="status" aria-label="연결 상태"/);
 });
+
+// 2026-11-30(월) [서큘러 랜딩에 붓으로 그리는 이펙트(2안) 요청]으로 시험 추가
+test('서큘러 랜딩은 다발 없는 바탕 위에 붓질 마스크로 곡선 다발을 드러낸다', () => {
+  const home = read('../src/pages/landing/LandingHome.tsx');
+  assert.match(home, /theme === 'circular'/);
+  assert.match(home, /\{brush && <BrushHero \/>\}/);
+  const hero = read('../src/pages/landing/BrushHero.tsx');
+  assert.match(hero, /<mask id="maps-brush-tr"/);
+  assert.match(hero, /<mask id="maps-brush-br"/);
+  assert.match(hero, /mask="url\(#maps-brush-br\)"/);
+  const css = read('../src/theme/circularTheme.css');
+  assert.match(css, /\.lp-hero\.main\.lp-brush\{background-image:url\('\.\/circular\/hero-base\.jpg'\)\}/);
+  assert.match(css, /prefers-reduced-motion:reduce\)\{\.maps-brush path\{animation:none!important/);
+});
+
+test('붓질 좌표는 위쪽 다발 5줄, 아래쪽 다발 9줄이다(아래쪽 끝 2줄이 맨 아래 빨간 선을 덮는다)', () => {
+  const src = read('../src/pages/landing/brushStrokes.ts');
+  const tr = src.split('export const BR_STROKES')[0].match(/d: 'M/g) ?? [];
+  const br = src.split('export const BR_STROKES')[1].match(/d: 'M/g) ?? [];
+  assert.equal(tr.length, 5);
+  assert.equal(br.length, 9);
+});
