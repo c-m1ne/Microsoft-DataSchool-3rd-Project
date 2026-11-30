@@ -1,3 +1,4 @@
+// 2026-11-30(월) [고양이를 빼 달라는 추가 요청]으로 대기 중 고양이 게임을 없애고 결과가 준비되면 바로 결과를 보이도록 수정
 // 2026-11-22(일) [프로파일링과 DQ 검사를 한 단계로 합치고 실버 적재 단계를 나눠서] 단계 이름 수정
 // 2026-11-04(수) [화면설계서 SCR-005 구현]로 Bronze 적재 화면(요청사 확인 · 관리자 확인) 추가
 // 2026-11-16(월) [결과를 기다리는 동안 지루하지 않도록] 대기 중 고양이 게임을 붙이고 결과가 준비돼도 게임이 끝날 때까지 알림과 버튼만 보여주도록 수정
@@ -6,7 +7,6 @@ import { useNavigate } from 'react-router-dom';
 import { useBronzeStart } from '../../components/BronzeStart';
 import { EmptyStage, INBOX_ICON } from '../../components/EmptyStage';
 import { useToast } from '../../components/Toast';
-import { WaitCompanion } from '../../components/WaitCompanion';
 import { WaitingCard } from '../../components/WaitingCard';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { BronzeFile, BronzeResult } from '../../data/types';
@@ -42,14 +42,11 @@ export function BronzePage() {
   const selected = useSelectedBatch();
   const [result, setResult] = useState<BronzeResult | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
-  const [gameActive, setGameActive] = useState(false);
-  const [released, setReleased] = useState(false);
   // 2026-11-17(화) [결과를 끝내 못 읽었을 때 "등록된 데이터 없음"과 구분하려고] 조회 실패 상태와 다시 불러오기 횟수 추가
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   // 2026-11-23(월) [브론즈 적재를 관리자가 시작하게 바뀌어서] 적재 전에는 이 화면에서도 시작 버튼을 보여주도록 추가
   const bronze = useBronzeStart({ onStarted: () => setAttempt((n) => n + 1) });
-  const holding = result !== undefined && gameActive && !released;
 
   useEffect(() => {
     let alive = true;
@@ -94,7 +91,7 @@ export function BronzePage() {
 
   // 2026-11-27(금) [이 버튼이 가는 곳이 프로파일링 화면이라] 데이터 준비하러 가기를 프로파일링 하러 가기로 수정
   const actLabel = '프로파일링 하러 가기';
-  const actions = result && !holding ? (
+  const actions = result ? (
     <button
       type="button"
       disabled={hold ? !canAct || busy : busy}
@@ -132,22 +129,8 @@ export function BronzePage() {
             </button>
           }
         />
-      ) : result === undefined || holding ? (
-        <WaitingCard
-          title={result === undefined ? '적재 결과를 불러오는 중이에요' : '적재 결과가 준비됐어요'}
-          description={result === undefined ? '잠시만 기다려 주세요. 보통 1분 안에 끝나요, 길어지면 최대 5분까지 기다려요' : '게임을 마친 뒤 결과를 확인해 주세요'}
-          minHeight={0}
-          done={result !== undefined}
-          action={
-            result !== undefined ? (
-              <button type="button" onClick={() => setReleased(true)} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 22px', borderRadius: 12, border: 0, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', cursor: 'pointer' }}>
-                결과 보기
-              </button>
-            ) : undefined
-          }
-        >
-          <WaitCompanion done={result !== undefined} nextLabel="결과 보기" onNext={() => setReleased(true)} onActiveChange={setGameActive} />
-        </WaitingCard>
+      ) : result === undefined ? (
+        <WaitingCard minHeight={0} title="적재 결과를 불러오는 중이에요" description="잠시만 기다려 주세요. 보통 1분 안에 끝나요, 길어지면 최대 5분까지 기다려요" />
       ) : result === null ? (
         // 2026-11-18(수) [용어를 회원사 · 업로드 · 제출로 통일하고 관리자는 회원사를 먼저 고르게] 빈 화면 안내와 버튼 수정
         <EmptyStage

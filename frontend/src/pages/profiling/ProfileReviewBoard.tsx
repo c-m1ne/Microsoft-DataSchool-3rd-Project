@@ -1,4 +1,5 @@
 // 2026-11-30(월) [요약 칸 이모티콘을 연한 파랑 원 + 남색 선 아이콘으로 바꿔 달라는 요청]으로 이모티콘을 BadgeIcon으로 교체
+// 2026-11-30(월) [전체 행 · 전체 컬럼 · 누락 · 형식 불일치 칸의 이모티콘과 값 유형의 주황 동그라미를 빼 달라는 추가 요청]으로 요약 칸 아이콘과 MarkDot 제거
 // 2026-11-30(월) [오른쪽 컬럼 상세 박스가 왼쪽 목록보다 짧게 끝나서]로 두 박스의 높이를 같게 늘려 아래까지 채우도록 수정
 // 2026-11-30(월) [개발계 확인용 표시를 지우고 요약 카드 글씨를 선명하게, 아이콘 자리에 이모티콘을 넣어 달라는 요청]으로 범례 제거와 요약 카드 수정
 // 2026-11-28(토) [승인된 프로파일링 리뷰 목업 반영]으로 요약 카드 · 컬럼 표 · 상세 패널 화면 추가 (확인 전 영역은 개발계에서 빨강 · 주황 박스로 표시)
@@ -8,7 +9,6 @@ import type { ProfilingColumn, ProfilingFile } from '../../data/types';
 import { badCount, distributionNote, filterRows, hasDistribution, missRate, segments, summarize, valueType } from './profileReview.mjs';
 import type { ReviewFilter } from './profileReview.mjs';
 import { BadgeIcon, type BadgeIconName } from '../../components/BadgeIcon';
-import { MarkDot } from './ReviewMark';
 
 const n = (v: number) => v.toLocaleString('ko-KR');
 const dash = <span style={{ color: 'var(--f6E6E73)' }}>—</span>;
@@ -164,7 +164,7 @@ export function ProfileReviewBoard({ files, fileLabel, onFile }: { files: Profil
             {chip('dist', '값 분포 있음')}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: GRID, gap: 12, alignItems: 'center', minHeight: 40, padding: '0 12px', background: 'var(--bF5F5F7)', borderRadius: 4, fontSize: 12, fontWeight: 700, color: 'var(--f6E6E73)' }}>
-            <span>컬럼</span><span>추론 타입</span><span>값 유형<MarkDot kind="orange" note="semantic_status에 어떤 값이 오는지, 그 값을 화면에 어떻게 보일지 데이터 팀 확인 전" /></span>
+            <span>컬럼</span><span>추론 타입</span><span>값 유형</span>
             <span style={{ textAlign: 'right' }}>누락률</span><span style={{ textAlign: 'right' }}>고유값</span><span style={{ textAlign: 'right' }}>형식 불일치</span>
           </div>
           {rows.map((c) => {
