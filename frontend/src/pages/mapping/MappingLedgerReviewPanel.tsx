@@ -461,7 +461,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
               <div className="am-finish-toolbar" role="group" aria-label="매핑결과저장, 타겟모델저장, 매핑엔진 실행 버튼">
                 <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || !allReviewed || !drafts.length}
                   onClick={() => void completeReview()}>매핑결과저장</button>
-                <button type="button" className="maps-local-button dark" disabled={busy || executionBusy || executionPreparing || !complete}
+                <button type="button" className="maps-local-button dark am-target-model-save" disabled={busy || executionBusy || executionPreparing || !complete || delivered}
                   onClick={() => void publish()}>타겟모델저장</button>
                 {executionButtons}
               </div>

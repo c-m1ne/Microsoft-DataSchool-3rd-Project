@@ -8,7 +8,7 @@ const compiled = ts.transpileModule(readFileSync(new URL('../src/data/mappingExe
 });
 const exports = {};
 new Function('exports', compiled.outputText)(exports);
-const { executionDisplay, isPrepared, isCandidateReady, createMappingExecutionApi } = exports;
+const { executionDisplay, isPrepared, isExecutionReady, isCandidateReady, createMappingExecutionApi } = exports;
 
 test('a finished Fabric job cannot stand in for verified preparation or candidate data', () => {
   const notebook = { fabricStatus: 'Completed', preparationPending: true };
@@ -26,6 +26,18 @@ test('the preparation gate requires an active release and verified package', () 
   assert.equal(isPrepared(verified), true);
   assert.equal(isPrepared({ ...verified, revokedAt: '2026-01-01' }), false);
   assert.equal(isPrepared({ ...verified, preparedAt: null }), false);
+});
+
+test('deferred input permits execution without claiming the package or Gold candidate is ready', () => {
+  const deferred = { preparationCode: 'preparation.deferred.v1', preparedAt: null, preparationPending: false };
+  assert.equal(isPrepared(deferred), false);
+  assert.equal(isExecutionReady(deferred), true);
+  assert.equal(isCandidateReady(deferred), false);
+  assert.equal(isExecutionReady({ ...deferred, revokedAt: '2026-01-01' }), false);
+  assert.equal(isExecutionReady({ ...deferred, preparationPending: true }), false);
+  assert.match(executionDisplay(deferred).text, /실행 시 패키지 검증/);
+  const panel = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /const prepared = isExecutionReady\(release\)/);
 });
 
 test('existing release discovery uses a read and shares the selected batch and target scope', async () => {
@@ -159,7 +171,7 @@ test('매핑엔진 실행 상태를 확인하거나 준비하는 동안 타겟�
   assert.match(exec, /const preparing = working \|\| loading \|\| Boolean\(release\?\.preparationPending\)/);
   assert.match(ledger, /onPreparingChange=\{setExecutionPreparing\}/);
   assert.match(ledger, /<OperationalWorkbookButton[^>]*disabled=\{busy \|\| executionBusy \|\| executionPreparing \|\| !complete\}/);
-  assert.match(ledger, /disabled=\{busy \|\| executionBusy \|\| executionPreparing \|\| !complete\}\s*onClick=\{\(\) => void publish\(\)\}/);
+  assert.match(ledger, /disabled=\{busy \|\| executionBusy \|\| executionPreparing \|\| !complete \|\| delivered\}\s*onClick=\{\(\) => void publish\(\)\}/);
 });
 
 // 2026-11-27(금) [타겟모델 저장 중 다른 화면에 갔다 오면 AI 매핑 메뉴가 막히던 제보]로 방어 시험 추가
@@ -244,4 +256,28 @@ test('blocker retirement pins the release, version and observed job; no automati
   assert.ok(panel.includes('blocker && !blocker.retirementAllowed'));
   assert.ok(panel.includes('if (!accepted) return;'));
   assert.ok(panel.indexOf('api.retireBlocker(batchId, latest.releaseId, blocker)') < panel.indexOf("api.transition(batchId, latest.releaseId, 'activate')"));
+});
+
+
+test('a verified delivery disables the gray target save button while a new revision can be saved', () => {
+  const ledger = readFileSync(new URL('../src/pages/mapping/MappingLedgerReviewPanel.tsx', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/pages/mapping/mapping.css', import.meta.url), 'utf8');
+  assert.match(ledger, /const delivered = executionStatus\?\.deliveryVerified === true/);
+  assert.match(ledger, /className="maps-local-button dark am-target-model-save" disabled=\{[^}]*\|\| delivered\}/);
+  assert.match(css, /\.am-target-model-save:disabled\s*\{[^}]*background: var\(--bF2F2F4\)/);
+});
+
+test('one execution click continues from verified input to approval, activation and start', () => {
+  const panel = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /api\.prepare\(batchId, targetVersion, latest\.releaseId, fileId\)[\s\S]*?isExecutionReady\(checked\)[\s\S]*?latest = checked;[\s\S]*?api\.transition\(batchId, latest\.releaseId, 'approve'\)[\s\S]*?api\.transition\(batchId, latest\.releaseId, 'activate'\)[\s\S]*?api\.transition\(batchId, latest\.releaseId, 'start'\)/);
+  assert.match(panel, /checked\.releaseId !== latest\.releaseId/);
+});
+
+test('a completed pre-package failure can retry only when the server permits it', () => {
+  const failed = { preparationCode: 'preparation.claim_failed.v1', preparedAt: null,
+    dispatchedAt: 'x', completedAt: 'y', executionStatus: 'FAILED', fabricStatus: 'Failed' };
+  assert.match(executionDisplay({ ...failed, executionRetryAllowed: true }).text, /재시도 가능/);
+  assert.doesNotMatch(executionDisplay(failed).text, /재시도 가능/);
+  assert.equal(executionDisplay({ ...failed, preparationFailureAwaitingFabric: true }).polling, true);
+  assert.equal(isCandidateReady(failed), false);
 });

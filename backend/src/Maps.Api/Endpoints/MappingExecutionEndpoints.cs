@@ -19,6 +19,8 @@ public static partial class MappingExecutionEndpoints
     const string PreparationFailed = "preparation.failed.v1";
     const string PreparationCancelled = "preparation.cancelled.v1";
     const string VerifiedPreparation = "package.content.verified.v1";
+    const string DeferredPreparationCode = "preparation.deferred.v1";
+    const string ClaimedPreparationFailedCode = "preparation.claim_failed.v1";
     static readonly Regex CodePattern = new(@"\A[A-Za-z0-9_]{1,96}\z", RegexOptions.CultureInvariant);
 
     internal static bool IsService(ClaimsPrincipal user, IConfiguration settings)
@@ -79,20 +81,35 @@ public static partial class MappingExecutionEndpoints
         row.ExecutionStatus == "DISPATCH_RESERVED" && row.ExecutionCode is null && NoClaimOrOutput(row);
 
     public static bool CanRetryExecution(MappingExecutionRelease row, string? fabricStatus) =>
-        fabricStatus == "Failed" && row.BatchId != Guid.Empty && Active(row) && RegisteredUnclaimedDispatch(row);
+        fabricStatus == "Failed" && row.BatchId != Guid.Empty &&
+        ((ActiveReservation(row) && RegisteredUnclaimedDispatch(row)) ||
+         (row.RevokedAt is null && row.ActiveBatchId == row.BatchId && FailedBeforePackage(row) &&
+          row.ApprovedAt is not null && row.ActivatedAt is not null &&
+          row.DispatchId is { } dispatch && dispatch != Guid.Empty &&
+          row.DispatchedBy is { } actor && actor != Guid.Empty && row.DispatchedAt is not null &&
+          Guid.TryParseExact(row.FabricJobId, "D", out var job) && job != Guid.Empty));
+
+    public static bool FailedBeforePackage(MappingExecutionRelease row) =>
+        (row.PreparationCode is DeferredPreparationCode or ClaimedPreparationFailedCode) &&
+        row.ExecutionStatus == "FAILED" && row.CompletedAt is not null &&
+        row.ClaimId is { } claim && claim != Guid.Empty && row.ClaimedAt is not null &&
+        row.PreparedAt is null && row.PackageUri is null && row.PackageSha256 is null &&
+        row.JoinBaseRows is null && row.JoinOutputRows is null &&
+        row.GoldMappingRunId is null && row.GoldDispatchId is null && row.GoldClaimId is null &&
+        row.GoldFabricJobId is null && row.GoldStatus is null && row.GoldCode is null && row.GoldCompletedAt is null;
 
     const string RetiredUnclaimed = "RETIRED_UNCLAIMED";
 
     static bool ReplacementReady(MappingExecutionRelease row) =>
         row.Id != Guid.Empty && row.BatchId != Guid.Empty && row.CustomerId != Guid.Empty &&
         row.FileId != Guid.Empty && row.RevokedAt is null && row.ActivatedAt is null &&
-        row.ActiveBatchId is null && PackageVerified(row) && Undispatched(row);
+        row.ActiveBatchId is null && ExecutionInputVerified(row) && Undispatched(row);
 
     // Never discard another source's work for the same target decision. A new decision can
     // supersede an older target only after its own current evidence has been checked by the caller.
     public static bool CanReplaceBlocker(MappingExecutionRelease blocker, MappingExecutionRelease replacement,
         Guid? blockerTarget, Guid? replacementTarget) =>
-        ReplacementReady(replacement) && blocker.Id != Guid.Empty && blocker.Id != replacement.Id &&
+        ReplacementReady(replacement) && PackageVerified(replacement) && blocker.Id != Guid.Empty && blocker.Id != replacement.Id &&
         blocker.BatchId == replacement.BatchId && blocker.CustomerId == replacement.CustomerId &&
         blocker.ActiveBatchId == replacement.BatchId && blocker.FileId != Guid.Empty &&
         (blocker.FileId == replacement.FileId ||
@@ -101,7 +118,7 @@ public static partial class MappingExecutionEndpoints
 
     public static bool CanRetireUnclaimedBlocker(MappingExecutionRelease row, string? fabricStatus) =>
         row.BatchId != Guid.Empty && row.ActiveBatchId == row.BatchId &&
-        row.ApprovedAt is not null && row.ActivatedAt is not null && PackageVerified(row) &&
+        row.ApprovedAt is not null && row.ActivatedAt is not null && ExecutionInputVerified(row) &&
         ((fabricStatus is "Failed" or "Cancelled") && RegisteredUnclaimedDispatch(row) ||
          fabricStatus is null && Undispatched(row));
 
@@ -290,7 +307,7 @@ public static partial class MappingExecutionEndpoints
         }
         if (release is null) return Conflict("mapping_execution_delivery_required");
         if (release.RevokedAt is not null) return Conflict("mapping_execution_revoked");
-        if (PackageVerified(release)) return View(release);
+        if (ExecutionInputVerified(release)) return View(release);
         if (release.ApprovedAt is not null) return Conflict("mapping_execution_legacy_package_requires_review");
         string? previousJobId = null;
         string? previousStatus = null;
@@ -325,56 +342,18 @@ public static partial class MappingExecutionEndpoints
             return Unavailable("mapping_execution_delivery_unavailable");
         }
 
-        // Reserve before calling Fabric. An ambiguous response must not launch a second preparation.
-        release.PreparationCode = PreparationPending;
-        release.FabricJobId = null;
-        if (!await store.SaveAsync(release, ct)) return Busy();
+        // Never dispatch a standalone preparation notebook for a new attempt.
+        // Legacy in-flight preparation remains readable and may finish normally.
+        // Do not retire a different active release before its replacement package is verified.
+        if (await store.HasOtherActiveReleaseAsync(batchId, release.Id, ct))
+            return Conflict("mapping_execution_batch_active");
         if (previousJobId is not null)
             services.GetRequiredService<ILogger<ExecutionReleaseStore>>().LogInformation(
-                "Retrying terminal Fabric preparation: release {ReleaseId}, previous job {JobId}, status {Status}",
+                "Replacing terminal legacy preparation with pipeline preparation: release {ReleaseId}, previous job {JobId}, status {Status}",
                 release.Id, previousJobId, previousStatus);
-        string jobId;
-        try
-        {
-            jobId = await jobs.StartPreparationAsync(input.Request(release.Id), ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            var status = (ex as HttpRequestException)?.StatusCode;
-            services.GetRequiredService<ILogger<ExecutionReleaseStore>>().LogWarning(
-                "Fabric preparation dispatch failed: {FailureType}, HTTP {StatusCode}", ex.GetType().Name, status);
-            if (FabricMappingJobs.IsDefinitePreparationRejection(ex))
-            {
-                // The service explicitly rejected this request or authentication failed before dispatch.
-                // Preserve optimistic concurrency; never clear an ambiguous reservation or a recorded job.
-                if (release.FabricJobId is not null || release.PreparationCode != PreparationPending) return Busy();
-                release.PreparationCode = null;
-                if (!await store.SaveAsync(release, ct)) return Busy();
-                var code = status switch
-                {
-                    System.Net.HttpStatusCode.BadRequest => "mapping_preparation_fabric_bad_request",
-                    System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden => "mapping_preparation_fabric_permission_required",
-                    System.Net.HttpStatusCode.NotFound => "mapping_preparation_fabric_item_not_found",
-                    System.Net.HttpStatusCode.TooManyRequests => "mapping_preparation_fabric_rate_limited",
-                    _ => "mapping_preparation_fabric_authentication_failed",
-                };
-                return Unavailable(code);
-            }
-            return Results.Json(new { releaseId = release.Id, code = "mapping_preparation_dispatch_failed" }, statusCode: 503);
-        }
-
-        try
-        {
-            await store.SetPreparationJobAsync(release.Id, PreparationPending, jobId, ct);
-            return Results.Accepted(StatusPath(batchId, release.Id), new { releaseId = release.Id, fabricJobId = jobId });
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            // Fabric has accepted the job; a local persistence failure must not unlock another dispatch.
-            services.GetRequiredService<ILogger<ExecutionReleaseStore>>().LogWarning(
-                "Fabric preparation job registration failed: {FailureType}", ex.GetType().Name);
-            return Results.Json(new { releaseId = release.Id, code = "mapping_preparation_dispatch_failed" }, statusCode: 503);
-        }
+        release.PreparationCode = DeferredPreparationCode;
+        release.FabricJobId = null;
+        return await store.SaveAsync(release, ct) ? View(release) : Busy();
     }
 
     static string StatusPath(Guid batch, Guid release) => $"/api/batches/{batch:D}/mapping-execution/releases/{release:D}";
@@ -386,6 +365,8 @@ public static partial class MappingExecutionEndpoints
         preparationPending = terminalCode is null && row.PreparationCode == PreparationPending,
         preparationRetryAllowed = CanRetryPreparation(row, fabricStatus),
         executionRetryAllowed = CanRetryExecution(row, fabricStatus),
+        preparationFailureAwaitingFabric = FailedBeforePackage(row) &&
+            fabricStatus is null or "NotStarted" or "InProgress" or "Unavailable",
         preparationJobRegistered = row.DispatchId is null && row.FabricJobId is not null,
         row.ExecutionStatus, row.ExecutionCode, row.CompletedAt, fabricStatus, row.JoinBaseRows, row.JoinOutputRows,
         mappingRunId = row.GoldMappingRunId,
@@ -406,7 +387,7 @@ public static partial class MappingExecutionEndpoints
     {
         if (row.DispatchId is null && (row.PreparationCode is PreparationFailed or PreparationCancelled))
             return View(row, row.PreparationCode == PreparationFailed ? "Failed" : "Cancelled");
-        if (row.CompletedAt is not null || row.DispatchId is null && row.PreparationCode != PreparationPending ||
+        if ((row.CompletedAt is not null && !FailedBeforePackage(row)) || row.DispatchId is null && row.PreparationCode != PreparationPending ||
             !Guid.TryParse(row.FabricJobId, out var jobId) ||
             FabricMappingJobs.Create(http, settings) is not { } jobs) return View(row);
         try
@@ -433,7 +414,7 @@ public static partial class MappingExecutionEndpoints
         if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
         var row = await store.FindAsync(batchId, releaseId, ct);
         if (row is null) return Results.NotFound();
-        if (row.RevokedAt is not null || !PackageVerified(row))
+        if (row.RevokedAt is not null || !ExecutionInputVerified(row))
             return Conflict("mapping_execution_package_or_approval_unavailable");
         if (!await AllowsCustomerAsync(db, batchId, row.CustomerId, ct)) return Results.Forbid();
         if (await store.CurrentAsync(row, ct) is null) return Conflict(Rejected);
@@ -450,7 +431,7 @@ public static partial class MappingExecutionEndpoints
         if (!Ready(settings, store)) return Unavailable("mapping_execution_configuration_required");
         var row = await store.FindAsync(batchId, releaseId, ct);
         if (row is null) return Results.NotFound();
-        if (row.RevokedAt is not null || row.ApprovedAt is null || !PackageVerified(row)) return Conflict("mapping_execution_approval_required");
+        if (row.RevokedAt is not null || row.ApprovedAt is null || !ExecutionInputVerified(row)) return Conflict("mapping_execution_approval_required");
         if (!await AllowsCustomerAsync(db, batchId, row.CustomerId, ct)) return Results.Forbid();
         if (await store.CurrentAsync(row, ct) is null) return Conflict(Rejected);
         if (row.ActivatedAt is not null) return View(row);
@@ -580,9 +561,25 @@ public static partial class MappingExecutionEndpoints
         return await store.SaveAsync(row, ct) ? View(row) : Busy();
     }
 
-    static bool Active(MappingExecutionRelease row) =>
+    // Approval of the pinned input permits dispatch, not data writes. Authorization and Gold
+    // continue to require the independently verified package.
+    static bool ActiveReservation(MappingExecutionRelease row) =>
         row.ApprovedAt is not null && row.ActivatedAt is not null && row.RevokedAt is null &&
-        row.ActiveBatchId == row.BatchId && PackageVerified(row);
+        row.ActiveBatchId == row.BatchId && ExecutionInputVerified(row);
+
+    static bool Active(MappingExecutionRelease row) => ActiveReservation(row) && PackageVerified(row);
+
+    static bool DeferredPreparation(MappingExecutionRelease row) =>
+        row.PreparationCode == DeferredPreparationCode && row.PreparedAt is null &&
+        row.PackageUri is null && row.PackageSha256 is null;
+
+    static bool ExecutionInputVerified(MappingExecutionRelease row) =>
+        PackageVerified(row) || DeferredPreparation(row);
+
+    public static bool CanPrepareClaim(MappingExecutionRelease row, Guid? dispatchId, Guid? claimId) =>
+        ActiveReservation(row) && row.ExecutionStatus == "RUNNING" && row.CompletedAt is null &&
+        row.ClaimedAt is not null && dispatchId is { } dispatch && dispatch != Guid.Empty &&
+        claimId is { } claim && claim != Guid.Empty && row.DispatchId == dispatch && row.ClaimId == claim;
 
     static bool PackageVerified(MappingExecutionRelease row) =>
         row.PreparedAt is not null && row.PackageUri is not null && row.PackageSha256 is not null &&
@@ -598,7 +595,7 @@ public static partial class MappingExecutionEndpoints
         row.BatchId != Guid.Empty && row.ActiveBatchId == row.BatchId &&
         ((row.DispatchId is null && row.GoldDispatchId is null && row.GoldStatus is null &&
             row.GoldCompletedAt is null && row.ClaimId is null && row.CompletedAt is null &&
-            row.ExecutionStatus is null) || LegacyGoldCompletedSuccessfully(row) || GoldCompletedSuccessfully(row));
+            row.ExecutionStatus is null) || FailedBeforePackage(row) || LegacyGoldCompletedSuccessfully(row) || GoldCompletedSuccessfully(row));
 
     static async Task<IResult> StartAsync(Guid batchId, Guid releaseId, MapsDbContext db, ClaimsPrincipal user, IConfiguration settings,
         ExecutionReleaseStore store, IHttpClientFactory http, CancellationToken ct)
@@ -611,7 +608,7 @@ public static partial class MappingExecutionEndpoints
         if (!await AllowsCustomerAsync(db, batchId, row.CustomerId, ct)) return Results.Forbid();
         // A completed release remains readable and cannot acquire the lock or dispatch again.
         if (row.RevokedAt is null && row.DispatchId is not null && GoldCompletedSuccessfully(row)) return View(row);
-        if (!Active(row)) return Conflict("mapping_execution_activation_required");
+        if (!ActiveReservation(row)) return Conflict("mapping_execution_activation_required");
         if (row.DispatchId is not null) return View(row);
         var input = await store.CurrentAsync(row, ct);
         if (input is null) return Conflict(Rejected);
@@ -650,11 +647,13 @@ public static partial class MappingExecutionEndpoints
         try
         {
             if (!await packages.VerifyDeliveryAsync(input.Delivery, ct) ||
-                !await packages.VerifyPreparedPackageAsync(row, ct))
+                (PackageVerified(row) && !await packages.VerifyPreparedPackageAsync(row, ct)))
                 return Conflict("mapping_execution_delivery_required");
             // Archive the old reservation before replacing it. A stable write-once key preserves
             // the observed failed job; the SQL version token protects against competing claims.
-            if (!await packages.ArchiveUnclaimedDispatchAsync(row, ct))
+            if (!(FailedBeforePackage(row)
+                ? await packages.ArchiveFailedPreparationDispatchAsync(row, ct)
+                : await packages.ArchiveUnclaimedDispatchAsync(row, ct)))
                 return Unavailable("mapping_execution_retry_archive_unavailable");
         }
         catch (Exception ex) when (ex is Azure.RequestFailedException or Azure.Identity.AuthenticationFailedException
@@ -670,6 +669,16 @@ public static partial class MappingExecutionEndpoints
         MappingExecutionInput input, ClaimsPrincipal user, ExecutionReleaseStore store, FabricMappingJobs jobs,
         CancellationToken ct)
     {
+        // A completed pre-package failure cannot have obtained mapping write authorization.
+        // Only RetryExecutionAsync reaches this reset, after terminal Fabric status and archival.
+        if (FailedBeforePackage(row))
+        {
+            row.PreparationCode = DeferredPreparationCode;
+            row.ClaimId = null;
+            row.ClaimedAt = null;
+            row.CompletedAt = null;
+            row.ExecutionCode = null;
+        }
         var dispatch = Guid.NewGuid();
         Actor(user, out var id);
         row.DispatchId = dispatch;
@@ -787,14 +796,15 @@ public static partial class MappingExecutionEndpoints
     {
         var row = await ServiceRow(batchId, releaseId, db, settings, store, ct);
         if (row is null) return Results.NotFound();
-        if (row.RevokedAt is not null || row.ApprovedAt is not null || PackageVerified(row) ||
+        if (row.RevokedAt is not null || row.ApprovedAt is not null || ExecutionInputVerified(row) ||
             row.PreparationCode is PreparationFailed or PreparationCancelled)
             return Conflict("mapping_preparation_closed");
         var input = await store.CurrentAsync(row, ct);
         return input is null ? Conflict(Rejected) : Results.Ok(new { releaseId, input.Delivery, input.Silver, request = input.Request(releaseId) });
     }
 
-    public sealed record PreparationResult(string? PackageText, string? PackageSha256, string[]? Blockers);
+    public sealed record PreparationResult(string? PackageText, string? PackageSha256, string[]? Blockers,
+        Guid? DispatchId = null, Guid? ClaimId = null);
 
     static async Task<IResult> SavePreparationAsync(Guid batchId, Guid releaseId, MapsDbContext db, PreparationResult result,
         IConfiguration settings, ExecutionReleaseStore store, CancellationToken ct)
@@ -802,9 +812,14 @@ public static partial class MappingExecutionEndpoints
         var row = await ServiceRow(batchId, releaseId, db, settings, store, ct);
         if (row is null) return Results.NotFound();
         if (row.RevokedAt is not null) return Conflict("mapping_execution_revoked");
+        var claimBound = result.DispatchId is not null || result.ClaimId is not null;
+        if (claimBound && !CanPrepareClaim(row, result.DispatchId, result.ClaimId))
+            return Conflict("mapping_preparation_claim_denied");
         if (PackageVerified(row))
             return result.PackageSha256 == row.PackageSha256 ? Results.NoContent() : Conflict("mapping_preparation_closed");
-        if (row.ApprovedAt is not null || row.PreparationCode is PreparationFailed or PreparationCancelled)
+        if (claimBound ? !DeferredPreparation(row) :
+            (row.ApprovedAt is not null || DeferredPreparation(row) ||
+             row.PreparationCode is PreparationFailed or PreparationCancelled))
             return Conflict("mapping_preparation_closed");
         var input = await store.CurrentAsync(row, ct);
         if (input is null) return Conflict(Rejected);
@@ -812,7 +827,8 @@ public static partial class MappingExecutionEndpoints
             result.PackageSha256 is null && blockers.All(x => x is not null && CodePattern.IsMatch(x)) &&
             blockers.Sum(x => x.Length + 1) <= 512)
         {
-            row.PreparationCode = string.Join(",", blockers);
+            row.PreparationCode = claimBound ? ClaimedPreparationFailedCode : string.Join(",", blockers);
+            if (claimBound) row.ExecutionCode = blockers[0];
         }
         else if (result.Blockers is null && ExecutionPackageStore.Create(settings) is { } packages)
         {
@@ -852,7 +868,7 @@ public static partial class MappingExecutionEndpoints
         if (row is null) return Results.NotFound();
         // The pipeline carries the existing ExecutionRequest only. Resolve the dispatch from the
         // authenticated, active SQL reservation; a caller cannot select a different dispatch.
-        if (!Active(row) || row.DispatchId is not { } dispatchId || dispatchId == Guid.Empty ||
+        if (!ActiveReservation(row) || row.DispatchId is not { } dispatchId || dispatchId == Guid.Empty ||
             row.ExecutionStatus != "DISPATCH_RESERVED" || row.CompletedAt is not null ||
             claim.ClaimId == Guid.Empty || row.ClaimId is not null) return Conflict("mapping_execution_claim_denied");
         var input = await store.CurrentAsync(row, ct);
@@ -861,7 +877,11 @@ public static partial class MappingExecutionEndpoints
         row.ClaimedAt = DateTime.UtcNow;
         row.ExecutionStatus = "RUNNING";
         return await store.SaveAsync(row, ct)
-            ? Results.Ok(new { dispatchId, request = input.Request(releaseId), input.Silver, row.CustomerId, input.Delivery.TypeProfileSha256 }) : Busy();
+            ? Results.Ok(new
+            {
+                dispatchId, request = input.Request(releaseId), input.Silver, row.CustomerId, input.Delivery.TypeProfileSha256,
+                preparation = DeferredPreparation(row) ? new { releaseId, input.Delivery, input.Silver, request = input.Request(releaseId) } : null,
+            }) : Busy();
     }
 
     public static bool MatchesRequest(Dictionary<string, string> expected, Dictionary<string, string>? actual) =>
@@ -918,9 +938,12 @@ public static partial class MappingExecutionEndpoints
         if (result.MappingRunId == Guid.Empty || (result.Status == "FAILED" && result.MappingRunId is not null))
             return Conflict("mapping_execution_completion_invalid");
         if (row.CompletedAt is not null)
-            return row.ExecutionStatus == result.Status && row.ExecutionCode == result.Code &&
+            return row.ExecutionStatus == result.Status &&
+                (row.ExecutionCode == result.Code || (row.PreparationCode == ClaimedPreparationFailedCode && result.Status == "FAILED")) &&
                 row.JoinBaseRows == result.JoinBaseRows && row.JoinOutputRows == result.JoinOutputRows &&
                 (!candidate || row.GoldMappingRunId == result.MappingRunId) ? Results.NoContent() : Busy();
+        if (result.Status != "FAILED" && !PackageVerified(row))
+            return Conflict("mapping_execution_completion_invalid");
         var input = MappingExecutionEvidence.Deserialize(row.InputJson);
         var joinResult = candidate && input.Delivery.MultiSource is not null;
         if (joinResult
@@ -929,12 +952,15 @@ public static partial class MappingExecutionEndpoints
             : result.JoinBaseRows is not null || result.JoinOutputRows is not null)
             return Conflict("mapping_execution_completion_invalid");
         row.ExecutionStatus = result.Status;
-        row.ExecutionCode = result.Code;
+        // Retain the specific preparation blocker when the notebook reports the general gate failure.
+        if (row.PreparationCode != ClaimedPreparationFailedCode || result.Status != "FAILED")
+            row.ExecutionCode = result.Code;
         row.JoinBaseRows = result.JoinBaseRows;
         row.JoinOutputRows = result.JoinOutputRows;
         if (candidate) row.GoldMappingRunId = result.MappingRunId;
         row.CompletedAt = DateTime.UtcNow;
-        if (row.RevokedAt is not null && row.ActiveBatchId == row.BatchId && LegacyGoldCompletedSuccessfully(row))
+        if (row.RevokedAt is not null && row.ActiveBatchId == row.BatchId &&
+            (FailedBeforePackage(row) || LegacyGoldCompletedSuccessfully(row)))
             row.ActiveBatchId = null;
         return await store.SaveAsync(row, ct) ? Results.NoContent() : Busy();
     }
