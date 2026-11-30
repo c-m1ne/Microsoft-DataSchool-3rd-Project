@@ -8,6 +8,7 @@ import type { CustomerTargetRow } from '../../data/targetConfirm';
 import { verifiedMappingSourceName } from './customerMappingTargets';
 import { allowsIdentity, buildRecommendedChoices, buildReviewDecision, canPublishMapping, confirmableRecommendationLinks, dateParser, overlayReviewDrafts, remainingUnlinkedExclusion, reviewComplete, reviewDeliveryKey, reviewTargetLinks, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
 import { AgentIcon } from '../aiLocal/AgentIcons';
+import { prepareAgentQuestion, maskAgentText, sanitizeAgentHistory } from '../aiLocal/agentPrivacy.mjs';
 import { AgentAssistantTurn, MappingAgentFrame } from './MappingAgentFrame';
 import { OperationalWorkbookButton } from './OperationalWorkbookButton';
 import { MappingExecutionPanel, RetryIconButton } from './MappingExecutionPanel';
@@ -193,15 +194,21 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
 
   async function askAgent(table: string) {
     if (!api || !serverSnapshot || busy || asking || !question.trim()) return;
-    // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
-    if (!(await confirm({ title: 'Azure AI에 질문할까요?', message: '모델 호출 비용이 발생할 수 있으므로 개인정보나 실제 데이터 값은 입력하지 마세요.', confirmLabel: '질문 보내기' }))) return;
-    const prompt = question.trim();
+    const privacy = prepareAgentQuestion(question.trim(), 'mapping');
+    const prompt = privacy.prompt;
     setAsking(true); setAskError('');
+    setQuestion(privacy.notice ? '' : question);
+    if (privacy.notice) {
+      setTurns(previous => [...previous, {role:'user', text:privacy.display}, {role:'assistant', text:privacy.notice + (privacy.mixed ? '\n\n두 컬럼은 하나씩 질문해 주세요.' : '')}]);
+    }
     try {
-      const answer = await api.ask(serverSnapshot, table, prompt, turns.slice(-6), fileId);
-      setTurns(previous => [...previous, {role:'user', text:prompt}, {role:'assistant', text:answer}]);
+      if (!prompt) return;
+      if (!(await confirm({ title: 'Azure AI에 질문할까요?', message: '모델 호출 비용이 발생할 수 있으므로 개인정보나 실제 데이터 값은 입력하지 마세요.', confirmLabel: '질문 보내기' }))) return;
+      const recent = turns.slice(-6).map(turn => ({ ...turn, text: sanitizeAgentHistory(turn.text) }));
+      const answer = await api.ask(serverSnapshot, table, prompt, recent, fileId);
+      setTurns(previous => [...previous, ...(privacy.notice ? [] : [{role:'user' as const, text:prompt}]), {role:'assistant', text:maskAgentText(answer)}]);
       setQuestion('');
-    } catch (e) { setAskError(e instanceof Error ? e.message : 'AI 답변을 확인하지 못했어요.'); }
+    } catch (e) { setAskError(e instanceof Error ? maskAgentText(e.message) : 'AI 답변을 확인하지 못했어요.'); }
     finally { setAsking(false); }
   }
 

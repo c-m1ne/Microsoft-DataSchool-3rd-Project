@@ -1,3 +1,4 @@
+import { prepareAgentQuestion, sanitizeAgentHistory } from './agentPrivacy.mjs';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { DictionaryMatch } from '../../data/publicTermSnapshot';
@@ -412,6 +413,9 @@ function useFlowState() {
   }
 
   async function ask(scope: Scope, text: string, signal: AbortSignal, columnName?: string) {
+    const privacy = prepareAgentQuestion(text, scope);
+    if (privacy.mixed) throw new Error('개인정보 관련 컬럼은 하나씩 질문해 주세요.');
+    text = privacy.prompt;
     if (!result || !admin || !provider.directCsvAssistant) throw new Error('Source 스키마를 연결한 뒤 서버에 질문할 수 있어요.');
     const normalized = text.toLocaleLowerCase();
     const named = recommended.find(item => item.term.length > 1 && normalized.includes(item.term.toLocaleLowerCase()));
@@ -490,7 +494,7 @@ function useFlowState() {
       const recentTurns = activeTurns.filter(turn => !turn.pending && turn.text.trim())
         .slice(-6).map(turn => ({
           role: turn.role,
-          text: turn.text.replace(/\s+/g, ' ').trim().slice(0, 240),
+          text: sanitizeAgentHistory(turn.text).replace(/\s+/g, ' ').trim().slice(0, 240),
         }));
       const lastSource = last?.preview === result.previewId ? last.sourceId : null;
       const sequentialRequest = isSequentialTargetSuggestionQuestion(text);

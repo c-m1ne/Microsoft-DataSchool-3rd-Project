@@ -5,6 +5,7 @@ import { useDevAiFlow } from '../aiLocal/DevAiFlow';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { MappingAiSuggestion, MappingAiSuggestions } from '../../data/directSourceCsv';
 import { AgentIcon } from '../aiLocal/AgentIcons';
+import { prepareAgentQuestion, maskAgentText } from '../aiLocal/agentPrivacy.mjs';
 import { parseMappingAnswer, type MappingAnswerSpan } from './mappingAnswerFormatting';
 import '../aiLocal/aiAgent.css';
 
@@ -111,24 +112,29 @@ export function MappingAgentPanel({ table, focusId, canReview, onApplySuggestion
 
   const selectColumn = (id: string) => { setSelectedId(id); setColumnOpen(false); };
   const start = async (value: string, _command: Command | null = null, chosen: MappingTarget | null = target) => {
-    const text = value.trim().slice(0, 240);
-    if (!text || request.current) return;
+    if (!value.trim() || request.current) return;
+    const privacy = prepareAgentQuestion(value.trim(), 'mapping');
+    const text = privacy.prompt.slice(0, 240);
     const chatId = chat?.id ?? mappingTurnId();
     if (chosen) selectColumn(chosen.id);
-    flow.appendTurn('mapping', { id: mappingTurnId(), role: 'user', text }, chatId);
+    flow.appendTurn('mapping', { id: mappingTurnId(), role: 'user', text: privacy.display.slice(0, 240) }, chatId);
     setInput('');  setCommandOpen(false); setColumnOpen(false); setSteps([]);
+    if (privacy.notice) {
+      flow.appendTurn('mapping', { id: mappingTurnId(), role: 'assistant', text: privacy.notice + '\n\n타겟 설계 또는 확정 매핑 검토 화면에서 해당 컬럼을 질문해 주세요.' }, chatId);
+      return;
+    }
     const controller = new AbortController();
     request.current = controller;
     setBusyRemote(true); setPhase('running');
     try {
       const reply = await flow.ask('mapping', text, controller.signal, chosen?.sourceColumn ?? undefined);
       if (!reply || controller.signal.aborted) return;
-      setResponse(reply.text); setSteps(reply.steps);
-      flow.appendTurn('mapping', { id: mappingTurnId(), role: 'assistant', text: reply.text, steps: reply.steps, modelUsed: reply.modelUsed }, chatId);
+      setResponse(maskAgentText(reply.text)); setSteps(reply.steps.map(maskAgentText));
+      flow.appendTurn('mapping', { id: mappingTurnId(), role: 'assistant', text: maskAgentText(reply.text), steps: reply.steps.map(maskAgentText), modelUsed: reply.modelUsed }, chatId);
       setPhase('result'); setStepsOpen(false);
     } catch (error) {
       if (controller.signal.aborted) return;
-      setResponse(error instanceof Error ? error.message : 'DEV 서버 응답을 확인할 수 없습니다.');
+      setResponse(error instanceof Error ? maskAgentText(error.message) : 'DEV 서버 응답을 확인할 수 없습니다.');
       setPhase('result'); setStepsOpen(false);
     } finally {
       if (request.current === controller) { request.current = undefined; setBusyRemote(false); }

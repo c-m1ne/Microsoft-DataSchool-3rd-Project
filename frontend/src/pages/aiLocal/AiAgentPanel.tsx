@@ -7,6 +7,7 @@
 // 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useDevAiFlow, type ChatTurn } from './DevAiFlow';
+import { prepareAgentQuestion, maskAgentText } from './agentPrivacy.mjs';
 import { syntheticFullTargetDdl } from './flowModel';
 import { targetExampleQuestion, toggleTargetProposalSelection, type ColumnProposal } from './targetAgentModel';
 import { sourceRefLabel } from './schemaMetadata';
@@ -82,28 +83,34 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
   }, [externalPrompt?.nonce]);
 
   const send = async (raw: string, command: Command | null = null) => {
-    const value = raw.trim().slice(0, 240);
-    if (!value || request.current || isViewer) return;
+    if (!raw.trim() || request.current || isViewer) return;
+    const privacy = prepareAgentQuestion(raw.trim());
+    const value = privacy.prompt.slice(0, 240);
     const chatId = chat?.id ?? turnId();
+    flow.appendTurn('target', { id: turnId(), role: 'user', text: privacy.display.slice(0, 240) }, chatId);
+    setInput(''); setHistoryOpen(false); setPaletteIndex(0);
+    if (privacy.notice) {
+      flow.appendTurn('target', { id: turnId(), role: 'assistant', text: privacy.notice + (privacy.mixed ? '\n\n두 컬럼은 하나씩 질문해 주세요.' : '') }, chatId);
+      command = null;
+    }
+    if (!value) return;
     const assistantId = turnId();
     const controller = new AbortController();
     request.current = controller;
-    flow.appendTurn('target', { id: turnId(), role: 'user', text: value }, chatId);
     flow.appendTurn('target', { id: assistantId, role: 'assistant', pending: true, text: '' }, chatId);
-    setInput(''); setHistoryOpen(false); setPaletteIndex(0);
     try {
       const local = command === 'ddl'
         ? { text: '현재 표의 SQL 미리보기입니다.', code: syntheticFullTargetDdl(flow.physicalName, flow.columns) }
         : command === 'help' ? { text: `예: "추천해줘"는 후보 1개, "${sourcePrompt}"는 특정 Source의 후보 1개, "전체 컬럼 추천해줘"는 모든 Source의 후보 목록을 보여줍니다. "왜 추천했어?" 같은 후속 질문도 가능합니다. @는 컬럼 선택, /는 기능 메뉴입니다.` } : null;
       const reply = local ?? await flow.ask('target', value, controller.signal);
       if (!reply || controller.signal.aborted) return;
-      flow.updateTurn('target', assistantId, { ...reply, pending: false });
+      flow.updateTurn('target', assistantId, { ...reply, text: maskAgentText(reply.text), pending: false });
       if ('proposals' in reply) setPicked(prev => ({ ...prev,
         [assistantId]: (reply.proposals?.some(proposal => proposal.basis === 'unregistered')
           ? [] : (reply.proposals ?? []).slice(0, 1).map(proposal => proposal.key)) }));
     } catch (reason) {
       if (!controller.signal.aborted) flow.updateTurn('target', assistantId, { pending: false,
-        text: reason instanceof Error ? reason.message : 'DEV 서버 답변을 받지 못했습니다.' });
+        text: reason instanceof Error ? maskAgentText(reason.message) : 'DEV 서버 답변을 받지 못했습니다.' });
     } finally { if (request.current === controller) request.current = undefined; }
   };
   const stop = () => {
