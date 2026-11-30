@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
-import { describeExecutionCode, executionDisplay, executionError, executionTone, isCandidateReady, isPrepared, type MappingExecutionRelease, type StatusTone } from '../../data/mappingExecution';
+import { describeExecutionCode, executionDisplay, executionError, executionTone, isCandidateReady, isExecutionReady, type MappingExecutionRelease, type StatusTone } from '../../data/mappingExecution';
 import { canPublishMapping, reviewDeliveryKey } from '../../data/operationalMappingReview';
 import { useConfirm } from '../../components/Confirm';
 
@@ -96,10 +96,10 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
     <p role="status">매핑엔진 연결 확인 필요</p>,
     { text: '매핑엔진 연결 확인 필요', tone: 'next', candidateReady: false, deliveryVerified: false },
   )}</> : null;
-  const prepared = isPrepared(release);
-  const executionRetryable = prepared && release?.executionRetryAllowed === true && Boolean(release.fabricJobId);
+  const prepared = isExecutionReady(release);
+  const executionRetryable = release?.executionRetryAllowed === true && Boolean(release.fabricJobId);
   const retryable = executionRetryable || (!prepared && release?.preparationRetryAllowed === true);
-  const blocked = Boolean(release?.revokedAt || (release?.dispatchedAt && !executionRetryable) || release?.completedAt ||
+  const blocked = Boolean(release?.revokedAt || (release?.dispatchedAt && !executionRetryable) || (release?.completedAt && !executionRetryable) ||
     release?.preparationPending || (!prepared && release?.preparationCode && !retryable));
   const deliveryVerified = currentVerified && Boolean(release?.releaseId);
   const controlsBlocked = disabled || working || loading || !loaded || blocked || !currentVerified || !deliveryVerified;
@@ -124,7 +124,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
         return;
       }
       setProgress('현재 실행 릴리스를 확인하는 중…');
-      const latest = await api.current(batchId, targetVersion, undefined, fileId);
+      let latest = await api.current(batchId, targetVersion, undefined, fileId);
       setRelease(latest);
       if (!latest || latest.releaseId !== release?.releaseId) {
         setError('현재 판본의 저장 이력이 변경됐어요. 타겟모델저장과 실행 상태를 다시 확인해 주세요.');
@@ -132,7 +132,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
       }
       if (executionRetryable) {
         const previousJobId = release?.fabricJobId;
-        if (!previousJobId || latest.fabricJobId !== previousJobId || latest.executionRetryAllowed !== true || !isPrepared(latest)) {
+        if (!previousJobId || latest.fabricJobId !== previousJobId || latest.executionRetryAllowed !== true) {
           setError('재시도 대상이 변경됐어요. 현재 실행 상태를 다시 확인해 주세요.');
           return;
         }
@@ -147,7 +147,7 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
         return;
       }
       // Never prepare, approve, or dispatch a different release from the one shown to the reviewer.
-      if (isPrepared(latest) !== prepared) {
+      if (isExecutionReady(latest) !== prepared) {
         setError('실행 릴리스가 변경됐어요. 현재 상태를 확인하고 버튼을 다시 눌러 주세요.');
         return;
       }
@@ -165,16 +165,22 @@ export function MappingExecutionPanel({ batchId, targetVersion, fileId, reviewKe
           setError('기존 준비 요청의 상태를 먼저 확인해 주세요. 중복 요청은 보내지 않았어요.');
           return;
         }
-        const prompt = latest?.preparationRetryAllowed
-          ? '이전 Fabric 준비 작업의 종료가 확인됐어요. 현재 확정된 판본으로 실행 준비를 다시 요청할까요?'
-          : '현재 저장된 타겟과 매핑으로 Fabric 실행 패키지를 준비할까요?';
-        // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
-        if (!(await confirm({ title: '실행 준비를 요청할까요?', message: prompt, confirmLabel: '요청' }))) return;
-        setProgress('서버 입력 검증 및 Fabric 준비 작업 접수 요청 중…');
+        // Input verification itself does not start Fabric. Continue to the existing approval
+        // within this click, but only for the exact release returned as execution-ready.
+        setProgress('서버 입력 검증 및 실행 준비 요청 중…');
         const requested = await api.prepare(batchId, targetVersion, latest.releaseId, fileId);
-        setProgress('접수된 실행 릴리스 상태를 확인하는 중…');
-        setRelease(await api.read(batchId, requested.releaseId, undefined, fileId));
-        return;
+        if (requested.releaseId !== latest.releaseId) {
+          setError('실행 릴리스가 변경됐어요. 현재 상태를 확인해 주세요.');
+          return;
+        }
+        const checked = await api.read(batchId, requested.releaseId, undefined, fileId);
+        setRelease(checked);
+        if (!checked || checked.releaseId !== latest.releaseId || !isExecutionReady(checked) ||
+            checked.revokedAt || checked.dispatchedAt || checked.completedAt || checked.preparationPending) {
+          setError('실행 준비가 완료되지 않았어요. 현재 상태를 확인해 주세요.');
+          return;
+        }
+        latest = checked;
       }
       // 2026-11-27(금) [브라우저 기본 확인 창이 우리 화면과 어울리지 않아서] 확인 창을 사이트 안 팝업으로 수정
       const blocker = latest.activatedAt ? undefined : await api.blocker(batchId, latest.releaseId);

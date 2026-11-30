@@ -383,6 +383,64 @@ public sealed class MappingExecutionReleaseTests
         }
     }
 
+    [Fact]
+    public void Deferred_preparation_requires_an_active_matching_claim()
+    {
+        var row = UnclaimedFailedDispatch();
+        row.PreparationCode = "preparation.deferred.v1";
+        row.PreparedAt = null;
+        row.PackageUri = null;
+        row.PackageSha256 = null;
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryExecution(row, "Failed"));
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanPrepareClaim(row, row.DispatchId, Guid.NewGuid()));
+
+        row.ClaimId = Guid.NewGuid();
+        row.ClaimedAt = DateTime.UtcNow;
+        row.ExecutionStatus = "RUNNING";
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.CanPrepareClaim(row, row.DispatchId, row.ClaimId));
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanPrepareClaim(row, Guid.NewGuid(), row.ClaimId));
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanPrepareClaim(row, row.DispatchId, null));
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryExecution(row, "Failed"));
+
+        row.RevokedAt = DateTime.UtcNow;
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanPrepareClaim(row, row.DispatchId, row.ClaimId));
+    }
+
+    [Fact]
+    public void Deferred_replacement_cannot_retire_an_existing_release_before_package_verification()
+    {
+        var old = UnclaimedFailedDispatch();
+        var next = ReplacementRelease();
+        next.PreparedAt = null;
+        next.PackageUri = null;
+        next.PackageSha256 = null;
+        next.PreparationCode = "preparation.deferred.v1";
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanReplaceBlocker(old, next, Target, Target));
+    }
+
+    [Fact]
+    public void Completed_pre_package_failure_requires_terminal_fabric_and_no_output_for_retry()
+    {
+        var row = UnclaimedFailedDispatch();
+        row.PreparationCode = "preparation.claim_failed.v1";
+        row.PreparedAt = null;
+        row.PackageUri = null;
+        row.PackageSha256 = null;
+        row.ClaimId = Guid.NewGuid();
+        row.ClaimedAt = DateTime.UtcNow;
+        row.CompletedAt = DateTime.UtcNow;
+        row.ExecutionStatus = "FAILED";
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.FailedBeforePackage(row));
+        Assert.True(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryExecution(row, "Failed"));
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryExecution(row, "InProgress"));
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryExecution(row, "Unavailable"));
+        row.GoldMappingRunId = Guid.NewGuid();
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryExecution(row, "Failed"));
+        row.GoldMappingRunId = null;
+        row.RevokedAt = DateTime.UtcNow;
+        Assert.False(Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryExecution(row, "Failed"));
+    }
+
     static MappingExecutionRelease ReplacementRelease()
     {
         var row = UnclaimedFailedDispatch();

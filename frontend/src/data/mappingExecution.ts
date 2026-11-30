@@ -10,6 +10,7 @@ export interface MappingExecutionRelease {
   preparationJobRegistered: boolean;
   preparationRetryAllowed?: boolean;
   executionRetryAllowed?: boolean;
+  preparationFailureAwaitingFabric?: boolean;
   fabricJobId?: string | null;
   approvedAt: string | null;
   activatedAt: string | null;
@@ -84,6 +85,12 @@ export function isPrepared(release?: MappingExecutionRelease) {
   return Boolean(release?.preparedAt && release.preparationCode === 'package.content.verified.v1' && !release.revokedAt);
 }
 
+// Input verification permits dispatch; it is not proof of a prepared package or Gold candidate.
+export function isExecutionReady(release?: MappingExecutionRelease) {
+  return isPrepared(release) || Boolean(release && !release.revokedAt && !release.preparedAt &&
+    !release.preparationPending && release.preparationCode === 'preparation.deferred.v1');
+}
+
 function finishedFabric(status: string | null) {
   return status === 'Completed' || status === 'Succeeded';
 }
@@ -98,8 +105,12 @@ export function executionDisplay(release?: MappingExecutionRelease): { text: str
     return { text: release.fabricStatus === 'Cancelled' ? '실행 준비 취소 · 재시도 가능' : '실행 준비 실패 · 재시도 가능' };
   if (release.executionStatus === 'RETIRED_UNCLAIMED')
     return { text: '이전 미실행 릴리스 종료 · 실행 잠금 해제' };
-  if (release.executionRetryAllowed === true && release.dispatchedAt && !release.revokedAt && !release.completedAt)
+  if (release.executionRetryAllowed === true && release.dispatchedAt && !release.revokedAt &&
+      (!release.completedAt || (release.executionStatus === 'FAILED' && !release.preparedAt &&
+        ['preparation.deferred.v1', 'preparation.claim_failed.v1'].includes(release.preparationCode ?? ''))))
     return { text: '매핑엔진 실행 실패 · 재시도 가능' };
+  if (release.preparationFailureAwaitingFabric && !release.revokedAt)
+    return { text: '실행 준비 실패 · Fabric 종료 확인 중', polling: true };
   if (release.executionStatus === 'FAILED' || failedFabric(release.fabricStatus))
     return { text: release.dispatchedAt ? '매핑엔진 실행 실패' : '실행 준비 실패' };
   if (release.revokedAt) return { text: '실행 승인이 철회됐어요.' };
@@ -121,6 +132,7 @@ export function executionDisplay(release?: MappingExecutionRelease): { text: str
   }
   if (release.approvedAt) return { text: '실행 승인 완료' };
   if (isPrepared(release)) return { text: '실행 준비 완료' };
+  if (isExecutionReady(release)) return { text: '실행 입력 확인 완료 · 실행 시 패키지 검증' };
   if (release.preparationPending) {
     if (finishedFabric(release.fabricStatus))
       return { text: 'Fabric 준비 작업 종료 · 실행 패키지 검증 결과 대기 중', polling: true };
@@ -140,7 +152,7 @@ export function executionTone(release?: MappingExecutionRelease): StatusTone {
   if (release.preparationRetryAllowed && !release.revokedAt && !release.dispatchedAt) return 'err';
   if (release.completedAt) return 'done';
   if (executionDisplay(release).polling) return 'run';
-  if (release.approvedAt || isPrepared(release)) return 'now';
+  if (release.approvedAt || isExecutionReady(release)) return 'now';
   return 'next';
 }
 

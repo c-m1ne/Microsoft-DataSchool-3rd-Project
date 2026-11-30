@@ -163,6 +163,27 @@ public sealed class ExecutionPackageStore(IJsonObjectStore writer, IJsonObjectRe
         return readback is not null && readback.AsSpan().SequenceEqual(bytes);
     }
 
+    public async Task<bool> ArchiveFailedPreparationDispatchAsync(MappingExecutionRelease release, CancellationToken ct)
+    {
+        if (!Maps.Api.Endpoints.MappingExecutionEndpoints.CanRetryExecution(release, "Failed") ||
+            !Maps.Api.Endpoints.MappingExecutionEndpoints.FailedBeforePackage(release) ||
+            release.DispatchId is not { } dispatch || !Guid.TryParseExact(release.FabricJobId, "D", out var job))
+            return false;
+        var key = $"customers/{release.CustomerId:D}/projects/{release.BatchId:D}/mapping_execution_attempts/{release.Id:D}/{dispatch:D}.json";
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            schemaVersion = "maps-mapping-execution-attempt-2",
+            releaseId = release.Id, release.BatchId, release.CustomerId, release.FileId,
+            dispatchId = dispatch, fabricJobId = job, release.DispatchedAt, release.DispatchedBy,
+            release.InputDigest, release.PackageSha256, fabricStatus = "Failed",
+            release.ExecutionStatus, release.ExecutionCode, release.PreparationCode,
+            release.ClaimId, release.ClaimedAt, release.CompletedAt,
+        }, ExecutionReleaseStore.Json);
+        await writer.PutAsync(key, bytes, ct);
+        var readback = await reader.GetAsync(key, ct);
+        return readback is not null && readback.AsSpan().SequenceEqual(bytes);
+    }
+
     public async Task<string?> WriteAsync(Guid releaseId, MappingExecutionInput input, string? text, string? sha256,
         CancellationToken ct)
     {

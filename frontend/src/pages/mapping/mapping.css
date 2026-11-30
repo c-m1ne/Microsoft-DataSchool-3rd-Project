@@ -191,6 +191,7 @@
 }
 .am-operational-review .am-delivery-feedback p { margin: 0; overflow-wrap: anywhere; }
 .am-operational-review .am-mapping-finish button:disabled { opacity: .55; cursor: not-allowed; }
+.am-operational-review .am-mapping-finish .am-target-model-save:disabled { background: var(--bF2F2F4); color: var(--f6E6E73); border-color: var(--fE5E5EA); opacity: 1; }
 
 /* Keep all delivery controls together, followed by one shared status panel. */
 .am-operational-review .am-finish-workflow { display: block; padding: 16px 20px; }
