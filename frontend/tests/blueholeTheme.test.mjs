@@ -91,3 +91,15 @@ test('블루홀 · 서큘러 모드에서 로그인 화면 왼쪽 위 MAPS는 �
   const css = read('../src/theme/blueholeLandingTheme.css');
   assert.match(css, /:root\[data-theme="bluehole"\] \.l6-root \.lp-logo span\{color:#FFFFFF/);
 });
+
+// 2026-11-30(월) [프로파일링 · DQ 요약 칸 이모티콘을 선 아이콘으로 바꿔 달라는 요청]으로 시험 추가
+test('프로파일링 · DQ 요약 칸은 이모티콘 대신 연한 파랑 원 + 선 아이콘(BadgeIcon)을 쓴다', () => {
+  const icon = read('../src/components/BadgeIcon.tsx');
+  assert.match(icon, /borderRadius: '50%', background: 'var\(--bF2F2F4\)'/);
+  assert.match(icon, /stroke="var\(--f1D1D1F\)"/);
+  for (const f of ['../src/pages/profiling/ProfileReviewBoard.tsx', '../src/pages/dq/DqResultBoard.tsx']) {
+    const src = read(f);
+    assert.match(src, /<BadgeIcon name=\{icon\} \/>/);
+    assert.doesNotMatch(src, /icon="[^a-z]/);
+  }
+});
