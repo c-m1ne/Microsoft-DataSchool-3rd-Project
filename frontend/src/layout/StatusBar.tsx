@@ -21,15 +21,8 @@ import type { Connection } from './useConnection';
 import { useLiveStages } from './useLiveStages';
 import './appBars.css';
 
-export interface SecurityRow {
-  key: string;
-  value: string;
-  confirmed: boolean;
-}
-
 /** 보안 · 에이전트 · 연결 상태. 값은 연동 후 DataProvider가 채운다 (연동 전에는 비어 있음). */
 export interface StatusInfo {
-  security?: { grade: string; summary: string; rows: SecurityRow[] };
   agent?: { label: string; activity: string; running: boolean };
   /** 응답 지연(ms). SignalR 연결 후 채운다. */
   latencyMs?: number;

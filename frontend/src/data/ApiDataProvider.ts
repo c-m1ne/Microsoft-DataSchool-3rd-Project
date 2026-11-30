@@ -13,7 +13,7 @@ import { createGoldExportApi } from './goldExport';
 import { toGoldLoadResult, type GoldResultResponse } from './goldResult';
 import { createRagWebReviewApi } from './ragWebReview';
 import { entraEnabled } from '../session/entra';
-import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DataDeleteState, DqCheckResult, DqReviewResult, HistoryEntry, ImportRun, ImportStarted, IngestRun, MemberBatch, MyCompany, ProfilingResult, QuarantinePage, RejectResult, SelectableMember, UploadSummary } from './types';
+import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DataDeleteState, DqCheckResult, DqReviewResult, HistoryEntry, ImportRun, ImportStarted, IngestRun, MemberBatch, MyCompany, ProfilingResult, QuarantinePage, RejectResult, SelectableMember, UploadSummary, SecurityStatus } from './types';
 // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
 import { BatchCancelledError, BatchInProgressError, NoUploadedFilesError } from './batchErrors';
 import { buildProgress } from './progressFromBatch';
@@ -386,6 +386,8 @@ export function createApiProvider(
         clearTimeout(timer);
       }
     },
+    // 2026-11-30(월) [보안 상태 팝업이 목업 값이 아니라 서버가 읽은 값을 보이게] 보안 상태 조회 추가
+    getSecurityStatus: () => call<SecurityStatus>('/api/security/status'),
     // 2026-11-26(목) [회원사가 올린 업로드가 어디까지 진행됐는지 보게 하려고] 고른 회원사의 제출 목록을 서버에서 읽도록 추가
     getMyBatches: () => {
       const picked = getSelectedCompanyId();

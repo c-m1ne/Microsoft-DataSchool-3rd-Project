@@ -10,6 +10,9 @@ public record InquiryBody(string? Kind, string? Company, string? Name, string? T
 public static partial class InquiryEndpoints
 {
     public const string RateLimitPolicy = "inquiry";
+    // 2026-11-30(월) [보안 상태 팝업이 같은 기본값을 읽게] 문의 횟수 제한 기본값을 상수로 분리
+    public const int DefaultPermit = 5;
+    public const int DefaultWindowMinutes = 10;
     const int MaxBodyBytes = 32 * 1024;
 
     [GeneratedRegex(@"^[^\s@]+@[^\s@]+\.[^\s@]+$")] private static partial Regex EmailRx();

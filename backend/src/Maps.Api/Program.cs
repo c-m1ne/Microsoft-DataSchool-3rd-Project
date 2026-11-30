@@ -205,8 +205,8 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
 builder.Services.AddRateLimiter(o => o.RejectionStatusCode = StatusCodes.Status429TooManyRequests);
 builder.Services.AddOptions<RateLimiterOptions>().Configure<IConfiguration>((o, cfg) =>
 {
-    var permit = cfg.GetValue("Inquiry:RateLimit:Permit", 5);
-    var minutes = cfg.GetValue("Inquiry:RateLimit:WindowMinutes", 10);
+    var permit = cfg.GetValue("Inquiry:RateLimit:Permit", InquiryEndpoints.DefaultPermit);
+    var minutes = cfg.GetValue("Inquiry:RateLimit:WindowMinutes", InquiryEndpoints.DefaultWindowMinutes);
     o.AddPolicy(InquiryEndpoints.RateLimitPolicy, ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = permit, Window = TimeSpan.FromMinutes(minutes), QueueLimit = 0 }));
@@ -251,6 +251,8 @@ app.MapRagWebReview();
 app.MapNotifications();
 // 2026-11-24(화) [랜딩의 서비스 문의 · 회원사 가입 신청 접수]를 위해 로그인 없는 접수 엔드포인트 연결
 app.MapInquiries();
+// 2026-11-30(월) [보안 상태 팝업이 목업 값이 아니라 서버가 읽은 값을 보이게] 보안 상태 엔드포인트 연결
+app.MapSecurityStatus();
 // 2026-11-04(수) [화면이 로그인 역할을 확인할 필요]로 현재 사용자 조회 추가
 // 2026-11-11(수) [Entra ID 토큰은 roles 클레임으로 역할이 오므로] 두 형식 모두 읽도록 수정
 app.MapGet("/api/me", (System.Security.Claims.ClaimsPrincipal u) =>

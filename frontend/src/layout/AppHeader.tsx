@@ -6,11 +6,14 @@
 // 2026-11-27(금) [우리 브랜드 색이 화면 곳곳에 자연스럽게 녹아들게 하려고] MAPS 로고를 마이크로소프트 로고 색으로(관리자 화면도 Logo 사용), 브랜드 모드 상단 바를 오렌지로 하려고 className 추가
 // 2026-11-25(수) [목업과 같게 해 달라는 요청]으로 상단 막대를 바로가기(점 9개) · 처리 중인 회원사 · 검색 · 보안 · 알림 · 설정 · 계정 순서로 다시 만듦
 // 2026-11-04(수) [화면설계서 CMN-001~005 구현]로 상단 헤더(주 메뉴 · 알림 · 모드 · 계정) 추가
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AiPrivacyPolicyModal } from '../components/AiPrivacyPolicyModal';
+import { SecurityEvidenceModal } from '../components/SecurityEvidenceModal';
 import { useBatchPicker } from '../components/BatchPicker';
 import { env } from '../config/env';
+import { useDataProvider } from '../data/DataProviderContext';
+import type { SecurityStatusRow } from '../data/types';
 import { useMasking } from '../masking/MaskingContext';
 import { railFor, ROUTES } from '../routes';
 import { useSelectedBatch } from '../session/selectedBatch';
@@ -18,12 +21,10 @@ import { useSelectedLinked } from '../session/selectedLinked';
 import { useSession } from '../session/SessionContext';
 import { ROLE_LABEL } from '../session/types';
 import { Logo } from '../pages/landing/LandingLayout';
-import { AI_POLICY_VERSION } from '../policy/aiPrivacyPolicy';
 import { THEME_OPTIONS, useTheme } from '../theme/ThemeContext';
 import { HEADER_H } from './chrome';
 import { RAIL_ICON } from './AppRail';
 import { LockIcon } from './icons';
-import type { StatusInfo } from './StatusBar';
 import { NET_COLOR, type Connection } from './useConnection';
 import { useLiveStages } from './useLiveStages';
 import { workAreaEntry } from './workArea';
@@ -41,7 +42,6 @@ export interface NotificationItem {
 
 interface Props {
   notifications: NotificationItem[];
-  security?: StatusInfo['security'];
   conn: Connection;
 }
 
@@ -87,8 +87,21 @@ function IconBtn({ label, on, onClick, children }: { label: string; on?: boolean
   );
 }
 
+// 2026-11-30(월) [설명을 확인 왼쪽 근거 버튼의 팝업으로 옮겨 달라는 요청]으로 보안 상태 행(제목 · 근거 버튼 · 확인) 추가
+function SecurityRowView({ title, actionLabel, onAction }: { title: string; actionLabel: string; onAction: () => void }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto auto', gap: 8, alignItems: 'center', minHeight: 40, borderTop: '1px solid var(--fF0F0F2)', fontSize: 14 }}>
+      <span>{title}</span>
+      <button type="button" onClick={onAction} style={{ font: 'inherit', fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 2, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
+        {actionLabel}
+      </button>
+      <span style={{ fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 2, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>확인</span>
+    </div>
+  );
+}
+
 // 2026-11-30(월) [블루홀 테마의 상단바 색을 입히려고] 회원사 칩 · 연결 상태 · 알림 배지에 app-hdr-* 클래스 추가
-export function AppHeader({ notifications, security, conn }: Props) {
+export function AppHeader({ notifications, conn }: Props) {
   const { session, signOut } = useSession();
   const { theme, setTheme } = useTheme();
   const { maskPii, setMaskPii } = useMasking();
@@ -101,6 +114,19 @@ export function AppHeader({ notifications, security, conn }: Props) {
   const [open, setOpen] = useState<Open>('');
   // 2026-11-30(월) [AI 개인정보 처리 정책 옆 정책 보기 요청]으로 처리 방침 팝업 상태 추가
   const [policyOpen, setPolicyOpen] = useState(false);
+  // 2026-11-30(월) [보안 상태를 서버가 읽은 값으로 보이게]로 팝업을 열 때마다 서버에서 읽고, 행의 근거 팝업 상태 추가
+  const provider = useDataProvider();
+  const [security, setSecurity] = useState<{ state: 'loading' | 'error' | 'none' } | { state: 'ok'; rows: SecurityStatusRow[] }>({ state: 'loading' });
+  const [evidence, setEvidence] = useState<SecurityStatusRow | null>(null);
+  useEffect(() => {
+    if (open !== 'sec') return;
+    let current = true;
+    setSecurity({ state: 'loading' });
+    (provider.getSecurityStatus?.() ?? Promise.resolve(null))
+      .then((r) => current && setSecurity(r ? { state: 'ok', rows: r.rows } : { state: 'none' }))
+      .catch(() => current && setSecurity({ state: 'error' }));
+    return () => { current = false; };
+  }, [open, provider]);
 
   if (!session) return null;
   const role = session.role;
@@ -248,32 +274,21 @@ export function AppHeader({ notifications, security, conn }: Props) {
         {open === 'sec' && (
           <section className="e-pop" aria-label="보안 상태" style={{ ...popStyle, right: isRequester ? 92 : 128, width: 460 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 15, fontWeight: 600 }}>{security ? `보안 등급 · ${security.grade}` : '보안 상태'}</span>
-              <span style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>실제 설정을 확인한 항목만 "확인됨"으로 표시해요</span>
+              <span style={{ fontSize: 15, fontWeight: 600 }}>보안 상태</span>
+              <span style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>서버가 실제 값을 읽어 확인한 항목만 보여줘요</span>
             </div>
-            {security && <div style={{ fontSize: 13, color: 'var(--f6E6E73)' }}>{security.summary}</div>}
             <div>
-              {(security?.rows ?? []).map((x) => (
-                <div key={x.key} style={{ display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr) auto', gap: 12, alignItems: 'center', minHeight: 38, borderTop: '1px solid var(--fF0F0F2)', fontSize: 13 }}>
-                  <span style={{ color: 'var(--f6E6E73)' }}>{x.key}</span>
-                  <span>{x.value}</span>
-                  <span style={{ fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 2, background: x.confirmed ? 'var(--b1D1D1F)' : 'var(--bFFFFFF)', color: x.confirmed ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', border: x.confirmed ? '0' : '1px dashed var(--f6E6E73)' }}>{x.confirmed ? '확인됨' : '확인 필요'}</span>
-                </div>
+              {security.state === 'loading' && <div style={{ padding: '12px 0', fontSize: 13, color: 'var(--f6E6E73)' }}>서버에서 읽는 중이에요.</div>}
+              {security.state === 'error' && <div role="alert" style={{ padding: '12px 0', fontSize: 13, color: 'var(--f6E6E73)' }}>보안 상태를 읽지 못했어요. 잠시 뒤 다시 열어 주세요.</div>}
+              {security.state === 'ok' && security.rows.map((x) => (
+                <SecurityRowView key={x.id} title={x.title} actionLabel="근거" onAction={() => { setOpen(''); setEvidence(x); }} />
               ))}
               {/* 2026-11-30(월) [AI 개인정보 처리 정책이 미정이라 정책을 정하고 정책 보기를 두라는 요청]으로 AI 개인정보 처리 정책 행 추가. 확인은 정책 문서가 정해졌다는 뜻이고 서버가 설정을 읽은 것은 아니다 */}
-              <div style={{ display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr) auto', gap: 12, alignItems: 'center', minHeight: 38, borderTop: '1px solid var(--fF0F0F2)', fontSize: 13 }}>
-                <span style={{ color: 'var(--f6E6E73)' }}>AI 개인정보 처리 정책</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  개발계 초안 {AI_POLICY_VERSION}
-                  <button type="button" onClick={() => { setOpen(''); setPolicyOpen(true); }} style={{ font: 'inherit', fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 2, border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: 'pointer' }}>
-                    정책 보기
-                  </button>
-                </span>
-                <span style={{ fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 2, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)' }}>확인</span>
-              </div>
+              <SecurityRowView title="AI 개인정보 처리 정책" actionLabel="정책 보기" onAction={() => { setOpen(''); setPolicyOpen(true); }} />
             </div>
           </section>
         )}
+        {evidence && <SecurityEvidenceModal row={evidence} onClose={() => setEvidence(null)} />}
         {policyOpen && <AiPrivacyPolicyModal onClose={() => setPolicyOpen(false)} />}
 
         {open === 'gear' && (

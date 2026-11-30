@@ -39,19 +39,25 @@ public class NotConfiguredUploadUrlIssuer : IUploadUrlIssuer
     public Task<bool> DeleteFolderAsync(string folderPath) => Task.FromResult(false);
 }
 
+// 2026-11-30(월) [보안 상태 팝업이 업로드 주소 수명과 권한을 코드 값 그대로 읽게] 15분 · 쓰기 전용 값을 UploadUrlPolicy로 분리
+public static class UploadUrlPolicy
+{
+    public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
+    public const BlobSasPermissions Permissions = BlobSasPermissions.Create | BlobSasPermissions.Write;
+}
+
 /// <summary>관리 ID로 받은 사용자 위임 키로, 파일 한 개만 쓸 수 있는 짧은 SAS 주소를 만든다.</summary>
 public class BlobUploadUrlIssuer(BlobServiceClient service, DataLakeServiceClient lake, string container) : IUploadUrlIssuer
 {
-    static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
     readonly SemaphoreSlim _gate = new(1, 1);
     UserDelegationKey? _key;
 
     public async Task<(string Url, DateTime ExpiresAt, string BlobPath)?> IssueAsync(Guid batchId, Guid fileId, string blobPath)
     {
-        var expires = DateTimeOffset.UtcNow.Add(Lifetime);
+        var expires = DateTimeOffset.UtcNow.Add(UploadUrlPolicy.Lifetime);
         var key = await GetKeyAsync(expires);
         var blob = service.GetBlobContainerClient(container).GetBlobClient(blobPath);
-        var sas = new BlobSasBuilder(BlobSasPermissions.Create | BlobSasPermissions.Write, expires)
+        var sas = new BlobSasBuilder(UploadUrlPolicy.Permissions, expires)
         {
             BlobContainerName = container,
             BlobName = blobPath,
