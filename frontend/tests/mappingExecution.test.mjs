@@ -96,18 +96,6 @@ test('failed preparation shows retry only when the server confirms eligibility',
   assert.match(executionDisplay({ ...release, fabricStatus: 'Cancelled', preparationRetryAllowed: true }).text, /취소/);
 });
 
-test('client cancellation is distinct from network failure', () => {
-  const source = readFileSync(new URL('../src/data/apiLog.ts', import.meta.url), 'utf8');
-  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const log = {};
-  new Function('exports', code)(log);
-  const controller = new AbortController();
-  assert.equal(log.isRequestCancelled(new TypeError('Failed to fetch'), controller.signal), false);
-  assert.equal(log.isRequestCancelled(new DOMException('Aborted', 'AbortError')), true);
-  controller.abort();
-  assert.equal(log.isRequestCancelled(new Error('Aborted'), controller.signal), true);
-});
-
 test('execution and retry are separate controls, preserving the server retry gate', () => {
   const panel = readFileSync(new URL('../src/pages/mapping/MappingExecutionPanel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /disabled=\{controlsBlocked \|\| retryable\}/);

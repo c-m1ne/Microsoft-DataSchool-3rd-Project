@@ -33,8 +33,6 @@
   background: #b91c1c; border-color: #991b1b; color: #fff;
 }
 .maps-local-button.maps-target-source-upload:hover:not(:disabled) { background: #991b1b; }
-[data-theme="dark"] .maps-local-button.maps-target-source-upload { background: #f87171; color: #240707; border-color: #fca5a5; }
-[data-theme="dark"] .maps-local-button.maps-target-source-upload:hover:not(:disabled) { background: #fca5a5; }
 .maps-local-button.maps-target-source-upload:focus-visible { outline: 3px solid var(--f1D1D1F); outline-offset: 3px; }
 .maps-local-button.maps-target-source-upload:disabled { opacity: .55; }
 .maps-target-inputs { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr)); gap:12px; }
@@ -72,5 +70,3 @@
 }
 .maps-dev-agent-exchange{display:grid;gap:12px;margin:0 0 16px;min-width:0;overflow-wrap:anywhere;}
 .maps-agent-panel [aria-label="질문과 답변"]{margin:14px 0;padding:0;list-style:none;}
-[data-theme="dark"] .maps-agent-panel{--claude-ink:var(--f1D1D1F);--claude-muted:var(--f6E6E73);--claude-line:var(--fE5E5EA);background:var(--bFFFFFF);}
-[data-theme="dark"] .maps-agent-panel :is(.maps-agent-composer,.maps-agent-composer>textarea,.maps-agent-context,.maps-agent-badge,.maps-agent-turn.user p,.maps-agent-tool){background:var(--bF2F2F4);color:var(--f1D1D1F);border-color:var(--fE5E5EA);}

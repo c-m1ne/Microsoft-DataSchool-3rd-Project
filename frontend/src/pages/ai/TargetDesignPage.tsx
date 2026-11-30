@@ -1,3 +1,4 @@
+// 2026-11-30(월) [에이전트 이미지를 빙하 스케치 이미지로 바꿔 달라는 요청]으로 에이전트 로고 · 아바타를 이미지 마크로 수정
 // 2026-11-29(일) [프로파일링과 프로파일링 리뷰를 한 화면으로 합쳐서] 이동 문구를 프로파일링으로 수정
 // 2026-11-22(일) [단계 이름을 프로파일링 리뷰로 바꿔서] 링크 문구 수정
 // 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
@@ -16,7 +17,7 @@ import { ROUTES } from '../../routes';
 import './aiRecommendationReadOnly.css';
 import '../aiLocal/aiLocal.css';
 import { PageHeading, TargetBranchNav, NextBar, StatusChip, DeleteConfirmation } from '../aiLocal/DevTargetLayout';
-import { AgentIcon } from '../aiLocal/AgentIcons';
+import { AgentIcon, AgentMark } from '../aiLocal/AgentIcons';
 import { targetOutputNames } from '../aiLocal/targetOutputNames';
 import './targetDesign.css';
 
@@ -377,7 +378,7 @@ function DirectSourceCsvPanel({ run }: {
         }} /> :
         <aside className="maps-agent-panel" aria-label="AI Agent 검증 도우미">
           <div className="maps-agent-header">
-            <span className="maps-agent-logo"><AgentIcon name="sparkle" size={16} /></span>
+            <span className="maps-agent-logo"><AgentMark size={27} /></span>
             <div className="maps-agent-header-title"><strong>AI Agent</strong><span>Target 설계 · 서버 근거 도우미</span></div>
           </div>
           <div className="maps-agent-body"><div className="maps-agent-greeting">

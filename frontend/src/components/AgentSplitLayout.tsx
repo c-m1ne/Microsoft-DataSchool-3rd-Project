@@ -1,8 +1,9 @@
+// 2026-11-30(월) [에이전트 이미지를 빙하 스케치 이미지로 바꿔 달라는 요청]으로 에이전트 로고 · 아바타를 이미지 마크로 수정
 // 2026-11-29(일) [에이전트 아이콘을 반짝임으로 바꿔 달라는 요청]으로 다시 열기 버튼의 Claude 이미지를 반짝임 마크로 수정
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { agentWidthLimits, clampAgentWidth } from './agentSplitLayoutMath.mjs';
 import './agentSplitLayout.css';
-import { SparkleMark } from '../pages/aiLocal/AgentIcons';
+import { AgentMark } from '../pages/aiLocal/AgentIcons';
 
 type AgentSplitLayoutProps = {
   children: ReactNode;
@@ -164,7 +165,7 @@ export function AgentSplitLayout({ children, agent, agentOpen = true, storageKey
       </div>
       <div className="maps-agent-split-panel"><SplitCtx.Provider value={split}>{agent}</SplitCtx.Provider></div>
       {folded && <button type="button" className="maps-agent-reopen" onClick={() => setFolded(false)}>
-        <SparkleMark size={20} />{reopenLabel}
+        <AgentMark size={20} />{reopenLabel}
       </button>}
     </>}
   </div>;

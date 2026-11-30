@@ -1,10 +1,11 @@
+// 2026-11-30(월) [에이전트 이미지를 빙하 스케치 이미지로 바꿔 달라는 요청]으로 에이전트 로고 · 아바타를 이미지 마크로 수정
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { MappingTable, MappingTarget } from '../../data/types';
 import { useDevAiFlow } from '../aiLocal/DevAiFlow';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { MappingAiSuggestion, MappingAiSuggestions } from '../../data/directSourceCsv';
-import { AgentIcon } from '../aiLocal/AgentIcons';
+import { AgentIcon, AgentMark } from '../aiLocal/AgentIcons';
 import { prepareAgentQuestion, maskAgentText } from '../aiLocal/agentPrivacy.mjs';
 import { parseMappingAnswer, type MappingAnswerSpan } from './mappingAnswerFormatting';
 import '../aiLocal/aiAgent.css';
@@ -181,7 +182,7 @@ export function MappingAgentPanel({ table, focusId, canReview, onApplySuggestion
   };
   const panel = <aside className="maps-agent-panel maps-agent-mapping" aria-label="MAPSgent 매핑 검토">
     <header className="maps-agent-header">
-      <span className="maps-agent-logo" aria-hidden="true"><AgentIcon name="sparkle" size={17} /></span>
+      <span className="maps-agent-logo" aria-hidden="true"><AgentMark size={27} /></span>
       <div className="maps-agent-header-title"><strong>MAPSgent</strong><span>매핑 · 서버 근거 기반 응답</span></div>
       {isRunning ? <button type="button" className="maps-agent-tool" onClick={() => { request.current?.abort(); request.current = undefined; setBusyRemote(false); setPhase('stopped'); setStepsOpen(false); }}><AgentIcon name="stop" size={16} />중지</button> : <>
         <button type="button" className="maps-agent-tool" aria-expanded={historyOpen} aria-label={`대화 기록 ${history.length}개`} title="대화 기록" onClick={() => setHistoryOpen(value => !value)}><AgentIcon name="history" />{history.length > 0 && <span className="maps-agent-tool-count">{history.length}</span>}<span className="maps-agent-tool-label">기록</span></button>
