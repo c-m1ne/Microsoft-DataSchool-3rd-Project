@@ -208,7 +208,7 @@ public static class MappingResultRegistrar
     internal static async Task<RegistrationOutcome> RegisterConfirmedAsync(IServiceProvider services,
         Batch batch, ConfirmedTarget target, Stage12SourceBinding source, SourceSchemaView view,
         MappingReviewEvidence evidence, string actor, CancellationToken ct, HttpContext? recommendation = null,
-        Guid? fileId = null, string? siblingFileId = null)
+        Guid? fileId = null, string? siblingFileId = null, IReadOnlyList<MappingColumnContext>? contexts = null)
     {
         var writer = services.GetRequiredService<IMappingResultWriter>();
         if (!writer.Writable) return RegistrationOutcome.Skipped("store_not_configured");
@@ -235,7 +235,8 @@ public static class MappingResultRegistrar
             var linked = rows.SelectMany(row => row.GetProperty("candidates").EnumerateArray())
                 .Select(row => row.GetProperty("sourceId").GetString()).ToHashSet(StringComparer.Ordinal);
             var unused = view.Columns.OrderBy(c => c.Position).Select(c =>
-                new MappingAiSource($"column-{c.Position}", c.Name, c.InferredType ?? "unknown"))
+                MappingCustomerContext.Attach(new MappingAiSource($"column-{c.Position}", c.Name, c.InferredType ?? "unknown"),
+                    source.FileId, c.Name, contexts))
                 .Where(c => !linked.Contains(c.Id)).ToArray();
             var unmatched = rows.Where(row => row.GetProperty("status").GetString() == "unmapped" &&
                 row.GetProperty("candidates").GetArrayLength() == 0).Select(row =>

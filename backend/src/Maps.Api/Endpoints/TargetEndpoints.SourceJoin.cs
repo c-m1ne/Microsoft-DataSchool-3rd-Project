@@ -116,12 +116,16 @@ public static partial class TargetEndpoints
             var pins = await MultiSourceMapping.ReadPinsAsync(batch, design.Policy, schemas, evidence, ct);
             if (sources is null || pins is null)
                 return Conflict("TARGET_MULTI_SILVER_REQUIRED", "Current Source and Silver evidence is required.");
+            var contexts = await MappingCustomerContext.ReadAsync(context, sources.Values.Select(s =>
+                new MappingContextScope(s.FileId, design.Policy.Sources!.Single(binding => binding.FileId == s.FileId).SchemaRevision,
+                    s.Columns.Select(c => c.Name).ToArray())).ToArray(), ct);
+            if (contexts is null) return Results.BadRequest(new { code = "MAPPING_CONTEXT_INVALID" });
             var fields = sources.Values.OrderBy(s => s.FileId, StringComparer.Ordinal)
                 .SelectMany((s, index) => s.Columns.Select(c => new
                 {
                     FileId = s.FileId, c.Position,
-                    Candidate = new MappingAiSource($"source-{index + 1}-{c.Position}",
-                        $"source_{index + 1}.{c.Name}", c.SourceDataType ?? "unknown")
+                    Candidate = MappingCustomerContext.Attach(new MappingAiSource($"source-{index + 1}-{c.Position}",
+                        $"source_{index + 1}.{c.Name}", c.SourceDataType ?? "unknown"), s.FileId, c.Name, contexts)
                 })).ToArray();
             var selection = design.Design.Tables.Single();
             var targetColumns = design.Structure.Tables.Single().Columns.Select(c => new MappingAiTarget(

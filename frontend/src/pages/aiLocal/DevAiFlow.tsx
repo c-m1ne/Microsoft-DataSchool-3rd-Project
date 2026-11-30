@@ -12,6 +12,7 @@ import type { SourceTable } from './schemaMetadata';
 import { allMappingDraftsReviewed, availableTargetSourceIds, isNextTargetSuggestionQuestion, isSequentialTargetSuggestionQuestion, orderedNextTargetContext, recordTargetSuggestionAttempt, provisionalUnboundPhysicalName, requestedUnboundTargetConcept, proposeTargetPhysicalName, publicStandardProposalFields, selectApplicableTargetProposals, selectTargetRecommendationPair, sourceIdForTargetQuestion, targetQuestionScope, updateLinkOverrides, type ColumnProposal, type LinkOverrides } from './targetAgentModel';
 import { normalizeContextColumn, parseCustomerContext, type CustomerContextKind, type CustomerContextUpload } from './customerContext';
 import { validateTargetDraft } from './targetDraftValidation';
+import { MappingCustomerContextCache } from './mappingCustomerContext';
 import type { BronzeSourceRef } from '../../data/bronzeSource';
 import { moveRow, moveRowBy } from './columnOrder';
 
@@ -81,6 +82,7 @@ function useFlowState() {
   const [contextUploads, setContextUploads] = useState<Partial<Record<CustomerContextKind, CustomerContextUpload>>>({});
   const [contextBusy, setContextBusy] = useState(false);
   const contextEpoch = useRef(0);
+  const mappingContexts = useRef(new MappingCustomerContextCache());
   const [tableName, setTableName] = useState('');
   const [physicalName, setPhysicalName] = useState('');
   const [columns, setColumns] = useState<TargetColumn[]>([]);
@@ -133,6 +135,7 @@ function useFlowState() {
   }
   useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
+    mappingContexts.current.clear();
     reset(); setChats([]); setActive({}); lastQuestion.current = {};
     // Session and selected batch are the preview boundary.
   }, [session, batch?.id]);
@@ -182,6 +185,8 @@ function useFlowState() {
       if (request.signal.aborted) return;
       const pinned = { ...ref, revision: preview.revision };
       setBronze(pinned);
+      mappingContexts.current.observe(session, pinned);
+      setContextUploads(mappingContexts.current.getUploads(session, pinned));
       state.setPreview(preview, { bronze: pinned, context: '', logicalName: tableName, physicalName, fields: {} });
     } catch (e) {
       if (!request.signal.aborted) setDesignError(e instanceof Error ? e.message : 'Fabric Source를 분석하지 못했어요.');
@@ -196,6 +201,8 @@ function useFlowState() {
       const columns = result.standardization.map(item => item.sourceName);
       const parsed = await parseCustomerContext(input, kind, columns);
       if (contextEpoch.current !== epoch) return;
+      if (bronze && batch?.id === bronze.batchId && bronze.revision === result.revision)
+        mappingContexts.current.remember(session, bronze, columns, kind, parsed);
       setContextUploads(current => ({ ...current, [kind]: parsed }));
     } finally { if (contextEpoch.current === epoch) setContextBusy(false); }
   }
@@ -321,7 +328,9 @@ function useFlowState() {
     const draft = state.drafts.find(item => item.preview.previewId === id);
     if (!draft) return;
     state.openDraft(draft);
-    contextEpoch.current++; setContextUploads({}); setContextBusy(false);
+    contextEpoch.current++;
+    setContextUploads(draft.workspace.bronze ? mappingContexts.current.getUploads(session, draft.workspace.bronze) : {});
+    setContextBusy(false);
     setFile(draft.workspace.source); setBronze(draft.workspace.bronze); setTargetFile(draft.workspace.suppliedTarget); setTableName(draft.workspace.logicalName);
     setPhysicalName(draft.workspace.physicalName); setColumns(targetFor(draft).columns);
     setActiveDesign(id); setHiddenSources([]);
@@ -610,6 +619,8 @@ function useFlowState() {
   return { admin, tableName, physicalName, setTableName, setPhysicalName, columns, file, targetFile, busy, designError, result, availableColumns,
     bronze, analyzeBronze, bronzeSources: admin ? provider.bronzeSources : undefined, batchId: batch?.id,
     contextUploads, contextBusy, uploadContext,
+    getMappingContexts: (requestBatchId: string, fileIds: readonly string[]) =>
+      batch?.id === requestBatchId ? mappingContexts.current.getContexts(session, requestBatchId, fileIds) : [],
     customerName: batch?.company ?? '선택한 회원사 없음', lastRemoved, recommended, designedTargets: saved, mappingTasks, activeDesignId,
     allMappingReviewsComplete,
     selectedSources: current?.sourceIds.filter(id => !hiddenSources.includes(id)) ?? [], sources,

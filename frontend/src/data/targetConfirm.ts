@@ -50,6 +50,8 @@ export type SourceJoinPlan = { schemaVersion: 'maps.source-join.v1'; baseFileId:
   comparison: 'exact'; edges: SourceJoinEdge[] };
 export type MultiSourceMappingRule = { targetColumnId: string; fileId: string | null; source: SourceJoinKey | null;
   operation: string; args: Record<string, unknown> };
+import type { MappingColumnContext } from '../pages/aiLocal/mappingCustomerContext';
+
 export type JoinAiSuggestion = { targetColumnId: string; fileId: string | null; position: number | null; reason: string };
 export type JoinAiResult = { batchId: string; revision: string; modelUsed: true; executionAllowed: false; suggestions: JoinAiSuggestion[] };
 export type SourceJoinDesign = { batchId: string; revision: string; join: SourceJoinPlan | null;
@@ -59,6 +61,7 @@ export type SourceJoinDesign = { batchId: string; revision: string; join: Source
   sources: Array<{ fileId: string; displayName: string; columns: Array<SourceJoinKey & { sourceDataType: string }> }> };
 
 const messages: Record<string, string> = {
+  MAPPING_CONTEXT_INVALID: '고객메타데이터 또는 업무개념이 현재 원본 판본과 일치하지 않거나 유효하지 않아요.',
   TARGET_JOIN_UNAVAILABLE: '선택한 통합 타겟 판본을 확인할 수 없어요.',
   TARGET_JOIN_INVALID: '모든 원본의 JOIN 조건을 확인해 주세요.',
   TARGET_JOIN_KEY_MISMATCH: 'JOIN 키의 이름, 위치 또는 자료형이 달라요. 원본 스키마를 다시 확인해 주세요.',
@@ -201,8 +204,9 @@ export function createTargetConfirmApi(base: string, auth: () => Promise<Record<
   return {
     getSourceJoin: (batchId: string, revision: string, signal: AbortSignal) =>
       send(`${path(batchId)}/source-join/${encodeURIComponent(revision)}`, { signal }) as Promise<SourceJoinDesign>,
-    recommendSourceJoin: (batchId: string, revision: string, signal: AbortSignal) =>
-      send(`${path(batchId)}/source-join/${encodeURIComponent(revision)}/recommend`, { method: 'POST', signal }) as Promise<JoinAiResult>,
+    recommendSourceJoin: (batchId: string, revision: string, signal: AbortSignal, columnContexts?: MappingColumnContext[]) =>
+      send(`${path(batchId)}/source-join/${encodeURIComponent(revision)}/recommend`, { method: 'POST', signal,
+        ...(columnContexts?.length ? { body: JSON.stringify({ columnContexts }) } : {}) }) as Promise<JoinAiResult>,
     saveSourceJoin: (batchId: string, revision: string, requestId: string, join: SourceJoinPlan, signal: AbortSignal,
       mappings?: MultiSourceMappingRule[]) =>
       send(`${path(batchId)}/source-join`, { method: 'POST', signal,
