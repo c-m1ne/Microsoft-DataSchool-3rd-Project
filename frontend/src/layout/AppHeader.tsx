@@ -152,8 +152,7 @@ export function AppHeader({ notifications, conn }: Props) {
             </IconBtn>
           )}
           <button type="button" aria-label="MAPS 홈" onClick={() => navigate(isRequester ? ROUTES.landing : ROUTES.progress)} style={{ font: 'inherit', border: 0, background: 'transparent', padding: '0 4px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 15, color: 'var(--f1D1D1F)' }}>
-            {/* 2026-11-30(월) [MAPS 왼쪽에 빙하 마크를 넣어 달라는 요청]으로 상단바 로고 앞에 에이전트 마크 이미지 추가(aiAgent.css는 화면별로 불러와서 모서리는 직접 지정) */}
-            <img src={`${import.meta.env.BASE_URL}agent-mark.png`} alt="" width={26} height={26} draggable={false} style={{ display: 'block', flex: 'none', borderRadius: '22%' }} />
+            {/* 2026-11-30(월) [상단바 MAPS 왼쪽 이모티콘(빙하 마크)을 지워 달라는 요청]으로 로고 앞 이미지 제거 */}
             {/* 2026-11-26(목) [회원사 화면 로고를 소개 문구로 바꿔 달라는 요청]으로 회원사에게는 문구를 표시 */}
             {/* 2026-11-26(목) [문구 앞에 A가 회색인 MAPS 로고가 있어야 한다는 요청]으로 로고 추가 */}
             {isRequester ? (

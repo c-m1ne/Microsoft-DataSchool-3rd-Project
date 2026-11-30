@@ -104,10 +104,11 @@ test('프로파일링 · DQ 요약 칸은 이모티콘 대신 연한 파랑 원 
   }
 });
 
-// 2026-11-30(월) [MAPS 왼쪽 마크 요청]으로 시험 추가
-test('상단바 MAPS 홈 버튼은 로고 앞에 빙하 마크 이미지를 둔다', () => {
+// 2026-11-30(월) [상단바 MAPS 왼쪽 이모티콘을 지워 달라는 요청]으로 시험 수정
+test('상단바 MAPS 홈 버튼 앞에는 이모티콘(빙하 마크) 이미지를 두지 않는다', () => {
   const header = read('../src/layout/AppHeader.tsx');
-  assert.match(header, /aria-label="MAPS 홈"[\s\S]*?<img src=\{`\$\{import\.meta\.env\.BASE_URL\}agent-mark\.png`\}[\s\S]*?<Logo size=\{20\} \/>/);
+  assert.doesNotMatch(header, /agent-mark\.png/);
+  assert.match(header, /aria-label="MAPS 홈"[\s\S]*?<Logo size=\{20\} \/>/);
 });
 
 // 2026-11-30(월) [서버 연결됨을 개인정보 가림 옆으로 옮겨 달라는 요청]으로 시험 추가
