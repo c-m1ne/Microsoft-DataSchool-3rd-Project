@@ -465,7 +465,14 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
                   onClick={() => void publish()}>타겟모델저장</button>
                 {executionButtons}
               </div>
-              <div className="am-finish-side" role="group" aria-label="새로고침 및 타겟모델 Excel 다운로드">{side}</div>
+              {/* 2026-11-30(월) [골드 테이블 적재하러 가기 버튼을 우측 상단으로 따로 빼 달라는 요청]으로 버튼을 오른쪽 열 맨 위로 이동 */}
+              <div className="am-finish-side" role="group" aria-label="골드 적재 이동, 새로고침 및 타겟모델 Excel 다운로드">
+                {/* 2026-11-29(일) [원본 파일을 고른 매핑에서는 골드 적재 버튼이 안 보인다는 제보]로 고른 원본 파일을 골드 화면에 넘겨 버튼을 보이도록 수정 */}
+                {executionStatus?.candidateReady && (
+                  <Link className="maps-local-button dark am-finish-gold-link" to={fileId ? `${ROUTES.gold}?file=${encodeURIComponent(fileId)}` : ROUTES.gold}>골드 테이블 적재하러 가기</Link>
+                )}
+                {side}
+              </div>
               <div className={`am-finish-bar ${current.tone}`} role="status" aria-live="polite" aria-label="저장 및 실행 상태">
                 <span className="am-finish-bar-icon" aria-hidden="true">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={current.tone === 'done' ? 'M5 12.5l4.5 4.5L19 7.5' : current.tone === 'err' ? 'M12 7v6 M12 17h.01' : 'M5 12h14 M13 6l6 6-6 6'} /></svg>
@@ -476,10 +483,9 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
                 </ol>
               </div>
               {/* 2026-11-27(금) [매핑엔진 실행이 성공하면 골드 적재로 가는 버튼이 나와야 한다는 요청]으로 골드 테이블 적재하러 가기 버튼 추가 */}
-              {executionStatus?.candidateReady && <div className="am-finish-next" role="group" aria-label="다음 단계">
+              {/* 2026-11-30(월) [골드 테이블 적재하러 가기 버튼을 우측 상단으로 따로 빼 달라는 요청]으로 이 칸에는 안내 문구만 남김 */}
+              {executionStatus?.candidateReady && <div className="am-finish-next" role="status" aria-label="다음 단계">
                 <span>매핑엔진 실행이 끝나고 Gold 후보가 준비됐어요.</span>
-                {/* 2026-11-29(일) [원본 파일을 고른 매핑에서는 골드 적재 버튼이 안 보인다는 제보]로 고른 원본 파일을 골드 화면에 넘겨 버튼을 보이도록 수정 */}
-                <Link className="maps-local-button dark" to={fileId ? `${ROUTES.gold}?file=${encodeURIComponent(fileId)}` : ROUTES.gold}>골드 테이블 적재하러 가기</Link>
               </div>}
               <div className="am-finish-details">
                 {workbookLog}
