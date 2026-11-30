@@ -615,7 +615,7 @@ export function FinalReviewPage() {
   const [inventoryVersion, setInventoryVersion] = useState(0);
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{ companyId: string; row: CustomerTargetRow }>();
-  const [recentConfirmation, setRecentConfirmation] = useState<{ batchId: string; revision: string }>();
+  const [recentConfirmation, setRecentConfirmation] = useState<{ batchId: string; revision: string; companyId: string; session: typeof session }>();
   const currentScope = useRef({ batchId, companyId, session });
   currentScope.current = { batchId, companyId, session };
   const visibleInventory = inventory?.companyId === companyId && inventory?.session === session ? inventory?.value : undefined;
@@ -650,6 +650,9 @@ export function FinalReviewPage() {
   }, [targetApi, batchId]);
   const currentSaved = (flow.activeDesignId !== '') && flow.designedTargets.some(item => item.id === flow.activeDesignId);
   const pendingDrafts = e2eSession.drafts.filter(draft => !draft.persistedRevision);
+  const currentConfirmation = recentConfirmation && recentConfirmation.batchId === batchId &&
+    recentConfirmation.companyId === companyId && recentConfirmation.session === session && !pendingDrafts.length
+    ? recentConfirmation : undefined;
   const primaryFileId = pendingDrafts.length === 1 ? pendingDrafts[0].workspace.bronze?.fileId : undefined;
   const bronzeApi = provider.bronzeSources;
   const [additionalFiles, setAdditionalFiles] = useState<BronzeSourceSummary[]>([]);
@@ -717,7 +720,7 @@ export function FinalReviewPage() {
       pendingRequest.current = undefined;
       setSaveNotice(additionalDesign ? '새 타겟 판본을 저장했어요. 기존 타겟과 매핑 이력은 유지됩니다.' : '타겟 설계를 서버에 확정했어요.');
       setInventoryVersion(version => version + 1);
-      setRecentConfirmation({ batchId, revision: confirmation.revision });
+      setRecentConfirmation({ batchId, revision: confirmation.revision, companyId, session });
     } catch (error) {
       setServerError(error instanceof Error ? error.message : '타겟 확정에 실패했어요.');
       if (error instanceof TargetConfirmError && !error.code.startsWith('TARGET_STORE_') && !error.code.startsWith('HTTP_5')) pendingRequest.current = undefined;
@@ -735,6 +738,7 @@ export function FinalReviewPage() {
       if (latest.state === 'confirmed' && latest.revision === expected.revision) throw new Error('서버 확정 취소 상태를 확인하지 못했어요.');
       pendingRequest.current = undefined;
       setAskRevoke(false);
+      setRecentConfirmation(undefined);
       setSaveNotice('타겟 확정과 관련 매핑 결정을 되돌렸어요. 기존 설계 초안과 이력은 유지됩니다.');
       setInventoryVersion(version => version + 1);
     } catch (error) {
@@ -861,8 +865,8 @@ export function FinalReviewPage() {
         {e2eSession.e2eAllTargetsReady && canCompleteAllDevTargets && <Link className="mt-btn primary" to={paths.mapping}>DEV 세션 AI 매핑 미리보기로</Link>}
       </div>}
     </>}
-    {companyId && !viewOnly && <DictionaryRegistrationPanel key={companyId}
-      api={provider.publicTermSnapshot} inventory={visibleInventory} inventoryLoading={inventoryLoading}
+    {companyId && !viewOnly && <DictionaryRegistrationPanel key={JSON.stringify([companyId, batchId, currentConfirmation?.revision])}
+      api={provider.publicTermSnapshot} scope={currentConfirmation} inventory={visibleInventory} inventoryLoading={inventoryLoading}
       inventoryError={inventoryError} customerName={flow.customerName} disabled={serverBusy}
       onRefresh={() => setInventoryVersion(version => version + 1)} />}
     {(companyId || currentSaved || flow.designedTargets.length > 0) && <details className="mt-fold" aria-label="회원사 타겟 테이블 관리">

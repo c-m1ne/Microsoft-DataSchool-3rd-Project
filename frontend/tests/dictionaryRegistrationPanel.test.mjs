@@ -6,10 +6,19 @@ const screen = readFileSync(new URL('../src/pages/aiLocal/AiLocalScreens.tsx', i
 const panel = readFileSync(new URL('../src/pages/aiLocal/DictionaryRegistrationDialog.tsx', import.meta.url), 'utf8');
 
 test('registration panel is visible without opt-in and stays on confirmation', () => {
-  assert.match(screen, /<DictionaryRegistrationPanel key=\{companyId\}/);
+  assert.match(screen, /<DictionaryRegistrationPanel key=\{JSON\.stringify\(\[companyId, batchId, currentConfirmation\?\.revision\]\)\}/);
+  assert.match(screen, /scope=\{currentConfirmation\}/);
   assert.doesNotMatch(screen, /dictionaryReview|setRegistrationRow|타겟 확정 후 맵스사전 신규 적재 검토/);
   assert.match(panel, /aria-label="맵스사전 신규 적재" open/);
-  assert.match(screen, /setRecentConfirmation\(\{ batchId, revision: confirmation.revision \}\)/);
+  assert.match(screen, /setRecentConfirmation\(\{ batchId, revision: confirmation\.revision, companyId, session \}\)/);
+});
+
+test('panel queries only the current confirmation, never historical or other-batch targets', () => {
+  assert.match(screen, /recentConfirmation\.batchId === batchId/);
+  assert.match(screen, /recentConfirmation\.companyId === companyId && recentConfirmation\.session === session && !pendingDrafts\.length/);
+  assert.match(panel, /if \(!api \|\| !inventory \|\| !scope\)/);
+  assert.match(panel, /target\.batchId === scope\.batchId &&\s*target\.revision === scope\.revision && target\.status !== 'rejected'/);
+  assert.match(panel, /\[api, scope, inventory, refreshVersion\]/);
 });
 
 test('panel loads verified candidates per target and refreshes after registering', () => {
