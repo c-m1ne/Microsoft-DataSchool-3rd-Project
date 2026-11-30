@@ -77,3 +77,15 @@ test('CSV 내려받기는 서버 csv 주소로 테이블 이름을 보내고 관
   assert.ok(panel.includes('CSV로 내려받기'));
   assert.ok(panel.includes('개인정보를 가리지 않은 원본'));
 });
+
+// 2026-11-30(월) [내보내기 화면 배치 · 안내 · 상태 바 · 예시 DDL 요청]으로 시험 추가
+test('내보내기 패널: DB는 왼쪽 · DDL은 오른쪽 두 칸, 사용 불가 DB 빨간 칸 없음, 상태 바와 예시 DDL 버튼', () => {
+  const panel = readFileSync(new URL('../src/pages/gold/GoldExportPanel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /gridTemplateColumns: 'repeat\(auto-fit, minmax\(320px, 1fr\)\)'/);
+  assert.doesNotMatch(panel, /사용할 수 없어요/);
+  assert.match(panel, /aria-label="내보내기 상태"/);
+  assert.match(panel, /내보내기에 성공했어요/);
+  assert.match(panel, /예시 DDL 확인하기/);
+  assert.match(panel, /CREATE TABLE CONSULTATION_EVENT \(/);
+  assert.match(panel, /주의\(!\) 비워 두면 대상 테이블에서 자동으로 만들어요<br \/>/);
+});
