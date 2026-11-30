@@ -1,3 +1,4 @@
+// 2026-11-30(월) [정상 건수 데이터 없음 문구를 빼 달라는 추가 요청]으로 정상 건수가 없으면 요약 칸과 파일별 문구를 숨기도록 수정
 // 2026-11-29(일) [프로파일링과 프로파일링 리뷰를 한 화면으로 합쳐서] 이동 문구를 프로파일링으로 수정
 // 2026-11-27(금) [DQ 검사 결과를 버튼으로 오가지 않고 실버 테이블 적재 화면에서 바로 보게 해 달라는 요청]으로 DQ 검사 결과 보기 전환 버튼을 없애고 결과를 파일별 반영 아래에 함께 표시
 // 2026-11-26(목) [DQ 검사 결과를 승인 · 반영하는 화면에서 보려고] 프로파일링 리뷰에 있던 DQ 검사 결과 화면과 전환 버튼 추가
@@ -200,12 +201,12 @@ export function SilverLoadPage() {
               </div>
               <div style={{ display: 'flex', gap: 28 }}>
                 {(allDone
-                  ? [['반영한 파일', `${loaded.length}개`], ['정상 건수', okSum === null ? '데이터 없음' : `${n(okSum)}건`], ['반려', `${rejected}개`]]
+                  ? [['반영한 파일', `${loaded.length}개`], ...(okSum === null ? [] : [['정상 건수', `${n(okSum)}건`]]), ['반려', `${rejected}개`]]
                   : [['반영 완료', `${loaded.length} / ${files.length - rejected}`], ['반영 중', String(loading)], ['실패', String(failed)]]
                 ).map(([l, v]) => (
                   <div key={l}>
                     <div style={{ fontSize: 12.5, color: 'var(--f6E6E73)' }}>{l}</div>
-                    <div style={{ fontSize: v === '데이터 없음' ? 15 : 22, fontWeight: 600, letterSpacing: -0.4 }}>{v}</div>
+                    <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: -0.4 }}>{v}</div>
                   </div>
                 ))}
               </div>
@@ -230,7 +231,7 @@ export function SilverLoadPage() {
                         <b style={{ display: 'block', fontSize: 15, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.label}</b>
                         <span style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)', fontFamily: mono, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.fileName}</span>
                       </span>
-                      <span style={{ fontSize: 13, color: 'var(--f6E6E73)', whiteSpace: 'nowrap' }}>{f.ok === null ? '정상 건수 데이터 없음' : `정상 ${n(f.ok)}건`}</span>
+                      {f.ok !== null && <span style={{ fontSize: 13, color: 'var(--f6E6E73)', whiteSpace: 'nowrap' }}>{`정상 ${n(f.ok)}건`}</span>}
                       <span style={{ fontSize: 12, fontWeight: 500, padding: '3px 8px', borderRadius: 6, background: c.bg, color: c.fg, whiteSpace: 'nowrap' }}>{LABEL[f.status]}</span>
                       {f.status === '승인 대기' && (
                         <>
