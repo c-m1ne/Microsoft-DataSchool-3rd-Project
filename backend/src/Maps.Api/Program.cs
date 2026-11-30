@@ -78,6 +78,13 @@ if (string.IsNullOrWhiteSpace(fabricSqlEndpoint) || string.IsNullOrWhiteSpace(fa
     builder.Services.AddSingleton<IBronzeReader, NotConfiguredBronzeReader>();
 else
     builder.Services.AddSingleton<IBronzeReader>(sp => new FabricBronzeReader(FabricBronzeReader.BuildConnectionString(fabricSqlEndpoint, fabricBronzeDb), sp.GetRequiredService<ILogger<FabricBronzeReader>>()));
+// 2026-11-30(월) [Gold 테이블을 CSV로 내려받으려고] Fabric:GoldSqlEndpoint(없으면 Fabric:SqlEndpoint) · GoldDatabase(기본 LH_MAPS_GOLD) 설정이 있으면 Gold 테이블 읽기를 쓰도록 추가 (이 엔드포인트로 Gold 테이블이 읽히는지는 확인 안 됨)
+var fabricGoldEndpoint = builder.Configuration["Fabric:GoldSqlEndpoint"] ?? fabricSqlEndpoint;
+if (string.IsNullOrWhiteSpace(fabricGoldEndpoint))
+    builder.Services.AddSingleton<IGoldTableReader, NotConfiguredGoldTableReader>();
+else
+    builder.Services.AddSingleton<IGoldTableReader>(sp => new FabricGoldTableReader(
+        FabricBronzeReader.BuildConnectionString(fabricGoldEndpoint, builder.Configuration["Fabric:GoldDatabase"] ?? "LH_MAPS_GOLD"), sp.GetRequiredService<ILogger<FabricGoldTableReader>>()));
 // 2026-11-19(목) [프로파일링 · DQ 결과를 화면에 보여주려고] Fabric:SqlEndpoint · MetaDatabase 설정이 있으면 META 레이크하우스 읽기를 쓰도록 추가 (SQL 엔드포인트 호스트가 다르면 Fabric:MetaSqlEndpoint로 따로 정한다, META 메타데이터 새로고침은 Fabric:MetaSqlEndpointId)
 var fabricMetaDb = builder.Configuration["Fabric:MetaDatabase"];
 var fabricMetaEndpoint = builder.Configuration["Fabric:MetaSqlEndpoint"] ?? fabricSqlEndpoint;
@@ -199,7 +206,8 @@ else
             .GetBlobContainerClient(targetContainer), targetPrefix));
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])
-    .AllowAnyHeader().AllowAnyMethod()));
+    // 2026-11-30(월) [CSV 내려받기 파일 이름을 브라우저가 읽도록] Content-Disposition 노출 추가
+    .AllowAnyHeader().AllowAnyMethod().WithExposedHeaders("Content-Disposition")));
 // 2026-11-24(화) [로그인 없이 받는 서비스 문의가 스팸에 쓰이지 않게] 접속 주소별 요청 횟수 제한 추가 (Inquiry:RateLimit:Permit, WindowMinutes 설정, 기본 10분에 5번)
 // App Service 앞단을 거치면 접속 주소가 전달 주소로 보이는지 확인 안 됨 (모두 같은 주소로 보이면 전체가 한 묶음으로 제한된다)
 builder.Services.AddRateLimiter(o => o.RejectionStatusCode = StatusCodes.Status429TooManyRequests);

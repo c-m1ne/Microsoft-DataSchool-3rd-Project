@@ -62,3 +62,18 @@ test('다른 문장 · 주석 · 다른 테이블 이름은 막는다', () => {
   assert.ok(checkExportSchema('CREATE TABLE A (X INT); DROP TABLE B', 'A'));
   assert.ok(checkExportSchema('CREATE TABLE A (X INT) -- x', 'A'));
 });
+
+// 2026-11-30(월) [내보낸 시각 컬럼을 서버가 붙이려고] EXPORTED_AT을 직접 넣으면 막는 시험 추가
+test('EXPORTED_AT 컬럼을 직접 넣으면 막는다', () => {
+  assert.ok(checkExportSchema('CREATE TABLE t (A INT, exported_at DATETIME)', 't'));
+  assert.equal(checkExportSchema('CREATE TABLE t (A INT, B INT)', 't'), null);
+});
+
+// 2026-11-30(월) [Gold 테이블을 CSV로 내려받으려고] CSV 내려받기 연결 시험 추가
+test('CSV 내려받기는 서버 csv 주소로 테이블 이름을 보내고 관리자 화면에 버튼이 있다', () => {
+  const api = readFileSync(new URL('../src/data/goldExport.ts', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('../src/pages/gold/GoldExportPanel.tsx', import.meta.url), 'utf8');
+  assert.ok(api.includes('/csv?table=${encodeURIComponent(tableName)}'));
+  assert.ok(panel.includes('CSV로 내려받기'));
+  assert.ok(panel.includes('개인정보를 가리지 않은 원본'));
+});

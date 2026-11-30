@@ -68,6 +68,29 @@ export function GoldExportPanel() {
   const ddlError = checkExportSchema(ddl, table);
   const canStart = goldLoaded && !viewer && !working && !!target && tableOk && !ddlError;
 
+  // 2026-11-30(월) [Gold 테이블을 CSV로 내려받으려고] CSV 내려받기 추가. 개인정보가 가려지지 않은 원본이라 한 번 확인한다
+  const canCsv = goldLoaded && !viewer && !working && tableOk && !!api.downloadCsv;
+  const downloadCsv = async () => {
+    if (!api.downloadCsv || !canCsv) return;
+    if (!(await confirm({ title: 'CSV로 내려받을까요?', message: `Gold 테이블 ${table}의 모든 행을 개인정보를 가리지 않은 원본 그대로 내려받아요.` }))) return;
+    setWorking(true);
+    setError('');
+    try {
+      const { blob, filename } = await api.downloadCsv(batchId, table);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename ?? `${table}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(exportErrorMessage(err));
+    } finally {
+      setWorking(false);
+      void reload();
+    }
+  };
+
   const start = async () => {
     if (!target || !canStart) return;
     if (!(await confirm({ title: `${target.name}로 내보낼까요?`, message: `Gold 테이블 ${table}을(를) ${target.service}의 ${target.databaseName}에 내보내요. 대상에 같은 이름의 테이블이 있으면 내용을 모두 덮어쓰고, 스키마는 새로 만들 때만 적용돼요. 한 번 내보내면 다시 내보낼 수 없어요.`, confirmLabel: '내보내기' }))) return;
@@ -124,14 +147,15 @@ export function GoldExportPanel() {
         <label htmlFor="export-table" style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>Gold 테이블 이름</label>
         <input id="export-table" disabled={!goldLoaded} value={table} onChange={(e) => setTable(e.target.value.trim())} placeholder="예: gold_sales" spellCheck={false} aria-invalid={table !== '' && !tableOk}
           style={{ font: 'inherit', fontFamily: mono, fontSize: 13, minHeight: 36, padding: '0 10px', borderRadius: 10, border: `1px solid ${table !== '' && !tableOk ? 'var(--danger)' : 'var(--fE5E5EA)'}`, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' }} />
-        <button type="button" disabled={!canStart} onClick={() => void start()} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, marginLeft: 'auto', background: canStart ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: canStart ? 'pointer' : 'not-allowed', opacity: canStart ? 1 : 0.5 }}>내보내기</button>
+        <button type="button" disabled={!canCsv} onClick={() => void downloadCsv()} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, marginLeft: 'auto', border: '1px solid var(--fE5E5EA)', background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)', cursor: canCsv ? 'pointer' : 'not-allowed', opacity: canCsv ? 1 : 0.5 }}>CSV로 내려받기</button>
+        <button type="button" disabled={!canStart} onClick={() => void start()} style={{ font: 'inherit', fontSize: 15, fontWeight: 500, minHeight: 44, padding: '0 20px', borderRadius: 12, border: 0, marginLeft: 0, background: canStart ? 'var(--b1D1D1F)' : 'var(--bAEAEB2)', color: 'var(--fFFFFFF)', cursor: canStart ? 'pointer' : 'not-allowed', opacity: canStart ? 1 : 0.5 }}>내보내기</button>
       </div>
       <div style={{ marginTop: 14 }}>
         <label htmlFor="export-ddl" style={{ display: 'block', fontSize: 12, color: 'var(--f6E6E73)', marginBottom: 6 }}>대상 DB 테이블 구조 (선택)</label>
         <textarea id="export-ddl" disabled={!goldLoaded} value={ddl} onChange={(e) => setDdl(e.target.value)} rows={6} maxLength={SCHEMA_DDL_MAX} spellCheck={false} aria-invalid={!!ddlError}
           placeholder={'CREATE TABLE CONSULTATION_EVENT (\n  CONSULTATION_EVENT_NO VARCHAR(64) NOT NULL PRIMARY KEY,\n  CONSULTATION_CONTENT VARCHAR(4000),\n  CONSULTATION_EVENT_DTM DATETIME\n)'}
           style={{ width: '100%', boxSizing: 'border-box', font: 'inherit', fontFamily: mono, fontSize: 13, lineHeight: 1.5, padding: '10px 12px', borderRadius: 10, resize: 'vertical', border: `1px solid ${ddlError ? 'var(--danger)' : 'var(--fE5E5EA)'}`, background: 'var(--bFFFFFF)', color: 'var(--f1D1D1F)' }} />
-        <p style={{ margin: '6px 0 0', fontSize: 12.5, color: ddlError ? 'var(--danger)' : 'var(--f6E6E73)' }}>{ddlError ?? '비워 두면 대상에서 자동으로 만들어요. 테이블 이름은 위 Gold 테이블 이름과 같아야 하고, 대상에 이미 있으면 적용하지 않아요.'}</p>
+        <p style={{ margin: '6px 0 0', fontSize: 12.5, color: ddlError ? 'var(--danger)' : 'var(--f6E6E73)' }}>{ddlError ?? '비워 두면 대상에서 자동으로 만들어요. 어느 쪽이든 내보낸 시각(한국 시간) 컬럼 EXPORTED_AT이 마지막에 더해져요. 테이블 이름은 위 Gold 테이블 이름과 같아야 하고, 대상에 이미 있으면 적용하지 않아요.'}</p>
       </div>
       {table !== '' && !tableOk && <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--danger)' }}>영문, 숫자, 밑줄만 쓸 수 있고 64자까지예요.</p>}
       {error && <p role="alert" style={{ margin: '10px 0 0', fontSize: 13, color: 'var(--danger)' }}>{error}</p>}

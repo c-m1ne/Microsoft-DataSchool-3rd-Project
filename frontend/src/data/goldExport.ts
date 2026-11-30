@@ -1,5 +1,7 @@
 // 2026-11-29(일) [Gold 테이블을 Azure SQL · MySQL · PostgreSQL로 내보내려고] 대상 연결 · 내보내기 API와 엔진별 열림 판단 추가
 type ApiCall = <T>(path: string, init?: RequestInit) => Promise<T>;
+// 2026-11-30(월) [Gold 테이블을 CSV로 내려받으려고] 파일 응답을 받는 호출 형식 추가
+export type ApiDownload = (path: string) => Promise<{ blob: Blob; filename: string | null }>;
 
 export type ExportEngine = 'sqlserver' | 'postgresql' | 'mysql';
 
@@ -59,6 +61,8 @@ export function checkExportSchema(ddl: string, table: string): string | null {
   const m = DDL_RX.exec(text);
   if (!m) return 'CREATE TABLE 테이블이름 ( ... ) 형태로 넣어 주세요.';
   if (table !== '' && m[1].toLowerCase() !== table.toLowerCase()) return `스키마의 테이블 이름(${m[1]})이 Gold 테이블 이름(${table})과 달라요.`;
+  // 2026-11-30(월) [내보낸 시각 컬럼을 서버가 붙이려고] 같은 이름 컬럼을 직접 넣으면 막는다
+  if (/\bEXPORTED_AT\b/i.test(text)) return 'EXPORTED_AT은 내보낸 시각을 넣으려고 서버가 붙이는 컬럼이라 직접 넣을 수 없어요.';
   return null;
 }
 
@@ -70,7 +74,7 @@ export function exportErrorMessage(err: unknown): string {
   return '내보내지 못했어요. 잠시 뒤 다시 시도해 주세요.';
 }
 
-export function createGoldExportApi(call: ApiCall) {
+export function createGoldExportApi(call: ApiCall, download?: ApiDownload) {
   const root = (batchId: string) => `/api/batches/${encodeURIComponent(batchId)}/export`;
   return {
     listTargets: () => call<ExportTargetInfo[]>('/api/export-targets', { cache: 'no-store' }),
@@ -78,5 +82,7 @@ export function createGoldExportApi(call: ApiCall) {
     // 2026-11-30(월) [대상 DB 테이블 구조 입력 요청]으로 schemaDdl 전달 추가(비어 있으면 보내지 않는다)
     start: (batchId: string, targetId: string, tableName: string, schemaDdl?: string) =>
       call<{ id: string; status: string }>(root(batchId), { method: 'POST', body: JSON.stringify({ targetId, tableName, ...(schemaDdl?.trim() ? { schemaDdl: schemaDdl.trim() } : {}) }) }),
+    // 2026-11-30(월) [Gold 테이블을 CSV로 내려받으려고] 관리자 전용 CSV 내려받기 추가 (서버에 파일을 남기지 않고 바로 받는다)
+    downloadCsv: download ? (batchId: string, tableName: string) => download(`${root(batchId)}/csv?table=${encodeURIComponent(tableName)}`) : undefined,
   };
 }
