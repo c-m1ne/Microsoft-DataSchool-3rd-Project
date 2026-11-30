@@ -70,9 +70,12 @@ public static class MappingStartEndpoints
                 confirmation.Target != active.Target || confirmation.Note != active.Note)
                 return Blocked("MAPPING_START_TARGET_CHANGED");
 
+            MappingColumnContext[]? contexts = recommend == true ? await MappingCustomerContext.ReadAsync(context,
+                [new(source.FileId, source.SchemaRevision, view.Columns.Select(c => c.Name).ToArray())], ct) : [];
+            if (contexts is null) return Results.BadRequest(new { code = "MAPPING_CONTEXT_INVALID" });
             var result = await MappingResultRegistrar.RegisterConfirmedAsync(context.RequestServices,
                 batch, target, source, view, pin, context.User.Identity?.Name ?? "", ct,
-                recommend == true ? context : null, fileId, siblingFileId);
+                recommend == true ? context : null, fileId, siblingFileId, contexts);
             if (result.State != "registered" || result.Record is null)
             {
                 if (result.Reason == "AZURE_OPENAI_UNAVAILABLE")

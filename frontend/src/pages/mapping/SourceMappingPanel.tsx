@@ -1,6 +1,7 @@
 // 2026-11-28(Sat) [mapping approval pins the selected Silver files] review each target column with its file and ordinal.
 import { useEffect, useRef, useState } from 'react';
 import { useConfirm } from '../../components/Confirm';
+import { useDevAiFlow } from '../aiLocal/DevAiFlow';
 import type { createTargetConfirmApi, JoinAiSuggestion, MultiSourceMappingRule, SourceJoinDesign } from '../../data/targetConfirm';
 import { MappingExecutionPanel } from './MappingExecutionPanel';
 
@@ -31,6 +32,7 @@ export function SourceMappingPanel({ api, design, onSaved }: {
   onSaved: (revision: string) => void;
 }) {
   const { batchId, revision, join } = design;
+  const { getMappingContexts } = useDevAiFlow();
   const confirm = useConfirm();
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => Object.fromEntries((design.mappings ?? []).map(rule =>
     [rule.targetColumnId, { fileId: rule.fileId ?? '', position: rule.source?.position ?? 0,
@@ -56,7 +58,8 @@ export function SourceMappingPanel({ api, design, onSaved }: {
     }
     const controller = new AbortController();
     setAiBusy(true);
-    void api.recommendSourceJoin(batchId, revision, controller.signal).then(result => {
+    void api.recommendSourceJoin(batchId, revision, controller.signal,
+      getMappingContexts(batchId, design.sources.map(source => source.fileId))).then(result => {
       if (controller.signal.aborted) return;
       if (result.batchId !== batchId || result.revision !== revision || result.modelUsed !== true ||
           result.executionAllowed !== false || !Array.isArray(result.suggestions) ||

@@ -1,3 +1,5 @@
+import type { MappingColumnContext } from '../pages/aiLocal/mappingCustomerContext';
+
 export type ReviewSource = { columnId: string; name: string; sourceDataType: string; inferredType: string | null };
 export type ReviewTarget = { tableId: string; columnId: string; name: string; dataType: string; isPrimaryKey: boolean };
 export type ReviewDecision = { sourceColumnId: string; decisionId: string; status: 'approved' | 'excluded' | 'rejected';
@@ -273,6 +275,7 @@ const startErrors: Record<string, string> = {
   MAPPING_START_DQ_SILVER_UNVERIFIED: 'DQ 승인과 Silver 스냅샷의 Source·실행 판본을 검증하지 못했어요.',
   MAPPING_START_SOURCE_BINDING_REQUIRED: '확정 타겟에 단일 Fabric Source 연결이 필요해요. 현재 승인 저장은 단일 Source만 지원합니다.',
   MAPPING_START_SOURCE_CHANGED: '현재 Source 스키마와 확정 타겟의 Source 판본이 일치하지 않아요.',
+  MAPPING_CONTEXT_INVALID: '고객메타데이터 또는 업무개념이 현재 원본 판본과 일치하지 않거나 유효하지 않아요.',
   MAPPING_START_PHYSICAL_TARGET_REQUIRED: '확정 타겟의 PK와 물리 자료형 설계 정보가 필요해요.',
   MAPPING_START_EXISTING_DECISIONS: '이전 판본의 결정이 남아 있어 새 결과를 등록하지 않았어요.',
   MAPPING_START_RESULT_STORE_UNAVAILABLE: '서버 매핑 결과 저장소가 연결되지 않았어요.',
@@ -310,8 +313,10 @@ export function createOperationalMappingReviewApi(baseUrl: string, auth: () => P
     start: async (batchId: string, signal?: AbortSignal, expectedTargetVersion?: string, fileId?: string) => {
       await request(scoped(root(batchId) + '/mapping/start' + (expectedTargetVersion ? '?expectedTargetVersion=' + encodeURIComponent(expectedTargetVersion) : ''), fileId), { method: 'POST', signal });
     },
-    recommend: async (batchId: string, signal?: AbortSignal, expectedTargetVersion?: string, fileId?: string) => {
-      await request(scoped(root(batchId) + '/mapping/start?recommend=true' + (expectedTargetVersion ? '&expectedTargetVersion=' + encodeURIComponent(expectedTargetVersion) : ''), fileId), { method: 'POST', signal });
+    recommend: async (batchId: string, signal?: AbortSignal, expectedTargetVersion?: string, fileId?: string,
+      columnContexts?: MappingColumnContext[]) => {
+      await request(scoped(root(batchId) + '/mapping/start?recommend=true' + (expectedTargetVersion ? '&expectedTargetVersion=' + encodeURIComponent(expectedTargetVersion) : ''), fileId), { method: 'POST', signal,
+        ...(columnContexts?.length ? { body: JSON.stringify({ columnContexts }) } : {}) });
     },
     ask: async (snapshot: OperationalReview, tableId: string, question: string, recentTurns: {role: 'user' | 'assistant'; text: string}[], fileId?: string) => {
       const response = await request(scoped(root(snapshot.batchId) + '/mapping/ask', fileId), { method: 'POST',

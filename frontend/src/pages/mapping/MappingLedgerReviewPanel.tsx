@@ -4,6 +4,7 @@ import { AgentSplitLayout } from '../../components/AgentSplitLayout';
 import { Modal } from '../../components/Modal';
 import { WaitingCard } from '../../components/WaitingCard';
 import { useDataProvider } from '../../data/DataProviderContext';
+import { useDevAiFlow } from '../aiLocal/DevAiFlow';
 import type { CustomerTargetRow } from '../../data/targetConfirm';
 import { verifiedMappingSourceName } from './customerMappingTargets';
 import { allowsIdentity, buildRecommendedChoices, buildReviewDecision, canPublishMapping, confirmableRecommendationLinks, dateParser, overlayReviewDrafts, remainingUnlinkedExclusion, reviewComplete, reviewDeliveryKey, reviewTargetLinks, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
@@ -49,6 +50,8 @@ export function MappingLedgerReviewPanel(props: ReviewPanelProps) {
 
 function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, renderScopePicker, fileId }: ReviewPanelProps & { fileId?: string }) {
   const api = useDataProvider().operationalMappingReview;
+  const { getMappingContexts } = useDevAiFlow();
+  const selectedFiles = fileId ? [fileId] : initialTarget?.sourceFiles.length === 1 ? [initialTarget.sourceFiles[0].fileId] : [];
   const confirm = useConfirm();
   const [serverSnapshot, setSnapshot] = useState<OperationalReview>();
   const [drafts, setDrafts] = useState<ReviewChoice[]>([]);
@@ -114,7 +117,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
         try {
           setRecommending(true);
           try {
-            await api.recommend(batchId, controller.signal, initialTarget?.revision, fileId);
+            await api.recommend(batchId, controller.signal, initialTarget?.revision, fileId, getMappingContexts(batchId, selectedFiles));
           } finally {
             if (!controller.signal.aborted) setRecommending(false);
           }
@@ -156,7 +159,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
         if (!prepared.decisions.length && prepared.scope.recommendationKind !== 'ai_mapping_suggestions') {
           setRecommending(true);
           try {
-            await api.recommend(batchId, undefined, initialTarget?.revision, fileId);
+            await api.recommend(batchId, undefined, initialTarget?.revision, fileId, getMappingContexts(batchId, selectedFiles));
           } finally {
             setRecommending(false);
           }
