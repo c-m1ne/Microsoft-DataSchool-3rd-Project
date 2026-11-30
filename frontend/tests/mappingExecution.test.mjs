@@ -2,12 +2,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
+import * as mappingDisplayReader from '../src/data/mappingDisplayReader.mjs';
 
 const compiled = ts.transpileModule(readFileSync(new URL('../src/data/mappingExecution.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 });
 const exports = {};
-new Function('exports', compiled.outputText)(exports);
+const requireModule = specifier => {
+  if (specifier === './mappingDisplayReader.mjs') {
+    return mappingDisplayReader;
+  }
+  throw new Error(`Unexpected test module: ${specifier}`);
+};
+new Function('exports', 'require', compiled.outputText)(exports, requireModule);
 const { executionDisplay, isPrepared, isExecutionReady, isCandidateReady, createMappingExecutionApi } = exports;
 
 test('a finished Fabric job cannot stand in for verified preparation or candidate data', () => {
@@ -74,7 +81,11 @@ test('previous release details are hidden during delivery and until the current 
   assert.match(panel, /controlsBlocked = .*\|\| !currentVerified/);
   assert.match(panel, /showCurrentRelease = !disabled && !working && !loading && currentVerified/);
   assert.match(panel, /\{showCurrentRelease && <>[\s\S]*?release\?\.releaseId[\s\S]*?release\?\.fabricJobId[\s\S]*?release\?\.fabricStatus[\s\S]*?<\/>\}/);
-  assert.match(panel, /\[api, batchId, releaseId, polling, disabled, working, currentVerified, requestKey, fileId\]/);
+  assert.match(panel, /\[api, batchId, releaseId, polling, disabled, working, verifiedKey, requestKey, fileId\]/);
+  assert.match(panel, /if \(!api \|\| !releaseId \|\| !polling \|\| disabled \|\| working \|\| verifiedKey !== requestKey\) return/);
+  assert.match(panel, /const readRelease = api\.readForDisplay/);
+  assert.match(panel, /setLoaded\(false\);[\s\S]*?if \(transient && failures < 5\)/);
+  assert.match(panel, /if \(failures > 0\) \{\s*setLoaded\(true\)/);
 });
 
 test('execution requires a server-verified delivery and rechecks the same release before preparing', () => {
@@ -268,4 +279,46 @@ test('a completed pre-package failure can retry only when the server permits it'
   assert.doesNotMatch(executionDisplay(failed).text, /재시도 가능/);
   assert.equal(executionDisplay({ ...failed, preparationFailureAwaitingFabric: true }).polling, true);
   assert.equal(isCandidateReady(failed), false);
+});
+
+test('display request sharing never replaces authoritative execution reads', async () => {
+  const authoritativeRequests = [];
+  const displayRequests = [];
+  const running = {
+    releaseId: 'release-a',
+    fileId: 'file-a',
+    dispatchedAt: '2026-01-01',
+    fabricStatus: 'Running',
+  };
+
+  const api = createMappingExecutionApi(
+    async (path, init) => {
+      authoritativeRequests.push([path, init?.method ?? 'GET']);
+      return running;
+    },
+    async path => {
+      displayRequests.push(path);
+      return running;
+    },
+  );
+
+  await api.currentForDisplay('batch-a', 'target-a', 'file-a');
+
+  await Promise.all([
+    api.readForDisplay('batch-a', 'release-a', 'file-a'),
+    api.readForDisplay('batch-a', 'release-a', 'file-a'),
+  ]);
+
+  assert.equal(displayRequests.length, 2);
+  assert.equal(authoritativeRequests.length, 0);
+
+  await api.current('batch-a', 'target-a', undefined, 'file-a');
+  await api.read('batch-a', 'release-a', undefined, 'file-a');
+  await api.transition('batch-a', 'release-a', 'start');
+
+  assert.deepEqual(authoritativeRequests, [
+    ['/api/batches/batch-a/mapping-execution/releases/current?targetVersion=target-a&fileId=file-a', 'GET'],
+    ['/api/batches/batch-a/mapping-execution/releases/release-a', 'GET'],
+    ['/api/batches/batch-a/mapping-execution/releases/release-a/start', 'POST'],
+  ]);
 });
