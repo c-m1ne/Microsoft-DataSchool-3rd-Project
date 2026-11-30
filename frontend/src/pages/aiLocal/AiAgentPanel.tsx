@@ -251,7 +251,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
         {mentionItems.length === 0 && <small>일치하는 용어가 없어요. 그대로 입력하면 초안을 만들어 드려요.</small>}
         <small>↑↓ 이동 · Enter 선택 · Esc 닫기</small></div>}
       <label htmlFor="maps-agent-message" className="maps-agent-screenreader">MAPS 에이전트에게 보낼 메시지</label>
-      <textarea ref={textareaRef} id="maps-agent-message" rows={2} value={input} onChange={event => { setInput(event.target.value); setPaletteIndex(0); }} onKeyDown={onKeyDown}
+      <textarea ref={textareaRef} id="maps-agent-message" aria-describedby="maps-target-privacy-notice" rows={2} value={input} onChange={event => { setInput(event.target.value); setPaletteIndex(0); }} onKeyDown={onKeyDown}
         placeholder={flow.columns.length ? '예: 추천해줘 · 왜 추천했어? · @ 컬럼 선택' : '예: 추천해줘 · 특정 컬럼 추천 · 전체 컬럼 추천'} />
       <div className="maps-agent-composer-footer"><div>
         <button type="button" aria-label="명령 메뉴 열기" title="명령" onClick={() => { setInput('/'); textareaRef.current?.focus(); }}>/</button>
@@ -266,6 +266,7 @@ export function AiAgentPanel({ viewOnly, onNotice, externalPrompt }: {
         </>}
         {modelStatus && <span className="maps-agent-model-status">{modelStatus}</span>}</div>
         <button type="button" className="maps-agent-send" onClick={() => send(input)} disabled={!input.trim() || !!running} aria-label="메시지 보내기"><AgentIcon name="send" size={17} strokeWidth={2.2} /></button></div>
+      <p id="maps-target-privacy-notice" className="maps-agent-privacy-notice"><span aria-hidden="true">⚠</span> 개인정보 및 민감정보는 입력하지 마세요.</p>
     </div>
   </aside>;
 
