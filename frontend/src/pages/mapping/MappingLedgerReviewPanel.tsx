@@ -542,10 +542,11 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
       <span className="maps-agent-badge"><AgentIcon name="table" size={13} />{workspace?.currentTable ?? initialTarget?.tableId ?? '타겟 확인 중'}</span>
     </>}
     composer={<form className="maps-agent-composer" onSubmit={event => { event.preventDefault(); if (workspace?.currentTable) void askAgent(workspace.currentTable); }}>
-      <textarea aria-label="매핑 질문" value={question} maxLength={240} rows={2} disabled={asking || busy || !workspace}
+      <textarea aria-label="매핑 질문" aria-describedby="maps-mapping-privacy-notice" value={question} maxLength={240} rows={2} disabled={asking || busy || !workspace}
         placeholder="추천 근거·자료형 질문 (개인정보 및 실제 데이터 값 입력 금지)" onChange={e=>setQuestion(e.target.value)}/>
       <div className="maps-agent-composer-footer"><div><span className="maps-agent-model-status">서버 판본 근거 · 모델 사용 여부는 응답 후 확인</span></div>
         <button type="submit" className="maps-agent-send" aria-label={asking ? '답변 생성 중' : '질문 보내기'} disabled={asking || busy || !workspace || !question.trim()}><AgentIcon name="send" size={17} strokeWidth={2.2} /></button></div>
+      <p id="maps-mapping-privacy-notice" className="maps-agent-privacy-notice"><span aria-hidden="true">⚠</span> 개인정보 및 민감정보는 입력하지 마세요.</p>
     </form>}>
     <AgentAssistantTurn>
       <div className="maps-agent-bubble">
