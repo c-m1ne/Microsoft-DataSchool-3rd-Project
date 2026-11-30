@@ -4,9 +4,10 @@ export type SnapshotPage = { source: 'server_snapshot'; catalog: string; version
 export type SnapshotAnswer = { text: string; version: string; modelUsed: false; term: SnapshotTerm };
 
 export type DictionaryKind = 'standard_term' | 'standard_word';
-export type DictionaryCategory = DictionaryKind | 'project';
+export type DictionaryReferenceKind = 'standard_domain' | 'standard_code';
+export type DictionaryCategory = DictionaryKind | DictionaryReferenceKind | 'project';
 export type DictionaryRow = SnapshotTerm & {
-  kind: DictionaryKind; source: 'public_standard' | 'project_standard';
+  kind: DictionaryKind | DictionaryReferenceKind; source: 'public_standard' | 'project_standard' | 'reference_standard';
   definition: string | null; physicalName: string | null; dataType: string | null;
   companyId: string | null; companyName: string | null; revision: string | null; registeredAt: string | null;
 };
@@ -32,7 +33,8 @@ export function createPublicTermSnapshotApi(base: string, auth: () => Promise<Re
       body: body ? JSON.stringify(body) : undefined });
     if (!response.ok) {
       const value = await response.json().catch(() => null) as { code?: string } | null;
-      if (value?.code === 'PUBLIC_DICTIONARY_CHECK_UNAVAILABLE') throw new Error('공공표준 중복 확인을 할 수 없어요. Azure AI Search 연결을 확인한 뒤 다시 시도해 주세요.');
+      if (value?.code === 'REFERENCE_CATALOG_UNAVAILABLE') throw new Error('기준 사전 저장소 연결을 확인해 주세요.');
+    if (value?.code === 'PUBLIC_DICTIONARY_CHECK_UNAVAILABLE') throw new Error('공공표준 중복 확인을 할 수 없어요. Azure AI Search 연결을 확인한 뒤 다시 시도해 주세요.');
       if (value?.code === 'TARGET_DICTIONARY_METADATA_UNAVAILABLE') throw new Error('확정된 타겟의 논리명과 물리 자료형을 검증하지 못했어요.');
       if (value?.code === 'TARGET_DICTIONARY_SELECTION_CHANGED') throw new Error('타겟 판본이 변경됐어요. 후보를 다시 조회해 주세요.');
     }

@@ -158,10 +158,15 @@ public static class MapsDictionaryEndpoints
     {
         context.Response.Headers.CacheControl = "no-store";
         var text = query?.Trim() ?? "";
-        if ((category != "project" && !Kind(category)) || text.Length > 120 ||
+        if ((category != "project" && !Kind(category) && !ReferenceCatalogBrowse.IsCategory(category)) || text.Length > 120 ||
             text.Any(char.IsControl) || page is < 1 or > 5000)
             return Error(400, "INVALID_DICTIONARY_QUERY");
         var number = page ?? 1;
+        if (ReferenceCatalogBrowse.IsCategory(category))
+        {
+            if (companyId is not null) return Error(400, "INVALID_COMPANY");
+            return await ReferenceCatalogBrowse.ReadAsync(context, category!, text, number, ct);
+        }
         var companies = await db.Companies.AsNoTracking().OrderBy(c => c.Name)
             .Select(c => new CompanyOption(c.Id, c.Name)).ToListAsync(ct);
         if (companyId is not null && !companies.Any(c => c.Id == companyId))
