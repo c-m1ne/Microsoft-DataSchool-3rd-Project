@@ -1,3 +1,4 @@
+// 2026-11-30(월) [프로파일링 · DQ 요약 칸의 이모티콘을 빼 달라는 추가 요청]으로 입력 행 · Silver 후보 · 격리 · 빈 행 제외 칸 아이콘 제거
 // 2026-11-30(월) [요약 카드 글씨를 선명하게 하고 아이콘 자리에 이모티콘을 넣고 격리 12행 보기 버튼을 없애 달라는 요청]으로 요약 카드 수정과 격리 보기 버튼 제거
 // 2026-11-28(토) [실버 테이블 적재 DQ 목업 반영]으로 DQ 검사 결과를 요약 카드 · 비율 · 탭(기술 경고 · 의미 타입 검사 · 격리 상세) 화면으로 추가 (확인 전 영역은 개발계에서 빨강 · 주황 박스로 표시)
 // 2026-11-29(일) [DQ 결과 화면 2단계: 기술 경고 · 의미 타입 검사 탭을 서버 집계로 채워서] 프로파일링 조회를 없애고 서버가 준 경고 · 의미 타입 행을 쓰도록 수정
@@ -19,10 +20,9 @@ type Tab = 'tech' | 'semantic' | 'quarantine';
 const TABS: Array<[Tab, string]> = [['tech', '기술 경고'], ['semantic', '의미 타입 검사'], ['quarantine', '격리 상세']];
 
 // 2026-11-29(일) [DQ 요약 카드에 실제 행 수를 보여주려고] 값이 없을 때 문구를 고르게 수정 (행 수를 저장하지 않은 실행은 조회 불가, 전체 합계를 못 낼 때는 —)
-function Stat({ label, value, tint, icon, empty }: { label: string; value: number | null; tint: string; icon: string; empty: string }) {
+function Stat({ label, value, empty }: { label: string; value: number | null; empty: string }) {
   return (
     <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 16, padding: 20, width: '100%', boxSizing: 'border-box' }}>
-      <span aria-hidden="true" style={{ width: 44, height: 44, flex: 'none', borderRadius: 4, background: tint, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22 }}>{icon}</span>
       <span>
         <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--f3A3A3C)' }}>{label}</span>
         {value === null
@@ -68,10 +68,10 @@ export function DqResultBoard({ result, fileId, onFile }: { result: DqCheckResul
       </label>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 16, marginBottom: 16 }}>
-        <Stat label="입력 행" value={cur.total} tint="var(--bF2F2F4)" icon="📥" empty={empty} />
-        <Stat label="Silver 후보" value={cur.ok} tint="#E3F4EC" icon="✅" empty={empty} />
-        <Stat label="격리" value={cur.quarantined} tint="#FDECEA" icon="🚧" empty={empty} />
-        <Stat label="빈 행 제외" value={cur.excludedBlank ?? null} tint="var(--bF2F2F4)" icon="🧹" empty={empty} />
+        <Stat label="입력 행" value={cur.total} empty={empty} />
+        <Stat label="Silver 후보" value={cur.ok} empty={empty} />
+        <Stat label="격리" value={cur.quarantined} empty={empty} />
+        <Stat label="빈 행 제외" value={cur.excludedBlank ?? null} empty={empty} />
       </div>
       {cur.id === 'all' && (pending > 0 || missing > 0 || notReady > 0) && (
         <p role="status" style={{ margin: '-4px 0 16px', fontSize: 13, color: 'var(--f6E6E73)' }}>
