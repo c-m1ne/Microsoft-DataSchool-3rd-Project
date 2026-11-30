@@ -73,6 +73,44 @@ export function AgentSplitLayout({ children, agent, agentOpen = true, storageKey
     return () => window.removeEventListener('resize', update);
   }, [minAgentWidth]);
 
+
+  // Keep the inline workspace agent within the visible desktop viewport.
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!element || storageKey === 'dictionary' || !agentOpen || folded) return;
+    const desktop = window.matchMedia('(min-width: 1101px) and (min-height: 560px)');
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      if (!desktop.matches) {
+        element.style.removeProperty('--maps-agent-available-height');
+        return;
+      }
+      const top = Math.max(109, element.getBoundingClientRect().top);
+      const height = Math.max(320, Math.floor(window.innerHeight - top - 40));
+      const value = `${height}px`;
+      if (element.style.getPropertyValue('--maps-agent-available-height') !== value) {
+        element.style.setProperty('--maps-agent-available-height', value);
+      }
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : undefined;
+    observer?.observe(element);
+    if (element.parentElement) observer?.observe(element.parentElement);
+    window.addEventListener('resize', schedule);
+    window.addEventListener('scroll', schedule, { passive: true, capture: true });
+    update();
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('resize', schedule);
+      window.removeEventListener('scroll', schedule, true);
+      element.style.removeProperty('--maps-agent-available-height');
+    };
+  }, [storageKey, agentOpen, folded]);
+
   const persistWidth = () => {
     try { window.localStorage.setItem(storeKey, String(widthRef.current)); } catch { /* Storage is optional. */ }
   };
@@ -112,7 +150,7 @@ export function AgentSplitLayout({ children, agent, agentOpen = true, storageKey
 
   const limits = agentWidthLimits(containerWidth, minAgentWidth);
   const style = { '--maps-agent-panel-width': `${agentWidth}px` } as CSSProperties;
-  return <div ref={containerRef} className={`maps-agent-split${agentOpen ? '' : ' agent-hidden'}${agentOpen && folded ? ' agent-folded' : ''}${isDragging ? ' is-resizing' : ''}`} style={style}>
+  return <div ref={containerRef} data-agent-layout={storageKey} className={`maps-agent-split${agentOpen ? '' : ' agent-hidden'}${agentOpen && folded ? ' agent-folded' : ''}${isDragging ? ' is-resizing' : ''}`} style={style}>
     <div className="maps-agent-split-editor">{children}</div>
     {agentOpen && <>
       <div className="maps-agent-split-divider" role="separator" aria-orientation="vertical"

@@ -69,3 +69,21 @@
 /* 2026-11-28(토) [열기 버튼을 오른쪽 위에 고정해 달라는 요청]으로 오른쪽 아래에서 오른쪽 위로 수정 */
 .maps-agent-reopen { position: fixed; right: 24px; top: 100px; z-index: 40; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px 0 10px; border: 1px solid var(--fE5E5EA, #e5e5ea); border-radius: 12px; background: var(--bFFFFFF, #fff); color: var(--f1D1D1F, #1d1d1f); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); }
 .maps-agent-reopen:hover { background: var(--bF2F2F4, #f2f2f4); }
+
+/* Fit the inline Target and Mapping agents below the sticky application chrome. */
+@media (min-width: 1101px) and (min-height: 560px) {
+  .maps-agent-split:is([data-agent-layout="target"], [data-agent-layout="mapping"]) > .maps-agent-split-panel:has(> .maps-agent-panel:not(.maps-dev-agent-expanded)) {
+    position: sticky;
+    top: 109px;
+    align-self: start;
+  }
+  .maps-agent-split:is([data-agent-layout="target"], [data-agent-layout="mapping"]) > .maps-agent-split-panel > .maps-agent-panel:not(.maps-dev-agent-expanded) {
+    position: relative;
+    top: auto;
+    height: var(--maps-agent-available-height, calc(100vh - 149px));
+    min-height: 0;
+    max-height: none;
+    box-sizing: border-box;
+    resize: none;
+  }
+}
