@@ -15,7 +15,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { ApiInspector } from '../components/ApiInspector';
 import { env } from '../config/env';
 import { AppHeader, type NotificationItem } from './AppHeader';
-import { StatusBar, type StatusInfo } from './StatusBar';
+import { StatusBar } from './StatusBar';
 import { AppRail } from './AppRail';
 import { useConnection } from './useConnection';
 import { WorkAreaContext } from './WorkAreaContext';
@@ -24,7 +24,6 @@ import { SidePane, type PaneItem } from './SidePane';
 import { inWorkArea, workDepth } from './workArea';
 
 const NO_NOTIFICATIONS: NotificationItem[] = [];
-const NO_STATUS: StatusInfo = {};
 
 /** 로그인 후 모든 화면의 틀: 상단바 + 하단바(관리자 · 조회자, 처리 상태) + 본문 */
 export function AppShell() {
@@ -76,7 +75,8 @@ export function AppShell() {
       }}
     >
       <BatchPickerProvider>
-        <AppHeader notifications={NO_NOTIFICATIONS} security={NO_STATUS.security} conn={conn} />
+        {/* 2026-11-30(월) [보안 상태를 서버가 읽은 값으로 보이게] 보안 상태는 팝업이 직접 서버에서 읽으므로 security 전달 제거 */}
+        <AppHeader notifications={NO_NOTIFICATIONS} conn={conn} />
         <StatusBar conn={conn} />
         <div style={{ display: 'flex', alignItems: 'flex-start' }}>
           <AppRail />

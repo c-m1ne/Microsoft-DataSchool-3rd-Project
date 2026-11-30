@@ -773,3 +773,14 @@ export interface CancelledBatch {
   /** 관리자가 사유를 Teams로 알렸는지 */
   noticeSent: boolean;
 }
+
+// 2026-11-30(월) [보안 상태 팝업이 서버가 읽은 값만 보이게] 보안 상태 응답 형식 추가
+export interface SecurityStatusRow {
+  id: string;
+  title: string;
+  summary: string;
+  /** 설정값 읽기 · 실행 중 검사 · 서버 코드 값 읽기 */
+  method: string;
+  evidence: string[];
+}
+export interface SecurityStatus { rows: SecurityStatusRow[]; checkedAt: string }

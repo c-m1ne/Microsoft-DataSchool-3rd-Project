@@ -1,5 +1,5 @@
 // 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
-import type { BatchQueue, ImportRun, ImportStarted, BatchSummary, BronzeResult, CancelledBatch, DataDeleteState, IngestRun, RejectResult, UploadSummary, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, MemberBatch, GoldResult, GoldLoadResult, GoldTableRows, GoldQuarantineRows, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MyCompany, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantinePage, QuarantineRow } from './types';
+import type { BatchQueue, ImportRun, ImportStarted, BatchSummary, BronzeResult, CancelledBatch, DataDeleteState, IngestRun, RejectResult, UploadSummary, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, MemberBatch, GoldResult, GoldLoadResult, GoldTableRows, GoldQuarantineRows, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MyCompany, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantinePage, QuarantineRow, SecurityStatus } from './types';
 import type { UploadFilesFn } from './upload';
 
 /**
@@ -169,6 +169,9 @@ export interface DataProvider {
   // 2026-11-18(수) [상태 줄이 브라우저 인터넷 상태만 보고 "연결됨"이라고 해서] 서버에 실제로 닿는지 확인하는 함수 추가
   /** 서버에 닿으면 true. 없으면 상태 줄은 브라우저의 인터넷 상태만 쓴다 */
   checkConnection?(): Promise<boolean>;
+  // 2026-11-30(월) [보안 상태 팝업이 목업 값이 아니라 서버가 읽은 값을 보이게] 보안 상태 조회 추가
+  /** 서버가 실제 값을 읽어 확인한 보안 항목. 확인하지 못한 항목은 오지 않는다 */
+  getSecurityStatus?(): Promise<SecurityStatus>;
 }
 
 export const emptyProvider: DataProvider = {
