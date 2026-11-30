@@ -1,6 +1,7 @@
 using Maps.Api.Data;
 using Maps.Api.Integrations;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Maps.Api.Endpoints;
 
@@ -13,7 +14,7 @@ public static class MappingStartEndpoints
     public static async Task<IResult> StartAsync(Guid batchId, MapsDbContext db, IFabricGateway fabric,
         IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, ISourceSchemaReader schemas,
         ITargetDocumentReader targets, IMappingAuthority authority, MappingReviewEvidenceReader evidence,
-        HttpContext context, ILogger<Program> log, CancellationToken ct, bool? recommend = null,
+        HttpContext context, ILogger<Program> log, IMetaSqlEndpointRefresher refresher, IMemoryCache cache, CancellationToken ct, bool? recommend = null,
         string? expectedTargetVersion = null, Guid? fileId = null)
     {
         context.Response.Headers.CacheControl = "no-store";
@@ -31,11 +32,13 @@ public static class MappingStartEndpoints
             var design = await TargetDesignSelectionStore.ReadDesignAsync(batch, active, target, targets, ct);
             if (design?.Policy?.DesignColumnSources is not null)
                 return Blocked("MULTI_SOURCE_MAPPING_NOT_CONNECTED");
+            var entryProgressFallback = false;
             if (fileId is null)
             {
                 var selectedFiles = design?.Policy?.Sources is { Length: 1 } single ? new[] { single[0].FileId } : null;
-                var dq = await MappingReadinessEndpoints.CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct, selectedFiles);
+                var dq = await MappingReadinessEndpoints.CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct, selectedFiles, allowProgressFallback: true);
                 if (dq.State != MappingReadinessEndpoints.Complete) return Blocked("MAPPING_START_DQ_SILVER_REQUIRED");
+                entryProgressFallback = dq.Reason == "silver_progress_completed";
             }
             else if (expectedTargetVersion is null)
                 return Blocked("MAPPING_START_FILE_REQUIRES_RULE_REVIEW");
@@ -58,6 +61,17 @@ public static class MappingStartEndpoints
             if (view is null || view.State != SourceSchemaEvaluator.Ready || view.Revision != source.SchemaRevision)
                 return Blocked("MAPPING_START_SOURCE_CHANGED");
             var pin = await evidence.ReadAsync(batch, source.FileId, view, ct);
+            if (pin is null && entryProgressFallback)
+            {
+                // Recover the real SQL evidence, without manufacturing a snapshot or relaxing authority.
+                var refreshKey = $"mapping-entry-silver-refresh:{batchId}";
+                if (!cache.TryGetValue(refreshKey, out _))
+                {
+                    cache.Set(refreshKey, true, TimeSpan.FromSeconds(30));
+                    await refresher.RefreshAsync(ct);
+                    pin = await evidence.ReadAsync(batch, source.FileId, view, ct);
+                }
+            }
             if (pin is null) return Blocked("MAPPING_START_DQ_SILVER_UNVERIFIED");
 
             // Do not replace the active review result while a prior decision remains in the ledger.

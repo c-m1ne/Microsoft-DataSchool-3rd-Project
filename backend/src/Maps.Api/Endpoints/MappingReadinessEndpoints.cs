@@ -75,12 +75,12 @@ public static class MappingReadinessEndpoints
             standardization = new(Unknown, "target_document_unverified");
         }
         return Results.Ok(new Readiness(batchId, standardization,
-            selectedDq ?? await CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct, selectedFiles)) { MappingBlocker = mappingBlocker });
+            selectedDq ?? await CheckDqAsync(batch, db, fabric, bronze, meta, silver, ct, selectedFiles, allowProgressFallback: true)) { MappingBlocker = mappingBlocker });
     }
 
     // Shared read-only readiness check. This does not grant operational approval authority.
     internal static async Task<Check> CheckDqAsync(Batch batch, MapsDbContext db, IFabricGateway fabric,
-        IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, CancellationToken ct, string[]? selectedFiles = null)
+        IBronzeReader bronze, IMetaReader meta, ISilverLoadReader silver, CancellationToken ct, string[]? selectedFiles = null, bool allowProgressFallback = false)
     {
         var batchId = batch.Id;
         if (batch.ReviewedAt is null || string.IsNullOrEmpty(batch.ProfilingRunId))
@@ -107,17 +107,63 @@ public static class MappingReadinessEndpoints
             var decisions = await db.Decisions.AsNoTracking()
                 .Where(row => row.BatchId == batchId && row.Stage == "DQ 리뷰" &&
                     row.Action != "되돌림" && row.RevertedByDecisionId == null).ToListAsync(ct);
+            var check = EvaluateDq(run, sources, runs is null ? null : new MetaResults([], runs, []), decisions, silverRows, batchId);
+            // Entry only: a completed current Silver job can cover temporarily invisible SQL history.
+            // Never substitute job status for pinned review evidence or execution authorization.
+            if (allowProgressFallback && sources is not null && runs is not null &&
+                (check.Reason is "silver_history_unavailable" or "dq_source_revision_unverified"))
+                check = await CheckEntrySilverProgressAsync(batchId, sources, runs, decisions, silverRows, fabric, check, ct);
             var sameRun = await db.Batches.AsNoTracking().AnyAsync(row => row.Id == batchId &&
                 row.ProfilingRunId == batch.ProfilingRunId && row.FabricRunId == batch.FabricRunId &&
                 row.FinishedAt == null && row.RejectedAt == null, ct);
-            return sameRun
-                ? EvaluateDq(run, sources, runs is null ? null : new MetaResults([], runs, []), decisions, silverRows, batchId)
-                : new(Unknown, "batch_revision_changed");
+            return sameRun ? check : new(Unknown, "batch_revision_changed");
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
             return new(Unknown, "dq_lookup_failed");
         }
+    }
+
+    static async Task<Check> CheckEntrySilverProgressAsync(Guid batchId, IReadOnlyList<BronzeTableInfo> sources,
+        IReadOnlyList<DqRunRow> runs, IReadOnlyList<Decision> decisions, IReadOnlyList<SilverLoadRow>? rows,
+        IFabricGateway fabric, Check unavailable, CancellationToken ct)
+    {
+        // EvaluateDq already verified the current profiling interval, DQ and approval for every source.
+        // Check each file independently: an absent row must not hide an invalid row for a sibling file.
+        var completedRuns = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var source in sources)
+        {
+            if (source.FileId is not { } id) return unavailable;
+            var dq = runs.Where(row => row.FileId == id).OrderByDescending(row => row.StartedAt)
+                .ThenByDescending(row => row.AttemptNo).FirstOrDefault();
+            if (dq?.CompletedAt is not { } completedAt) return unavailable;
+            if (rows is not null)
+            {
+                var strict = SilverEvidence.Evaluate(batchId, [id], rows,
+                    new Dictionary<string, string> { [id] = dq.DqRunId });
+                if (strict.State == Complete) continue;
+                if (strict.Reason != "silver_history_unavailable") return strict;
+            }
+            var approval = decisions.Where(row => row.Target == id && row.At >= completedAt &&
+                (SilverLoad.IsApprove(row.Action) || row.Action == "\uBC18\uB824"))
+                .OrderByDescending(row => row.At).Take(2).ToArray();
+            if (approval.Length == 0 || !SilverLoad.IsApprove(approval[0].Action) ||
+                (approval.Length > 1 && approval[0].At == approval[1].At)) return unavailable;
+            var starts = decisions.Where(row => row.Target == id && row.Action == SilverLoad.StartAction)
+                .OrderByDescending(row => row.At).Take(2).ToArray();
+            if (starts.Length == 0 || starts[0].At < approval[0].At ||
+                (starts.Length > 1 && starts[0].At == starts[1].At) ||
+                string.IsNullOrWhiteSpace(starts[0].Note)) return unavailable;
+            var runId = starts[0].Note!;
+            if (!completedRuns.TryGetValue(runId, out var succeeded))
+            {
+                var run = await fabric.GetSilverRunAsync(runId, ct);
+                succeeded = string.Equals(run?.Status, "succeeded", StringComparison.OrdinalIgnoreCase);
+                completedRuns[runId] = succeeded;
+            }
+            if (!succeeded) return unavailable;
+        }
+        return sources.Count > 0 ? new(Complete, "silver_progress_completed") : unavailable;
     }
 
     static async Task<IResult> ReadDeliveryAsync(Guid batchId, MapsDbContext db, IFabricGateway fabric,
