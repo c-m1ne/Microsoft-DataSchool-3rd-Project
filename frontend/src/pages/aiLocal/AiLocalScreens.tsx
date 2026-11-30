@@ -26,7 +26,7 @@ import './devTargetUpload.css';
 import { AiWorkflowProgress } from '../../layout/AiWorkflowProgress';
 import { AgentIcon } from './AgentIcons';
 import { AiAgentPanel } from './AiAgentPanel';
-import { DictionaryRegistrationPanel } from './DictionaryRegistrationDialog';
+import { DictionaryRegistrationPanel, type DictionaryRegistrationScope } from './DictionaryRegistrationDialog';
 import { ROUTES } from '../../routes';
 import { StepFooter, TARGET_TAB_ROUTE, TargetFrame, type TargetStep } from './TargetTabs';
 import { TARGET_CONFIRMED_EVENT } from '../../layout/useMappingGate';
@@ -615,7 +615,7 @@ export function FinalReviewPage() {
   const [inventoryVersion, setInventoryVersion] = useState(0);
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{ companyId: string; row: CustomerTargetRow }>();
-  const [recentConfirmation, setRecentConfirmation] = useState<{ batchId: string; revision: string; companyId: string; session: typeof session }>();
+  const [recentConfirmation, setRecentConfirmation] = useState<DictionaryRegistrationScope & { companyId: string; session: typeof session }>();
   const currentScope = useRef({ batchId, companyId, session });
   currentScope.current = { batchId, companyId, session };
   const visibleInventory = inventory?.companyId === companyId && inventory?.session === session ? inventory?.value : undefined;
@@ -720,7 +720,8 @@ export function FinalReviewPage() {
       pendingRequest.current = undefined;
       setSaveNotice(additionalDesign ? '새 타겟 판본을 저장했어요. 기존 타겟과 매핑 이력은 유지됩니다.' : '타겟 설계를 서버에 확정했어요.');
       setInventoryVersion(version => version + 1);
-      setRecentConfirmation({ batchId, revision: confirmation.revision, companyId, session });
+      setRecentConfirmation({ batchId, revision: confirmation.revision, companyId, session,
+        targets: savedRows.filter(row => row.status !== 'rejected').map(row => ({ tableId: row.tableId, name: row.name })) });
     } catch (error) {
       setServerError(error instanceof Error ? error.message : '타겟 확정에 실패했어요.');
       if (error instanceof TargetConfirmError && !error.code.startsWith('TARGET_STORE_') && !error.code.startsWith('HTTP_5')) pendingRequest.current = undefined;
@@ -758,6 +759,11 @@ export function FinalReviewPage() {
       await targetApi.deleteCustomerTable(companyId, row);
       if (currentScope.current.companyId !== companyId || currentScope.current.session !== scope.session) return;
       setPendingDelete(undefined);
+      setRecentConfirmation(current => {
+        if (!current || current.batchId !== row.batchId || current.revision !== row.revision) return current;
+        const targets = current.targets.filter(target => target.tableId !== row.tableId);
+        return targets.length ? { ...current, targets } : undefined;
+      });
       if (row.batchId === scope.batchId && currentScope.current.batchId === scope.batchId) {
         e2eSession.removeTargetDraft(row.tableId);
         if (flow.physicalName.trim() === row.tableId) flow.startNewTarget();
@@ -866,9 +872,7 @@ export function FinalReviewPage() {
       </div>}
     </>}
     {companyId && !viewOnly && <DictionaryRegistrationPanel key={JSON.stringify([companyId, batchId, currentConfirmation?.revision])}
-      api={provider.publicTermSnapshot} scope={currentConfirmation} inventory={visibleInventory} inventoryLoading={inventoryLoading}
-      inventoryError={inventoryError} customerName={flow.customerName} disabled={serverBusy}
-      onRefresh={() => setInventoryVersion(version => version + 1)} />}
+      api={provider.publicTermSnapshot} scope={currentConfirmation} customerName={flow.customerName} disabled={serverBusy} />}
     {(companyId || currentSaved || flow.designedTargets.length > 0) && <details className="mt-fold" aria-label="회원사 타겟 테이블 관리">
       <summary>타겟 테이블 관리 <small>{flow.customerName} · {visibleInventory ? `${visibleInventory.tables.length}개` : '—'}</small></summary>
       <div className="mt-actions" style={{ marginBottom: 10 }}>

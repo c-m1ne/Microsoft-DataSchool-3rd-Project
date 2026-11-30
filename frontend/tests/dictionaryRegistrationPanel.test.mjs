@@ -10,19 +10,22 @@ test('registration panel is visible without opt-in and stays on confirmation', (
   assert.match(screen, /scope=\{currentConfirmation\}/);
   assert.doesNotMatch(screen, /dictionaryReview|setRegistrationRow|타겟 확정 후 맵스사전 신규 적재 검토/);
   assert.match(panel, /aria-label="맵스사전 신규 적재" open/);
-  assert.match(screen, /setRecentConfirmation\(\{ batchId, revision: confirmation\.revision, companyId, session \}\)/);
+  assert.match(screen, /setRecentConfirmation\(\{ batchId, revision: confirmation\.revision, companyId, session,/);
 });
 
 test('panel queries only the current confirmation, never historical or other-batch targets', () => {
   assert.match(screen, /recentConfirmation\.batchId === batchId/);
   assert.match(screen, /recentConfirmation\.companyId === companyId && recentConfirmation\.session === session && !pendingDrafts\.length/);
-  assert.match(panel, /if \(!api \|\| !inventory \|\| !scope\)/);
-  assert.match(panel, /target\.batchId === scope\.batchId &&\s*target\.revision === scope\.revision && target\.status !== 'rejected'/);
-  assert.match(panel, /\[api, scope, inventory, refreshVersion\]/);
+  assert.match(screen, /targets: savedRows\.filter\(row => row\.status !== 'rejected'\)\.map/);
+  assert.match(screen, /savedRows = listing\.tables\.filter\(row => row\.batchId === batchId && row\.revision === confirmation\.revision\)/);
+  assert.match(panel, /if \(!api \|\| !scope\)/);
+  assert.match(panel, /scope\.targets\.map\(target => \(\{ \.\.\.target, batchId: scope\.batchId, revision: scope\.revision \}\)\)/);
+  assert.match(panel, /\[api, scope, refreshVersion\]/);
+  assert.doesNotMatch(panel, /inventoryLoading|CustomerTargetInventory|listCustomerTables/);
 });
 
 test('panel loads verified candidates per target and refreshes after registering', () => {
-  assert.match(panel, /api!\.registrationCandidates\(target.batchId, target.revision, target.tableId/);
+  assert.match(panel, /api!\.registrationCandidates\(target.batchId, target.revision, target.tableId, request.signal/);
   assert.match(panel, /rows.map\(\(\{ key, target, candidate \}\)/);
   assert.match(panel, /api.register\(target.batchId, target.revision, target.tableId/);
   assert.match(panel, /setRefreshVersion\(version => version \+ 1\)/);
@@ -49,4 +52,13 @@ test('target registration is opt-in and submits standard terms only', () => {
   assert.match(panel, /disabled=\{busy \|\| !selected\.length\}/);
   assert.match(panel, /group\.map\(row => \(\{ columnId: row\.candidate\.columnId, kind: 'standard_term' \}\)\)/);
   assert.doesNotMatch(panel, /<select\b|<option\b|standard_word|setChoices/);
+});
+
+test('normal registration has one action and recovery is shown only when needed', () => {
+  assert.doesNotMatch(panel, />AI Search 동기화<|>새로고침</);
+  assert.match(panel, /value\.some\(item => item\.searchStatus === 'pending' \|\| item\.searchStatus === 'disabled'\)/);
+  assert.match(panel, /\{needsSearchRetry && <div/);
+  assert.match(panel, /\{partial\.length > 0 && <div/);
+  assert.match(panel, /window\.setTimeout\(cancel, 20000\)/);
+  assert.match(screen, /current\.targets\.filter\(target => target\.tableId !== row\.tableId\)/);
 });
