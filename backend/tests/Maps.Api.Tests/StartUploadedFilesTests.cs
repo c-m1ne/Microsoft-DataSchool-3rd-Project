@@ -116,4 +116,42 @@ public class StartUploadedFilesTests : IClassFixture<StartUploadedFilesTests.Fac
         try { Assert.Equal(HttpStatusCode.BadGateway, (await As("requester").PostAsync($"/api/batches/{batch}/upload/complete", null)).StatusCode); }
         finally { f.Storage.FailList = false; }
     }
+
+    // 2026-11-30(월) [목록에는 있는데 gen2에는 없는 건이 있어서] 선택창 목록이 적재 시작 전 건의 저장소 파일 유무를 알려 주는지 시험 추가
+    async Task<JsonElement> QueueRow(string batch) =>
+        JsonDocument.Parse(await As("admin").GetStringAsync("/api/batches/queue")).RootElement.GetProperty("submitted").EnumerateArray().First(x => x.GetProperty("id").GetString() == batch).Clone();
+
+    [Fact] public async Task 목록은_저장소에_파일이_남아_있으면_없음_표시를_하지_않는다()
+    {
+        var batch = await NewBatch("파일확인G");
+        var paths = await IssueSas(batch, "a.csv");
+        f.Storage.Present.Add(paths[0]);
+        await As("requester").PostAsync($"/api/batches/{batch}/upload/complete", null);
+
+        var row = await QueueRow(batch);
+        Assert.Equal("uploaded", row.GetProperty("stage").GetString());
+        Assert.False(row.GetProperty("storageMissing").GetBoolean());
+    }
+
+    [Fact] public async Task 목록은_저장소에서_파일이_사라진_건에_없음_표시를_한다()
+    {
+        var batch = await NewBatch("파일확인H");
+        var paths = await IssueSas(batch, "a.csv");
+        f.Storage.Present.Add(paths[0]);
+        await As("requester").PostAsync($"/api/batches/{batch}/upload/complete", null);
+        f.Storage.Present.Remove(paths[0]);
+
+        Assert.True((await QueueRow(batch)).GetProperty("storageMissing").GetBoolean());
+    }
+
+    [Fact] public async Task 목록은_저장소를_읽지_못하면_모름으로_둔다()
+    {
+        var batch = await NewBatch("파일확인I");
+        var paths = await IssueSas(batch, "a.csv");
+        f.Storage.Present.Add(paths[0]);
+        await As("requester").PostAsync($"/api/batches/{batch}/upload/complete", null);
+        f.Storage.FailList = true;
+        try { Assert.Equal(JsonValueKind.Null, (await QueueRow(batch)).GetProperty("storageMissing").ValueKind); }
+        finally { f.Storage.FailList = false; }
+    }
 }

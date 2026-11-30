@@ -109,6 +109,8 @@ function DoneRow({ x, on, onPick, grouped, isAdmin, onReject }: RowProps & { x: 
           </span>
           <IdLine x={x} />
         </span>
+        {/* 2026-11-30(월) [목록에는 있는데 gen2에는 없는 건이 있어서] 저장소에 파일이 없으면 표시(자동 정리 없음, 반려는 그대로 가능) */}
+        {x.storageMissing === true && <span title="저장소(gen2)에서 이 건의 업로드 파일을 찾지 못했어요. 적재를 시작할 수 없으니 반려하거나 회원사에 다시 올려 달라고 요청해 주세요" style={failChip}>저장소에 파일 없음</span>}
         <span style={x.stage === 'failed' || x.stage === 'importFailed' ? failChip : chip}>{STAGE_CHIP[x.stage]}</span>
       </button>
       <CopyButton value={x.id} label="배치 ID 복사" done="배치 ID를 복사했어요" />

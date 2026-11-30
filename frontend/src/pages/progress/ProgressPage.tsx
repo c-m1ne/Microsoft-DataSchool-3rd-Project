@@ -146,7 +146,8 @@ export function ProgressPage() {
   // 2026-11-26(목) [데이터는 남기고 종료만 하는 버튼도 필요해서] 종료하기를 적재를 시작한 건이면 프로파일링 전에도 보이도록 수정
   // 2026-11-27(금) [프로파일링 이후 나갔다가 다시 이어서 하려고] 건을 닫는 종료는 모든 단계를 마친 뒤에만 보이게 하고, 시작한 건에는 저장하고 나가기를 보이도록 수정
   const canSaveExit = isAdmin && !!selected && !!summary?.startedAt && !summary.finishedAt;
-  const canFinish = canSaveExit && !!provider.finishBatch && !!snapshot?.allDone;
+  // 2026-11-30(월) [allDone을 채우는 곳이 없어 종료하기가 한 번도 안 보이던 문제]로 골드 적재가 끝나면(자동 종료는 하지 않고) 종료하기 버튼을 보이도록 수정
+  const canFinish = canSaveExit && !!provider.finishBatch && (!!snapshot?.allDone || snapshot?.stages?.[6]?.state === 'done');
   const canFinishDelete = isAdmin && !!selected && !!provider.finishAndDeleteBatch && !!summary?.startedAt && !summary.profilingStarted && !summary.finishedAt;
 
   // 2026-11-25(수) [삭제 창을 공용 컴포넌트로 옮기면서] 닫을 때 종료가 시작된 건만 선택을 풀고 알리도록 수정
