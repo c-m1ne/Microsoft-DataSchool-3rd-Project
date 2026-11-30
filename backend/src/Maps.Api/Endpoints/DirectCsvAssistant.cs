@@ -118,6 +118,9 @@ internal static class DirectCsvAssistant
             (request.RecentTurns?.Any(item => item is null || item.Role is not ("user" or "assistant") ||
                 item.Text is not { Length: > 0 and <= 240 } || item.Text.Any(char.IsControl)) ?? false))
             return Error(400, "INVALID_QUESTION");
+        if (AgentQuestionPrivacy.ContainsIdentifier(question) ||
+            (request.RecentTurns?.Any(turn => AgentQuestionPrivacy.ContainsIdentifier(turn.Text)) ?? false))
+            return Error(400, "PERSONAL_IDENTIFIER_NOT_ALLOWED");
         if (!context.RequestServices.GetRequiredService<DirectCsvPreviewCache>().TryGet(id, out var preview) || preview is null || preview.Owner != Owner(context.User))
             return Error(404, "PREVIEW_UNAVAILABLE");
 

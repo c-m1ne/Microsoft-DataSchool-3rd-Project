@@ -25,6 +25,9 @@ public static class MappingReviewEndpoints
             (body.RecentTurns ?? []).Any(t => t is null || t.Role is not ("user" or "assistant") ||
                 t.Text is not { Length: > 0 and <= 2400 }))
             return Results.BadRequest(new { code = "AI_MAPPING_REVIEW_INVALID" });
+        if (AgentQuestionPrivacy.ContainsIdentifier(question) ||
+            (body.RecentTurns ?? []).Any(turn => AgentQuestionPrivacy.ContainsIdentifier(turn.Text)))
+            return Results.BadRequest(new { code = "PERSONAL_IDENTIFIER_NOT_ALLOWED" });
         if (!AzureOpenAiEvidenceAssistant.IsEnabled(context.RequestServices.GetRequiredService<IConfiguration>()))
             return Results.Json(new { code = "AZURE_OPENAI_UNAVAILABLE" }, statusCode: 503);
         var evidence = scope.Targets.Where(t => t.TableId == body.TableId).Take(64).Select(t =>
