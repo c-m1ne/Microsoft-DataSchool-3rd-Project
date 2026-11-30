@@ -202,12 +202,15 @@ export function AppHeader({ notifications, conn }: Props) {
               <span style={{ color: 'var(--f6E6E73)' }}>해제</span>
             </button>
           )}
+          {/* 2026-11-30(월) [서버 연결됨을 개인정보 가림 옆으로 옮겨 달라는 요청]으로 관리자는 하단 상태 바로 옮기고 요청사만 상단바에 둠(요청사는 상태 바가 없음) */}
           {/* 2026-11-28(토) [서버 연결됨을 검색창 오른쪽으로 이동 요청]으로 하단바에서 옮김 */}
-          <span role="status" aria-label="연결 상태" className="app-hdr-status" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, whiteSpace: 'nowrap', flex: 'none', padding: '0 4px' }}>
-            <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: NET_COLOR[conn.net] }} />
-            <b style={{ fontWeight: 600, color: conn.net === 'checking' ? 'var(--f6E6E73)' : NET_COLOR[conn.net] }}>{conn.title}</b>
-            {conn.detail && <span className="maps-hdr-wide" style={{ color: 'var(--f6E6E73)' }}>{conn.detail}</span>}
-          </span>
+          {isRequester && (
+            <span role="status" aria-label="연결 상태" className="app-hdr-status" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, whiteSpace: 'nowrap', flex: 'none', padding: '0 4px' }}>
+              <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: NET_COLOR[conn.net] }} />
+              <b style={{ fontWeight: 600, color: conn.net === 'checking' ? 'var(--f6E6E73)' : NET_COLOR[conn.net] }}>{conn.title}</b>
+              {conn.detail && <span className="maps-hdr-wide" style={{ color: 'var(--f6E6E73)' }}>{conn.detail}</span>}
+            </span>
+          )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 2, flex: 'none' }}>
             <IconBtn label="보안 상태" on={open === 'sec'} onClick={() => toggle('sec')}>
               <Ico d={I.shield} />

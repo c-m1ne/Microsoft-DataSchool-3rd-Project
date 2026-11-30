@@ -109,3 +109,11 @@ test('상단바 MAPS 홈 버튼은 로고 앞에 빙하 마크 이미지를 둔�
   const header = read('../src/layout/AppHeader.tsx');
   assert.match(header, /aria-label="MAPS 홈"[\s\S]*?<img src=\{`\$\{import\.meta\.env\.BASE_URL\}agent-mark\.png`\}[\s\S]*?<Logo size=\{20\} \/>/);
 });
+
+// 2026-11-30(월) [서버 연결됨을 개인정보 가림 옆으로 옮겨 달라는 요청]으로 시험 추가
+test('서버 연결됨은 관리자는 하단 상태 바(개인정보 가림 옆), 요청사는 상단바에 둔다', () => {
+  const bar = read('../src/layout/StatusBar.tsx');
+  assert.match(bar, /aria-label="연결 상태"[\s\S]*?BAR_NET_COLOR\[conn\.net\][\s\S]*?className="maps-bar-mask"/);
+  const header = read('../src/layout/AppHeader.tsx');
+  assert.match(header, /\{isRequester && \(\s*<span role="status" aria-label="연결 상태"/);
+});
