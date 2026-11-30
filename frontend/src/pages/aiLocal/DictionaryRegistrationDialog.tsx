@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { createPublicTermSnapshotApi, DictionaryCandidate, DictionaryKind, DictionaryRegistration } from '../../data/publicTermSnapshot';
+import type { createPublicTermSnapshotApi, DictionaryCandidate, DictionaryRegistration } from '../../data/publicTermSnapshot';
 import type { CustomerTargetInventory, CustomerTargetRow } from '../../data/targetConfirm';
 
 type Api = ReturnType<typeof createPublicTermSnapshotApi>;
@@ -16,7 +16,7 @@ export function DictionaryRegistrationPanel({ api, scope, inventory, inventoryLo
   customerName: string; disabled: boolean; onRefresh: () => void;
 }) {
   const [rows, setRows] = useState<CandidateRow[]>([]);
-  const [choices, setChoices] = useState<Record<string, DictionaryKind | ''>>({});
+  const [checkedRows, setCheckedRows] = useState<Record<string, boolean>>({});
   const [results, setResults] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -27,7 +27,7 @@ export function DictionaryRegistrationPanel({ api, scope, inventory, inventoryLo
   useEffect(() => {
     const controller = new AbortController();
     active.current = controller;
-    setRows([]); setChoices({}); setError(''); setPartial([]); setSaving(false);
+    setRows([]); setCheckedRows({}); setError(''); setPartial([]); setSaving(false);
     if (!api || !inventory || !scope) {
       setLoading(false);
       return () => controller.abort();
@@ -59,7 +59,7 @@ export function DictionaryRegistrationPanel({ api, scope, inventory, inventoryLo
     return () => { active.current?.abort(); };
   }, [api, scope, inventory, refreshVersion]);
 
-  const selected = rows.filter(row => !!choices[row.key]);
+  const selected = rows.filter(row => !!checkedRows[row.key]);
   async function submit() {
     if (!api || loading || saving || disabled || !selected.length) return;
     const controller = new AbortController();
@@ -78,7 +78,7 @@ export function DictionaryRegistrationPanel({ api, scope, inventory, inventoryLo
         const target = group[0].target;
         try {
           const value = await api.register(target.batchId, target.revision, target.tableId,
-            group.map(row => ({ columnId: row.candidate.columnId, kind: choices[row.key] as DictionaryKind })), controller.signal);
+            group.map(row => ({ columnId: row.candidate.columnId, kind: 'standard_term' })), controller.signal);
           completed.push(...value.map(item => item.label + ' · ' + statuses[item.status] +
             (item.searchStatus === 'indexed' ? ' · AI Search 적재 완료' :
              item.searchStatus === 'pending' || item.searchStatus === 'disabled' ? ' · AI Search 동기화 필요' : '')));
@@ -136,10 +136,11 @@ export function DictionaryRegistrationPanel({ api, scope, inventory, inventoryLo
         <td>{candidate.label}<br /><code>{candidate.physicalName}</code></td>
         <td>{candidate.dataType}</td>
         <td>{candidate.origin === 'manual' ? '직접 행 추가' : 'AI 자율 추천'}</td>
-        <td><select aria-label={target.name + ' ' + candidate.label + ' 등록 구분'} value={choices[key] || ''}
-          disabled={busy} onChange={event => setChoices(current => ({ ...current, [key]: event.target.value as DictionaryKind | '' }))}>
-          <option value="">등록 안 함</option><option value="standard_term">표준용어</option><option value="standard_word">표준단어</option>
-        </select></td>
+        <td><label>
+          <input type="checkbox" aria-label={target.name + ' ' + candidate.label + ' 표준용어 등록'}
+            checked={!!checkedRows[key]} disabled={busy}
+            onChange={event => { const checked = event.target.checked; setCheckedRows(current => ({ ...current, [key]: checked })); }} />{' 표준용어'}
+        </label></td>
       </tr>)}</tbody>
     </table></div>}
   </details>;

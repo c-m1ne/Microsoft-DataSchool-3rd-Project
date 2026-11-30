@@ -39,3 +39,14 @@ test('only explicitly added manual rows or accepted autonomous recommendations c
   assert.match(confirm, /!workspace.suppliedTarget && !candidateId && !search/);
   assert.match(panel, /candidate.origin === 'manual' \? '직접 행 추가' : 'AI 자율 추천'/);
 });
+
+test('target registration is opt-in and submits standard terms only', () => {
+  assert.match(panel, /useState<Record<string, boolean>>\(\{\}\)/);
+  assert.match(panel, /setRows\(\[\]\); setCheckedRows\(\{\}\)/);
+  assert.match(panel, /rows\.filter\(row => !!checkedRows\[row\.key\]\)/);
+  assert.match(panel, /<input type="checkbox"/);
+  assert.match(panel, /checked=\{!!checkedRows\[key\]\}/);
+  assert.match(panel, /disabled=\{busy \|\| !selected\.length\}/);
+  assert.match(panel, /group\.map\(row => \(\{ columnId: row\.candidate\.columnId, kind: 'standard_term' \}\)\)/);
+  assert.doesNotMatch(panel, /<select\b|<option\b|standard_word|setChoices/);
+});
