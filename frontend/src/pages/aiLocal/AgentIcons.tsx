@@ -1,3 +1,4 @@
+// 2026-11-30(월) [에이전트 이미지를 빙하 스케치 이미지로 바꿔 달라는 요청]으로 반짝임 마크(SparkleMark) 대신 이미지 마크(AgentMark) 추가
 // 2026-11-29(일) [타겟 모델 설계 에이전트 아이콘을 반짝임으로 바꿔 달라는 요청]으로 채워진 반짝임 마크 추가
 // 2026-11-28(토) [순서 변경 손잡이를 눈에 띄게 해 달라는 요청]으로 점 6개 손잡이 아이콘 추가
 // 2026-11-26(목) [타겟 표의 ⋯ 메뉴와 PK 표시에 쓰려고] 휴지통 · 열쇠 · 점 세 개 · 되돌리기 아이콘 추가
@@ -32,9 +33,6 @@ export function AgentIcon({ name, size = 18, strokeWidth = 1.9 }: { name: IconNa
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={PATHS[name]} /></svg>;
 }
 
-export function SparkleMark({ size = 18 }: { size?: number }) {
-  return <svg width={size} height={size} viewBox="0 0 64 64" fill="currentColor" aria-hidden="true" focusable="false">
-    <path d="M28 8Q28 36 56 36Q28 36 28 64Q28 36 0 36Q28 36 28 8Z" transform="translate(0 -4)" />
-    <path d="M52 4Q52 10 58 10Q52 10 52 16Q52 10 46 10Q52 10 52 4Z" />
-  </svg>;
+export function AgentMark({ size = 18 }: { size?: number }) {
+  return <img className="maps-agent-mark" src={`${import.meta.env.BASE_URL}agent-mark.png`} alt="" width={size} height={size} draggable={false} />;
 }

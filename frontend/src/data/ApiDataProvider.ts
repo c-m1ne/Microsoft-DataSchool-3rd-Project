@@ -27,7 +27,6 @@ import { getSelectedBatch } from '../session/selectedBatch';
 import { getSelectedCompanyId } from '../session/selectedCompany';
 import type { Role } from '../session/types';
 // 2026-11-09(월) [백엔드 응답 확인 팝업]을 위해 호출 기록 연결
-import { apiLog, isRequestCancelled, redact } from './apiLog';
 
 /** 서버 응답(날짜는 null 가능)을 화면 타입으로 맞춘다 */
 function toCompany(r: Record<string, unknown>): Company {
@@ -82,27 +81,13 @@ export function createApiProvider(
   authHeaders: () => Promise<Record<string, string>> = async () => ({ 'X-Dev-Role': role }),
 ): DataProvider {
   // 2026-11-04(수) [Entra ID 연결 전]이라 개발용 역할 헤더로 인증
-  // 2026-11-09(월) [백엔드 응답 확인 팝업]을 위해 호출 결과(성공 · 실패 · 연결 오류)를 기록하도록 수정
+  // 2026-11-30(월) [백엔드 로그를 없애 달라는 요청]으로 호출 결과를 화면용으로 기록하던 부분 제거
   const call = async <T>(path: string, init?: RequestInit): Promise<T> => {
-    const method = init?.method ?? 'GET';
-    const started = performance.now();
-    const request = redact(typeof init?.body === 'string' ? init.body : undefined);
-    let res: Response;
-    let text: string;
-    try {
-      res = await fetch(baseUrl + path, {
-        ...init,
-        headers: { 'Content-Type': 'application/json', ...(await authHeaders()), ...init?.headers },
-      });
-      text = await res.text();
-    } catch (err) {
-      const cancelled = isRequestCancelled(err, init?.signal);
-      apiLog.add({ method, path, status: null, cancelled, ms: Math.round(performance.now() - started), request,
-        response: cancelled ? '클라이언트에서 요청을 취소했어요. 서버의 처리 결과는 확인되지 않았어요.'
-          : `서버에 연결하지 못했어요 (${String(err)}). 주소 · CORS · 서버 상태를 확인해 주세요.` });
-      throw err;
-    }
-    apiLog.add({ method, path, status: res.status, ms: Math.round(performance.now() - started), request, response: text || '(본문 없음)' });
+    const res = await fetch(baseUrl + path, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...(await authHeaders()), ...init?.headers },
+    });
+    const text = await res.text();
     // 2026-11-16(월) [적재 결과가 아직 없을 때(404)를 빈 상태로 구분하려고] 오류에 응답 상태 코드를 붙이도록 수정
     if (!res.ok) throw Object.assign(new Error(text), { status: res.status });
     return (res.status === 204 || !text ? undefined : JSON.parse(text)) as T;
@@ -493,15 +478,12 @@ export function createApiProvider(
       await Promise.all(
         items.map(async (item, n) => {
           const target = issued[n];
-          const started = performance.now();
           try {
             const status = await putBlob(target.uploadUrl!, item.file, (ratio) => onEvent({ key: item.key, state: 'uploading', ratio }));
-            apiLog.add({ method: 'PUT', path: target.blobPath, status, ms: Math.round(performance.now() - started), response: `저장소 응답 ${status}` });
             if (status === 201 || status === 200) onEvent({ key: item.key, state: 'done' });
             else if (status === 409 || status === 412) onEvent({ key: item.key, state: 'exists' });
             else onEvent({ key: item.key, state: 'failed', message: `저장소가 업로드를 거절했어요 (${status})` });
-          } catch (err) {
-            apiLog.add({ method: 'PUT', path: target.blobPath, status: null, ms: Math.round(performance.now() - started), response: `${String(err)}. 저장소 CORS 설정과 연결을 확인해 주세요.` });
+          } catch {
             onEvent({ key: item.key, state: 'failed', message: '저장소에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요' });
           }
         }),

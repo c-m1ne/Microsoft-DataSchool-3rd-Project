@@ -1,6 +1,7 @@
+// 2026-11-30(월) [에이전트 이미지를 빙하 스케치 이미지로 바꿔 달라는 요청]으로 에이전트 로고 · 아바타를 이미지 마크로 수정
 // 2026-11-30(월) [AI 매핑 에이전트를 타겟 모델 설계 에이전트와 같은 모양으로 바꿔 달라는 요청]으로 어두운 헤더 · 참조 줄 · 대화 말풍선 틀 추가 (모양만 바꾸고 동작은 그대로)
 import type { ReactNode } from 'react';
-import { AgentIcon, SparkleMark } from '../aiLocal/AgentIcons';
+import { AgentIcon, AgentMark } from '../aiLocal/AgentIcons';
 import '../aiLocal/aiAgent.css';
 
 export function MappingAgentFrame({ running = false, onClose, reference, composer, children }: {
@@ -8,7 +9,7 @@ export function MappingAgentFrame({ running = false, onClose, reference, compose
 }) {
   return <aside className="maps-agent-panel maps-agent-hero maps-agent-mapping" aria-label="MAPSgent 매핑 근거">
     <header className="maps-agent-header">
-      <span className="maps-agent-logo"><SparkleMark size={24} /></span>
+      <span className="maps-agent-logo"><AgentMark size={40} /></span>
       <div className="maps-agent-header-title">
         <div className="maps-agent-title-row">
           <strong><span className="maps-agent-wordmark" aria-label="MAPS"><i>M</i><i>A</i><i>P</i><i>S</i></span>에이전트</strong>
@@ -28,7 +29,7 @@ export function MappingAgentFrame({ running = false, onClose, reference, compose
 
 export function AgentAssistantTurn({ children }: { children: ReactNode }) {
   return <div className="maps-agent-turn assistant">
-    <span className="maps-agent-avatar" aria-hidden="true"><SparkleMark size={16} /></span>
+    <span className="maps-agent-avatar" aria-hidden="true"><AgentMark size={30} /></span>
     <div className="maps-agent-turn-body">
       <span className="maps-agent-name">MAPS 에이전트</span>
       {children}

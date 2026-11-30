@@ -1,5 +1,6 @@
+// 2026-11-30(월) [에이전트 이미지를 빙하 스케치 이미지로 바꿔 달라는 요청]으로 에이전트 로고 · 아바타를 이미지 마크로 수정
 // 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
-import { AgentIcon } from '../aiLocal/AgentIcons';
+import { AgentIcon, AgentMark } from '../aiLocal/AgentIcons';
 import '../aiLocal/aiAgent.css';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
@@ -53,7 +54,7 @@ export function DirectCsvAssistantPanel({ result, focus, onChoose }: { result: D
 
   return <aside className={`maps-agent-panel${expanded ? ' maps-dev-agent-expanded' : ''}`} aria-label="AI Agent 검증 도우미">
     <header className="maps-agent-header">
-      <span className="maps-agent-logo"><AgentIcon name="sparkle" size={17} /></span>
+      <span className="maps-agent-logo"><AgentMark size={27} /></span>
       <div className="maps-agent-header-title"><strong>AI Agent</strong><span>서버 근거 기반 응답</span></div>
       <button type="button" className="maps-agent-tool" aria-expanded={historyOpen} onClick={() => setHistoryOpen(v => !v)}>
         <AgentIcon name="history" /><span>기록</span></button>
@@ -95,7 +96,7 @@ export function DirectCsvAssistantPanel({ result, focus, onChoose }: { result: D
       {turns.map((turn, index) => <li key={index} className="maps-dev-agent-exchange">
         <div className="maps-agent-turn user"><p>{turn.question}</p></div>
         <div className="maps-agent-turn assistant">
-          <span className="maps-agent-avatar" aria-hidden="true"><AgentIcon name="sparkle" size={14} /></span>
+          <span className="maps-agent-avatar" aria-hidden="true"><AgentMark size={26} /></span>
           <div className="maps-agent-turn-body">
             <div className="maps-agent-answer">{turn.answer.answer}</div>
             {turn.answer.modelUsed && <small>Azure OpenAI 생성 설명 · 승인 아님</small>}

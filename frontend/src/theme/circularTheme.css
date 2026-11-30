@@ -1,0 +1,6 @@
+/* 2026-11-30(월) [빙하 균열 배경(v4)으로 서큘러 모드를 만들어 달라는 요청]으로 서큘러 모드 추가: 블루홀 색은 그대로 두고 랜딩 · 로그인 · 로그인 후 화면의 배경만 긁힌 질감의 곡선 다발 그림으로 바꾼다 */
+:root[data-circular] .lp-hero svg.lp-bg,:root[data-circular] .l6-bgwrap svg.lp-bg{display:none}
+/* 2026-11-30(월) [그림 속 곡선 다발과 겹쳐 어수선해서] 서큘러에서는 흘러가는 선 애니메이션(canvas)을 숨김 */
+:root[data-circular] .lp-hero canvas,:root[data-circular] .l6-bgwrap canvas{display:none}
+:root[data-circular] .lp-hero,:root[data-circular] .l6-bgwrap{background:url('./circular/hero.jpg') center/cover no-repeat}
+:root[data-circular] .maps-app-root{background:url('./circular/app.jpg') center top/cover fixed no-repeat !important}
