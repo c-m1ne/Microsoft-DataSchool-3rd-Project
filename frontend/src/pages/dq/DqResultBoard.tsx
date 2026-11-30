@@ -1,9 +1,11 @@
+// 2026-11-30(월) [요약 칸 이모티콘을 연한 파랑 원 + 남색 선 아이콘으로 바꿔 달라는 요청]으로 이모티콘을 BadgeIcon으로 교체
 // 2026-11-30(월) [프로파일링 · DQ 요약 칸의 이모티콘을 빼 달라는 추가 요청]으로 입력 행 · Silver 후보 · 격리 · 빈 행 제외 칸 아이콘 제거
 // 2026-11-30(월) [요약 카드 글씨를 선명하게 하고 아이콘 자리에 이모티콘을 넣고 격리 12행 보기 버튼을 없애 달라는 요청]으로 요약 카드 수정과 격리 보기 버튼 제거
 // 2026-11-28(토) [실버 테이블 적재 DQ 목업 반영]으로 DQ 검사 결과를 요약 카드 · 비율 · 탭(기술 경고 · 의미 타입 검사 · 격리 상세) 화면으로 추가 (확인 전 영역은 개발계에서 빨강 · 주황 박스로 표시)
 // 2026-11-29(일) [DQ 결과 화면 2단계: 기술 경고 · 의미 타입 검사 탭을 서버 집계로 채워서] 프로파일링 조회를 없애고 서버가 준 경고 · 의미 타입 행을 쓰도록 수정
 // 2026-11-29(일) [DQ 결과 화면 3단계: 격리 상세를 실제 격리 행으로 보여주려고] 실제 제공자에서는 격리 상세 탭과 격리 보기 버튼이 격리 행 목록(DqQuarantineList)을 쓰도록 수정 (미리보기 제공자는 기존 분포 표 그대로)
 import { useMemo, useState } from 'react';
+import { BadgeIcon, type BadgeIconName } from '../../components/BadgeIcon';
 import { useDataProvider } from '../../data/DataProviderContext';
 import type { DqCheckResult } from '../../data/types';
 import { ReviewMark, ReviewMarkLegend } from '../profiling/ReviewMark';
@@ -20,9 +22,10 @@ type Tab = 'tech' | 'semantic' | 'quarantine';
 const TABS: Array<[Tab, string]> = [['tech', '기술 경고'], ['semantic', '의미 타입 검사'], ['quarantine', '격리 상세']];
 
 // 2026-11-29(일) [DQ 요약 카드에 실제 행 수를 보여주려고] 값이 없을 때 문구를 고르게 수정 (행 수를 저장하지 않은 실행은 조회 불가, 전체 합계를 못 낼 때는 —)
-function Stat({ label, value, empty }: { label: string; value: number | null; empty: string }) {
+function Stat({ label, value, icon, empty }: { label: string; value: number | null; icon: BadgeIconName; empty: string }) {
   return (
     <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 16, padding: 20, width: '100%', boxSizing: 'border-box' }}>
+      <BadgeIcon name={icon} />
       <span>
         <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--f3A3A3C)' }}>{label}</span>
         {value === null
@@ -68,10 +71,10 @@ export function DqResultBoard({ result, fileId, onFile }: { result: DqCheckResul
       </label>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 16, marginBottom: 16 }}>
-        <Stat label="입력 행" value={cur.total} empty={empty} />
-        <Stat label="Silver 후보" value={cur.ok} empty={empty} />
-        <Stat label="격리" value={cur.quarantined} empty={empty} />
-        <Stat label="빈 행 제외" value={cur.excludedBlank ?? null} empty={empty} />
+        <Stat label="입력 행" value={cur.total} icon="input" empty={empty} />
+        <Stat label="Silver 후보" value={cur.ok} icon="ok" empty={empty} />
+        <Stat label="격리" value={cur.quarantined} icon="quarantine" empty={empty} />
+        <Stat label="빈 행 제외" value={cur.excludedBlank ?? null} icon="blank" empty={empty} />
       </div>
       {cur.id === 'all' && (pending > 0 || missing > 0 || notReady > 0) && (
         <p role="status" style={{ margin: '-4px 0 16px', fontSize: 13, color: 'var(--f6E6E73)' }}>

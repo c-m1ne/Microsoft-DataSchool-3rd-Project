@@ -85,3 +85,35 @@ test('서큘러는 블루홀 색 위에 배경 그림만 덮고 랜딩 · 로그
   assert.match(css, /\.maps-app-root\{background:url\('\.\/circular\/app\.jpg'\)/);
   assert.match(read('../src/layout/AppShell.tsx'), /'maps-app-root maps-sq'/);
 });
+
+// 2026-11-30(월) [블루홀 · 서큘러 로그인 화면 MAPS 흰색 요청]으로 시험 추가
+test('블루홀 · 서큘러 모드에서 로그인 화면 왼쪽 위 MAPS는 흰색이다', () => {
+  const css = read('../src/theme/blueholeLandingTheme.css');
+  assert.match(css, /:root\[data-theme="bluehole"\] \.l6-root \.lp-logo span\{color:#FFFFFF/);
+});
+
+// 2026-11-30(월) [프로파일링 · DQ 요약 칸 이모티콘을 선 아이콘으로 바꿔 달라는 요청]으로 시험 추가
+test('프로파일링 · DQ 요약 칸은 이모티콘 대신 연한 파랑 원 + 선 아이콘(BadgeIcon)을 쓴다', () => {
+  const icon = read('../src/components/BadgeIcon.tsx');
+  assert.match(icon, /borderRadius: '50%', background: 'var\(--bF2F2F4\)'/);
+  assert.match(icon, /stroke="var\(--f1D1D1F\)"/);
+  for (const f of ['../src/pages/profiling/ProfileReviewBoard.tsx', '../src/pages/dq/DqResultBoard.tsx']) {
+    const src = read(f);
+    assert.match(src, /<BadgeIcon name=\{icon\} \/>/);
+    assert.doesNotMatch(src, /icon="[^a-z]/);
+  }
+});
+
+// 2026-11-30(월) [MAPS 왼쪽 마크 요청]으로 시험 추가
+test('상단바 MAPS 홈 버튼은 로고 앞에 빙하 마크 이미지를 둔다', () => {
+  const header = read('../src/layout/AppHeader.tsx');
+  assert.match(header, /aria-label="MAPS 홈"[\s\S]*?<img src=\{`\$\{import\.meta\.env\.BASE_URL\}agent-mark\.png`\}[\s\S]*?<Logo size=\{20\} \/>/);
+});
+
+// 2026-11-30(월) [서버 연결됨을 개인정보 가림 옆으로 옮겨 달라는 요청]으로 시험 추가
+test('서버 연결됨은 관리자는 하단 상태 바(개인정보 가림 옆), 요청사는 상단바에 둔다', () => {
+  const bar = read('../src/layout/StatusBar.tsx');
+  assert.match(bar, /aria-label="연결 상태"[\s\S]*?BAR_NET_COLOR\[conn\.net\][\s\S]*?className="maps-bar-mask"/);
+  const header = read('../src/layout/AppHeader.tsx');
+  assert.match(header, /\{isRequester && \(\s*<span role="status" aria-label="연결 상태"/);
+});

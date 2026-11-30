@@ -1,3 +1,4 @@
+// 2026-11-30(월) [요약 칸 이모티콘을 연한 파랑 원 + 남색 선 아이콘으로 바꿔 달라는 요청]으로 이모티콘을 BadgeIcon으로 교체
 // 2026-11-30(월) [전체 행 · 전체 컬럼 · 누락 · 형식 불일치 칸의 이모티콘과 값 유형의 주황 동그라미를 빼 달라는 추가 요청]으로 요약 칸 아이콘과 MarkDot 제거
 // 2026-11-30(월) [오른쪽 컬럼 상세 박스가 왼쪽 목록보다 짧게 끝나서]로 두 박스의 높이를 같게 늘려 아래까지 채우도록 수정
 // 2026-11-30(월) [개발계 확인용 표시를 지우고 요약 카드 글씨를 선명하게, 아이콘 자리에 이모티콘을 넣어 달라는 요청]으로 범례 제거와 요약 카드 수정
@@ -7,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ProfilingColumn, ProfilingFile } from '../../data/types';
 import { badCount, distributionNote, filterRows, hasDistribution, missRate, segments, summarize, valueType } from './profileReview.mjs';
 import type { ReviewFilter } from './profileReview.mjs';
+import { BadgeIcon, type BadgeIconName } from '../../components/BadgeIcon';
 
 const n = (v: number) => v.toLocaleString('ko-KR');
 const dash = <span style={{ color: 'var(--f6E6E73)' }}>—</span>;
@@ -14,9 +16,10 @@ const card = { background: 'var(--bFFFFFF)', border: '1px solid var(--fE5E5EA)',
 const SEG_COLOR = { standard: 'var(--b1D1D1F)', normalizable: 'var(--b6E6E73)', invalid: 'var(--danger-solid)', null: 'var(--bAEAEB2)', blank: 'var(--bC7C7CC)' } as const;
 const GRID = 'minmax(0, 1.6fr) 96px minmax(0, 1fr) 150px 80px 100px';
 
-function SummaryCard({ label, value, on, onClick }: { label: string; value: number | null; on?: boolean; onClick?: () => void }) {
+function SummaryCard({ label, value, icon, on, onClick }: { label: string; value: number | null; icon: BadgeIconName; on?: boolean; onClick?: () => void }) {
   const body = (
     <>
+      <BadgeIcon name={icon} />
       <span>
         <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--f3A3A3C)' }}>{label}</span>
         <span style={{ display: 'block', fontSize: 28, fontWeight: 800, lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' }}>{value === null ? '—' : n(value)}</span>
@@ -144,10 +147,10 @@ export function ProfileReviewBoard({ files, fileLabel, onFile }: { files: Profil
         </label>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 16, marginBottom: 16 }}>
-        <SummaryCard label="전체 행" value={sum.rows} />
-        <SummaryCard label="전체 컬럼" value={sum.columns} />
-        <SummaryCard label="누락이 있는 컬럼" value={sum.missing} on={filter === 'miss'} onClick={() => setFilter(filter === 'miss' ? 'all' : 'miss')} />
-        <SummaryCard label="형식 불일치 컬럼" value={sum.bad} on={filter === 'bad'} onClick={() => setFilter(filter === 'bad' ? 'all' : 'bad')} />
+        <SummaryCard label="전체 행" value={sum.rows} icon="rows" />
+        <SummaryCard label="전체 컬럼" value={sum.columns} icon="columns" />
+        <SummaryCard label="누락이 있는 컬럼" value={sum.missing} icon="alert" on={filter === 'miss'} onClick={() => setFilter(filter === 'miss' ? 'all' : 'miss')} />
+        <SummaryCard label="형식 불일치 컬럼" value={sum.bad} icon="bad" on={filter === 'bad'} onClick={() => setFilter(filter === 'bad' ? 'all' : 'bad')} />
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.65fr) minmax(0, 1fr)', gap: 16, alignItems: 'stretch' }}>
         <section aria-label="컬럼 목록" style={{ ...card, padding: 20, minWidth: 0 }}>

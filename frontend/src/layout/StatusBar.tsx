@@ -1,3 +1,4 @@
+// 2026-11-30(월) [서버 연결됨을 개인정보 가림 옆으로 옮겨 달라는 요청]으로 관리자 상태 바 오른쪽에 연결 상태 칩 추가
 // 2026-11-29(일) [타겟 모델 설계 안내를 눌러 그 화면으로 가게 하려고] 7단계에 없는 경로로 이동 추가
 // 2026-11-28(토) [하단바 위아래 크기를 줄여 달라는 요청]으로 아이콘 박스를 34px에서 30px로 수정
 // 2026-11-28(토) [어느 화면에서든 지금 실행 중인 작업을 확인하게 해 달라는 요청]으로 하단바를 검정 처리 상태 바로 교체하고, 회원사 선택과 서버 연결 상태는 상단바로 이동
@@ -31,6 +32,8 @@ export interface StatusInfo {
 const HEADER_TOP = HEADER_H + 1;
 const ICON_BORDER = '1px solid rgba(255,255,255,.7)';
 
+// 어두운 상태 바 위에서 읽히도록 점 색을 밝게 한 연결 상태 색
+const BAR_NET_COLOR = { ok: '#5BD98B', off: '#FF8A80', checking: 'rgba(255,255,255,.5)' } as const;
 const ARROW = 'M5 12h14 M13 6l6 6-6 6';
 /** 하단바가 실행이 없는 동안에도 다시 읽는 주기 */
 const IDLE_REFRESH_MS = 15_000;
@@ -96,6 +99,12 @@ export function StatusBar({ conn }: { conn: Connection }) {
           <div style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{state.title}</div>
           {state.sub && <div style={{ fontSize: 12, opacity: 0.72, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{state.sub}</div>}
         </div>
+        {/* 2026-11-30(월) [서버 연결됨을 개인정보 가림 옆으로 옮겨 어울리게 해 달라는 요청]으로 관리자 연결 상태 칩 추가(어두운 바 위라 가림 칩과 같은 반투명 알약, 점 색은 밝은 값) */}
+        <span role="status" aria-label="연결 상태" className="app-hdr-status" style={{ flex: 'none', height: 26, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 10px', borderRadius: 999, background: 'rgba(255,255,255,.14)', color: '#FFFFFF', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>
+          <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: BAR_NET_COLOR[conn.net] }} />
+          {conn.title}
+          {conn.detail && <span className="maps-hdr-wide" style={{ opacity: 0.72, fontWeight: 400 }}>{conn.detail}</span>}
+        </span>
         {/* 2026-11-04(수) [가림을 켠 동안 모든 화면에서 해제할 수 있어야 해서] 개인정보 가림 해제 버튼 추가 */}
         {maskPii && (
           <button type="button" className="maps-bar-mask" onClick={() => setMaskPii(false)} aria-label="개인정보 가림 해제" style={{ flex: 'none', height: 26, display: 'flex', alignItems: 'center', gap: 6, padding: '0 10px', border: 0, borderRadius: 999, background: 'rgba(255,255,255,.14)', color: '#FFFFFF', font: 'inherit', fontSize: 12, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>
