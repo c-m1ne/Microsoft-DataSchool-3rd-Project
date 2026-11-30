@@ -17,3 +17,6 @@
 :root[data-theme="bluehole"] .lp-nav .lp-gearbtn:hover,:root[data-theme="bluehole"] .lp-nav .lp-gearbtn[aria-expanded="true"]{background:rgba(255,255,255,.18)}
 :root[data-theme="bluehole"] .lp-navbtn{background:#FFFFFF;color:#08203F}
 :root[data-theme="bluehole"] .lp-footer .lp-logo span{color:#185A9D}
+
+/* 2026-11-30(월) [블루홀 · 서큘러 모드에서 로그인 화면 왼쪽 위 MAPS를 흰색으로 해 달라는 요청]으로 로그인 로고 색 수정(밝은 배경에서도 읽히도록 옅은 남색 그림자) */
+:root[data-theme="bluehole"] .l6-root .lp-logo span{color:#FFFFFF;text-shadow:0 1px 6px rgba(8,32,63,.45)}
