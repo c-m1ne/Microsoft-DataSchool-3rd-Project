@@ -103,3 +103,9 @@ test('프로파일링 · DQ 요약 칸은 이모티콘 대신 연한 파랑 원 
     assert.doesNotMatch(src, /icon="[^a-z]/);
   }
 });
+
+// 2026-11-30(월) [MAPS 왼쪽 마크 요청]으로 시험 추가
+test('상단바 MAPS 홈 버튼은 로고 앞에 빙하 마크 이미지를 둔다', () => {
+  const header = read('../src/layout/AppHeader.tsx');
+  assert.match(header, /aria-label="MAPS 홈"[\s\S]*?<img src=\{`\$\{import\.meta\.env\.BASE_URL\}agent-mark\.png`\}[\s\S]*?<Logo size=\{20\} \/>/);
+});
