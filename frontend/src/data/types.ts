@@ -644,6 +644,8 @@ export type QueueStage = 'uploading' | 'uploaded' | 'loading' | 'failed' | 'revi
 export interface SubmittedQueueItem extends QueueBase {
   submittedAt: string;
   stage: QueueStage;
+  // 2026-11-30(월) [목록에는 있는데 gen2에는 없는 건이 있어서] 적재 시작 전 건의 등록 파일이 저장소에 하나도 없으면 true. 확인하지 못했거나 적재를 시작한 건이면 없다
+  storageMissing?: boolean | null;
 }
 
 /** 업로드 중 탭 (아직 업로드를 마치지 않은 건) */

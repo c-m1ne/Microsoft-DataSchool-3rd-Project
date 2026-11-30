@@ -440,7 +440,7 @@ public static partial class BatchEndpoints
 
         // 2026-11-18(수) [진행 현황의 회원사 선택 팝업]에 쓸 목록 추가: 제출 완료(확인 대기 · 진행 중)와 제출 전(제출 대기 · 적재 중 · 적재 실패) 건을 나눠 준다
         // 2026-11-18(수) [관리자가 같은 이름의 테스트 파일을 저장소와 대조하도록] 목록 항목에 파일 이름(files)과 저장소 폴더 경로(folder)를 추가
-        g.MapGet("queue", async (MapsDbContext db, IFabricGateway fabric, IConfiguration cfg, ILogger<Program> log, CancellationToken ct) =>
+        g.MapGet("queue", async (MapsDbContext db, IFabricGateway fabric, IUploadUrlIssuer issuer, IMemoryCache cache, IConfiguration cfg, ILogger<Program> log, CancellationToken ct) =>
         {
             var open = await db.Batches.AsNoTracking().Include(b => b.Files).Where(b => b.FinishedAt == null).ToListAsync(ct);
             var names = await db.Companies.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, ct);
@@ -452,10 +452,12 @@ public static partial class BatchEndpoints
             async Task<object> Row(Batch b)
             {
                 var stage = await StageOf(b, fabric, log, ct);
+                // 2026-11-30(월) [목록에는 있는데 gen2에는 없는 건이 있어서] 적재 시작 전 건은 저장소에 파일이 남아 있는지 함께 알려 주도록 추가
+                var storageMissing = stage == "uploaded" ? await StorageMissingAsync(b, issuer, cache, cfg, log, ct) : null;
                 return new
                 {
                     id = b.Id, runId = b.RunId, companyId = b.CompanyId, company = Name(b.CompanyId), fileCount = b.Files.Count, files = FileNames(b), folder = BatchFolder(cfg, b),
-                    submittedAt = b.SubmittedAt is { } t ? Time(t) : null, uploadedAt = Time(b.CreatedAt), stage, canReject = stage is "uploading" or "uploaded" or "importFailed",
+                    submittedAt = b.SubmittedAt is { } t ? Time(t) : null, uploadedAt = Time(b.CreatedAt), stage, canReject = stage is "uploading" or "uploaded" or "importFailed", storageMissing,
                 };
             }
             var submitted = await Task.WhenAll(open.Where(b => b.SubmittedAt is not null).OrderByDescending(b => b.SubmittedAt).Select(Row));
@@ -583,6 +585,29 @@ public static partial class BatchEndpoints
             log.LogError(ex, "프로파일링 · DQ 시작에 실패했어요. batch={BatchId}", b.Id);
             return (null, Results.Json(new { message = "검사를 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요." }, statusCode: StatusCodes.Status502BadGateway));
         }
+    }
+
+    static readonly SemaphoreSlim StorageGate = new(6);
+
+    // 2026-11-30(월) [목록에는 있는데 gen2에는 없는 건이 있어서] 적재를 시작하기 전 건의 등록 파일이 저장소에 하나도 없으면 true. 저장소가 연결되지 않았거나 읽지 못했거나 등록 파일이 없으면 null(모름). 목록을 열 때마다 읽지 않게 30초 보관한다
+    static async Task<bool?> StorageMissingAsync(Batch b, IUploadUrlIssuer issuer, IMemoryCache cache, IConfiguration cfg, ILogger<Program> log, CancellationToken ct)
+    {
+        if (!issuer.IsConfigured || b.Files.Count == 0) return null;
+        if (cache.TryGetValue($"storage-missing:{b.Id}", out bool? cached)) return cached;
+        bool? missing = null;
+        await StorageGate.WaitAsync(ct);
+        try
+        {
+            var present = await issuer.ListPathsAsync($"{BatchFolder(cfg, b)}/");
+            missing = !b.Files.Any(f => present.Contains(f.BlobPath));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogWarning(ex, "저장소의 업로드 파일을 확인하지 못했어요. batch={BatchId}", b.Id);
+        }
+        finally { StorageGate.Release(); }
+        if (missing is not null) cache.Set($"storage-missing:{b.Id}", missing, TimeSpan.FromSeconds(30));
+        return missing;
     }
 
     // 2026-11-18(수) [회원사 화면과 관리자 화면이 같은 API를 쓰되 용어는 다르게 보여주려고] 로그인한 역할에 맞는 문구를 고르는 함수 추가
