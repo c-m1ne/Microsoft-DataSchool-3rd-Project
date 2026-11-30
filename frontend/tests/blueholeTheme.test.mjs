@@ -85,3 +85,9 @@ test('서큘러는 블루홀 색 위에 배경 그림만 덮고 랜딩 · 로그
   assert.match(css, /\.maps-app-root\{background:url\('\.\/circular\/app\.jpg'\)/);
   assert.match(read('../src/layout/AppShell.tsx'), /'maps-app-root maps-sq'/);
 });
+
+// 2026-11-30(월) [블루홀 · 서큘러 로그인 화면 MAPS 흰색 요청]으로 시험 추가
+test('블루홀 · 서큘러 모드에서 로그인 화면 왼쪽 위 MAPS는 흰색이다', () => {
+  const css = read('../src/theme/blueholeLandingTheme.css');
+  assert.match(css, /:root\[data-theme="bluehole"\] \.l6-root \.lp-logo span\{color:#FFFFFF/);
+});
