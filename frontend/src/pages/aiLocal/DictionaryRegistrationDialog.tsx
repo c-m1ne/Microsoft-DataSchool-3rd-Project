@@ -11,8 +11,8 @@ const statuses: Record<DictionaryRegistration['status'], string> = {
   registered: '적재 완료', existing_public: '공공표준에 존재', existing_project: '이미 등록됨', conflict: '기존 맵스사전 표준과 충돌',
 };
 
-export function DictionaryRegistrationPanel({ api, inventory, inventoryLoading, inventoryError, customerName, disabled, onRefresh }: {
-  api?: Api; inventory?: CustomerTargetInventory; inventoryLoading: boolean; inventoryError: string;
+export function DictionaryRegistrationPanel({ api, scope, inventory, inventoryLoading, inventoryError, customerName, disabled, onRefresh }: {
+  api?: Api; scope?: { batchId: string; revision: string }; inventory?: CustomerTargetInventory; inventoryLoading: boolean; inventoryError: string;
   customerName: string; disabled: boolean; onRefresh: () => void;
 }) {
   const [rows, setRows] = useState<CandidateRow[]>([]);
@@ -28,16 +28,17 @@ export function DictionaryRegistrationPanel({ api, inventory, inventoryLoading, 
     const controller = new AbortController();
     active.current = controller;
     setRows([]); setChoices({}); setError(''); setPartial([]); setSaving(false);
-    if (!api || !inventory) {
+    if (!api || !inventory || !scope) {
       setLoading(false);
       return () => controller.abort();
     }
-    const targets = inventory.tables.filter(target => target.status !== 'rejected');
+    const targets = inventory.tables.filter(target => target.batchId === scope.batchId &&
+      target.revision === scope.revision && target.status !== 'rejected');
     setLoading(true);
     async function load() {
       const found: CandidateRow[] = [];
       const unavailable: string[] = [];
-      // Limit concurrent requests while checking every confirmed table.
+      // Limit concurrent requests to tables in the current confirmation.
       for (let index = 0; index < targets.length && !controller.signal.aborted; index += 3) {
         const group = targets.slice(index, index + 3);
         const replies = await Promise.allSettled(group.map(target =>
@@ -56,7 +57,7 @@ export function DictionaryRegistrationPanel({ api, inventory, inventoryLoading, 
     }
     void load();
     return () => { active.current?.abort(); };
-  }, [api, inventory, refreshVersion]);
+  }, [api, scope, inventory, refreshVersion]);
 
   const selected = rows.filter(row => !!choices[row.key]);
   async function submit() {
@@ -110,7 +111,7 @@ export function DictionaryRegistrationPanel({ api, inventory, inventoryLoading, 
 
   const busy = loading || inventoryLoading || saving || disabled;
   return <details className="mt-fold" aria-label="맵스사전 신규 적재" open>
-    <summary>맵스사전 신규 적재 <small>{customerName} · {loading || inventoryLoading ? '조회 중' : partial.length || inventoryError || inventory?.unavailableBatchCount ? '일부 미확인 · ' + rows.length + '개' : rows.length + '개'}</small></summary>
+    <summary>맵스사전 신규 적재 <small>{customerName} · {!scope ? '0개' : loading || inventoryLoading ? '조회 중' : partial.length || inventoryError || inventory?.unavailableBatchCount ? '일부 미확인 · ' + rows.length + '개' : rows.length + '개'}</small></summary>
     <div className="mt-actions" style={{ marginBottom: 10 }}>
       <button type="button" className="mt-btn small" disabled={busy || !api} onClick={() => { setResults([]); onRefresh(); }}>새로고침</button>
       <button type="button" className="mt-btn small" disabled={busy || !api} onClick={() => void syncSearch()}>AI Search 동기화</button>
@@ -119,13 +120,14 @@ export function DictionaryRegistrationPanel({ api, inventory, inventoryLoading, 
       </button>
     </div>
     {!api && <p className="mt-muted">맵스사전 API 연결을 확인해 주세요.</p>}
-    {inventoryError && <p className="mt-banner error" role="alert">{inventoryError}</p>}
-    {inventory && inventory.unavailableBatchCount > 0 && <p className="mt-muted" role="status">확인하지 못한 타겟 배치 {inventory.unavailableBatchCount}개가 있어요.</p>}
-    {(loading || inventoryLoading) && <p className="mt-muted" role="status">확정 타겟에서 미등록 표준을 확인하고 있어요.</p>}
+    {!scope && <p className="mt-muted">현재 타겟 설계를 확정하면 신규 적재 후보가 표시돼요.</p>}
+    {scope && inventoryError && <p className="mt-banner error" role="alert">{inventoryError}</p>}
+    {scope && inventory && inventory.unavailableBatchCount > 0 && <p className="mt-muted" role="status">확인하지 못한 타겟 배치 {inventory.unavailableBatchCount}개가 있어요.</p>}
+    {scope && (loading || inventoryLoading) && <p className="mt-muted" role="status">확정 타겟에서 미등록 표준을 확인하고 있어요.</p>}
     {error && <p className="mt-banner error" role="alert">{error}</p>}
     {partial.length > 0 && <div role="alert" className="mt-banner error">{partial.map((message, index) => <p key={index}>{message}</p>)}</div>}
     {results.length > 0 && <div role="status" className="mt-muted">{results.map((message, index) => <p key={index}>{message}</p>)}</div>}
-    {!loading && !inventoryLoading && !!api && !!inventory && !inventoryError && !partial.length && !inventory.unavailableBatchCount && rows.length === 0 &&
+    {!!scope && !loading && !inventoryLoading && !!api && !!inventory && !inventoryError && !partial.length && !inventory.unavailableBatchCount && rows.length === 0 &&
       <p className="mt-muted">직접 추가하거나 AI 자율 추천으로 추가한 미등록 표준이 없어요.</p>}
     {rows.length > 0 && <div className="mt-tablewrap"><table className="mt-plain">
       <thead><tr><th>타겟 테이블</th><th>논리명 / 물리명</th><th>자료형</th><th>추가 출처</th><th>등록 구분</th></tr></thead>
