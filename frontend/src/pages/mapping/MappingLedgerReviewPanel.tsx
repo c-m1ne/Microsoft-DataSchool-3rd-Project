@@ -1,3 +1,4 @@
+import { mappingReviewAgreement } from '../../data/reviewMetrics.mjs';
 // 2026-11-30(월) [AI 매핑 화면 버튼 배치 · 박스 정리 · 에이전트 모양 변경 요청]으로 저장 · 실행 버튼을 한 줄로 모으고 새로고침 아래에 엑셀 다운로드를 두며, 흩어진 박스를 줄이고 에이전트를 타겟 설계 에이전트 모양으로 수정
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AgentSplitLayout } from '../../components/AgentSplitLayout';
@@ -315,6 +316,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
       const sourceName = verifiedMappingSourceName(inventoryRows ?? [], batchId,
         snapshot.binding.targetVersion, currentTable, snapshot.scope.tableId);
       const links = reviewTargetLinks(snapshot, currentTable);
+      const agreement = mappingReviewAgreement(snapshot, currentTable);
       const confirmable = confirmableRecommendationLinks(snapshot, currentTable);
       const confirmableIds = new Set(confirmable.map(link => link.target.columnId));
       const confirmRecommendations = async (columnId?: string) => {
@@ -395,6 +397,14 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
                 </div>
               </div>
               {snapshot.decisions.some(d=>d.stale) && <p role="alert">이전 판본 결정은 되돌린 후 다시 검토해 주세요.</p>}
+              <section aria-label="매핑 정합도" style={{ margin: '8px 0', padding: '12px', border: '1px solid #dbe3ea', borderRadius: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: 12 }}>
+                  <strong>매핑 정합도 · 추천/검토 일치율</strong>
+                  <strong style={{ fontSize: 22 }}>{agreement.percent === null ? '평가 전' : agreement.percent + '%'}</strong>
+                  <span>일치 {agreement.matched} / 승인 연결 {agreement.total}개 · 타겟 {agreement.targetCount}개</span>
+                </div>
+                <small>규칙·AI 추천 후보와 검토 연결의 일치 기준. {agreement.localCount > 0 ? '미저장 검토 ' + agreement.localCount + '개 포함. ' : ''}독립 정답 기준의 정확도는 아닙니다.</small>
+              </section>
               <p className="am-operational-empty-links">현재 타겟의 서버 추천 연결을 확인하고 확정하세요. 전체 컬럼 확정 시 DB에 저장합니다.</p>
               <p role="status">{snapshot.scope.recommendationKind === 'ai_mapping_suggestions'
                 ? snapshot.scope.modelUsed ? 'AI·규칙 추천 준비 완료' : '규칙 추천 준비 완료 · 추가 AI 호출 불필요'
