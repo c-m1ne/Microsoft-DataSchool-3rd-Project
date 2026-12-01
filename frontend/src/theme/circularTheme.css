@@ -15,5 +15,9 @@
 @media (prefers-reduced-motion:reduce){.maps-brush path{animation:none!important;stroke-dashoffset:0!important}}
 /* 2026-12-01(화) [칩 안에 아직 선이 보인다는 요청]으로 칩 배경에서 우측 하단 붓질 그림을 빼고 흰색 페이드와 앱 배경만 두도록 수정 */
 /* 2026-12-01(화) [전체 회원사 진행 현황의 칩을 서큘러 배경으로 보이게 해 달라는 요청]으로 칩 배경에 흰색 페이드, 우측 하단 붓질, 앱 배경을 겹쳐 추가 */
+/* 2026-12-01(화) [칩 테두리를 없앴더니 깜빡이지 않는 왼쪽 칩이 흰 바탕과 구분되지 않는다는 요청]으로 서큘러 칩에 옅은 파란 테두리 링을 항상 두고, 진행 중 칩은 그 링이 굵어졌다 돌아오도록 수정 */
+:root[data-circular] .ov-chip{box-shadow:0 0 0 1.5px rgba(24,90,157,.28)}
+@keyframes ov-ring-c{0%,100%{box-shadow:0 0 0 1.5px rgba(24,90,157,.28)}50%{box-shadow:0 0 0 3px rgba(24,90,157,.5)}}
+:root[data-circular] .ov-blink{animation-name:ov-ring-c}
 :root[data-circular] .ov-chip{background:linear-gradient(90deg,rgba(255,255,255,.88) 0%,rgba(255,255,255,.88) 45%,rgba(255,255,255,0) 100%),url('./circular/app.jpg') center/1440px auto;color:#08203F}
 :root[data-circular] .ov-chip-file{color:#3F4651}
