@@ -1,3 +1,4 @@
+// 2026-12-01(화) [요약 카드에 전체 데이터 표준 적용률을 보여 달라는 요청]으로 overview가 있을 때 요약 카드의 제목 · 부제 · 내용을 표준 적용률(발표용 고정값)로 교체
 // 2026-12-01(화) [문구를 화이팅~~!으로 바꾸고 사진이 잘려서 나온다는 요청]으로 성과 발표회 카드의 사진을 자르지 않고 전체가 보이게, 문구는 사진 옆으로 수정
 // 2026-12-01(화) [성과 발표회에 맞춰 회원사를 고르기 전 화면의 최근 활동 카드를 팀 응원 카드로 바꿔 달라는 요청]으로 overview가 있을 때 카드 이름 · 문구 · 사진 교체
 // 2026-12-01(화) [회원사를 고르기 전에는 전체 회원사 진행 현황을 보여 달라는 요청]으로 단계 카드 격자 대신 넣을 화면(overview) 연결 추가
@@ -19,6 +20,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { ProgressSnapshot, StageInfo, StageState } from '../../data/types';
 import teamPhoto from '../../assets/team-photo.jpg';
+import { StandardRate } from './StandardRate';
 // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 제목 옆 회원사 선택 · 변경 버튼 아이콘 추가
 // 2026-11-19(목) [관리자는 회원사가 하는 데이터 등록 단계로 갈 수 없어야 해서] 누를 수 없는 단계(lockedStages) 추가
 import { mergeStates, WORK_ITEMS } from '../../layout/workArea';
@@ -237,8 +239,17 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
 
       <section style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'stretch' }}>
         <div style={{ ...card, flex: '1 1 280px', minWidth: 0, minHeight: 148, display: 'flex', flexDirection: 'column', gap: 22 }}>
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>요약</h2>
-          {snapshot && snapshot.kpi.length > 0 ? (
+          {overview ? (
+            <div>
+              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>전체 데이터 표준 적용률</h2>
+              <p style={{ margin: '3px 0 0', fontSize: 13, color: 'var(--f6E6E73)' }}>전체 확정 타겟 컬럼 기준</p>
+            </div>
+          ) : (
+            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>요약</h2>
+          )}
+          {overview ? (
+            <StandardRate />
+          ) : snapshot && snapshot.kpi.length > 0 ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '18px 20px' }}>
               {snapshot.kpi.map((k) => (
                 <div key={k.title} className="e-it">
