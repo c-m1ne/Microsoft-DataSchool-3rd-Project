@@ -674,6 +674,26 @@ export interface DeletingQueueItem {
   deletedAt: string;
 }
 
+// 2026-12-01(화) [관리자가 회원사를 고르기 전에도 모든 건이 어느 단계인지 보려고] 전체 회원사 현황(건별 현재 단계) 타입 추가
+/** 단계 상태: run = 진행 중, now = 지금 관리자가 할 일, err = 오류, next = 대기, done = 끝남 */
+export type OverviewState = 'run' | 'now' | 'err' | 'next' | 'done';
+
+/** 열려 있는 건 하나. stage는 진행 현황 카드 순서(0 데이터 등록 ~ 6 골드 테이블 적재) */
+export interface BatchOverviewItem {
+  id: string;
+  runId: string;
+  companyId: string;
+  company: string;
+  fileCount: number;
+  files: string[];
+  stage: number;
+  state: OverviewState;
+}
+
+export interface BatchOverview {
+  items: BatchOverviewItem[];
+}
+
 export interface BatchQueue {
   submitted: SubmittedQueueItem[];
   notSubmitted: PreSubmitQueueItem[];

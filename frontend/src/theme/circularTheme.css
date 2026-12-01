@@ -11,3 +11,6 @@
 .maps-brush.go path{animation:maps-brush var(--dur) var(--ease) var(--delay) both}
 @keyframes maps-brush{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 @media (prefers-reduced-motion:reduce){.maps-brush path{animation:none!important;stroke-dashoffset:0!important}}
+/* 2026-12-01(화) [전체 회원사 진행 현황의 칩을 서큘러 배경으로 보이게 해 달라는 요청]으로 칩 배경에 흰색 페이드, 우측 하단 붓질, 앱 배경을 겹쳐 추가 */
+:root[data-circular] .ov-chip{background:linear-gradient(90deg,rgba(255,255,255,.88) 0%,rgba(255,255,255,.88) 45%,rgba(255,255,255,0) 100%),url('./circular/brush-br.webp') right bottom/260px auto no-repeat,url('./circular/app.jpg') center/1440px auto;color:#08203F}
+:root[data-circular] .ov-chip-file{color:#3F4651}

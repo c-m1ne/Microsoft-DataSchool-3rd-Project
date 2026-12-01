@@ -1,3 +1,4 @@
+// 2026-12-01(화) [회원사를 고르기 전에는 전체 회원사 진행 현황을 보여 달라는 요청]으로 선택한 회원사가 없을 때 전체 현황 표시 추가
 // 2026-11-26(목) [실버 테이블 적재와 타겟 모델 설계 전에는 AI 매핑을 잠그려고] AI 매핑 잠금과 타겟 설계 완료 표시 연결 추가
 // 2026-11-24(화) [시스템 연동 회원사는 업로드 대신 파이프라인으로 가져와서] 연동 회원사 선택 · 연동 데이터 가져오기 시작 · 진행 상태 확인 추가
 // 2026-11-22(일) [진행 현황을 A안 레이아웃으로 바꾸면서] 타겟 설계 카드의 다음 단계 선택(onSetBronzeNext) 연결 제거
@@ -20,6 +21,7 @@ import { MAPPING_LOCK_HINT, useMappingGate } from '../../layout/useMappingGate';
 import { setSelectedBatch, useSelectedBatch } from '../../session/selectedBatch';
 import { setSelectedLinked, useSelectedLinked } from '../../session/selectedLinked';
 import { useSession } from '../../session/SessionContext';
+import { OverviewFlow } from './OverviewFlow';
 import { ProgressView, type ImportStageInfo } from './ProgressView';
 
 /** SCR-003 진행 현황 */
@@ -48,6 +50,7 @@ export function ProgressPage() {
   const picking = !!session && session.role !== 'requester';
   const isAdmin = session?.role === 'admin';
   const selectedId = selected?.id;
+  const showOverview = picking && !selected && !linked && !!provider.getBatchOverview;
 
   // 2026-11-19(목) [자동 단계가 도는 동안 단계 상태가 저절로 바뀌도록] 실행 중인 단계가 있으면 10초마다 다시 읽도록 수정
   const [tick, setTick] = useState(0);
@@ -205,6 +208,7 @@ export function ProgressPage() {
         lockedStages={picking ? [0] : undefined}
         importStage={importStage}
         mappingLock={gate.applies ? { locked: gate.locked, hint: MAPPING_LOCK_HINT } : undefined}
+        overview={showOverview ? <OverviewFlow /> : undefined}
       />
       {/* 2026-11-22(일) [진행 현황의 타겟 설계 카드와 위쪽 메뉴로 갈 수 있어서] 왼쪽 아래 "AI Target 설계" 버튼 삭제 */}
       {isAdmin && provider.directSourceCsv && preview?.targetDraft && <nav className="maps-target-progress-link maps-target-operation" aria-label="최종 Target 검토 이동">
