@@ -1,3 +1,4 @@
+// 2026-12-01(화) [성과 발표회 카드를 내부 소식으로 바꾸고 일정 · 장소를 넣어 달라는 요청]으로 카드 제목을 내부 소식으로 바꾸고 사진 위에 일정과 장소 추가(사진 아래 응원 문구는 유지)
 // 2026-12-01(화) [사진을 가로로 긴 사진으로 바꾸고 범례를 오른쪽에 고정해 달라는 요청]으로 overview일 때 요약 카드 기준 폭 340px, 성과 발표회 카드는 남는 폭을 더 가져가고 사진을 카드 폭에 맞춰 위에, 문구를 아래 한 줄로 수정
 // 2026-12-01(화) [요약 카드에 전체 데이터 표준 적용률을 보여 달라는 요청]으로 overview가 있을 때 요약 카드의 제목 · 부제 · 내용을 표준 적용률(발표용 고정값)로 교체
 // 2026-12-01(화) [문구를 화이팅~~!으로 바꾸고 사진이 잘려서 나온다는 요청]으로 성과 발표회 카드의 사진을 자르지 않고 전체가 보이게, 문구는 사진 옆으로 수정
@@ -268,8 +269,12 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
         </div>
         {overview ? (
           <div style={{ ...card, flex: '3 1 280px', minWidth: 0, minHeight: 148, display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>성과 발표회</h2>
+            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>내부 소식</h2>
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 20 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 18, fontWeight: 500, lineHeight: 1.5, color: 'var(--f424245)' }}>
+                <div>일정 : 2026.12.02 성과 공유회</div>
+                <div>장소 : 공덕 서울창업허브 2F 네트워크존</div>
+              </div>
               <img src={teamPhoto} alt="MAPS 4팀 단체 사진" style={{ width: '100%', height: 'auto', borderRadius: 4, display: 'block' }} />
               <div style={{ fontSize: 30, fontWeight: 800, lineHeight: 1.3, letterSpacing: -0.5, color: 'var(--f1D1D1F)' }}>
                 MAPS 4팀 화이팅~~!
