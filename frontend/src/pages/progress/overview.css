@@ -1,3 +1,4 @@
+/* 2026-12-01(화) [칩의 파일 이름이 잘려서 줄 바꿈 없이 좌우로 넓혀 달라는 요청]으로 칸 최소 너비를 250px로 하고 화면이 좁으면 보드를 좌우로 스크롤하도록 수정 */
 /* 2026-12-01(화) [깜빡이는 효과가 너무 커서 정신 사납다는 요청]으로 테두리 번짐 5→2px, 색 진하기와 점 깜빡임 폭을 줄이고 주기를 1.6→2.4초로 수정 */
 /* 2026-12-01(화) [카드를 좌우로 조금 넓히고 위아래를 줄여 달라는 요청]으로 보드 좌우 여백 24→12px, 카드 사이 간격 32→24px, 줄 높이 230 · 210→200 · 180px, 위아래 여백 24→20px로 수정 */
 /* 2026-12-01(화) [관리자가 회원사를 고르기 전에도 모든 건이 어느 단계인지 보려고] 전체 회원사 진행 현황 스타일 추가 */
@@ -9,7 +10,7 @@
 .ov-pill{display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:6px;font-size:13px;font-weight:500;background:var(--bFFFFFF);border:1px solid var(--fE5E5EA);color:var(--f1D1D1F)}
 .ov-note{margin:0 0 8px;font-size:13px;color:var(--f6E6E73)}
 .ov-board{overflow-x:auto;padding:20px 12px;border:1px solid var(--fE5E5EA);background-color:var(--bF5F5F7);background-image:linear-gradient(to right,rgba(var(--ink-rgb),.07) 1px,transparent 1px),linear-gradient(to bottom,rgba(var(--ink-rgb),.07) 1px,transparent 1px);background-size:24px 24px}
-.ov-grid{min-width:1100px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:200px 180px;gap:16px 24px}
+.ov-grid{display:grid;grid-template-columns:repeat(6,minmax(250px,1fr));grid-template-rows:200px 180px;gap:16px 24px}
 .ov-card{position:relative;display:flex;flex-direction:column;gap:10px;min-height:0;padding:14px 14px 12px;border-radius:4px;background:var(--bFFFFFF);border:1px solid var(--fE5E5EA);box-shadow:0 1px 3px rgba(0,0,0,.10)}
 .ov-card-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .ov-card-head h3{margin:0;font-size:15px;font-weight:600}
