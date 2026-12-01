@@ -1,3 +1,4 @@
+// 2026-12-01(화) [성과 발표회에 맞춰 회원사를 고르기 전 화면의 최근 활동 카드를 팀 응원 카드로 바꿔 달라는 요청]으로 overview가 있을 때 카드 이름 · 문구 · 사진 교체
 // 2026-12-01(화) [회원사를 고르기 전에는 전체 회원사 진행 현황을 보여 달라는 요청]으로 단계 카드 격자 대신 넣을 화면(overview) 연결 추가
 // 2026-11-29(일) ["단계 카드를 눌러 이어서 진행해요" 안내를 빼 달라는 요청]으로 처리 중 안내의 설명 문구 삭제, 설명이 없으면 줄을 그리지 않도록 수정
 // 2026-11-28(토) [처리할 일을 요약 · 최근 활동 옆으로 옮겨 달라는 요청]으로 처리할 일 막대를 요약 · 최근 활동과 같은 크기의 카드로 바꿔 세 카드를 한 줄에 배치
@@ -16,6 +17,7 @@
 // 2026-11-04(수) [화면설계서 SCR-003 구현]로 7단계 타일 · 요약 · 최근 활동 · 지금 할 일 화면 추가
 import type { CSSProperties, ReactNode } from 'react';
 import type { ProgressSnapshot, StageInfo, StageState } from '../../data/types';
+import teamPhoto from '../../assets/team-photo.jpg';
 // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 제목 옆 회원사 선택 · 변경 버튼 아이콘 추가
 // 2026-11-19(목) [관리자는 회원사가 하는 데이터 등록 단계로 갈 수 없어야 해서] 누를 수 없는 단계(lockedStages) 추가
 import { mergeStates, WORK_ITEMS } from '../../layout/workArea';
@@ -251,6 +253,13 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
             <p style={{ margin: 0, fontSize: 14, color: 'var(--f6E6E73)', lineHeight: 1.6 }}>자동 검사가 끝나면 적재·품질 수치가 여기에 표시돼요.</p>
           )}
         </div>
+        {overview ? (
+          <div style={{ ...card, flex: '1 1 280px', minWidth: 0, minHeight: 148, display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>성과 발표회</h2>
+            <div style={{ fontSize: 30, fontWeight: 800, lineHeight: 1.25, letterSpacing: -0.5, color: 'var(--f1D1D1F)' }}>MAPS 4팀 화이팅</div>
+            <img src={teamPhoto} alt="MAPS 4팀 단체 사진" style={{ width: '100%', height: 260, objectFit: 'cover', objectPosition: 'center 52%', borderRadius: 4, display: 'block' }} />
+          </div>
+        ) : (
         <div style={{ ...card, flex: '1 1 280px', minWidth: 0, minHeight: 148, display: 'flex', flexDirection: 'column', gap: 22 }}>
           <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>최근 활동</h2>
           {snapshot && snapshot.activity.length > 0 ? (
@@ -266,6 +275,7 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
             <p style={{ margin: 0, fontSize: 14, color: 'var(--f6E6E73)', lineHeight: 1.6 }}>아직 활동이 없어요.</p>
           )}
         </div>
+        )}
         <div style={{ ...card, flex: '1 1 280px', minWidth: 0, minHeight: 148, display: 'flex', flexDirection: 'column', gap: 22, background: 'var(--b1D1D1F)', color: 'var(--fFFFFFF)', border: 0 }}>
           <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>처리할 일</h2>
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14 }}>
