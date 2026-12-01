@@ -26,6 +26,8 @@ public static partial class BatchEndpoints
             if (cache.TryGetValue(OverviewCacheKey, out object? hit) && hit is not null) return Results.Ok(hit);
             var open = await db.Batches.AsNoTracking().Include(b => b.Files).Where(b => b.FinishedAt == null).OrderByDescending(b => b.CreatedAt).ToListAsync(ct);
             var names = await db.Companies.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, ct);
+            // 2026-12-01(화) [회원사 정보가 없는 건이 이름 없는 칩으로 보여서] 회원사가 있는 건만 현황에 넣도록 수정
+            open = open.Where(b => names.ContainsKey(b.CompanyId)).ToList();
             var current = await Task.WhenAll(open.Select(b => OverviewStageAsync(b, scopes, cache, log, ct)));
             var items = open.Select((b, i) => (object)new
             {

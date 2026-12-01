@@ -1,3 +1,5 @@
+// 2026-12-01(화) [브론즈 적재 밑의 작은 설명 문구를 지워 달라는 요청]으로 브론즈 카드 설명 삭제
+// 2026-12-01(화) [단계 이름이 줄 바뀜하던 칸별 건수를 빼 달라는 요청]으로 카드 제목 옆 건수 삭제
 // 2026-12-01(화) [관리자가 회원사를 고르기 전에도 모든 건이 어느 단계인지 보려고] 전체 회원사 진행 현황(7단계 카드 안에 건별 칩) 추가
 import { useCallback, useEffect, useState } from 'react';
 import { useDataProvider } from '../../data/DataProviderContext';
@@ -6,8 +8,8 @@ import { WORK_ITEMS } from '../../layout/workArea';
 import { setSelectedBatch } from '../../session/selectedBatch';
 import './overview.css';
 
-/** 카드 설명. 데이터 등록은 비워 둔다 (목업과 같게) */
-const DESC = ['', '원본 그대로 보관', '컬럼 특성과 DQ를 검사하고 결과를 확인해요', '정제된 테이블로 적재해요', '옮겨 갈 타겟 테이블 구조를 설계해요', '타깃 구조에 맞춰 매핑해요', '승인된 규칙으로 변환'];
+/** 카드 설명. 데이터 등록과 브론즈 적재는 비워 둔다 */
+const DESC = ['', '', '컬럼 특성과 DQ를 검사하고 결과를 확인해요', '정제된 테이블로 적재해요', '옮겨 갈 타겟 테이블 구조를 설계해요', '타깃 구조에 맞춰 매핑해요', '승인된 규칙으로 변환'];
 /** 격자 위치와 이어지는 선. 브론즈는 프로파일링과 타겟 모델 설계 두 곳으로 이어진다 */
 const PLACE = ['ov-g1 ov-l50', 'ov-g2 ov-l2', 'ov-g3 ov-l50', 'ov-g4 ov-l50', 'ov-g5 ov-l50', 'ov-g6 ov-l50', 'ov-g7'];
 /** 서버 상태를 화면 네 가지로 묶는다: 확인 필요(now · err) / 진행 중 / 대기 중 / 완료 */
@@ -104,7 +106,6 @@ export function OverviewFlow() {
               <section key={w.title} className={`ov-card ${PLACE[i]}`}>
                 <div className="ov-card-head">
                   <h3>{w.title}</h3>
-                  {items && <span className="ov-count">{here.length}건</span>}
                 </div>
                 {DESC[i] && <p className="ov-desc">{DESC[i]}</p>}
                 <div className="ov-list" tabIndex={0} role="region" aria-label={`${w.title} 단계 목록`}>
