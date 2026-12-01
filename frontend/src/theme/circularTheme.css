@@ -4,13 +4,16 @@
 :root[data-circular] .lp-hero canvas,:root[data-circular] .l6-bgwrap canvas{display:none}
 :root[data-circular] .lp-hero,:root[data-circular] .l6-bgwrap{background:url('./circular/hero.jpg') center/cover no-repeat}
 :root[data-circular] .maps-app-root{background:url('./circular/app.jpg') center top/cover fixed no-repeat !important}
+/* 2026-12-01(화) [붓 이펙트를 10초마다 다시 시작해 달라는 요청]으로 다시 그리기 직전에 흐려지는 .fade 추가 */
 /* 2026-11-30(월) [서큘러 랜딩에 붓으로 그리는 이펙트 요청]으로 메인 히어로는 다발이 없는 바탕 그림으로 바꾸고, 붓질로 다발을 드러내는 애니메이션 추가 */
 :root[data-circular] .lp-hero.main.lp-brush{background-image:url('./circular/hero-base.jpg')}
 .maps-brush{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.maps-brush.fade{opacity:0;transition:opacity .7s ease}
 .maps-brush path{stroke-dasharray:1 2;stroke-dashoffset:1}
 .maps-brush.go path{animation:maps-brush var(--dur) var(--ease) var(--delay) both}
 @keyframes maps-brush{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 @media (prefers-reduced-motion:reduce){.maps-brush path{animation:none!important;stroke-dashoffset:0!important}}
+/* 2026-12-01(화) [칩 안에 아직 선이 보인다는 요청]으로 칩 배경에서 우측 하단 붓질 그림을 빼고 흰색 페이드와 앱 배경만 두도록 수정 */
 /* 2026-12-01(화) [전체 회원사 진행 현황의 칩을 서큘러 배경으로 보이게 해 달라는 요청]으로 칩 배경에 흰색 페이드, 우측 하단 붓질, 앱 배경을 겹쳐 추가 */
-:root[data-circular] .ov-chip{background:linear-gradient(90deg,rgba(255,255,255,.88) 0%,rgba(255,255,255,.88) 45%,rgba(255,255,255,0) 100%),url('./circular/brush-br.webp') right bottom/260px auto no-repeat,url('./circular/app.jpg') center/1440px auto;color:#08203F}
+:root[data-circular] .ov-chip{background:linear-gradient(90deg,rgba(255,255,255,.88) 0%,rgba(255,255,255,.88) 45%,rgba(255,255,255,0) 100%),url('./circular/app.jpg') center/1440px auto;color:#08203F}
 :root[data-circular] .ov-chip-file{color:#3F4651}
