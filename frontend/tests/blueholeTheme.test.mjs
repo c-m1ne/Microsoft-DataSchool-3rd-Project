@@ -1,3 +1,4 @@
+// 2026-12-01(화) [기본 · 블루홀 모드를 잠그고 서큘러를 기본으로 해 달라는 요청]으로 기본값 · 모드 종류 시험을 잠금 기준으로 수정하고 잠금 시험 추가
 // 2026-11-30(월) [서큘러 모드 요청]으로 서큘러 선택지 · 배경 그림 시험 추가
 // 2026-11-30(월) [화면 모드를 블루홀과 기본만 남겨 달라는 요청]으로 라이트 · 다크 · 블루홀(서큘러) 시험을 빼고 두 모드만 확인하도록 수정
 // 2026-11-30(월) [블루홀 테마를 사이트에 반영해 달라는 요청]으로 테마 선택지 · 색 토큰 빠짐 없음 · 회색 처리 상태 줄 시험 추가
@@ -9,11 +10,11 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const theme = read('../src/theme/blueholeTheme.css');
 const global = read('../src/styles/global.css');
 
-test('블루홀은 화면 모드 선택지에 있고 저장된 선택이 없으면 기본으로 쓴다', () => {
+test('블루홀은 화면 모드 선택지에 남아 있고(잠김), 저장된 선택이 없으면 서큘러를 쓴다', () => {
   const ctx = read('../src/theme/ThemeContext.tsx');
   assert.match(ctx, /export type ThemeMode = 'base' \| 'bluehole' \| 'circular';/);
   assert.match(ctx, /\['bluehole', '블루홀'\]/);
-  assert.match(ctx, /return 'bluehole';\s*\}/);
+  assert.match(ctx, /return 'circular';\s*\}/);
   assert.match(ctx, /import '\.\/blueholeTheme\.css'/);
 });
 
@@ -70,7 +71,7 @@ test('화면 모드는 블루홀 · 서큘러 · 기본 세 가지뿐이다', ()
   const ctx = code('../src/theme/ThemeContext.tsx');
   assert.doesNotMatch(ctx, /'light'|'dark'|bluehole-circular|data-depth/);
   assert.doesNotMatch(global, /data-theme="(light|dark)"/);
-  assert.match(ctx, /if \(t === 'base' \|\| t === 'bluehole' \|\| t === 'circular'\) return t;/);
+  assert.match(ctx, /\(t === 'base' \|\| t === 'bluehole' \|\| t === 'circular'\) && !isThemeLocked\(t\)\) return t;/);
   assert.doesNotMatch(code('../src/layout/AppShell.tsx'), /data-depth|ApiInspector/);
 });
 
@@ -139,4 +140,13 @@ test('붓질 좌표는 위쪽 다발 5줄, 아래쪽 다발 9줄이다(아래쪽
   const br = src.split('export const BR_STROKES')[1].match(/d: 'M/g) ?? [];
   assert.equal(tr.length, 5);
   assert.equal(br.length, 9);
+});
+
+test('기본 · 블루홀은 지우지 않고 잠그며, 잠긴 모드는 저장된 값이어도 쓰지 않고 고를 수도 없다', () => {
+  const ctx = read('../src/theme/ThemeContext.tsx');
+  assert.match(ctx, /LOCKED_THEMES: ReadonlyArray<ThemeMode> = \['base', 'bluehole'\]/);
+  assert.match(ctx, /if \(isThemeLocked\(t\)\) return;/);
+  for (const path of ['../src/layout/AppHeader.tsx', '../src/pages/landing/LandingLayout.tsx']) {
+    assert.match(read(path), /disabled=\{[^}]*[lL]ocked/, path);
+  }
 });

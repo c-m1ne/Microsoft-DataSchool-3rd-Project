@@ -23,7 +23,7 @@ import { setSelectedLinked, useSelectedLinked } from '../session/selectedLinked'
 import { useSession } from '../session/SessionContext';
 import { ROLE_LABEL } from '../session/types';
 import { Logo } from '../pages/landing/LandingLayout';
-import { THEME_OPTIONS, useTheme } from '../theme/ThemeContext';
+import { isThemeLocked, THEME_OPTIONS, useTheme } from '../theme/ThemeContext';
 import { HEADER_H } from './chrome';
 import { RAIL_ICON } from './AppRail';
 import { LockIcon } from './icons';
@@ -309,10 +309,13 @@ export function AppHeader({ notifications, conn }: Props) {
             <div style={{ fontWeight: 600, fontSize: 15 }}>설정</div>
             <div style={{ fontSize: 12, color: 'var(--f6E6E73)' }}>화면 모드</div>
             <div role="radiogroup" aria-label="화면 모드" style={{ display: 'flex', border: '1px solid var(--fE5E5EA)', borderRadius: 2, overflow: 'hidden' }}>
+              {/* 2026-12-01(화) [기본 · 블루홀 모드를 지우지 말고 잠가 달라는 요청]으로 잠긴 모드는 자물쇠를 붙여 누를 수 없게 수정 */}
               {THEME_OPTIONS.map(([key, label]) => {
                 const on = theme === key;
+                const locked = isThemeLocked(key);
                 return (
-                  <button key={key} type="button" role="radio" aria-checked={on} onClick={() => setTheme(key)} style={{ flex: '1 1 auto', padding: '0 10px', whiteSpace: 'nowrap', height: 36, border: 0, font: 'inherit', fontSize: 14, cursor: 'pointer', background: on ? 'var(--b1D1D1F)' : 'transparent', color: on ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)' }}>
+                  <button key={key} type="button" role="radio" aria-checked={on} disabled={locked} title={locked ? '잠겨 있어요' : undefined} onClick={() => setTheme(key)} style={{ flex: '1 1 auto', padding: '0 10px', whiteSpace: 'nowrap', height: 36, border: 0, font: 'inherit', fontSize: 14, cursor: locked ? 'not-allowed' : 'pointer', background: on ? 'var(--b1D1D1F)' : 'transparent', color: on ? 'var(--fFFFFFF)' : 'var(--f1D1D1F)', opacity: locked ? 0.4 : 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                    {locked && <Ico d="M7 11V8a5 5 0 0 1 10 0v3 M6 11h12v9H6z" size={13} sw={2} />}
                     {label}
                   </button>
                 );
