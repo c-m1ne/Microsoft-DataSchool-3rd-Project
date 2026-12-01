@@ -1,3 +1,4 @@
+/* 2026-12-01(화) [타겟 모델 설계 칸은 칩이 하나만 보이는 높이로 해 달라는 요청]으로 아래 줄 높이를 250→160px로 줄이고 이 칸은 아래 흐림 처리를 뺌 */
 /* 2026-12-01(화) [타겟 모델 설계 칩을 한 줄로 두고 박스 높이로 안 잘리게 해 달라는 요청]으로 칩 두 열 배치를 되돌리고 아래 줄 높이를 175→250px로 늘리며, 목록 아래 끝은 흐리게 처리해 스크롤을 알리도록 수정 */
 /* 2026-12-01(화) [타겟 모델 설계 칸의 칩이 잘려서] 아래 줄 높이를 150→175px로 늘리고 이 칸은 칩을 두 열로 배치하도록 수정 */
 /* 2026-12-01(화) [카드 높이를 4분의 1 정도 줄여 달라는 요청]으로 줄 높이를 230 · 210에서 175 · 150px로 수정 */
@@ -14,7 +15,7 @@
 .ov-pill{display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:6px;font-size:13px;font-weight:500;background:var(--bFFFFFF);border:1px solid var(--fE5E5EA);color:var(--f1D1D1F)}
 .ov-note{margin:0 0 8px;font-size:13px;color:var(--f6E6E73)}
 .ov-board{overflow:hidden;padding:20px 12px;border:1px solid var(--fE5E5EA);background-color:var(--bF5F5F7);background-image:linear-gradient(to right,rgba(var(--ink-rgb),.07) 1px,transparent 1px),linear-gradient(to bottom,rgba(var(--ink-rgb),.07) 1px,transparent 1px);background-size:24px 24px}
-.ov-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:175px 250px;gap:16px 20px}
+.ov-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:175px 160px;gap:16px 20px}
 .ov-card{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:8px;min-height:0;padding:14px 14px 12px;border-radius:4px;background:var(--bFFFFFF);border:1px solid var(--fE5E5EA);box-shadow:0 1px 3px rgba(0,0,0,.10)}
 .ov-list{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 14px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 14px),transparent);flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:6px;scrollbar-width:thin}
 .ov-empty{margin:0;font-size:12px;color:var(--f6E6E73)}
@@ -41,3 +42,4 @@
 .ov-bar{flex:none;align-self:center;width:28px;height:3px;border-radius:2px;background:var(--f1D1D1F);margin:2px 0 4px}
 .ov-blink{animation:ov-ring 2s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){.ov-blink{animation:none}}
+.ov-g5 .ov-list{-webkit-mask-image:none;mask-image:none}
