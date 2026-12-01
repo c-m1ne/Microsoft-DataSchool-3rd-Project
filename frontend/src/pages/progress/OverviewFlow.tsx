@@ -1,3 +1,4 @@
+// 2026-12-01(화) [칩 안에 깜빡이는 선이 아직 남아 있다는 요청]으로 칩 깜빡임 클래스 삭제
 // 2026-12-01(화) [상단 요약의 확인 필요를 없애 달라는 요청]으로 확인 필요 · 오류 건을 진행 중에 합쳐 세도록 수정
 // 2026-12-01(화) [카드를 아이콘 · 이름 · 짧은 막대 · 칩 순서로 바꾸고 노란 주의 아이콘을 없애 달라는 요청]으로 카드 설명과 주의 아이콘 삭제, 확인 필요도 파란 효과로 통일
 // 2026-12-01(화) [브론즈 적재 밑의 작은 설명 문구를 지워 달라는 요청]으로 브론즈 카드 설명 삭제
@@ -107,12 +108,11 @@ export function OverviewFlow() {
                   {items && here.length === 0 && <p className="ov-empty">해당하는 파일이 없어요</p>}
                   {here.map((x) => {
                     const b = BUCKET[x.state];
-                    const blink = i >= 2 && b === 'p' ? 'ov-blink' : '';
                     return (
                       <button
                         key={x.id}
                         type="button"
-                        className={`ov-chip ${blink}`}
+                        className="ov-chip"
                         title={`${x.company} · ${fileLabel(x.files)} · ${LABEL[b]}`}
                         onClick={() => setSelectedBatch({ id: x.id, runId: x.runId, companyId: x.companyId, company: x.company })}
                       >
