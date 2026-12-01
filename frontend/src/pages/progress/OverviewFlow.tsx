@@ -1,3 +1,5 @@
+// 2026-12-01(화) [상단 요약의 확인 필요를 없애 달라는 요청]으로 확인 필요 · 오류 건을 진행 중에 합쳐 세도록 수정
+// 2026-12-01(화) [카드를 아이콘 · 이름 · 짧은 막대 · 칩 순서로 바꾸고 노란 주의 아이콘을 없애 달라는 요청]으로 카드 설명과 주의 아이콘 삭제, 확인 필요도 파란 효과로 통일
 // 2026-12-01(화) [브론즈 적재 밑의 작은 설명 문구를 지워 달라는 요청]으로 브론즈 카드 설명 삭제
 // 2026-12-01(화) [단계 이름이 줄 바뀜하던 칸별 건수를 빼 달라는 요청]으로 카드 제목 옆 건수 삭제
 // 2026-12-01(화) [관리자가 회원사를 고르기 전에도 모든 건이 어느 단계인지 보려고] 전체 회원사 진행 현황(7단계 카드 안에 건별 칩) 추가
@@ -8,25 +10,15 @@ import { WORK_ITEMS } from '../../layout/workArea';
 import { setSelectedBatch } from '../../session/selectedBatch';
 import './overview.css';
 
-/** 카드 설명. 데이터 등록과 브론즈 적재는 비워 둔다 */
-const DESC = ['', '', '컬럼 특성과 DQ를 검사하고 결과를 확인해요', '정제된 테이블로 적재해요', '옮겨 갈 타겟 테이블 구조를 설계해요', '타깃 구조에 맞춰 매핑해요', '승인된 규칙으로 변환'];
 /** 격자 위치와 이어지는 선. 브론즈는 프로파일링과 타겟 모델 설계 두 곳으로 이어진다 */
 const PLACE = ['ov-g1 ov-l50', 'ov-g2 ov-l2', 'ov-g3 ov-l50', 'ov-g4 ov-l50', 'ov-g5 ov-l50', 'ov-g6 ov-l50', 'ov-g7'];
-/** 서버 상태를 화면 네 가지로 묶는다: 확인 필요(now · err) / 진행 중 / 대기 중 / 완료 */
-type Bucket = 'c' | 'p' | 'w' | 'd';
-const BUCKET: Record<OverviewState, Bucket> = { now: 'c', err: 'c', run: 'p', next: 'w', done: 'd' };
-const LABEL: Record<Bucket, string> = { c: '확인 필요', p: '진행 중', w: '대기 중', d: '완료' };
+/** 서버 상태를 화면 세 가지로 묶는다: 진행 중(run · now · err) / 대기 중 / 완료 */
+type Bucket = 'p' | 'w' | 'd';
+const BUCKET: Record<OverviewState, Bucket> = { now: 'p', err: 'p', run: 'p', next: 'w', done: 'd' };
+const LABEL: Record<Bucket, string> = { p: '진행 중', w: '대기 중', d: '완료' };
 const POLL_MS = 15000;
 
 function StateIcon({ b, size = 16, className }: { b: Bucket; size?: number; className?: string }) {
-  if (b === 'c')
-    return (
-      <svg className={className} width={size} height={size} viewBox="0 0 22 22" aria-hidden="true" style={{ flex: 'none' }}>
-        <circle cx="11" cy="11" r="10" fill="var(--ov-warn)" />
-        <path d="M11 6v6" stroke="#1F1500" strokeWidth="2.2" strokeLinecap="round" />
-        <circle cx="11" cy="15.5" r="1.3" fill="#1F1500" />
-      </svg>
-    );
   if (b === 'p')
     return (
       <svg className={className} width={size} height={size} viewBox="0 0 22 22" aria-hidden="true" style={{ flex: 'none' }}>
@@ -84,7 +76,7 @@ export function OverviewFlow() {
         <h2 className="ov-title">전체 회원사 진행 현황</h2>
         {items && (
           <div className="ov-pills">
-            {(['c', 'p', 'w', 'd'] as Bucket[]).map((b) => (
+            {(['p', 'w', 'd'] as Bucket[]).map((b) => (
               <div key={b} className="ov-pill">
                 <StateIcon b={b} />
                 {LABEL[b]} <b>{count(b)}건</b>
@@ -104,16 +96,18 @@ export function OverviewFlow() {
             const here = (items ?? []).filter((x) => x.stage === i);
             return (
               <section key={w.title} className={`ov-card ${PLACE[i]}`}>
-                <div className="ov-card-head">
-                  <h3>{w.title}</h3>
-                </div>
-                {DESC[i] && <p className="ov-desc">{DESC[i]}</p>}
+                <svg className="ov-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d={w.icon[0]} />
+                  <path d={w.icon[1]} />
+                </svg>
+                <h3 className="ov-card-title">{w.title}</h3>
+                <span className="ov-bar" aria-hidden="true" />
                 <div className="ov-list" tabIndex={0} role="region" aria-label={`${w.title} 단계 목록`}>
                   {!items && !failed && <p className="ov-empty">불러오는 중이에요</p>}
                   {items && here.length === 0 && <p className="ov-empty">해당하는 파일이 없어요</p>}
                   {here.map((x) => {
                     const b = BUCKET[x.state];
-                    const blink = i >= 2 && (b === 'p' || b === 'c') ? (b === 'c' ? 'ov-blink-c' : 'ov-blink-p') : '';
+                    const blink = i >= 2 && b === 'p' ? 'ov-blink' : '';
                     return (
                       <button
                         key={x.id}
@@ -122,7 +116,6 @@ export function OverviewFlow() {
                         title={`${x.company} · ${fileLabel(x.files)} · ${LABEL[b]}`}
                         onClick={() => setSelectedBatch({ id: x.id, runId: x.runId, companyId: x.companyId, company: x.company })}
                       >
-                        {b === 'c' && <StateIcon b="c" size={18} className={blink ? 'ov-dot' : ''} />}
                         <span className="ov-chip-text">
                           <span className="ov-chip-name">{x.company}</span>
                           <span className="ov-chip-file">{fileLabel(x.files)}</span>
