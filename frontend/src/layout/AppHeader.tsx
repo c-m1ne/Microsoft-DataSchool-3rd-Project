@@ -1,3 +1,4 @@
+// 2026-12-01(화) [MAPS 버튼을 누르면 전체 회원사 진행 현황으로 가게 해 달라는 요청]으로 상단바 MAPS 홈 버튼이 관리자 · 조회자의 회원사 선택을 풀도록 수정
 // 2026-11-30(월) [MAPS 왼쪽에 빙하 마크를 넣어 달라는 요청]으로 상단바 MAPS 홈 버튼에 마크 이미지 추가
 // 2026-11-30(월) [업로드 중 표시를 데이터 업로드 제목 오른쪽으로 옮겨 달라는 요청]으로 상단바의 회원사 업로드 중 칩 제거(StageFrame 제목 줄로 이동)
 // 2026-11-30(월) [계정 창에서 이메일이 중간에 줄 바꿈되는 문제]로 계정 창 너비를 글자 길이에 맞추고 이메일은 줄을 바꾸지 않도록 수정
@@ -17,8 +18,8 @@ import { useDataProvider } from '../data/DataProviderContext';
 import type { SecurityStatusRow } from '../data/types';
 import { useMasking } from '../masking/MaskingContext';
 import { railFor, ROUTES } from '../routes';
-import { useSelectedBatch } from '../session/selectedBatch';
-import { useSelectedLinked } from '../session/selectedLinked';
+import { setSelectedBatch, useSelectedBatch } from '../session/selectedBatch';
+import { setSelectedLinked, useSelectedLinked } from '../session/selectedLinked';
 import { useSession } from '../session/SessionContext';
 import { ROLE_LABEL } from '../session/types';
 import { Logo } from '../pages/landing/LandingLayout';
@@ -151,7 +152,14 @@ export function AppHeader({ notifications, conn }: Props) {
               </svg>
             </IconBtn>
           )}
-          <button type="button" aria-label="MAPS 홈" onClick={() => navigate(isRequester ? ROUTES.landing : ROUTES.progress)} style={{ font: 'inherit', border: 0, background: 'transparent', padding: '0 4px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 15, color: 'var(--f1D1D1F)' }}>
+          <button type="button" aria-label="MAPS 홈" onClick={() => {
+            // 2026-12-01(화) [MAPS 버튼을 누르면 전체 회원사 진행 현황(칩이 있는 화면)으로 가게 해 달라는 요청]으로 관리자 · 조회자는 고른 회원사를 풀고 이동하도록 수정
+            if (!isRequester) {
+              setSelectedBatch(null);
+              setSelectedLinked(null);
+            }
+            navigate(isRequester ? ROUTES.landing : ROUTES.progress);
+          }} style={{ font: 'inherit', border: 0, background: 'transparent', padding: '0 4px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 15, color: 'var(--f1D1D1F)' }}>
             {/* 2026-11-30(월) [상단바 MAPS 왼쪽 이모티콘(빙하 마크)을 지워 달라는 요청]으로 로고 앞 이미지 제거 */}
             {/* 2026-11-26(목) [회원사 화면 로고를 소개 문구로 바꿔 달라는 요청]으로 회원사에게는 문구를 표시 */}
             {/* 2026-11-26(목) [문구 앞에 A가 회색인 MAPS 로고가 있어야 한다는 요청]으로 로고 추가 */}
