@@ -1,4 +1,5 @@
 /* Scoped to the public introduction route. */
+/* 2026-12-02(수) [서비스 소개 목업 확정]으로 핵심 가치 행 스타일을 사진 배경 띠와 매트릭스 연결부 스타일로 수정 */
 .mi-editorial {
   --mie-bg: #fff;
   --mie-text: var(--lp-ink);
@@ -35,53 +36,110 @@
 }
 .mi-editorial .mie-heading h2 {
   color: var(--mie-text);
-  font-size: clamp(32px, 3.5vw, 49px);
+  font-size: clamp(30px, 3.2vw, 44px);
   font-weight: 700;
   letter-spacing: -.045em;
-  line-height: 1.23;
+  line-height: 1.3;
 }
-.mi-editorial .mie-heading p,
-.mi-editorial .mie-row p {
+.mi-editorial .mie-heading p {
   color: var(--mie-muted);
   font-size: 16px;
   line-height: 1.8;
+  padding-bottom: 3px;
 }
-.mi-editorial .mie-heading p { padding-bottom: 3px; }
-.mi-editorial .mie-rows { border-top: 1px solid var(--mie-rule); }
-.mi-editorial .mie-row {
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr) minmax(0, 1.2fr);
-  gap: 18px 26px;
+
+.mi-editorial .mie-bands { display: flex; flex-direction: column; }
+.mi-editorial .mie-band {
+  position: relative;
+  display: flex;
   align-items: center;
-  min-height: 122px;
-  padding: 32px 0;
-  border-bottom: 1px solid var(--mie-rule);
-  transition: background-color .2s ease;
+  min-height: 360px;
+  overflow: hidden;
+  background: #030b1c;
+  color: #fff;
 }
-.mi-editorial .mie-row:hover { background: var(--lp-soft); }
-.mi-editorial .mie-index {
-  color: var(--mie-accent);
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-  letter-spacing: -.015em;
+.mi-editorial .mie-band-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right center;
+  transition: transform .6s cubic-bezier(.2, .7, .2, 1);
 }
-.mi-editorial .mie-index span { font-variant-numeric: tabular-nums; margin-right: 4px; }
-.mi-editorial .mie-row h3 {
-  color: var(--mie-text);
-  font-size: clamp(22px, 2.2vw, 30px);
-  font-weight: 700;
+.mi-editorial .mie-band:hover .mie-band-img { transform: scale(1.02); }
+.mi-editorial .mie-band-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(3, 11, 28, .94) 0%, rgba(3, 11, 28, .82) 32%, rgba(3, 11, 28, .35) 58%, rgba(3, 11, 28, 0) 78%);
+}
+.mi-editorial .mie-band-body {
+  position: relative;
+  width: min(1120px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 64px 0;
+}
+.mi-editorial .mie-band-text { max-width: 440px; }
+.mi-editorial .mie-band h3 {
+  color: #fff;
+  font-size: clamp(24px, 2.2vw, 30px);
+  font-weight: 800;
   line-height: 1.35;
   letter-spacing: -.035em;
+  margin-bottom: 16px;
 }
-.mi-editorial .mie-row p { font-size: 15px; }
+.mi-editorial .mie-band p {
+  color: #e6f0fa;
+  font-size: 17px;
+  line-height: 1.7;
+}
+
+.mi-editorial .mie-matrix {
+  position: relative;
+  height: 120px;
+  overflow: hidden;
+  background-color: #030b1c;
+  background-image:
+    linear-gradient(rgba(127, 196, 255, .07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(127, 196, 255, .05) 1px, transparent 1px);
+  background-size: 100% 24px, 24px 100%;
+  border-top: 1px solid rgba(94, 234, 212, .28);
+  border-bottom: 1px solid rgba(94, 234, 212, .28);
+}
+.mi-editorial .mie-matrix-fade {
+  position: absolute;
+  inset: 0;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 30%, #000 70%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 30%, #000 70%, transparent 100%);
+}
+.mi-editorial .mie-matrix-col {
+  position: absolute;
+  top: 0;
+  width: 12px;
+  margin-left: -6px;
+  text-align: center;
+  font: 500 12px/15px "SF Mono", Menlo, Consolas, monospace;
+  color: #5eead4;
+  opacity: 0;
+  animation: mie-drop 6s linear infinite;
+}
+.mi-editorial .mie-matrix-col span,
+.mi-editorial .mie-matrix-col b { display: block; }
+.mi-editorial .mie-matrix-col b { color: #e6fffb; font-weight: 700; }
+@keyframes mie-drop {
+  0% { transform: translateY(-36px); opacity: 0; }
+  15% { opacity: .85; }
+  70% { opacity: .45; }
+  100% { transform: translateY(36px); opacity: 0; }
+}
+
 .mi-editorial .mie-end {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 20px;
-  padding-top: 32px;
+  padding-top: 56px;
 }
 .mi-editorial .mie-end p { color: var(--mie-muted); font-size: 12px; letter-spacing: .025em; }
 .mi-editorial .mie-links { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -105,18 +163,19 @@
 @media (max-width: 900px) {
   .mi-editorial { padding-top: 56px; }
   .mi-editorial .mie-heading { grid-template-columns: 1fr; gap: 18px; padding-bottom: 34px; }
-  .mi-editorial .mie-row { grid-template-columns: 108px minmax(0, 1fr); gap: 10px 20px; padding: 24px 0; }
-  .mi-editorial .mie-row p { grid-column: 2; }
+  .mi-editorial .mie-band-scrim { background: linear-gradient(90deg, rgba(3, 11, 28, .88) 0%, rgba(3, 11, 28, .7) 60%, rgba(3, 11, 28, .4) 100%); }
+  .mi-editorial .mie-matrix-col:nth-child(even) { display: none; }
 }
 @media (max-width: 540px) {
   .mi-editorial { padding: 48px 0 56px; }
   .mi-editorial .mie-container { width: calc(100% - 40px); }
-  .mi-editorial .mie-heading h2 { font-size: clamp(27px, 6.5vw, 36px); }
-  .mi-editorial .mie-row { grid-template-columns: 1fr; gap: 10px; min-height: 0; }
-  .mi-editorial .mie-row p { grid-column: auto; }
-  .mi-editorial .mie-row h3 { font-size: 23px; }
-  .mi-editorial .mie-heading p, .mi-editorial .mie-row p { font-size: 15px; }
+  .mi-editorial .mie-band-body { width: calc(100% - 40px); padding: 48px 0; }
+  .mi-editorial .mie-heading h2 { font-size: clamp(26px, 6.5vw, 34px); }
+  .mi-editorial .mie-band h3 { font-size: 23px; }
+  .mi-editorial .mie-band p, .mi-editorial .mie-heading p { font-size: 15px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .mi-editorial .mie-row, .mi-editorial a.mie-link { transition: none; }
+  .mi-editorial .mie-band-img, .mi-editorial a.mie-link { transition: none; }
+  .mi-editorial .mie-band:hover .mie-band-img { transform: none; }
+  .mi-editorial .mie-matrix-col { animation: none; opacity: .5; }
 }
