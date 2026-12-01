@@ -1,3 +1,4 @@
+// 2026-12-01(화) [문구를 화이팅~~!으로 바꾸고 사진이 잘려서 나온다는 요청]으로 성과 발표회 카드의 사진을 자르지 않고 전체가 보이게, 문구는 사진 옆으로 수정
 // 2026-12-01(화) [성과 발표회에 맞춰 회원사를 고르기 전 화면의 최근 활동 카드를 팀 응원 카드로 바꿔 달라는 요청]으로 overview가 있을 때 카드 이름 · 문구 · 사진 교체
 // 2026-12-01(화) [회원사를 고르기 전에는 전체 회원사 진행 현황을 보여 달라는 요청]으로 단계 카드 격자 대신 넣을 화면(overview) 연결 추가
 // 2026-11-29(일) ["단계 카드를 눌러 이어서 진행해요" 안내를 빼 달라는 요청]으로 처리 중 안내의 설명 문구 삭제, 설명이 없으면 줄을 그리지 않도록 수정
@@ -256,8 +257,12 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
         {overview ? (
           <div style={{ ...card, flex: '1 1 280px', minWidth: 0, minHeight: 148, display: 'flex', flexDirection: 'column', gap: 16 }}>
             <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>성과 발표회</h2>
-            <div style={{ fontSize: 30, fontWeight: 800, lineHeight: 1.25, letterSpacing: -0.5, color: 'var(--f1D1D1F)' }}>MAPS 4팀 화이팅</div>
-            <img src={teamPhoto} alt="MAPS 4팀 단체 사진" style={{ width: '100%', height: 260, objectFit: 'cover', objectPosition: 'center 52%', borderRadius: 4, display: 'block' }} />
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 20 }}>
+              <img src={teamPhoto} alt="MAPS 4팀 단체 사진" style={{ height: 380, width: 'auto', maxWidth: '100%', objectFit: 'contain', borderRadius: 4, display: 'block' }} />
+              <div style={{ flex: '1 1 140px', fontSize: 30, fontWeight: 800, lineHeight: 1.3, letterSpacing: -0.5, color: 'var(--f1D1D1F)' }}>
+                MAPS 4팀<br />화이팅~~!
+              </div>
+            </div>
           </div>
         ) : (
         <div style={{ ...card, flex: '1 1 280px', minWidth: 0, minHeight: 148, display: 'flex', flexDirection: 'column', gap: 22 }}>
