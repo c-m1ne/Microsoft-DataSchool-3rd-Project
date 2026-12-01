@@ -33,16 +33,19 @@ public static class MappingReviewEndpoints
         var evidence = scope.Targets.Where(t => t.TableId == body.TableId).Take(64).Select(t =>
         {
             var matches = scope.Candidates.Where(c => c.TargetTableId == t.TableId && c.TargetColumnId == t.ColumnId)
-                .Select(c => scope.Sources.Single(s => s.ColumnId == c.SourceColumnId).Name + " (" + c.Kind + ")");
-            return new TargetMappingEvidence(t.Name, t.DataType, "review_only",
+                .Select(c => scope.Sources.Single(s => s.ColumnId == c.SourceColumnId).Name + " (" + c.Kind + ")" +
+                    (string.IsNullOrWhiteSpace(c.Reason) ? "" : ": " + c.Reason)).ToArray();
+            return new TargetMappingEvidence(t.Name, t.DataType, matches.Length == 0 ? "no_registered_candidate" : "review_only",
                 string.Join(", ", matches), null);
         }).ToArray();
+        var sourceSchema = scope.Sources.Where(s => !AgentQuestionPrivacy.ContainsIdentifier(s.Name))
+            .Take(64).Select(s => new MappingSourceEvidence(s.Name, s.InferredType ?? s.SourceDataType)).ToArray();
         var history = string.Join("\n", (body.RecentTurns ?? []).Select(t => t.Role + ": " + t.Text));
         try
         {
             var answer = await AzureOpenAiEvidenceAssistant.GenerateAsync(context, question,
                 null, null, null, null, ["Selected confirmed table: " + body.TableId],
-                businessDefinition: history, mappingCandidates: evidence);
+                businessDefinition: history, mappingCandidates: evidence, sourceSchema: sourceSchema);
             var latest = await authority.CheckAsync(batchId, fileId, ct);
             if (!latest.Allowed || latest.Binding != binding)
                 return Results.Conflict(new { code = "AI_MAPPING_STALE_VERSION" });

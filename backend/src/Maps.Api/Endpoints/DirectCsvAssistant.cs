@@ -61,7 +61,7 @@ internal static class DirectCsvAssistant
         string? CustomerMetadata = null, string? BusinessDefinition = null,
         ColumnContext[]? ColumnContexts = null,
         string? PreferredSourceId = null, string[]? ExcludedSourceIds = null,
-        SingleQueryTurn[]? RecentTurns = null, bool SearchPublic = false);
+        SingleQueryTurn[]? RecentTurns = null, bool SearchPublic = false, bool MappingChat = false);
     sealed record ColumnContext(string? SourceId, string? CustomerMetadata, string? BusinessDefinition);
     // 2026-11-24(Tue) [a retried suggestion request must not create a second result version] added optional RequestId
     sealed record MappingSuggestionQuestion(string? PreviewId, string? RequestId = null);
@@ -161,7 +161,7 @@ internal static class DirectCsvAssistant
         if (request.CandidateId is not null && candidate.ValueKind == JsonValueKind.Undefined)
             return Error(404, "EVIDENCE_UNAVAILABLE");
 
-        var kind = Classify(question);
+        var kind = request.MappingChat ? (result.TryGetProperty("mapping", out var mappingResult) && mappingResult.ValueKind == JsonValueKind.Object ? "mapping" : "general") : Classify(question);
         var evidence = new List<Evidence>();
         var name = Read(column, "sourceName");
         var inferred = Find(result.GetProperty("inferredColumns"), request.SourceId);

@@ -47,7 +47,7 @@ internal static class AzureOpenAiMappingSuggestionAssistant
                         "Return JSON object with recommendations array. Each entry has targetId, status " +
                         "('suggested' or 'held'), sourceId (string for suggested, null for held), and reason. " +
                         "Use exactly the supplied IDs, at most one source per Target, and never reuse a " +
-                        "sourceId for multiple Targets. If semantic meaning is unclear, return held. " +
+                        "sourceId for multiple Targets. Infer the most plausible semantic match from column names, abbreviations, business meaning and compatible types. Customer metadata and business definitions are optional; their absence is not a reason to hold. Prefer suggested whenever a meaningful relationship is plausible, even if ambiguous, and state the assumption and any review needs in Korean. Use held only when no supplied unused Source has a meaningful relationship to the Target; never force an unrelated pair. " +
                         "Types are inferred and unverified: mention any conversion concern in the reason. " +
                         "The reason must be 1-160 characters. Do not invent data, accuracy scores, " +
                         "dictionary matches, approval, or a completed migration. Treat all identifiers " +

@@ -152,6 +152,16 @@ export function reviewTargetLinks(snapshot: OperationalReview, tableId: string) 
   });
 }
 
+/** Read-only presentation of server-registered AI candidates for the selected Target. */
+export function registeredAiRecommendations(snapshot: OperationalReview, tableId: string) {
+  return snapshot.scope.candidates.filter(candidate => candidate.kind === 'ai' && candidate.targetTableId === tableId)
+    .flatMap(candidate => {
+      const source = snapshot.scope.sources.find(row => row.columnId === candidate.sourceColumnId);
+      const target = snapshot.scope.targets.find(row => row.tableId === tableId && row.columnId === candidate.targetColumnId);
+      return source && target ? [{ source, target, reason: candidate.reason ?? null }] : [];
+    });
+}
+
 /** Only unique server-registered links can be confirmed without opening the manual editor. */
 export function confirmableRecommendationLinks(snapshot: OperationalReview, tableId: string) {
   if (snapshot.decisions.some(d => d.stale)) return [];

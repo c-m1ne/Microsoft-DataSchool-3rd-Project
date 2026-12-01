@@ -593,7 +593,7 @@ function useFlowState() {
       customerMetadata: contextUploads.customer_metadata?.notes[columnKey],
       businessDefinition: contextUploads.business_concept?.notes[columnKey],
     };
-    const answer = await provider.directCsvAssistant(result, sourceId, candidateId, text.slice(0, 240), signal, customerContext);
+    const answer = await provider.directCsvAssistant(result, sourceId, candidateId, text.slice(0, 240), signal, { ...customerContext, mappingChat: scope === 'mapping' });
     if (signal.aborted) return;
     lastQuestion.current[scope] = { preview: result.previewId, sourceId, candidateId };
     const provenance = answer.recommendationSource === 'existing_standard' ? '기존 표준 추천 · 로컬 사전'
