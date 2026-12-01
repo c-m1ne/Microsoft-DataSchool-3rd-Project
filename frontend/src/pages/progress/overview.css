@@ -1,3 +1,4 @@
+/* 2026-12-01(화) [카드를 좌우로 조금 넓히고 위아래를 줄여 달라는 요청]으로 보드 좌우 여백 24→12px, 카드 사이 간격 32→24px, 줄 높이 230 · 210→200 · 180px, 위아래 여백 24→20px로 수정 */
 /* 2026-12-01(화) [관리자가 회원사를 고르기 전에도 모든 건이 어느 단계인지 보려고] 전체 회원사 진행 현황 스타일 추가 */
 :root{--ov-warn:#C98A00;--ov-warn-ink:#8A5A00;--ov-prog:#185A9D;--ov-done:#0A2A55}
 :root[data-theme="bluehole"]{--ov-warn:#E0A82E;--ov-warn-ink:#F0C45A;--ov-prog:#6FB1F0;--ov-done:#2F6FC4}
@@ -6,8 +7,8 @@
 .ov-pills{display:flex;flex-wrap:wrap;gap:8px}
 .ov-pill{display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:6px;font-size:13px;font-weight:500;background:var(--bFFFFFF);border:1px solid var(--fE5E5EA);color:var(--f1D1D1F)}
 .ov-note{margin:0 0 8px;font-size:13px;color:var(--f6E6E73)}
-.ov-board{overflow-x:auto;padding:24px;border:1px solid var(--fE5E5EA);background-color:var(--bF5F5F7);background-image:linear-gradient(to right,rgba(var(--ink-rgb),.07) 1px,transparent 1px),linear-gradient(to bottom,rgba(var(--ink-rgb),.07) 1px,transparent 1px);background-size:24px 24px}
-.ov-grid{min-width:1100px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:230px 210px;gap:16px 32px}
+.ov-board{overflow-x:auto;padding:20px 12px;border:1px solid var(--fE5E5EA);background-color:var(--bF5F5F7);background-image:linear-gradient(to right,rgba(var(--ink-rgb),.07) 1px,transparent 1px),linear-gradient(to bottom,rgba(var(--ink-rgb),.07) 1px,transparent 1px);background-size:24px 24px}
+.ov-grid{min-width:1100px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:200px 180px;gap:16px 24px}
 .ov-card{position:relative;display:flex;flex-direction:column;gap:10px;min-height:0;padding:14px 14px 12px;border-radius:4px;background:var(--bFFFFFF);border:1px solid var(--fE5E5EA);box-shadow:0 1px 3px rgba(0,0,0,.10)}
 .ov-card-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .ov-card-head h3{margin:0;font-size:15px;font-weight:600}
@@ -20,7 +21,7 @@
 .ov-chip-text{display:block;min-width:0}
 .ov-chip-name{display:block;line-height:1.15;font-size:14px;font-weight:600}
 .ov-chip-file{display:block;line-height:1.15;font-size:12px;color:var(--f6E6E73);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ov-l50::after,.ov-l2::before,.ov-l2::after{content:"";position:absolute;left:100%;width:32px;height:2px;background:var(--fC7C7CC)}
+.ov-l50::after,.ov-l2::before,.ov-l2::after{content:"";position:absolute;left:100%;width:24px;height:2px;background:var(--fC7C7CC)}
 .ov-l50::after{top:50%;margin-top:-1px}
 .ov-l2::before{top:25%}
 .ov-l2::after{top:77%}
