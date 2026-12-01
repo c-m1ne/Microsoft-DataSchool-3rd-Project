@@ -35,6 +35,8 @@ public static partial class BatchEndpoints
         MapImports(g);
         // 2026-11-25(수) [적재 후 프로파일링 전 종료 때 Bronze 데이터까지 지우려고] 종료 후 데이터 삭제를 별도 파일에 두고 연결
         MapDataDelete(g);
+        // 2026-12-01(화) [관리자가 회원사를 고르기 전에도 모든 건이 어느 단계인지 보려고] 전체 현황 조회를 별도 파일에 두고 연결
+        MapOverview(g);
 
         g.MapPost("", async (CreateBatch body, MapsDbContext db, ClaimsPrincipal u) =>
         {
@@ -523,15 +525,10 @@ public static partial class BatchEndpoints
                 {
                     // 2026-11-27(금) [관리자가 AI 매핑 중인데 회원사 화면은 실버 적재로 보이던 문제]로 매핑 기록이 있으면 AI 매핑 진행 중으로 알리도록 수정
                     // 2026-11-27(금) [타겟 확정과 매핑엔진 성공이라는 명확한 성공 기록이 있는데 회원사 화면이 못 따르던 문제]로 타겟 확정 · 매핑엔진 성공 기록도 읽도록 수정
-                    var mappingStarted = await db.MappingApprovals.AsNoTracking().AnyAsync(x => x.BatchId == b.Id, ct)
-                        || await db.MappingResultRecords.AsNoTracking().AnyAsync(x => x.BatchId == b.Id, ct)
-                        || await db.MappingExecutionReleases.AsNoTracking().AnyAsync(x => x.BatchId == b.Id, ct);
-                    var targetConfirmed = await TargetEndpoints.ActiveAsync(db, b.Id, ct) is not null;
-                    var candidateReady = await db.MappingExecutionReleases.AsNoTracking().AnyAsync(x => x.BatchId == b.Id &&
-                        x.CompletedAt != null && x.RevokedAt == null &&
-                        (x.ExecutionStatus == "CANDIDATE_READY" || x.ExecutionStatus == "CANDIDATE_READY_WITH_QUARANTINE"), ct);
+                    // 2026-12-01(화) [전체 현황과 같은 기준으로 읽으려고] 타겟 확정 · 매핑 기록 읽기를 ReadMappingSignalsAsync로 수정
+                    var signals = await ReadMappingSignalsAsync(db, b.Id, ct);
                     stages[b.Id] = MemberStages.WithMapping(MemberStages.From(await ResultEndpoints.ReadReviewAsync(b, db, results, fabric, cache, log, ct)),
-                        new MappingSignals(targetConfirmed, mappingStarted, candidateReady));
+                        signals);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "회원사 진행 단계를 읽지 못했어요. batch={BatchId}", b.Id); }
             }

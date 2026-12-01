@@ -1,5 +1,5 @@
 // 2026-11-04(수) [백엔드 · AI 미구현 단계에서 데이터를 한 통로로만 받을 필요]로 데이터 제공 인터페이스 추가
-import type { BatchQueue, ImportRun, ImportStarted, BatchSummary, BronzeResult, CancelledBatch, DataDeleteState, IngestRun, RejectResult, UploadSummary, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, MemberBatch, GoldResult, GoldLoadResult, GoldTableRows, GoldQuarantineRows, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MyCompany, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantinePage, QuarantineRow, SecurityStatus } from './types';
+import type { BatchOverview, BatchQueue, ImportRun, ImportStarted, BatchSummary, BronzeResult, CancelledBatch, DataDeleteState, IngestRun, RejectResult, UploadSummary, TaskProgress, Company, CompanyRun, HistoryEntry, DownloadAttempt, FinishedSummary, MemberBatch, GoldResult, GoldLoadResult, GoldTableRows, GoldQuarantineRows, HelperReply, MappingEvidence, MappingResult, DqCheckResult, DqReviewResult, MyCompany, SelectableMember, ProfilingResult, ProgressSnapshot, QuarantineDetail, QuarantinePage, QuarantineRow, SecurityStatus } from './types';
 import type { UploadFilesFn } from './upload';
 
 /**
@@ -143,6 +143,8 @@ export interface DataProvider {
   // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 제출 목록 · 선택한 제출 요약 · 반려 · 반려 알림 · 종료 · 회원사 취소 안내 함수 추가. 연동 전에는 없다
   /** 아직 끝나지 않은 제출 목록 (업로드 완료 · 업로드 중) */
   getBatchQueue?(): Promise<BatchQueue>;
+  // 2026-12-01(화) [관리자가 회원사를 고르기 전에도 모든 건이 어느 단계인지 보려고] 열려 있는 모든 건의 현재 단계 읽기 함수 추가. 연동 전에는 없다
+  getBatchOverview?(): Promise<BatchOverview>;
   // 2026-11-24(화) [시스템 연동 회원사의 데이터를 파이프라인으로 가져오려고] 연동 데이터 가져오기 시작 · 상태 읽기 함수 추가. 연동 전에는 없다
   /** 시스템 연동 회원사의 파이프라인을 실행한다. 진행 중이거나 실패한 건이 있으면 같은 제출로 이어서 한다 */
   startLinkedImport?(companyId: string): Promise<ImportStarted>;

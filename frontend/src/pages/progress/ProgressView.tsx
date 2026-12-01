@@ -1,3 +1,4 @@
+// 2026-12-01(화) [회원사를 고르기 전에는 전체 회원사 진행 현황을 보여 달라는 요청]으로 단계 카드 격자 대신 넣을 화면(overview) 연결 추가
 // 2026-11-29(일) ["단계 카드를 눌러 이어서 진행해요" 안내를 빼 달라는 요청]으로 처리 중 안내의 설명 문구 삭제, 설명이 없으면 줄을 그리지 않도록 수정
 // 2026-11-28(토) [처리할 일을 요약 · 최근 활동 옆으로 옮겨 달라는 요청]으로 처리할 일 막대를 요약 · 최근 활동과 같은 크기의 카드로 바꿔 세 카드를 한 줄에 배치
 // 2026-11-27(금) [브랜드 모드에서 완료 표시 색도 모드별로 바뀌게] 현재 단계 위의 완료 글자색을 --accent-on으로 수정
@@ -13,7 +14,7 @@
 // 2026-11-22(일) [데이터 준비와 타겟 설계가 두 갈래로 합쳐지는 흐름이 한눈에 보이게] 7단계 타일 배치를 두 갈래 합류형(A안)으로 수정
 // 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 // 2026-11-04(수) [화면설계서 SCR-003 구현]로 7단계 타일 · 요약 · 최근 활동 · 지금 할 일 화면 추가
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { ProgressSnapshot, StageInfo, StageState } from '../../data/types';
 // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 제목 옆 회원사 선택 · 변경 버튼 아이콘 추가
 // 2026-11-19(목) [관리자는 회원사가 하는 데이터 등록 단계로 갈 수 없어야 해서] 누를 수 없는 단계(lockedStages) 추가
@@ -59,6 +60,8 @@ interface Props {
   importStage?: ImportStageInfo;
   /** AI 매핑 잠금. 실버 테이블 적재와 타겟 설계가 끝나기 전에는 locked. 잠금을 적용하지 않는 상황이면 넘기지 않는다 */
   mappingLock?: { locked: boolean; hint: string };
+  /** 있으면 단계 카드 격자 대신 이것을 보여 준다 (회원사를 고르기 전의 전체 회원사 현황) */
+  overview?: ReactNode;
 }
 
 const IDLE_STAGE: StageInfo = { state: 'next', big: '—', unit: '', caption: '' };
@@ -121,7 +124,7 @@ function footIcon(state: StageState) {
   return state === 'done' ? 'M20 6L9 17l-5-5' : I_CLOCK;
 }
 
-export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotifyRequester, onOpenHistory, onPickMember, selectedCompany, onFinish, onSaveExit, onFinishDelete, onStartBronze, lockedStages, importStage, mappingLock }: Props) {
+export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotifyRequester, onOpenHistory, onPickMember, selectedCompany, onFinish, onSaveExit, onFinishDelete, onStartBronze, lockedStages, importStage, mappingLock, overview }: Props) {
   const stages: StageInfo[] = [0, 1, 2, 3, 4, 5, 6].map((i) => snapshot?.stages[i] ?? IDLE_STAGE);
   if (importStage) stages[0] = { state: importStage.state, big: '—', unit: '', caption: importStage.caption, nowCta: '연동 데이터 가져오기' };
   const allDone = !!snapshot?.allDone;
@@ -226,7 +229,7 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
           </section>
         )}
 
-        <StageFlow tiles={tiles} allDone={allDone} />
+        {overview ?? <StageFlow tiles={tiles} allDone={allDone} />}
       </section>
 
       <section style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'stretch' }}>

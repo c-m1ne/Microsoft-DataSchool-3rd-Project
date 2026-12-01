@@ -13,7 +13,7 @@ import { createGoldExportApi } from './goldExport';
 import { toGoldLoadResult, type GoldResultResponse } from './goldResult';
 import { createRagWebReviewApi } from './ragWebReview';
 import { entraEnabled } from '../session/entra';
-import type { BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DataDeleteState, DqCheckResult, DqReviewResult, HistoryEntry, ImportRun, ImportStarted, IngestRun, MemberBatch, MyCompany, ProfilingResult, QuarantinePage, RejectResult, SelectableMember, UploadSummary, SecurityStatus } from './types';
+import type { BatchOverview, BatchQueue, BatchSummary, BronzeResult, CancelledBatch, Company, CompanyRun, DataDeleteState, DqCheckResult, DqReviewResult, HistoryEntry, ImportRun, ImportStarted, IngestRun, MemberBatch, MyCompany, ProfilingResult, QuarantinePage, RejectResult, SelectableMember, UploadSummary, SecurityStatus } from './types';
 // 2026-11-18(수) [관리자가 고른 회원사의 제출만 보여주려고] 선택한 제출 저장소와 처리 중 제출 오류 연결 추가
 import { BatchCancelledError, BatchInProgressError, NoUploadedFilesError } from './batchErrors';
 import { buildProgress } from './progressFromBatch';
@@ -296,6 +296,8 @@ export function createApiProvider(
       }),
     // 2026-11-18(수) [관리자가 처리할 회원사를 고르게] 제출 목록 · 요약 · 반려 · 반려 알림 · 종료 · 회원사 취소 안내 연결 추가
     getBatchQueue: () => call<BatchQueue>('/api/batches/queue'),
+    // 2026-12-01(화) [관리자가 회원사를 고르기 전에도 모든 건이 어느 단계인지 보려고] 전체 회원사 현황 조회를 서버 호출로 연결
+    getBatchOverview: () => call<BatchOverview>('/api/batches/overview'),
     // 2026-11-24(화) [시스템 연동 회원사의 연동 데이터 가져오기]를 서버 호출로 연결
     startLinkedImport: async (companyId) => {
       try {
