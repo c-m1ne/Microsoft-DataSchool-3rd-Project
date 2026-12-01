@@ -1,5 +1,4 @@
-// 2026-12-02(수) [서비스 소개 목업 확정]으로 핵심 가치를 사진 배경 띠 3개와 매트릭스 연결부로 수정
-import { Fragment, useMemo } from 'react';
+// 2026-12-02(수) [서비스 소개 목업 확정]으로 핵심 가치를 사진 배경 띠 3개로 수정
 import { Link } from 'react-router-dom';
 import { ROUTES } from '../../routes';
 import { Banner } from './LandingLayout';
@@ -29,44 +28,6 @@ const PILLARS = [
   },
 ] as const;
 
-const MATRIX_COLUMNS = 60;
-const MATRIX_CHARS = '0101010101AF37';
-
-// 2026-12-02(수) [띠 사이 연결부를 매트릭스 느낌으로 꾸며 달라는 요청]으로 글자 열을 고정 시드로 만들어 새로고침해도 같은 모양이 나오게 함
-function makeMatrix(seed: number) {
-  let s = seed;
-  const next = () => {
-    s = (s * 1664525 + 1013904223) % 4294967296;
-    return s / 4294967296;
-  };
-  return Array.from({ length: MATRIX_COLUMNS }, (_, i) => ({
-    left: ((i + 0.5) * 100) / MATRIX_COLUMNS,
-    delay: -next() * 6,
-    duration: 4.5 + next() * 3.5,
-    chars: Array.from({ length: 8 }, () => MATRIX_CHARS[Math.floor(next() * MATRIX_CHARS.length)]),
-  }));
-}
-
-function MatrixDivider({ seed }: { seed: number }) {
-  const columns = useMemo(() => makeMatrix(seed), [seed]);
-  return (
-    <div className="mie-matrix" aria-hidden="true">
-      <div className="mie-matrix-fade">
-        {columns.map((col, i) => (
-          <div
-            className="mie-matrix-col"
-            key={i}
-            style={{ left: `${col.left}%`, animationDelay: `${col.delay}s`, animationDuration: `${col.duration}s` }}
-          >
-            {col.chars.slice(0, -1).map((c, j) => <span key={j}>{c}</span>)}
-            <b>{col.chars[col.chars.length - 1]}</b>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function LandingIntro() {
   return (
     <>
@@ -81,20 +42,17 @@ export function LandingIntro() {
         </div>
 
         <section className="mie-bands" aria-label="MAPS의 핵심 가치">
-          {PILLARS.map((pillar, index) => (
-            <Fragment key={pillar.title}>
-              <article className="mie-band lp-rv">
-                <img className="mie-band-img" src={pillar.image} alt={pillar.alt} loading="lazy" decoding="async" />
-                <div className="mie-band-scrim" aria-hidden="true" />
-                <div className="mie-band-body">
-                  <div className="mie-band-text">
-                    <h3>{pillar.title}</h3>
-                    <p>{pillar.description}</p>
-                  </div>
+          {PILLARS.map((pillar) => (
+            <article className="mie-band lp-rv" key={pillar.title}>
+              <img className="mie-band-img" src={pillar.image} alt={pillar.alt} loading="lazy" decoding="async" />
+              <div className="mie-band-scrim" aria-hidden="true" />
+              <div className="mie-band-body">
+                <div className="mie-band-text">
+                  <h3>{pillar.title}</h3>
+                  <p>{pillar.description}</p>
                 </div>
-              </article>
-              <MatrixDivider seed={101 + index * 37} />
-            </Fragment>
+              </div>
+            </article>
           ))}
         </section>
 
