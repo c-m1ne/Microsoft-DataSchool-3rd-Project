@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ROUTES } from '../../routes';
-import { LANDING_THEME_OPTIONS, useTheme } from '../../theme/ThemeContext';
+import { isThemeLocked, LANDING_THEME_OPTIONS, useTheme } from '../../theme/ThemeContext';
 import { HeroBackground } from './HeroBackground';
 import './landing.css';
 
@@ -71,8 +71,10 @@ function ModeGear() {
         <div className="lp-pop" role="dialog" aria-label="화면 모드">
           <div className="cap">화면 모드</div>
           <div role="radiogroup" aria-label="화면 모드" className="seg">
+            {/* 2026-12-01(화) [기본 · 블루홀 모드를 지우지 말고 잠가 달라는 요청]으로 잠긴 모드는 자물쇠를 붙여 누를 수 없게 수정 */}
             {LANDING_THEME_OPTIONS.map(([key, label]) => (
-              <button key={key} type="button" role="radio" aria-checked={theme === key} onClick={() => setTheme(key)}>
+              <button key={key} type="button" role="radio" aria-checked={theme === key} disabled={isThemeLocked(key)} title={isThemeLocked(key) ? '잠겨 있어요' : undefined} onClick={() => setTheme(key)}>
+                {isThemeLocked(key) && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z" /></svg>}
                 {label}
               </button>
             ))}
