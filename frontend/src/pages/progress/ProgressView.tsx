@@ -1,3 +1,4 @@
+// 2026-12-01(화) [사진을 가로로 긴 사진으로 바꾸고 범례를 오른쪽에 고정해 달라는 요청]으로 overview일 때 요약 카드 기준 폭 340px, 성과 발표회 카드는 남는 폭을 더 가져가고 사진을 카드 폭에 맞춰 위에, 문구를 아래 한 줄로 수정
 // 2026-12-01(화) [요약 카드에 전체 데이터 표준 적용률을 보여 달라는 요청]으로 overview가 있을 때 요약 카드의 제목 · 부제 · 내용을 표준 적용률(발표용 고정값)로 교체
 // 2026-12-01(화) [문구를 화이팅~~!으로 바꾸고 사진이 잘려서 나온다는 요청]으로 성과 발표회 카드의 사진을 자르지 않고 전체가 보이게, 문구는 사진 옆으로 수정
 // 2026-12-01(화) [성과 발표회에 맞춰 회원사를 고르기 전 화면의 최근 활동 카드를 팀 응원 카드로 바꿔 달라는 요청]으로 overview가 있을 때 카드 이름 · 문구 · 사진 교체
@@ -238,7 +239,7 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
       </section>
 
       <section style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'stretch' }}>
-        <div style={{ ...card, flex: '1 1 280px', minWidth: 0, minHeight: 148, display: 'flex', flexDirection: 'column', gap: 22 }}>
+        <div style={{ ...card, flex: overview ? '1 1 340px' : '1 1 280px', minWidth: 0, minHeight: 148, display: 'flex', flexDirection: 'column', gap: 22 }}>
           {overview ? (
             <div>
               <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>전체 데이터 표준 적용률</h2>
@@ -266,12 +267,12 @@ export function ProgressView({ snapshot, branch, onOpenStage, onResume, onNotify
           )}
         </div>
         {overview ? (
-          <div style={{ ...card, flex: '1 1 280px', minWidth: 0, minHeight: 148, display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ ...card, flex: '3 1 280px', minWidth: 0, minHeight: 148, display: 'flex', flexDirection: 'column', gap: 16 }}>
             <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>성과 발표회</h2>
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 20 }}>
-              <img src={teamPhoto} alt="MAPS 4팀 단체 사진" style={{ height: 380, width: 'auto', maxWidth: '100%', objectFit: 'contain', borderRadius: 4, display: 'block' }} />
-              <div style={{ flex: '1 1 140px', fontSize: 30, fontWeight: 800, lineHeight: 1.3, letterSpacing: -0.5, color: 'var(--f1D1D1F)' }}>
-                MAPS 4팀<br />화이팅~~!
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 20 }}>
+              <img src={teamPhoto} alt="MAPS 4팀 단체 사진" style={{ width: '100%', height: 'auto', borderRadius: 4, display: 'block' }} />
+              <div style={{ fontSize: 30, fontWeight: 800, lineHeight: 1.3, letterSpacing: -0.5, color: 'var(--f1D1D1F)' }}>
+                MAPS 4팀 화이팅~~!
               </div>
             </div>
           </div>
