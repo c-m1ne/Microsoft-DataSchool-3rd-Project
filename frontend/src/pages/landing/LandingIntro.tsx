@@ -1,27 +1,57 @@
-// 2026-11-24(화) [랜딩 리뉴얼 목업 확정]으로 서비스 소개 화면 추가
+import { Link } from 'react-router-dom';
+import { ROUTES } from '../../routes';
 import { Banner } from './LandingLayout';
-import { BarsVisual, BronzeVisual, FeatureRow, FilesVisual, GoldVisual, MapsVisual, ReviewVisual } from './landingParts';
+import './landing-migration-story.css';
+
+const PILLARS = [
+  {
+    label: '데이터 통합',
+    title: '하나로 연결되는 이관 과정',
+    description: '데이터 등록과 품질 검사부터 변환, 최종 적재까지 분리된 이관 작업을 하나의 흐름으로 관리합니다.',
+  },
+  {
+    label: 'AI 표준화',
+    title: '표준을 바탕으로 하는 AI',
+    description: '원본 스키마와 표준 사전을 활용해 타겟 구조와 매핑을 추천합니다. 담당자가 결과를 검토하고 확정합니다.',
+  },
+  {
+    label: '표준 재사용',
+    title: '다음 이관으로 이어지는 표준',
+    description: '공공표준과 프로젝트 표준을 맵스사전에서 관리하고, 검토된 표준을 이후 이관에 활용합니다.',
+  },
+] as const;
 
 export function LandingIntro() {
   return (
     <>
       <Banner title="서비스 소개" seed={21} />
-      <section className="lp-lead">
-        <div className="eyebrow">MAPS · Mapping Alignment Pathfinding Standardization</div>
-        <p>
-          표, 텍스트, JSON 등 어떤 형식이든 업로드하면 품질을 검사하고
-          <br />
-          표준화된 데이터 형식으로 옮기는 서비스입니다
-        </p>
-      </section>
-      {/* 2026-11-27(금) [소개 문구를 '데이터를 업로드만 하면'으로 바꿔 달라는 요청]으로 제목 수정 */}
-      <FeatureRow kind="데이터 등록" title={'데이터를\n업로드만 하면'} desc={'상담 기록 표, 통화 텍스트, 챗봇 로그까지\n파일을 끌어다 놓으면 형식을 알아보고 그대로 적재합니다'} caption="등록한 파일 (예시)" visual={<FilesVisual />} />
-      <FeatureRow flip kind="브론즈 테이블 적재" title={'원본 그대로\n쌓아 둡니다'} desc={'변환하기 전에 원본을 그대로 적재합니다\n이후의 모든 단계는 이 원본에서 시작합니다'} caption="원본 적재 결과 (예시)" visual={<BronzeVisual />} />
-      <FeatureRow kind="프로파일링" title={'버리지 않고,\n가려냅니다'} desc={'품질 규칙에 맞지 않는 데이터는 지우지 않고 격리합니다\n위반한 규칙과 함께 보관합니다'} caption="파일별 정상 비율 (예시)" visual={<BarsVisual />} />
-      <FeatureRow flip kind="프로파일링 리뷰" title={'사람이 먼저\n검토합니다'} desc={'점검 결과를 담당자가 확인하고\n실버 테이블 적재 여부를 결정합니다'} caption="담당자 결정 (예시)" visual={<ReviewVisual />} />
-      <FeatureRow kind="AI 매핑" title={'추천은 AI가,\n결정은 담당자가'} desc={'표준 사전과 과거 결정을 근거로 매핑을 추천하고\n신뢰도와 판단 이유를 함께 보여 드립니다'} caption="추천 매핑과 신뢰도 (예시)" visual={<MapsVisual />} />
-      <FeatureRow flip kind="골드 테이블 적재" title={'승인된 것만\n남깁니다'} desc={'승인된 규칙으로 변환한 뒤 한 번 더 검증하며\n실패한 레코드는 위반 규칙과 함께 보관합니다'} caption="검증 결과 (예시)" visual={<GoldVisual />} />
-      <div className="lp-tail" />
+      <main className="mi-editorial" aria-labelledby="mie-intro-title">
+        <div className="mie-container">
+          <p className="mie-kicker">MAPS · AI 기반 데이터 이관·통합</p>
+          <header className="mie-heading">
+            <h2 id="mie-intro-title">데이터를 옮기는 일을 넘어,<br />이관의 기준을 만듭니다</h2>
+            <p>시스템마다 다른 데이터 구조와 품질. MAPS는 이관 과정에서 필요한 검사, 설계, 검토와 실행을 하나로 연결합니다.</p>
+          </header>
+
+          <section className="mie-rows" aria-label="MAPS의 핵심 가치">
+            {PILLARS.map((pillar, index) => (
+              <article className="mie-row" key={pillar.label}>
+                <div className="mie-index"><span>{String(index + 1).padStart(2, '0')}</span> {pillar.label}</div>
+                <h3>{pillar.title}</h3>
+                <p>{pillar.description}</p>
+              </article>
+            ))}
+          </section>
+
+          <footer className="mie-end">
+            <p>MAPS · Mapping Alignment Pathfinding Standardization</p>
+            <div className="mie-links">
+              <Link className="mie-link mie-primary" to={ROUTES.landingFeatures}>주요 기능 알아보기</Link>
+              <Link className="mie-link" to={ROUTES.landingAsk}>서비스 문의</Link>
+            </div>
+          </footer>
+        </div>
+      </main>
     </>
   );
 }
