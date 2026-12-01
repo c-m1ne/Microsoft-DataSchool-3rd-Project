@@ -1,3 +1,4 @@
+import { publicStandardAgreement } from '../../data/reviewMetrics.mjs';
 // 2026-11-22(일) [용어를 한글 "타겟"으로 통일하려고] 화면 문구의 "Target 테이블"을 "타겟 테이블"로 수정
 // 2026-11-26(목) [타겟 설계를 설계 · 검토 · 확정 3탭으로 나누고 화면을 단순하게 하려고] 표 · 상단 정보 · 검토 화면 · 확정 화면 수정
 import { createPortal } from 'react-dom';
@@ -380,6 +381,7 @@ export function TargetDesignPage() {
   const selectedRows = flow.columns.filter(row => selectedIds.includes(row.id));
   const allSelected = flow.columns.length > 0 && selectedRows.length === flow.columns.length;
   const outputNames = targetOutputNames(flow.physicalName);
+  const standardAgreement = publicStandardAgreement(flow.columns, flow.result);
   const starters = flow.recommended.slice(0, 8);
   const ask = (text: string) => setPrompt({ text, nonce: Date.now() });
 
@@ -461,6 +463,14 @@ export function TargetDesignPage() {
         {flow.lastRemoved && <button type="button" className="mt-btn small" disabled={viewOnly}
           onClick={() => { if (flow.undoRemove()) setNotification('방금 삭제한 컬럼을 복원했어요.'); }}>삭제 실행 취소 · {flow.lastRemoved.column.logicalName}</button>}
       </div>}
+      <section className="mt-section" aria-label="공공표준 일치율" style={{ marginBottom: 12 }}>
+        <div className="mt-row" style={{ alignItems: 'baseline', gap: 12 }}>
+          <strong>공공표준 일치율</strong>
+          <strong style={{ fontSize: 22 }}>{standardAgreement.percent === null ? '평가 전' : standardAgreement.percent + '%'}</strong>
+          <span className="mt-muted">일치 {standardAgreement.matched} / 설계 {standardAgreement.total}개 · 표준 후보 근거 {standardAgreement.referenced}개</span>
+        </div>
+        <div className="mt-muted">공공표준 후보의 물리명·자료형 일치 기준. 신규·미확인 컬럼은 전체에 포함되며 AI 정확도는 아닙니다.</div>
+      </section>
       <div className="mt-tablewrap" aria-label="타겟 컬럼 설계">
         {flow.columns.length > 0 ? <table className="mt-table">
           <colgroup><col style={{ width: 40 }} /><col style={{ width: 128 }} /><col style={{ width: 230 }} /><col style={{ width: 170 }} /><col style={{ width: 160 }} /><col style={{ width: 190 }} /><col style={{ width: 110 }} /><col style={{ width: 52 }} /></colgroup>
