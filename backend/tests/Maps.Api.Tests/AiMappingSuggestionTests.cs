@@ -46,10 +46,16 @@ public sealed class AiMappingSuggestionTests
         Assert.Contains("JOINED_AT", handler.Body!);
         Assert.Contains("JOIN_DATE", handler.Body!);
         using var body = JsonDocument.Parse(handler.Body!);
+        var prompt = body.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
+        Assert.DoesNotContain("If semantic meaning is unclear, return held.", prompt);
+        Assert.Contains("Customer metadata and business definitions are optional", prompt);
+        Assert.Contains("never force an unrelated pair", prompt);
         using var metadata = JsonDocument.Parse(body.RootElement.GetProperty("messages")[1]
             .GetProperty("content").GetString()!);
         Assert.Equal("column-2", metadata.RootElement.GetProperty("sources")[0].GetProperty("sourceId").GetString());
         Assert.Equal("target-2", metadata.RootElement.GetProperty("targets")[0].GetProperty("targetId").GetString());
+        Assert.Equal(JsonValueKind.Null, metadata.RootElement.GetProperty("sources")[0].GetProperty("customerMetadata").ValueKind);
+        Assert.Equal(JsonValueKind.Null, metadata.RootElement.GetProperty("sources")[0].GetProperty("businessDefinition").ValueKind);
 
         // Another account cannot reuse an in-memory preview belonging to this admin.
         using var otherClient = Client(app);

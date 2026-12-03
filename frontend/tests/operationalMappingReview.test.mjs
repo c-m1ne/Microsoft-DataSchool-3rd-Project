@@ -8,7 +8,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/data/operationalMap
 }).outputText;
 const module = { exports: {} };
 new Function('exports', 'require', 'module', code)(module.exports, () => null, module);
-const { validateOperationalReview, buildReviewDecision, createOperationalMappingReviewApi, canPublishMapping, reviewDeliveryKey, reviewTargetLinks } = module.exports;
+const { validateOperationalReview, buildReviewDecision, createOperationalMappingReviewApi, canPublishMapping, reviewDeliveryKey, reviewTargetLinks, registeredAiRecommendations } = module.exports;
 
 const batchId = '10000000-0000-4000-8000-000000000001';
 const requestId = '20000000-0000-4000-8000-000000000001';
@@ -19,6 +19,21 @@ const snapshot = { batchId, executionAllowed: false, binding: { resultVersion: '
   sourceTable: 'bronze_file_synthetic', sources: [source], targets: [target], candidates: [] }, decisions: [] };
 const choice = { action: 'approve', sourceColumnId: source.columnId, target, operation: 'parse_date',
   format: 'yyyyMMdd', reason: 'Synthetic review', requestId };
+
+test('displays registered AI recommendations and their reasons for the selected Target without a model call', () => {
+  const otherTarget = { ...target, tableId: 'OTHER', columnId: 'target-2' };
+  const otherSource = { ...source, columnId: 'column-2', name: 'OTHER_SOURCE' };
+  const value = { ...snapshot, scope: { ...snapshot.scope,
+    sources: [source, otherSource], targets: [target, otherTarget],
+    candidates: [
+      { sourceColumnId: source.columnId, targetTableId: target.tableId, targetColumnId: target.columnId, kind: 'ai', reason: 'Synthetic match' },
+      { sourceColumnId: otherSource.columnId, targetTableId: otherTarget.tableId, targetColumnId: otherTarget.columnId, kind: 'rule' },
+    ] } };
+  assert.deepEqual(registeredAiRecommendations(value, target.tableId), [{ source, target, reason: 'Synthetic match' }]);
+  assert.deepEqual(registeredAiRecommendations(value, otherTarget.tableId), []);
+  assert.deepEqual(registeredAiRecommendations(snapshot, target.tableId), []);
+  assert.deepEqual(value.decisions, []);
+});
 
 test('builds explicit source and Target scope, fixed versions and a structured date rule', () => {
   const result = buildReviewDecision(validateOperationalReview(snapshot, batchId), choice);

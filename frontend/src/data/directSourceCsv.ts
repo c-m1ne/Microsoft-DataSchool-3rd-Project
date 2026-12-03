@@ -187,7 +187,7 @@ function validMapping(mapping: DirectMapping, ids: Set<string>): boolean {
       (hit.transform === null || ['identity', 'integer_to_decimal'].includes(hit.transform))));
 }
 
-export type DirectCsvQuestionContext = { customerMetadata?: string; businessDefinition?: string;
+export type DirectCsvQuestionContext = { customerMetadata?: string; businessDefinition?: string; mappingChat?: boolean;
   columnContexts?: Array<{ sourceId: string; customerMetadata?: string; businessDefinition?: string }>;
   preferredSourceId?: string;
   excludedSourceIds?: string[];
@@ -293,7 +293,8 @@ export function createDirectCsvAssistantApi(base: string, auth: () => Promise<Re
         ...(context?.columnContexts?.length ? { columnContexts: context.columnContexts } : {}),
         ...(context?.preferredSourceId ? { preferredSourceId: context.preferredSourceId } : {}),
         ...(context?.excludedSourceIds?.length ? { excludedSourceIds: context.excludedSourceIds } : {}),
-        ...(context?.recentTurns?.length ? { recentTurns: context.recentTurns } : {}) }),
+        ...(context?.recentTurns?.length ? { recentTurns: context.recentTurns } : {}),
+        ...(context?.mappingChat ? { mappingChat: true } : {}) }),
     });
     if (response.status === 404) throw new Error('질문할 분석 근거가 없거나 만료됐어요. CSV를 다시 분석해 주세요.');
     if (response.status === 401 || response.status === 403) throw new Error('질문 API를 사용할 권한이 없어요.');

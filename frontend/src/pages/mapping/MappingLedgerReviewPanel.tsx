@@ -7,7 +7,7 @@ import { useDataProvider } from '../../data/DataProviderContext';
 import { useDevAiFlow } from '../aiLocal/DevAiFlow';
 import type { CustomerTargetRow } from '../../data/targetConfirm';
 import { verifiedMappingSourceName } from './customerMappingTargets';
-import { allowsIdentity, buildRecommendedChoices, buildReviewDecision, canPublishMapping, confirmableRecommendationLinks, dateParser, overlayReviewDrafts, remainingUnlinkedExclusion, reviewComplete, reviewDeliveryKey, reviewTargetLinks, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
+import { allowsIdentity, buildRecommendedChoices, buildReviewDecision, canPublishMapping, confirmableRecommendationLinks, dateParser, overlayReviewDrafts, remainingUnlinkedExclusion, reviewComplete, reviewDeliveryKey, reviewTargetLinks, registeredAiRecommendations, type OperationalReview, type ReviewChoice, type ReviewSource, type ReviewTarget } from '../../data/operationalMappingReview';
 import { AgentIcon } from '../aiLocal/AgentIcons';
 import { prepareAgentQuestion, maskAgentText, sanitizeAgentHistory } from '../aiLocal/agentPrivacy.mjs';
 import { AgentAssistantTurn, MappingAgentFrame } from './MappingAgentFrame';
@@ -357,7 +357,16 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
           <button type="button" onClick={() => setAgentTopic('types')}>자료형 · 변환 방식 확인</button>
         </div>
       </div>;
+      const aiRecommendations = registeredAiRecommendations(snapshot, currentTable);
       const agentDetail = <>
+          {aiRecommendations.length > 0 && <section className="maps-agent-apply" aria-label="AI 추가 매핑 추천">
+            <strong>AI 추가 매핑 추천 · {aiRecommendations.length}개</strong>
+            <p>기존 규칙 매핑 외에 추천된 연결입니다. 업무 의미와 변환 방식은 확정 전에 검토하세요.</p>
+            {aiRecommendations.map(({ source, target, reason }) => <div className="maps-agent-diff" key={targetKey(target.tableId, target.columnId)}>
+              <code>{maskAgentText(source.name)}</code><span>→</span><code>{maskAgentText(target.name)}</code>
+              <small>{reason ? maskAgentText(reason) : '등록된 AI 후보 · 업무 의미 검토 필요'}</small>
+            </div>)}
+          </section>}
           {agentTopic === 'links' && <section className="maps-agent-apply"><strong>현재 연결 근거</strong>{links.map(l => <div className="maps-agent-diff" key={targetKey(l.target.tableId,l.target.columnId)}>
             <code>{l.source?.name ?? '미연결'}</code><span>→</span><code>{l.target.name}</code><small>{l.decision?.local ? '검토 완료 · 미저장' : basisLabel[l.basis]}</small>
             <button type="button" className="maps-local-button" disabled={busy} onClick={() => openTarget(l)}>연결 검토</button>
@@ -559,7 +568,7 @@ function FileReviewPanel({ batchId, onExit, initialTarget, inventoryRows, render
     </>}
     composer={<form className="maps-agent-composer" onSubmit={event => { event.preventDefault(); if (workspace?.currentTable) void askAgent(workspace.currentTable); }}>
       <textarea aria-label="매핑 질문" aria-describedby="maps-mapping-privacy-notice" value={question} maxLength={240} rows={2} disabled={asking || busy || !workspace}
-        placeholder="추천 근거·자료형 질문 (개인정보 및 실제 데이터 값 입력 금지)" onChange={e=>setQuestion(e.target.value)}/>
+        placeholder="매핑·업무 의미·자료형·변환 방식 질문 (개인정보 및 실제 데이터 값 입력 금지)" onChange={e=>setQuestion(e.target.value)}/>
       <div className="maps-agent-composer-footer"><div><span className="maps-agent-model-status">서버 판본 근거 · 모델 사용 여부는 응답 후 확인</span></div>
         <button type="submit" className="maps-agent-send" aria-label={asking ? '답변 생성 중' : '질문 보내기'} disabled={asking || busy || !workspace || !question.trim()}><AgentIcon name="send" size={17} strokeWidth={2.2} /></button></div>
       <p id="maps-mapping-privacy-notice" className="maps-agent-privacy-notice"><span aria-hidden="true">⚠</span> 개인정보 및 민감정보는 입력하지 마세요.</p>

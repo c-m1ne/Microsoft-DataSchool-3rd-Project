@@ -53,8 +53,8 @@ internal static class AzureOpenAiSingleQueryAssistant
                         "compare types, summarize known schema metadata and unverified prior reasoning; answer " +
                         "without inventing a new Target proposal. If the user asks for an explanation, data type, " +
                         "business interpretation or natural-language help, use status 'answered', with answer in Korean. " +
-                        "If the user names a topic not in the Source schema, explain what is missing or ask a concise " +
-                        "clarifying question using status 'held'. When a supplied Source field is relevant but its meaning is partly ambiguous, prefer status suggested and choose the most plausible review-only design; state the assumption and review needs in the Korean reason. Use held only when no meaningful design or relevant supplied Source field can be inferred. A relevant existing field can be inferred from " +
+                        "For topics not present in the Source schema, provide useful general guidance or a hypothetical design example using status answered; distinguish assumptions from verified schema facts. " +
+                        "When a supplied Source field is relevant but its meaning is partly ambiguous, prefer status suggested and choose the most plausible review-only design; state the assumption and review needs in the Korean reason. If no valid Source-bound proposal is possible, prefer answered with a useful conditional explanation or alternative rather than held. Use held only when no meaningful or safe answer is possible. A relevant existing field can be inferred from " +
                         "context, but do not invent Source IDs, pretend to have read original rows, or claim a " +
                         "dictionary match, accuracy score, approval, migration, or saved state. The Source types are " +
                         "inferred, not verified. Excluded Source IDs cannot be recommended again. " +
