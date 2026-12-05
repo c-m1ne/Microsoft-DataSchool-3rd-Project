@@ -1,4 +1,4 @@
-<!-- 2026-12-05(토) [GitHub에서 프로젝트를 소개하려고] README를 소개 중심으로 개편, [최종본으로 다듬어 달라는 요청]으로 제목 · 수상 배지 · 화면 · 문체 수정, [붓 영상 · 영역별 기술 스택 · 소개 문구 · 문서 표 삭제 요청]으로 수정 -->
+<!-- 2026-12-05(토) [GitHub에서 프로젝트를 소개하려고] README를 소개 중심으로 개편, [최종본으로 다듬어 달라는 요청]으로 제목 · 수상 배지 · 화면 · 문체 수정, [붓 영상 · 영역별 기술 스택 · 소개 문구 · 문서 표 삭제 요청]으로 수정, [랜딩 페이지와 관리자 화면을 먼저 보여 달라는 요청]으로 UI 프리뷰 추가 -->
 <div align="center">
 
 # MAPS - 흩어진 데이터를, 하나의 표준으로
@@ -20,6 +20,27 @@ Microsoft Data School 5기 4팀 · 2026.11.04 – 12.02
 실제 업무 현장에서 데이터 마이그레이션이 필요했고, 사람이 수작업으로 진행하여 많은 시간이 요구되던 일을 AI의 도움을 받고, 웹사이트에서 한 번에 해 보자는 취지로 이 프로젝트를 진행했습니다. 
 회원사마다 컬럼 이름과 형식이 달라 사람이 일일이 맞추기는 어렵다고 생각해, 올린 파일을 Bronze, Silver, Gold 세 단계로 정제하고 AI가 추천한 컬럼 연결을 관리자가 승인하면 원하는 타겟 데이터베이스로 내보내게 했습니다. 
 화면과 API는 이 레포에, 데이터 처리는 Microsoft Fabric 파이프라인에 두었고, 웹이 파이프라인을 직접 실행하고 결과를 읽어 진행 상황을 보여주게 설계했습니다.
+
+## UI 프리뷰
+
+랜딩 페이지 다섯 화면과, 관리자가 회원사를 고른 뒤 보이는 화면입니다.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/assets/screens/ui-intro.jpg" alt="서비스 소개 페이지"><br><sub><b>서비스 소개</b><br>MAPS가 어떤 서비스인지 소개합니다. 검사, 설계, 검토, 실행을 하나로 연결한다는 점을 먼저 보여줍니다.</sub></td>
+<td width="50%"><img src="docs/assets/screens/ui-types.jpg" alt="서비스 유형 페이지"><br><sub><b>서비스 유형</b><br>회원사를 일반회원사와 서비스 연동 회원사로 나누고, 데이터가 들어오는 방식의 차이를 비교해 보여줍니다.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/assets/screens/ui-features.jpg" alt="주요 기능 페이지"><br><sub><b>주요 기능</b><br>기능마다 작은 화면 예시를 붙여, 사용자가 어떤 결과를 보게 되는지 바로 알 수 있게 했습니다.</sub></td>
+<td width="50%"><img src="docs/assets/screens/ui-inquiry.jpg" alt="서비스 문의 페이지"><br><sub><b>서비스 문의</b><br>회원사 가입 신청과 문의하기를 탭으로 나눠 받습니다.</sub></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/assets/screens/ui-directions.jpg" alt="찾아오는길 페이지" width="50%"><br><sub><b>찾아오는길</b><br>회사 정보와 지도를 보여주고, 네이버 지도와 구글 지도로 바로 열 수 있게 했습니다. 연락처는 가렸습니다.</sub></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/assets/screens/ui-admin-selected.jpg" alt="회원사를 선택한 뒤의 관리자 화면, Bronze 적재 시작 전"><br><sub><b>회원사를 선택한 관리자 화면</b><br>관리자가 처리할 회원사를 고르면 그 회원사의 단계별 작업 목록이 나오고, 지금 할 일을 Bronze 적재 시작 버튼 하나로 안내합니다.</sub></td>
+</tr>
+</table>
 
 ## 워크플로
 
