@@ -1,39 +1,53 @@
-<!-- 2026-12-05(토) [GitHub에서 프로젝트를 소개하려고] README를 소개 중심으로 개편 -->
+<!-- 2026-12-05(토) [GitHub에서 프로젝트를 소개하려고] README를 소개 중심으로 개편, [최종본으로 다듬어 달라는 요청]으로 제목 · 수상 배지 · 화면 7장 · 문체 수정 -->
 <div align="center">
 
-# MAPS
+# MAPS - 흩어진 데이터를, 하나의 표준으로
 
-**제각각인 회원사 파일을 검사하고 표준 표로 바꿔 대상 DB까지 보내는 과정을, 웹 한 곳에서 끝내는 데이터 마이그레이션 서비스**
+<img src="docs/assets/award.svg" alt="Microsoft Data School 5기 최종 프로젝트 우수상" width="560">
 
-Microsoft Data School 5기 4팀 · 2026.11.04 – 12.02 · 최종 프로젝트 우수상
+Microsoft Data School 5기 4팀 · 2026.11.04 – 12.02
 
 [발표 자료 보기 (PDF)](docs/MAPS_포트폴리오.pdf)
 
-<img src="docs/assets/screens/overview.jpg" alt="MAPS 전체 회원사 진행 현황 화면" width="900">
+<img src="docs/assets/screens/landing.jpg" alt="MAPS 랜딩 페이지 (서큘러 모드)" width="900">
 
 </div>
 
 ![MAPS 기술 스택](docs/assets/techstack.svg)
 
-회원사가 올린 파일을 Bronze, Silver, Gold 단계로 정제하고, AI가 추천한 컬럼 매핑을 관리자가 승인한 뒤 대상 DB로 내보냅니다. 화면과 API는 이 레포에, 데이터 처리는 Microsoft Fabric 파이프라인에 두었고, 웹이 파이프라인을 직접 실행하고 결과를 읽어 진행 상황을 보여줍니다.
+회원사마다 컬럼 이름과 형식이 달라 사람이 일일이 맞추기는 어렵다고 생각했습니다. 그래서 회원사가 올린 파일을 Bronze, Silver, Gold 세 단계로 정제하고, AI가 컬럼 연결을 추천하면 관리자가 승인한 뒤 대상 DB로 내보내는 서비스를 만들었습니다. 화면과 API는 이 레포에, 데이터 처리는 Microsoft Fabric 파이프라인에 두었고, 웹이 파이프라인을 직접 실행하고 결과를 읽어 진행 상황을 보여주게 설계했습니다.
+
+4명이 함께 만들었고, 저는 웹 전체와 Fabric 파이프라인을 맡았습니다. AI 매핑 추천은 AI 팀이 만들었고, 웹은 그 결과를 검토하고 확정하는 화면과 API를 맡았습니다.
 
 ## 워크플로
 
 ![MAPS 전체 워크플로](docs/assets/workflow.svg)
 
-- **요청사**는 회원사를 고르고 파일을 올립니다. **관리자**는 Bronze 적재를 시작하고 확인한 뒤 프로파일링, Silver, AI 매핑, Gold, 내보내기, 종료까지 맡고, **조회자**는 관리자 화면을 보기만 합니다.
-- 검사에서 걸린 행은 지우지 않고 격리해 두고, 관리자가 승인한 것만 Silver에 반영합니다.
-- 모든 단계는 웹이 발급한 `batch_id`와 `file_id`로 이어지고, 파이프라인은 값을 매개변수로만 받습니다.
-- 같은 배치, 대상, 표는 한 번만 내보냅니다.
+요청사가 회원사를 고르고 파일을 올리면, 관리자가 이어받아 Bronze, Silver, Gold 순서로 쌓은 뒤 대상 DB로 내보냅니다. 조회자는 관리자 화면을 보기만 합니다.
+
+- 검사에서 걸린 행은 지우지 않고 격리해 두고, 관리자가 승인한 것만 Silver에 반영하게 했습니다.
+- 모든 단계는 웹이 발급한 `batch_id`와 `file_id`로 이어지게 했고, 파이프라인은 값을 매개변수로만 받게 했습니다.
+- 같은 배치, 대상, 표는 한 번만 내보내게 했습니다.
+
+## 화면
+
+파일 하나가 업로드부터 내보내기까지 거치는 화면입니다. 시연용 회원사와 데이터로 촬영했습니다.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/assets/screens/upload.jpg" alt="데이터 업로드 화면"><br><sub><b>1. 업로드</b> 회원사가 파일을 올리고 적재를 확인합니다</sub></td>
-<td width="50%"><img src="docs/assets/screens/silver-dq.jpg" alt="실버 테이블 적재 화면"><br><sub><b>4. 실버</b> 검사 결과를 보고 관리자가 파일을 승인합니다</sub></td>
+<td width="50%"><img src="docs/assets/screens/upload.jpg" alt="데이터 업로드 화면"><br><sub><b>1. 업로드</b><br>요청사가 파일을 올리고 확인합니다. 파일은 브라우저가 저장소에 바로 올립니다.</sub></td>
+<td width="50%"><img src="docs/assets/screens/bronze.jpg" alt="Bronze 테이블 적재 화면"><br><sub><b>2. 브론즈</b><br>관리자가 원본을 그대로 Bronze 테이블에 적재하고, 파일 수와 오류 건수를 확인합니다.</sub></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/assets/screens/ai-mapping.jpg" alt="AI 매핑 컬럼 연결 검토 화면"><br><sub><b>5. AI 매핑</b> 원본 컬럼을 표준 컬럼에 연결하고 검토합니다</sub></td>
-<td width="50%"><img src="docs/assets/screens/export.jpg" alt="대상 DB 내보내기 화면"><br><sub><b>7. 내보내기</b> Gold 표를 대상 Azure SQL로 내보냅니다</sub></td>
+<td width="50%"><img src="docs/assets/screens/profiling.jpg" alt="프로파일링 결과 화면"><br><sub><b>3. 프로파일링</b><br>컬럼마다 추론한 유형, 누락, 형식 불일치를 요약해 보여줍니다.</sub></td>
+<td width="50%"><img src="docs/assets/screens/silver.jpg" alt="Silver 테이블 적재 DQ 검사 결과 화면"><br><sub><b>4. 실버</b><br>검사 결과를 보고 관리자가 승인한 행만 Silver에 반영합니다. 시연 데이터는 1,000행 중 991행이 후보가 되고 9행이 격리됐습니다.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/assets/screens/ai-mapping.jpg" alt="AI 매핑 컬럼 연결 검토 화면"><br><sub><b>5. AI 매핑</b><br>AI가 추천한 원본 컬럼과 표준 컬럼의 연결을 관리자가 검토하고 확정합니다.</sub></td>
+<td width="50%"><img src="docs/assets/screens/gold.jpg" alt="Gold 테이블 적재 화면"><br><sub><b>6. 골드</b><br>승인된 규칙으로 Gold 표에 적재하고, 내보낼 대상 DB를 고릅니다.</sub></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/assets/screens/export.jpg" alt="대상 DB 내보내기 완료 화면" width="50%"><br><sub><b>7. 내보내기</b><br>Gold 표를 대상 Azure SQL로 내보냅니다.</sub></td>
 </tr>
 </table>
 
@@ -41,11 +55,11 @@ Microsoft Data School 5기 4팀 · 2026.11.04 – 12.02 · 최종 프로젝트 �
 
 ![MAPS 아키텍처](docs/assets/architecture.svg)
 
-- **화면과 서버를 따로 배포합니다.** React 화면은 Azure Static Web Apps, ASP.NET Core API는 App Service에 올려 한쪽만 고쳐도 그쪽만 배포됩니다.
-- **로그인은 Microsoft Entra ID, 권한 검사는 서버 한 곳에서 합니다.** Entra 설정이 없는 개발 환경에서는 역할을 고르는 개발용 로그인으로 동작하며, 운영에서는 쓰지 않습니다.
-- **파일은 브라우저가 ADLS Gen2에 바로 올립니다.** API는 파일마다 사용자 위임 SAS 주소만 발급합니다.
-- **Fabric은 REST로 실행하고 SQL 분석 엔드포인트로 읽습니다.** 서버는 관리 ID로 접근하고, Fabric 오류 원문은 화면에 주지 않고 서버 로그에만 남깁니다.
-- **서비스 운영 기록은 Azure SQL에 EF Core로 저장합니다.**
+- 화면은 거의 안 바뀌고 서버는 자주 바뀐다고 생각해, React 화면은 Azure Static Web Apps에, ASP.NET Core API는 App Service에 따로 배포했습니다. 한쪽만 고쳐도 그쪽만 배포됩니다.
+- 로그인은 Microsoft Entra ID로 하고, 화면만 막으면 우회된다고 생각해 권한 검사는 서버 한 곳에서 하게 했습니다. Entra 설정이 없는 개발 환경에서는 역할을 고르는 개발용 로그인으로 동작하게 했고, 운영에서는 쓰지 않습니다.
+- 파일은 브라우저가 ADLS Gen2에 바로 올리게 했습니다. API는 파일마다 사용자 위임 SAS 주소만 발급합니다.
+- Fabric은 REST로 실행하고 SQL 분석 엔드포인트로 읽게 했습니다. 서버는 관리 ID로 접근하고, Fabric 오류 원문은 화면에 보여주지 않고 서버 로그에만 남깁니다.
+- 서비스 운영 기록은 Azure SQL에 EF Core로 저장했습니다.
 
 ## 폴더 구조
 
@@ -106,11 +120,12 @@ cd backend && dotnet test
 
 | 문서 | 내용 |
 |---|---|
+| [`docs/MAPS_포트폴리오.pdf`](docs/MAPS_포트폴리오.pdf) | 포트폴리오 발표 자료 |
 | [`docs/api/openapi.yaml`](docs/api/openapi.yaml) | API 명세 |
 | [`docs/db/schema.md`](docs/db/schema.md) | DB 설계 |
 | [`docs/architecture/MAPS_워크플로_아키텍처_v0.9.html`](docs/architecture/MAPS_워크플로_아키텍처_v0.9.html) | 워크플로 아키텍처 (HTML) |
 | [`reference/MAPS_mockup_v0.9.html`](reference/MAPS_mockup_v0.9.html) | 기준 목업 (HTML) |
-| [`docs/MAPS_포트폴리오.pdf`](docs/MAPS_포트폴리오.pdf) | 포트폴리오 발표 자료 |
 | [`backend/README.md`](backend/README.md) | 서버 실행, Fabric 연결, Teams 알림 |
-| [`docs/화면설계서_v0.9_비교_2026-11-09.md`](docs/화면설계서_v0.9_비교_2026-11-09.md) | 화면설계서와 구현 비교 |
+| [`docs/인계_2026-12-01.md`](docs/인계_2026-12-01.md) | 가장 최근 작업 기록 |
+| [`docs/화면설계서_v0.9_비교_2026-11-09.md`](docs/화면설계서_v0.9_비교_2026-11-09.md) | 화면설계서와 구현 비교 (2026-11-09 기준) |
 | [`docs/`](docs/) | 날짜별 작업 기록 (`인계_YYYY-MM-DD.md`) |
