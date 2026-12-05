@@ -1,4 +1,4 @@
-<!-- 2026-12-05(토) [GitHub에서 프로젝트를 소개하려고] README를 소개 중심으로 개편, [최종본으로 다듬어 달라는 요청]으로 제목 · 수상 배지 · 화면 7장 · 문체 수정 -->
+<!-- 2026-12-05(토) [GitHub에서 프로젝트를 소개하려고] README를 소개 중심으로 개편, [최종본으로 다듬어 달라는 요청]으로 제목 · 수상 배지 · 화면 · 문체 수정, [붓 영상 · 영역별 기술 스택 · 소개 문구 · 문서 표 삭제 요청]으로 수정 -->
 <div align="center">
 
 # MAPS - 흩어진 데이터를, 하나의 표준으로
@@ -9,15 +9,15 @@ Microsoft Data School 5기 4팀 · 2026.11.04 – 12.02
 
 [발표 자료 보기 (PDF)](docs/MAPS_포트폴리오.pdf)
 
-<img src="docs/assets/screens/landing.jpg" alt="MAPS 랜딩 페이지 (서큘러 모드)" width="900">
+<img src="docs/assets/landing.gif" alt="MAPS 랜딩 페이지 (서큘러 모드), 붓이 지나간 자리에 곡선 다발이 드러나는 모습" width="900">
+
+<sub><a href="docs/assets/landing.mp4">영상으로 보기 (MP4)</a></sub>
 
 </div>
 
 ![MAPS 기술 스택](docs/assets/techstack.svg)
 
-회원사마다 컬럼 이름과 형식이 달라 사람이 일일이 맞추기는 어렵다고 생각했습니다. 그래서 회원사가 올린 파일을 Bronze, Silver, Gold 세 단계로 정제하고, AI가 컬럼 연결을 추천하면 관리자가 승인한 뒤 대상 DB로 내보내는 서비스를 만들었습니다. 화면과 API는 이 레포에, 데이터 처리는 Microsoft Fabric 파이프라인에 두었고, 웹이 파이프라인을 직접 실행하고 결과를 읽어 진행 상황을 보여주게 설계했습니다.
-
-4명이 함께 만들었고, 저는 웹 전체와 Fabric 파이프라인을 맡았습니다. AI 매핑 추천은 AI 팀이 만들었고, 웹은 그 결과를 검토하고 확정하는 화면과 API를 맡았습니다.
+실제 업무 현장에서 데이터 마이그레이션이 필요했고, 사람이 수작업으로 하던 일을 웹사이트에서 한 번에 해 보자는 취지로 이 프로젝트를 진행했습니다. 회원사마다 컬럼 이름과 형식이 달라 사람이 일일이 맞추기는 어렵다고 생각해, 올린 파일을 Bronze, Silver, Gold 세 단계로 정제하고 AI가 추천한 컬럼 연결을 관리자가 승인하면 대상 DB로 내보내게 했습니다. 화면과 API는 이 레포에, 데이터 처리는 Microsoft Fabric 파이프라인에 두었고, 웹이 파이프라인을 직접 실행하고 결과를 읽어 진행 상황을 보여주게 설계했습니다.
 
 ## 워크플로
 
@@ -31,9 +31,12 @@ Microsoft Data School 5기 4팀 · 2026.11.04 – 12.02
 
 ## 화면
 
-파일 하나가 업로드부터 내보내기까지 거치는 화면입니다. 시연용 회원사와 데이터로 촬영했습니다.
+관리자 첫 화면과, 파일 하나가 업로드부터 내보내기까지 거치는 화면입니다. 시연용 회원사와 데이터로 촬영했습니다.
 
 <table>
+<tr>
+<td colspan="2" align="center"><img src="docs/assets/screens/admin-home.jpg" alt="관리자 진행 현황 화면, 전체 회원사의 워크플로 단계"><br><sub><b>관리자 첫 화면</b><br>전체 회원사가 워크플로의 어느 단계에 있는지 한눈에 보고, 회원사를 골라 이어서 처리합니다.</sub></td>
+</tr>
 <tr>
 <td width="50%"><img src="docs/assets/screens/upload.jpg" alt="데이터 업로드 화면"><br><sub><b>1. 업로드</b><br>요청사가 파일을 올리고 확인합니다. 파일은 브라우저가 저장소에 바로 올립니다.</sub></td>
 <td width="50%"><img src="docs/assets/screens/bronze.jpg" alt="Bronze 테이블 적재 화면"><br><sub><b>2. 브론즈</b><br>관리자가 원본을 그대로 Bronze 테이블에 적재하고, 파일 수와 오류 건수를 확인합니다.</sub></td>
@@ -115,17 +118,3 @@ cd backend && dotnet test
 **브랜치와 배포**
 
 기능마다 브랜치를 만들고 `develop`으로 PR을 엽니다. `develop`에 push하면 화면과 서버가 개발계에 자동 배포되고, 릴리스 태그(`v*`)를 만들면 운영 레포로 복사되어 운영계에 배포됩니다. 운영 레포는 직접 수정하지 않습니다.
-
-## 문서
-
-| 문서 | 내용 |
-|---|---|
-| [`docs/MAPS_포트폴리오.pdf`](docs/MAPS_포트폴리오.pdf) | 포트폴리오 발표 자료 |
-| [`docs/api/openapi.yaml`](docs/api/openapi.yaml) | API 명세 |
-| [`docs/db/schema.md`](docs/db/schema.md) | DB 설계 |
-| [`docs/architecture/MAPS_워크플로_아키텍처_v0.9.html`](docs/architecture/MAPS_워크플로_아키텍처_v0.9.html) | 워크플로 아키텍처 (HTML) |
-| [`reference/MAPS_mockup_v0.9.html`](reference/MAPS_mockup_v0.9.html) | 기준 목업 (HTML) |
-| [`backend/README.md`](backend/README.md) | 서버 실행, Fabric 연결, Teams 알림 |
-| [`docs/인계_2026-12-01.md`](docs/인계_2026-12-01.md) | 가장 최근 작업 기록 |
-| [`docs/화면설계서_v0.9_비교_2026-11-09.md`](docs/화면설계서_v0.9_비교_2026-11-09.md) | 화면설계서와 구현 비교 (2026-11-09 기준) |
-| [`docs/`](docs/) | 날짜별 작업 기록 (`인계_YYYY-MM-DD.md`) |
