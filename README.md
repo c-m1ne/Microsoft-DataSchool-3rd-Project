@@ -7,7 +7,7 @@
 
 Microsoft Data School 5기 4팀 · 2026.11.04 – 12.02 · 최종 프로젝트 우수상
 
-[발표 자료 보기 (PPT)](docs/MAPS_포트폴리오.pptx)
+[발표 자료 보기 (PDF)](docs/MAPS_포트폴리오.pdf)
 
 <img src="docs/assets/screens/overview.jpg" alt="MAPS 전체 회원사 진행 현황 화면" width="900">
 
@@ -110,7 +110,7 @@ cd backend && dotnet test
 | [`docs/db/schema.md`](docs/db/schema.md) | DB 설계 |
 | [`docs/architecture/MAPS_워크플로_아키텍처_v0.9.html`](docs/architecture/MAPS_워크플로_아키텍처_v0.9.html) | 워크플로 아키텍처 (HTML) |
 | [`reference/MAPS_mockup_v0.9.html`](reference/MAPS_mockup_v0.9.html) | 기준 목업 (HTML) |
-| [`docs/MAPS_포트폴리오.pptx`](docs/MAPS_포트폴리오.pptx) | 포트폴리오 발표 자료 |
+| [`docs/MAPS_포트폴리오.pdf`](docs/MAPS_포트폴리오.pdf) | 포트폴리오 발표 자료 |
 | [`backend/README.md`](backend/README.md) | 서버 실행, Fabric 연결, Teams 알림 |
 | [`docs/화면설계서_v0.9_비교_2026-11-09.md`](docs/화면설계서_v0.9_비교_2026-11-09.md) | 화면설계서와 구현 비교 |
 | [`docs/`](docs/) | 날짜별 작업 기록 (`인계_YYYY-MM-DD.md`) |
