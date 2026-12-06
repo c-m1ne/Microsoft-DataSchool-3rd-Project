@@ -133,7 +133,7 @@ dotnet run --project src/Maps.Api     # 출력되는 주소를 확인합니다
 
 `frontend/.env.development.local`에 `VITE_API_BASE_URL=<dotnet run이 출력한 주소>`를 넣고 화면을 다시 실행합니다.<br>연결 문자열이 없으면 개발 환경에서는 메모리 DB로 실행하고 Swagger UI가 열립니다.<br>서버가 허용하는 화면 주소는 기본 `http://localhost:5173`입니다.
 
-파일 업로드, Fabric 실행, Teams 알림은 Azure 연결 설정이 있어야 동작합니다. 설정 이름과 연결 방법은 [`backend/README.md`](backend/README.md)에 있습니다.
+파일 업로드, Fabric 실행, Teams 알림은 Azure 연결 설정이 있어야 동작합니다.<br>설정 이름과 연결 방법은 [`backend/README.md`](backend/README.md)에 있습니다.
 
 **테스트**
 
